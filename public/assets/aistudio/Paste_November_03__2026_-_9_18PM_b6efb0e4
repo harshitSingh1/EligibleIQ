@@ -1,0 +1,883 @@
+# Prompt 15 — Settings, Notifications & Account Management
+
+## Objective
+
+Build a complete, polished **Settings, Notifications & Account Management** experience for MaukaLoop.
+
+MaukaLoop is an India-focused opportunity intelligence platform for students and freshers. Students use it to discover opportunities, manage applications, save opportunities, track deadlines, maintain their Student Passport, and build their professional journey.
+
+The platform now needs a central place where users can manage:
+
+1. Personal account and profile settings.
+2. Notification preferences and reminder controls.
+3. Privacy and profile visibility.
+4. Account security and authentication.
+5. Data export, account deletion, and data management.
+6. Application preferences and personalization.
+
+The experience should feel like a premium, trustworthy SaaS product rather than a generic admin settings page.
+
+**Important:** Do not simply create a visually attractive settings screen with non-functional controls. Every setting must either work correctly or clearly communicate why it is unavailable.
+
+---
+
+# PHASE 1 — AUDIT THE EXISTING CODEBASE FIRST
+
+Before implementing anything, inspect the current application and identify the existing architecture.
+
+Audit:
+
+### Authentication
+- Existing Google OAuth implementation.
+- Email/password sign-in and registration, if configured.
+- Guest browsing and guest-to-account migration.
+- Current authenticated user state and session handling.
+- Existing sign-out functionality.
+- Existing account/profile storage.
+- Any existing password reset or email verification functionality.
+
+### Student Profile and Passport
+- Student profile fields and persistence.
+- Eligibility Passport fields.
+- Profile visibility settings.
+- Public profile generation and privacy filtering.
+- Existing profile editing components.
+
+### Notifications and Reminders
+- PersonalReminder model.
+- Reminder persistence and CRUD operations.
+- Browser notification permission and subscription behavior.
+- Existing digest frequency settings.
+- Quiet Hours preferences.
+- In-app notification banners.
+- Existing dashboard notification integrations.
+
+### Application and Data Storage
+- Guest localStorage keys.
+- Firestore user document structure.
+- Application records and tracker data.
+- Collections and saved opportunities.
+- Personal reminders.
+- Notification preferences.
+- Existing cloud/local reconciliation logic.
+- Any existing data export or deletion functions.
+
+### Important existing implementation details
+
+Prompt 14 introduced:
+
+- `maukaloop_v2_guest_applications`
+- `maukaloop_v2_reminders`
+- `maukaloop_v2_browser_notif`
+- Authenticated application records under `users/{userId}/applications/{appId}`.
+- Canonical application stages: Saved, Interested, Preparing, Applied, Assessment, Interview, Selected, Rejected, Withdrawn.
+- Digest preferences: Daily, Weekly, Closing Soon Only, Paused.
+- Quiet Hours preferences.
+- Opt-in browser notifications.
+- In-app due-today and overdue reminder alerts.
+
+Reuse the actual existing models, components, functions, and storage mechanisms wherever possible.
+
+**Do not create duplicate settings models, notification systems, authentication flows, or profile records.**
+
+If the current architecture has limitations, document them and implement the safest compatible solution.
+
+---
+
+# PHASE 2 — SETTINGS CENTER AND NAVIGATION
+
+Create a dedicated Settings experience.
+
+Suggested route:
+
+`/settings`
+
+Use the existing routing architecture and conventions.
+
+### Navigation
+
+Add a Settings entry to the existing desktop and mobile navigation in a logical location.
+
+Do not:
+- Add a separate Home navigation item.
+- Change the existing logo behavior.
+- Break Opportunity Radar, Collections, Tracker, Opportunity Passport, Strategy & Governance, or Sign In navigation.
+- Introduce unnecessary navigation clutter.
+
+The MaukaLoop logo must continue navigating to `/`.
+
+### Settings layout
+
+Create a clean settings layout with:
+
+**Left sidebar on desktop:**
+1. Account
+2. Profile & Visibility
+3. Notifications
+4. Preferences
+5. Security
+6. Privacy & Data
+
+**Main content area:**
+- Page heading: Settings
+- Short description: "Manage your account, preferences, privacy, and notifications."
+- Relevant settings section.
+- Save state or auto-save indicator.
+- Clear success and error feedback.
+
+On mobile, convert the sidebar into an accessible horizontal tab navigation, compact selector, or another user-friendly responsive pattern.
+
+### Design requirements
+
+The settings page must:
+- Look premium, modern, clean, and visually engaging.
+- Use appropriate whitespace and visual hierarchy.
+- Use cards and section dividers without excessive nesting.
+- Have polished form controls, switches, dropdowns, and confirmation dialogs.
+- Use subtle animations and micro-interactions.
+- Avoid clutter and oversized settings cards.
+- Clearly distinguish saved, unsaved, unavailable, and disabled settings.
+- Work smoothly on desktop, tablet, and mobile.
+
+Preserve all established design decisions:
+- Light mode must remain the default.
+- Existing persistent Light/Dark theme toggle must continue working.
+- Plus Jakarta Sans for headings.
+- Inter for body text and UI.
+- JetBrains Mono for date/countdown badges where appropriate.
+- Existing color system and visual identity.
+- No mobile OTP login UI.
+- Google OAuth and email/password flows only where already configured.
+
+---
+
+# PHASE 3 — ACCOUNT SETTINGS
+
+Build a complete account management section.
+
+### 3.1 Account overview
+
+Display the user's actual account information:
+
+- Profile avatar or initials.
+- Display name.
+- Email address.
+- Account type: Guest or Registered.
+- Authentication provider, where available.
+- Account creation date, only if actually available.
+- Profile completion status, if it can be calculated reliably.
+
+Do not invent account metadata.
+
+### 3.2 Personal information
+
+Allow users to update supported profile fields:
+
+- Full name.
+- Profile picture/avatar, if image storage is already supported.
+- Location.
+- College/university.
+- Course or degree.
+- Graduation year.
+- Professional headline, if supported by the existing profile model.
+
+Important:
+- Reuse the Student Profile and Passport data models.
+- Avoid maintaining separate contradictory copies of the same information.
+- Updating a field in Settings must update the corresponding existing profile field.
+- Do not overwrite richer existing profile information with empty values.
+- Respect guest and authenticated persistence behavior.
+
+If a field belongs to the Passport rather than general account settings, provide a link to edit it in the appropriate existing section instead of creating another copy.
+
+### 3.3 Email management
+
+Display the account email address.
+
+If the authentication provider supports email changes:
+- Provide an email change workflow.
+- Require the appropriate verification.
+- Display clear pending verification states.
+
+If email changes are not supported by the current authentication configuration, clearly explain the limitation.
+
+Do not simulate a successful email change.
+
+### 3.4 Guest account experience
+
+Guest users should be able to explore MaukaLoop without mandatory registration.
+
+For guest users:
+- Show that they are using MaukaLoop as a guest.
+- Explain what registering enables, such as account-based access and cross-device continuity where supported.
+- Provide Sign Up and Sign In actions.
+- Preserve the existing guest-to-account migration flow.
+- Do not delete guest data merely because the user opens Settings or navigates to Sign In.
+
+If a guest converts to a registered account, preserve their existing saved opportunities and application information using the existing migration logic.
+
+---
+
+# PHASE 4 — NOTIFICATION SETTINGS
+
+This is one of the most important sections.
+
+Build a central notification preferences panel that connects to the existing reminder and browser notification implementation.
+
+### 4.1 Notification channels
+
+Display the available channels:
+
+**In-app notifications**
+- Due-today reminders.
+- Overdue reminders.
+- Upcoming application deadlines.
+- Application follow-ups.
+- Other supported reminder events.
+
+**Browser notifications**
+- Enable browser alerts.
+- Pause browser alerts.
+- Disable browser alerts.
+- Show current browser permission status.
+- Provide a clear explanation of browser notification behavior.
+
+**Email notifications**
+- Display as unavailable unless a real email delivery backend is configured.
+- Do not show a functional-looking toggle that silently does nothing.
+- If unavailable, explain that email notification delivery has not yet been configured.
+
+**Mobile push notifications**
+- Display as unavailable unless a genuine push notification infrastructure exists.
+- Do not pretend that browser notifications are equivalent to mobile push notifications.
+
+### 4.2 Browser notification controls
+
+Reuse the existing `maukaloop_v2_browser_notif` preference and actual notification permission flow.
+
+Provide:
+- Enable Browser Alerts button.
+- Pause Alerts control.
+- Disable Alerts control.
+- Current permission status.
+- Helpful browser permission instructions.
+- Clear feedback if notifications are blocked by browser settings.
+
+Important behavior:
+- Request browser permission only after an explicit user action.
+- Never request notification permission automatically on page load.
+- Handle `granted`, `denied`, and `default` permission states.
+- Do not repeatedly prompt users who have denied permission.
+- Explain that notifications currently work while MaukaLoop is open in the browser.
+- Do not claim closed-browser delivery.
+
+### 4.3 Notification categories
+
+Where supported by the existing notification architecture, allow users to control:
+
+| Notification category | Description |
+|---|---|
+| Application deadlines | Reminders about upcoming opportunity deadlines |
+| Application follow-ups | Follow-up reminders |
+| Assessment preparation | Preparation reminders |
+| Interview preparation | Interview-related reminders |
+| Personal reminders | User-created reminders |
+| Opportunity updates | New or relevant opportunity notifications, only if supported |
+
+Do not add notification categories that have no actual event source.
+
+If the current implementation cannot independently control each category, explain that honestly and implement only the controls that can be supported reliably.
+
+### 4.4 Notification frequency
+
+Reuse the existing digest frequency values:
+
+- Daily
+- Weekly
+- Closing Soon Only
+- Paused
+
+Explain what each option means.
+
+Do not promise that an email digest will be delivered when no email infrastructure exists.
+
+Where the current implementation supports preference synchronization, preserve it.
+
+### 4.5 Quiet Hours
+
+Reuse existing Quiet Hours preferences.
+
+Allow users to configure:
+- Enable/disable Quiet Hours.
+- Start time.
+- End time.
+- Timezone, if the current architecture supports it.
+
+Default behavior should be sensible and non-intrusive.
+
+Handle overnight intervals correctly, such as 22:00 to 07:00.
+
+Avoid date/time conversion bugs.
+
+### 4.6 Notification preview and testing
+
+Provide a test notification action only if the current browser supports it and permission is granted.
+
+A test should:
+- Be clearly labeled as a test.
+- Not create a real application reminder.
+- Not modify the user's tracker.
+- Not claim delivery when the browser blocks notifications.
+
+---
+
+# PHASE 5 — PROFILE VISIBILITY AND PRIVACY
+
+Create a dedicated Profile & Visibility section.
+
+MaukaLoop includes a creative Student Profile and an Eligibility Passport. These must remain separate concepts.
+
+### 5.1 Profile visibility
+
+Where supported by the existing public profile architecture, provide:
+
+- Private profile.
+- Public profile.
+- Visibility explanation.
+- Public profile preview.
+- Link to the user's public profile, only if an actual public route exists.
+
+Private should be the safest default.
+
+If public profile publishing is not fully supported, do not create a fake public/private toggle. Explain the current capability and provide the appropriate existing profile editing link.
+
+### 5.2 Public information controls
+
+Where the architecture supports field-level public visibility, allow users to choose whether to display:
+
+- Profile photo/avatar.
+- Display name.
+- Professional headline.
+- Education.
+- Skills.
+- Projects.
+- Certifications.
+- Achievements.
+- Professional links.
+- Career journey timeline.
+
+Do not expose private information by default.
+
+### 5.3 Sensitive information protection
+
+The following information must NEVER be exposed on a public profile:
+
+- Email address.
+- Phone number.
+- Private application notes.
+- Application tracker records.
+- Personal reminders.
+- Private academic scores.
+- Eligibility Passport details not explicitly intended for public display.
+- Internal account IDs.
+- Authentication metadata.
+- Private user preferences.
+- Any other sensitive account information.
+
+Reuse and extend existing `buildPublicSafeStudentProfileView` or its actual equivalent.
+
+Add tests proving that private data is removed from public representations.
+
+### 5.4 Privacy explanation
+
+Add a concise explanation of:
+- What information is visible publicly.
+- What information stays private.
+- How public profile visibility works.
+- How users can change visibility.
+
+Use plain language rather than legal jargon.
+
+---
+
+# PHASE 6 — SECURITY AND SIGN-IN MANAGEMENT
+
+Create a Security section that accurately reflects the existing authentication architecture.
+
+### 6.1 Sign-in methods
+
+Show actual configured sign-in methods:
+- Google OAuth.
+- Email/password, if configured.
+
+Do not show mobile OTP because it has been explicitly removed from the product.
+
+### 6.2 Password management
+
+For email/password accounts:
+- Provide Change Password if the existing authentication provider supports it.
+- Require appropriate authentication/re-authentication.
+- Validate password inputs.
+- Provide show/hide password controls.
+- Show useful error and success states.
+- Never store passwords in localStorage, Firestore, or application state beyond the necessary authentication interaction.
+
+For users who signed in through Google:
+- Explain that their password is managed by Google.
+- Do not show an unsupported password change form.
+
+### 6.3 Password reset
+
+If an existing password reset flow is available, link to or reuse it.
+
+If not, implement it using the configured authentication provider's supported functionality.
+
+Do not create a fake reset flow.
+
+### 6.4 Email verification
+
+If the authentication provider supports email verification:
+- Show the actual verification state.
+- Offer a resend verification action where supported.
+- Handle cooldowns and errors appropriately.
+
+### 6.5 Session management
+
+Only show actual session/device information if the authentication architecture exposes it.
+
+Do not fabricate:
+- Active devices.
+- Login locations.
+- Last active timestamps.
+- IP addresses.
+- Session history.
+
+If multi-device session management is not supported, explain that limitation.
+
+### 6.6 Sign out
+
+Provide a clearly visible Sign Out action.
+
+On sign-out:
+- Use the existing authentication sign-out function.
+- Clear authenticated in-memory state.
+- Avoid deleting persistent guest data belonging to a different guest session.
+- Handle pending changes safely.
+- Return the user to a sensible public page.
+- Ensure protected user data is no longer visible after sign-out.
+
+---
+
+# PHASE 7 — DATA MANAGEMENT AND ACCOUNT DELETION
+
+Build a proper Privacy & Data section.
+
+This is a critical trust feature.
+
+### 7.1 Data export
+
+Provide an option to export the user's MaukaLoop data.
+
+Preferred format:
+- JSON export for a complete structured backup.
+- CSV export for tabular information where appropriate.
+
+Include only data actually belonging to the user and available through the current architecture.
+
+Potential export sections:
+1. Account/profile information.
+2. Student Profile.
+3. Eligibility Passport.
+4. Saved opportunities.
+5. Application tracker records.
+6. Application stage history.
+7. Personal reminders.
+8. Collections, if user-owned collections exist.
+9. Notification preferences.
+10. Other user-owned data that is supported.
+
+Important:
+- Include locally stored guest data where applicable.
+- Include cloud data for authenticated users where available.
+- Avoid exporting another user's records.
+- Do not include authentication tokens, passwords, or private security credentials.
+- Do not silently omit important local-only data.
+- If a category cannot be exported, explain why.
+- Generate a valid, readable file with a useful filename and export timestamp.
+
+Suggested filename:
+
+`maukaloop-data-export-YYYY-MM-DD.json`
+
+Add an export success state.
+
+### 7.2 Clear local data
+
+Provide a separate action to clear local MaukaLoop data only if it can be implemented safely.
+
+Before clearing:
+- Explain exactly which locally stored data will be affected.
+- Warn that unsynced guest information may be permanently lost.
+- Ask for confirmation.
+- Do not clear unrelated application storage.
+- Do not clear authenticated cloud records through a local-data action.
+
+### 7.3 Delete account
+
+Provide a carefully designed Delete Account workflow.
+
+This must be a real deletion operation, not a cosmetic button.
+
+Before implementation, audit:
+- Authentication provider deletion requirements.
+- Firestore user document structure.
+- User subcollections.
+- Storage objects belonging to the user.
+- Public profile records.
+- Application and reminder records.
+- Any other user-owned data.
+- Security rules and backend capabilities.
+
+If account deletion requires a trusted server-side function, do not attempt an insecure client-side workaround.
+
+Implement the safest supported workflow.
+
+The deletion flow should include:
+
+**Step 1 — Warning**
+Explain that account deletion is permanent and may remove:
+- Account information.
+- Student Profile and Passport.
+- Saved opportunities.
+- Application tracker history.
+- Personal reminders.
+- User-owned collections.
+- Public profile information.
+- Other associated personal data.
+
+Be precise about what will actually be deleted.
+
+**Step 2 — Confirmation**
+Require an explicit confirmation action.
+
+For example:
+- Type `DELETE MY ACCOUNT`.
+- Confirm the irreversible action.
+
+**Step 3 — Re-authentication**
+Where required by the authentication provider, require recent authentication before account deletion.
+
+**Step 4 — Execute**
+Use the correct secure deletion architecture.
+
+**Step 5 — Completion**
+- Clear user-specific local state.
+- Clear authenticated application state.
+- Invalidate or terminate the session as appropriate.
+- Ensure deleted public profile data is no longer accessible.
+- Redirect to the public homepage.
+- Display a clear confirmation.
+
+Important:
+- Do not delete the account until all required operations have succeeded or the user is clearly informed of partial failure.
+- Handle Firestore subcollections explicitly.
+- Do not assume deleting the parent user document deletes its subcollections.
+- Avoid leaving publicly accessible profile data behind.
+- Do not claim deletion of external provider data that MaukaLoop cannot control.
+
+If secure account deletion cannot be completed with the existing infrastructure, provide a clearly labeled unavailable/request-deletion state and document the exact backend work required. Do not pretend the account has been deleted.
+
+---
+
+# PHASE 8 — APPLICATION PREFERENCES AND PERSONALIZATION
+
+Add a Preferences section for non-sensitive user experience settings.
+
+### 8.1 Appearance
+
+Reuse the existing ThemeToggle.
+
+Allow:
+- Light mode.
+- Dark mode.
+
+Requirements:
+- Light mode remains the default for new users.
+- Preserve the current theme persistence mechanism.
+- Theme changes should apply immediately.
+- Do not create a second independent theme system.
+
+### 8.2 Regional preferences
+
+Where supported, allow users to configure:
+- Country: India as the sensible default.
+- State/region.
+- Preferred language, only if the application currently supports it.
+- Timezone.
+- Date format.
+- Time format.
+
+Use the user's actual preferences when available.
+
+Do not invent language translations or claim the entire product supports a language when only a small portion is translated.
+
+### 8.3 Opportunity preferences
+
+Where supported by the existing Radar and Passport architecture, allow users to manage:
+- Preferred opportunity categories.
+- Preferred work mode.
+- Preferred opportunity types.
+- Preferred locations.
+- Career interests.
+- Preferred experience level.
+
+Reuse existing preference fields and connect them to the actual recommendation/filtering logic.
+
+Do not create duplicate preference fields that conflict with the Passport.
+
+Provide a link to the relevant Passport section when appropriate.
+
+---
+
+# PHASE 9 — DATA PERSISTENCE AND SYNCHRONIZATION
+
+This section requires particular attention because Prompt 14 identified local-only data limitations.
+
+### 9.1 Single source of truth
+
+Do not create duplicate copies of:
+- User profile.
+- Student Passport.
+- Notification preferences.
+- Theme preferences.
+- Application records.
+- Reminders.
+
+Reuse existing models and persistence services.
+
+### 9.2 Guest persistence
+
+For guest users:
+- Persist supported preferences locally.
+- Keep guest data isolated.
+- Avoid accidental loss during navigation or refresh.
+- Preserve existing guest migration behavior.
+
+### 9.3 Authenticated persistence
+
+For registered users:
+- Persist supported settings under the authenticated user's account.
+- Respect existing Firestore security rules.
+- Ensure one user's settings cannot be accessed by another user.
+- Preserve local-only data during cloud reconciliation.
+- Avoid overwriting newer local edits with stale cloud snapshots.
+
+### 9.4 Local-only fields and limitations
+
+Prompt 14 reported that PersonalReminder records and extended tracker fields are currently maintained locally and reconciled with Firestore snapshots.
+
+Do not silently assume they are fully cloud-synchronized.
+
+For each setting or data category, determine:
+- Whether it is local-only.
+- Whether it is cloud-persisted.
+- Whether it is synchronized across devices.
+- Whether it is exportable.
+- Whether it can be deleted remotely.
+
+Show accurate user-facing explanations where necessary.
+
+If improving cloud persistence is feasible within the existing architecture, implement it safely with appropriate Firestore security rules and tests. Do not undertake a risky data migration merely to make the Settings page appear more complete.
+
+---
+
+# PHASE 10 — USER EXPERIENCE AND INTERACTION DETAILS
+
+Every setting should have clear feedback.
+
+Implement:
+
+### Save behavior
+- Immediate save for simple switches where safe.
+- Explicit Save button for grouped forms where appropriate.
+- Unsaved changes indicator.
+- Saving state.
+- Success state.
+- Error state.
+- Retry option.
+
+### Confirmation dialogs
+
+Use confirmation dialogs for destructive or significant actions:
+- Clear local data.
+- Delete account.
+- Disable important privacy protections.
+- Sign out when there are pending unsaved changes.
+
+### Accessibility
+- Semantic headings.
+- Keyboard navigation.
+- Visible focus indicators.
+- Accessible labels.
+- Screen-reader-friendly switches.
+- Accessible modal dialogs.
+- Escape-key behavior where appropriate.
+- Proper contrast in both themes.
+
+### Empty and error states
+Handle:
+- Guest account.
+- Missing profile data.
+- Unavailable authentication provider.
+- Denied browser notifications.
+- Offline state.
+- Failed save.
+- Failed export.
+- Failed account deletion.
+- Missing cloud data.
+
+Do not display fake success messages.
+
+---
+
+# PHASE 11 — PLATFORM INTEGRATION
+
+Settings must integrate with the rest of MaukaLoop.
+
+Verify:
+
+| Existing area | Expected integration |
+|---|---|
+| Public Homepage | Logo and public navigation remain unchanged |
+| Student Dashboard | Notification preferences affect supported alerts |
+| Opportunity Radar | Opportunity preferences are respected where implemented |
+| Saved Opportunities | Existing saved records remain intact |
+| Application Tracker | Tracker data remains accessible and unchanged |
+| Reminders | Existing reminder preferences remain connected |
+| Calendar | Reminder and calendar functionality remains intact |
+| Student Profile | Profile information stays consistent |
+| Opportunity Passport | Passport data is not duplicated or overwritten |
+| Public Student Profile | Privacy and visibility settings are respected |
+| Theme Toggle | Settings appearance changes remain synchronized globally |
+
+Do not break existing functionality while implementing Settings.
+
+---
+
+# PHASE 12 — TESTING AND QUALITY ASSURANCE
+
+Add meaningful automated tests for the new functionality.
+
+At minimum, cover:
+
+### Account
+- Guest account rendering.
+- Registered account rendering.
+- Profile updates.
+- Correct handling of unsupported fields.
+- Guest-to-account migration compatibility.
+
+### Notifications
+- Browser permission states.
+- Permission requested only after explicit action.
+- Enable, pause, and disable behavior.
+- Digest frequency persistence.
+- Quiet Hours validation.
+- Overnight Quiet Hours handling.
+- Unsupported channels shown as unavailable.
+
+### Privacy
+- Private profile default.
+- Public profile visibility behavior.
+- Public profile field filtering.
+- Private tracker data never exposed.
+- Personal reminders never exposed publicly.
+- Email and authentication metadata never exposed publicly.
+
+### Security
+- Sign-out behavior.
+- Password change only for supported providers.
+- Password reset flow.
+- Email verification states where supported.
+- Unauthorized user data access prevention.
+
+### Data management
+- JSON export validity.
+- CSV export validity, where implemented.
+- Guest data export.
+- Authenticated user data export.
+- Export does not include credentials or tokens.
+- Clear local data confirmation.
+- Clear local data does not delete cloud data.
+- Account deletion confirmation.
+- Account deletion failure handling.
+- No residual public profile data after successful deletion.
+
+### Regression testing
+Ensure all Prompt 14 functionality still works:
+- Saving and unsaving opportunities.
+- Application stage updates.
+- Application notes and history.
+- Personal reminders.
+- Browser alerts.
+- Calendar events.
+- Dashboard timeline.
+- Radar saved filter.
+- Guest persistence.
+- Authenticated application persistence.
+
+Run the existing full test suite, lint, and production build.
+
+Do not reduce existing test coverage or remove tests merely to make the build pass.
+
+---
+
+# PHASE 13 — FINAL ENGINEERING REPORT
+
+After implementation, provide a detailed report with these sections:
+
+1. Codebase audit findings.
+2. Settings architecture and route.
+3. Account management features implemented.
+4. Notification controls implemented.
+5. Privacy and visibility controls implemented.
+6. Security and authentication features implemented.
+7. Data export functionality.
+8. Local data clearing functionality.
+9. Account deletion implementation and backend requirements.
+10. Persistence and synchronization behavior.
+11. Guest versus registered account behavior.
+12. Files created and modified.
+13. Tests added and executed.
+14. Test, lint, and production build results.
+15. Known limitations and unavailable functionality.
+16. Manual testing steps.
+17. Final readiness assessment.
+
+For every major feature, classify it as:
+
+- Fully implemented and tested.
+- Implemented with limitations.
+- UI-only / unavailable.
+- Requires backend infrastructure.
+
+Do not claim a feature is complete merely because its UI exists.
+
+---
+
+# FINAL PRODUCT PRINCIPLES
+
+Keep these principles in mind throughout implementation:
+
+1. **Trust over appearance:** Never claim a notification, security, synchronization, or deletion capability that does not actually work.
+2. **Privacy by default:** Keep personal information private unless the user explicitly chooses otherwise.
+3. **No data loss:** Preserve existing user data and migration behavior.
+4. **One source of truth:** Reuse existing models and services.
+5. **Guest-friendly:** Do not force registration to explore the platform.
+6. **Security first:** Never implement destructive account operations through insecure client-side shortcuts.
+7. **Consistency:** Keep all existing MaukaLoop workspaces synchronized.
+8. **Premium experience:** Make Settings feel like a polished part of the product, not an afterthought.
+9. **Mobile-first usability:** All settings must be comfortable to use on small screens.
+10. **Regression safety:** Do not break existing functionality.
+
+**Now inspect the actual codebase, produce a short audit of the existing architecture, and implement Prompt 15 completely. Do not stop after creating the UI.**

@@ -1,0 +1,1870 @@
+# Startup Product Strategy, Vision & Complete Product Requirements Document (PRD)
+
+**Working product name:** Opportunity Radar  
+**Brand name:** To be finalized  
+**Product category:** Opportunity Intelligence Platform  
+**Primary market:** India  
+**Initial platform:** Responsive website / PWA  
+**Target audience:** College students, recent graduates and early-career candidates  
+**Document version:** 1.0  
+**Date:** 1 November 2026  
+**Status:** Product strategy and initial requirements baseline
+
+---
+
+# 1. Executive Summary
+
+## 1.1 Product overview
+
+Opportunity Radar is an India-first opportunity discovery and intelligence platform designed to help students and early-career candidates discover valuable opportunities before they miss them.
+
+Across the internet, thousands of opportunities are announced by companies, universities, government organizations, startups, research institutions, nonprofit organizations and competition organizers.
+
+These opportunities include:
+
+- Internships and fresher jobs.
+- Off-campus recruitment drives.
+- Government and PSU recruitment.
+- Exam-based opportunities such as GATE- and NQT-based recruitment.
+- Scholarships and educational grants.
+- Fellowships and research programs.
+- Hackathons and coding competitions.
+- Open-source programs such as Google Summer of Code.
+- Corporate student programs.
+- Campus ambassador programs.
+- Virtual job simulations.
+- Student challenges, workshops and competitions.
+
+The information is scattered across websites, company career pages, social media, newsletters, college groups, community platforms and official portals.
+
+Students frequently discover these opportunities too late. They may learn about an internship after applications close, find a scholarship after the submission deadline or hear about a competitive program after its registration window has passed.
+
+The problem is not simply a shortage of opportunities. It is a lack of timely, relevant and trustworthy discovery.
+
+Opportunity Radar will continuously discover opportunities, organize them, understand their requirements, monitor important dates and deliver relevant information to students through personalized discovery feeds and notifications.
+
+## 1.2 Product promise
+
+**Never find out too late.**
+
+Discover opportunities that match your journey, understand whether you can apply and get notified before the window closes.
+
+## 1.3 One-sentence product definition
+
+An intelligent opportunity discovery platform that gathers opportunities from across the internet, matches them with a student's profile, tracks important deadlines and proactively notifies users about relevant opportunities before they miss them.
+
+## 1.4 Core value proposition
+
+Opportunity Radar combines five capabilities:
+
+1. **Discover:** Bring opportunities from fragmented sources into one place.
+2. **Understand:** Structure eligibility, requirements, compensation, dates and application details.
+3. **Match:** Identify opportunities relevant to a student's education, skills, interests and career stage.
+4. **Notify:** Alert users when relevant opportunities appear, change or approach their deadlines.
+5. **Track:** Help users manage saved opportunities, applications, milestones and their personal journey.
+
+The platform must offer value even when users are not actively visiting the website.
+
+---
+
+# 2. Vision, Mission and Principles
+
+## 2.1 Vision
+
+Build the most useful opportunity intelligence ecosystem for students and early-career talent in India, helping people discover and act on opportunities they might otherwise never hear about.
+
+## 2.2 Mission
+
+Make opportunity discovery timely, accessible, personalized and trustworthy, regardless of a student's college, location, academic background or existing professional network.
+
+## 2.3 Brand positioning
+
+**Primary tagline:** Never find out too late.
+
+**Supporting message:** Your next opportunity might already be out there. We help you discover it in time.
+
+**Alternative messaging:**
+- Opportunities don't wait. Neither should discovery.
+- Your next opportunity, before the deadline.
+- Stop missing opportunities you were eligible for.
+- Discover more. Prepare earlier. Act in time.
+
+## 2.4 Product principles
+
+### Principle 1: Timeliness over listing volume
+
+A smaller number of fresh and relevant opportunities is more valuable than a large database containing outdated or irrelevant listings.
+
+### Principle 2: Relevance over generic discovery
+
+The platform should understand the user's academic stage, graduation year, qualifications, skills and interests.
+
+### Principle 3: Trust over aggressive claims
+
+Never label a listing verified, active, eligible or officially announced unless the available evidence supports that label.
+
+### Principle 4: Accessibility over exclusivity
+
+Students should be able to browse public opportunities without paying or creating an account.
+
+### Principle 5: Proactive discovery over passive searching
+
+The platform should find relevant opportunities and notify users rather than expecting them to repeatedly check multiple websites.
+
+### Principle 6: Transparency over black-box recommendations
+
+Explain why an opportunity matches a user. Do not rely on arbitrary AI-generated match percentages.
+
+### Principle 7: Useful throughout a student's journey
+
+The product should be useful to first-year students, final-year students, fresh graduates and early-career candidates, not just people actively looking for their first job.
+
+### Principle 8: No misleading opportunity representation
+
+A job, internship, virtual simulation, online course, competition, fellowship and scholarship are different things. They must never be presented as interchangeable.
+
+---
+
+# 3. Problem Definition
+
+## 3.1 Core problem
+
+Students discover relevant opportunities too late because opportunity information is fragmented, difficult to monitor, inconsistently structured and rarely personalized across different opportunity categories.
+
+## 3.2 User problems
+
+### Problem A: Late discovery
+
+Students learn about opportunities from friends, seniors, WhatsApp groups, LinkedIn posts, college communities or social media, often after the application window has closed.
+
+### Problem B: Fragmented information
+
+A student may need to monitor dozens of company career pages, government websites, scholarship portals, newsletters, hackathon platforms and educational communities.
+
+There is no single workflow that reliably brings these sources together.
+
+### Problem C: Incomplete eligibility information
+
+Many listings do not make it immediately clear:
+
+- Which academic years are eligible.
+- Which graduation batches can apply.
+- Which degrees and branches are accepted.
+- Whether freshers can apply.
+- Whether previous experience is mandatory.
+- Whether the opportunity is open to students outside specific institutions.
+- Whether an examination qualification is required.
+
+### Problem D: Deadline uncertainty
+
+Students may find an opportunity but not know:
+
+- Whether applications are still open.
+- Whether the deadline has changed.
+- Whether the opportunity has reopened.
+- Whether registration and final submission have separate deadlines.
+- Whether the application is rolling.
+
+### Problem E: Information reliability
+
+Third-party posts can contain expired links, inaccurate eligibility requirements, outdated compensation details or misleading descriptions.
+
+### Problem F: No personal opportunity management
+
+Students use bookmarks, spreadsheets, notes, email reminders and messaging applications to remember opportunities and application statuses.
+
+Their information is fragmented just like the opportunities themselves.
+
+### Problem G: Unequal access to information
+
+Students with strong professional networks, active college placement groups or knowledgeable seniors may hear about opportunities earlier than students without those networks.
+
+Opportunity discovery should not depend on who happens to be in someone's group chat.
+
+## 3.3 Core job to be done
+
+"When an internship, job, scholarship, hackathon or student program that is relevant to me becomes available, help me discover it early, understand whether I qualify and act before the deadline."
+
+## 3.4 Supporting jobs to be done
+
+- Help me discover opportunities suited to my academic year.
+- Help me identify opportunities that do not require previous work experience.
+- Help me prepare for recurring programs before applications open.
+- Help me understand what a program actually offers.
+- Help me avoid expired, duplicate or misleading listings.
+- Help me organize applications and important dates.
+- Help me discover alternatives when I am not eligible for an opportunity.
+- Help me build a record of my education, skills, projects and achievements.
+
+---
+
+# 4. Target Audience and User Personas
+
+## 4.1 Primary audience
+
+Students studying in Indian educational institutions and recent graduates seeking internships, jobs, scholarships, competitions, research programs and other career-building opportunities.
+
+## 4.2 Audience segments
+
+### Persona 1: First-year student
+
+**Situation:** Just entered college and is trying to understand available opportunities.
+
+**Needs:**
+- Beginner-friendly hackathons.
+- Student developer programs.
+- Campus ambassador opportunities.
+- Workshops and competitions.
+- Scholarships.
+- Beginner-level open-source opportunities.
+- Career exploration.
+
+**Main problem:** Believes most opportunities are meant for final-year students or experienced candidates.
+
+**Product value:** Shows opportunities that are actually suitable for first-year students and helps them discover future pathways.
+
+### Persona 2: Second- and third-year student
+
+**Situation:** Developing skills and looking for practical experience.
+
+**Needs:**
+- Summer and winter internships.
+- Research programs.
+- Hackathons.
+- Open-source contributions.
+- Corporate student programs.
+- Virtual job simulations.
+- Scholarships and fellowships.
+
+**Main problem:** Does not know where opportunities are announced and frequently misses application windows.
+
+**Product value:** Personalized discovery, early alerts and preparation reminders.
+
+### Persona 3: Final-year student
+
+**Situation:** Looking for internships, placements and fresher jobs.
+
+**Needs:**
+- Graduate recruitment.
+- Off-campus drives.
+- Fresher jobs.
+- Graduate internships.
+- Exam-based recruitment.
+- Assessment preparation opportunities.
+- Early-career programs.
+
+**Main problem:** Too many openings, changing eligibility requirements and limited time.
+
+**Product value:** Eligibility-aware job discovery and deadline/application tracking.
+
+### Persona 4: Recent graduate
+
+**Situation:** Has completed a degree and is looking for their first or next opportunity.
+
+**Needs:**
+- Fresher jobs.
+- Entry-level employment.
+- Graduate trainee programs.
+- Relevant internships.
+- Apprenticeships.
+- Skill-building opportunities.
+- Competitive recruitment programs.
+
+**Main problem:** Many job listings require experience, even when they appear to target freshers.
+
+**Product value:** Better filtering for entry-level roles and transparent experience requirements.
+
+### Persona 5: Early-career professional
+
+**Situation:** Has approximately zero to three years of experience and wants to explore new roles.
+
+**Needs:**
+- Entry-level and junior jobs.
+- Startup opportunities.
+- Skill-based openings.
+- Career transitions.
+- Relevant fellowships and programs.
+
+**Main problem:** Generic job portals show too many irrelevant roles.
+
+**Product value:** Skill-aware discovery and relevant alerts.
+
+## 4.3 Secondary audiences
+
+- Colleges and placement cells.
+- Student clubs and communities.
+- Companies and startups.
+- Government and nonprofit organizations.
+- Scholarship providers.
+- Hackathon and competition organizers.
+- Research institutions and universities.
+
+These audiences may become partners or paying customers later. They are not the initial primary user group.
+
+## 4.4 Initial audience boundaries
+
+For the first release:
+
+- Primary geography: India.
+- Primary users: College students and recent graduates.
+- Early-career support: Include relevant 0–3-year opportunities.
+- Language: English-first.
+- Device priority: Mobile-friendly responsive website, while supporting desktop workflows.
+- Browsing: Public and accessible without mandatory registration.
+
+Multilingual support and international expansion should be considered after the initial product has reliable coverage and retention.
+
+---
+
+# 5. Market Positioning and Competitive Strategy
+
+## 5.1 Market reality
+
+The opportunity discovery market is already served by several types of platforms:
+
+- General job aggregators.
+- Fresher and internship portals.
+- Student competitions and hackathon platforms.
+- Government internship portals.
+- Scholarship and fellowship directories.
+- Startup recruitment platforms.
+- Career preparation and virtual experience platforms.
+
+Some platforms already aggregate multiple student opportunity categories. Others specialize in company jobs, internships, competitions, recruitment or career preparation.
+
+Therefore, simply aggregating more URLs is not a sufficient differentiation strategy.
+
+## 5.2 Competitive positioning
+
+| Competitor category | Existing value | Our differentiation |
+|---|---|---|
+| General job aggregators | Large job databases | Student-stage and fresher-oriented eligibility intelligence |
+| Internship portals | Internship discovery and application workflows | Discovery across multiple opportunity categories |
+| Student competition platforms | Hackathons and competitions | Connect competitions with wider academic and career journeys |
+| Government portals | Official opportunities and registrations | Discover and monitor opportunities across government and non-government sources |
+| Career-preparation platforms | Learning and interview preparation | Discover actual opportunities first and offer preparation as supporting functionality |
+| Startup job platforms | Startup recruitment | Include internships, research, scholarships, student programs and competitions |
+
+## 5.3 Competitive advantage to pursue
+
+The startup should build an advantage across six layers.
+
+1. Source coverage: discover opportunities across fragmented sources.
+2. Discovery speed: reduce the time between original publication and platform discovery.
+3. Eligibility intelligence: understand who can apply.
+4. Deadline intelligence: monitor application windows and changes.
+5. Trust infrastructure: preserve source evidence and verification history.
+6. Personalization: deliver only relevant opportunities to each user.
+
+These capabilities should reinforce each other.
+
+More relevant users create more useful feedback. More useful feedback improves matching. Better source coverage improves discovery. Better verification builds trust and retention.
+
+## 5.4 What we will not compete on initially
+
+- Largest number of job listings.
+- Largest number of users.
+- Full-fledged recruitment marketplace.
+- Full learning-management system.
+- Complete AI interview platform.
+- Automated job applications.
+- Social networking for professionals.
+
+These may be considered later, but they are not necessary to validate the primary product idea.
+
+---
+
+# 6. Product Scope and Opportunity Taxonomy
+
+## 6.1 Master opportunity categories
+
+The product should support the following taxonomy.
+
+| Category | Included opportunity types |
+|---|---|
+| Jobs | Full-time, part-time, graduate and entry-level roles |
+| Internships | Summer, winter, semester, remote and onsite internships |
+| Government | Government internships, recruitment and public-sector opportunities |
+| Exam-based recruitment | GATE, NQT and other examination-based recruitment |
+| Hackathons | Online, offline, university and corporate hackathons |
+| Competitions | Coding, design, innovation, business and technical competitions |
+| Scholarships | Merit-based, need-based, research and international scholarships |
+| Fellowships | Research, social impact, innovation and academic fellowships |
+| Open source | GSoC and other contribution-based programs |
+| Student programs | Student developer, ambassador and corporate programs |
+| Virtual experiences | Job simulations and virtual work-experience programs |
+| Research | University, academic and industry research opportunities |
+| Apprenticeships | Graduate and skill-based apprenticeship programs |
+| Workshops and events | Career events, technical workshops, conferences and bootcamps |
+| Grants and startup programs | Innovation grants, incubation and student entrepreneurship programs |
+
+The taxonomy should distinguish opportunity types even when they are grouped in the same broader category.
+
+For example, a virtual job simulation must not be classified as an actual internship.
+
+## 6.2 Opportunity classification
+
+Every opportunity must have a primary type and may have multiple secondary tags.
+
+Required classifications include:
+
+- Employment.
+- Internship.
+- Scholarship.
+- Fellowship.
+- Competition.
+- Hackathon.
+- Open-source contribution.
+- Virtual experience.
+- Learning or training.
+- Research program.
+- Event.
+- Government recruitment.
+- Apprenticeship.
+
+## 6.3 Opportunity metadata
+
+Each listing should support structured information such as:
+
+**Identity**
+- Opportunity title.
+- Organization.
+- Category.
+- Description.
+- Logo or relevant visual.
+- Location.
+- Official website.
+
+**Eligibility**
+- Degree.
+- Branch or specialization.
+- Academic year.
+- Graduation batch.
+- Experience requirement.
+- Required skills.
+- Institution restrictions.
+- Country restrictions.
+- Examination requirements.
+- Other mandatory criteria.
+
+**Application details**
+- Official application URL.
+- Application instructions.
+- Required documents.
+- Selection process.
+- Assessment details.
+
+**Benefits**
+- Salary.
+- Stipend.
+- Prize money.
+- Scholarship amount.
+- Certificate.
+- Mentorship.
+- PPO or employment pathway, if officially stated.
+- Other benefits.
+
+**Timeline**
+- Publication date.
+- Discovery date.
+- Application opening.
+- Deadline.
+- Event date.
+- Program duration.
+- Deadline type.
+- Last-checked timestamp.
+
+**Trust**
+- Original source.
+- Source classification.
+- Verification state.
+- Application link status.
+- Last source check.
+- Last deadline confirmation.
+- Review history.
+
+Missing values must remain explicitly unknown. The system must never fabricate dates, salaries, stipends or requirements.
+
+---
+
+# 7. Product Differentiation: Core Feature Strategy
+
+## 7.1 Feature 1: Opportunity Radar
+
+The central discovery experience.
+
+It should help users answer:
+
+- What is new?
+- What is relevant to me?
+- What is closing soon?
+- What is coming up?
+- What should I prepare for?
+- What have I saved or not yet explored?
+
+The radar should contain personalized and public sections.
+
+**Important sections:**
+
+- Recommended for you.
+- Just discovered.
+- Closing soon.
+- Upcoming opportunities.
+- First-year friendly.
+- No experience required.
+- Opportunities by graduation batch.
+- Scholarships and fellowships.
+- Hackathons and competitions.
+- Open-source programs.
+- Recently updated.
+
+## 7.2 Feature 2: Eligibility Passport
+
+A structured user profile that stores:
+
+- Education.
+- Degree.
+- Branch.
+- Institution.
+- Graduation year.
+- Academic stage.
+- Skills.
+- Interests.
+- Experience.
+- Location.
+- Preferred work modes.
+- Relevant exam qualifications.
+- Career goals.
+
+The platform uses this information to determine eligibility and relevance.
+
+### Eligibility result states
+
+**Eligible:** All known mandatory eligibility requirements are satisfied.
+
+**Potential match / Needs confirmation:** Information is incomplete, ambiguous or requires user confirmation.
+
+**Not eligible:** At least one mandatory requirement is known to be unmet.
+
+The system must show the reasons behind an eligibility result.
+
+It must not display an unexplained match percentage as a substitute for genuine eligibility analysis.
+
+## 7.3 Feature 3: Deadline Intelligence
+
+Monitor:
+
+- Opening dates.
+- Application deadlines.
+- Registration deadlines.
+- Assessment dates.
+- Event dates.
+- Deadline extensions.
+- Reopening announcements.
+
+Support both exact and approximate timing, but clearly distinguish them.
+
+Date states:
+
+- Officially announced.
+- Historically estimated.
+- Unknown.
+- Rolling applications.
+- Closed.
+- Extended.
+
+Only confirmed dates should be described as official deadlines.
+
+## 7.4 Feature 4: Recurring Opportunity Tracker
+
+Many programs, scholarships, examinations, competitions and internships have recurring cycles.
+
+The product should let users:
+
+- Follow a recurring program.
+- View previous cycles when historical data is available.
+- Receive notifications when a new official announcement is discovered.
+- See estimated upcoming periods based on previous cycles.
+- Receive a preparation reminder before an expected application period.
+
+Historical patterns must never be presented as confirmed future dates.
+
+## 7.5 Feature 5: Opportunity Calendar
+
+A calendar that can contain:
+
+- Application deadlines.
+- Upcoming events.
+- Hackathon dates.
+- Assessment dates.
+- Personal application reminders.
+- Preparation milestones.
+
+Users should eventually be able to connect external calendars or export events.
+
+## 7.6 Feature 6: Application Tracker
+
+Allow users to track their own applications through customizable stages:
+
+- Interested.
+- Saved.
+- Preparing.
+- Applied.
+- Assessment.
+- Interview.
+- Selected.
+- Rejected.
+- Withdrawn.
+
+The system should preserve application history and allow private notes.
+
+An application status must not automatically be inferred from a public listing or external website unless a trusted integration explicitly supports it.
+
+## 7.7 Feature 7: Opportunity Passport and Journey
+
+A connected student profile covering:
+
+- School and college education.
+- Academic timeline.
+- Skills.
+- Experience.
+- Internships.
+- Projects.
+- GitHub and portfolio links.
+- Certifications.
+- Hackathon participation.
+- Competition achievements.
+- Open-source contributions.
+- Career interests.
+- Application history.
+- Future milestones.
+
+The profile should help users understand how their experience and education fit into their next opportunities.
+
+## 7.8 Feature 8: Source and Verification Layer
+
+Every published listing should have transparent source information.
+
+Show relevant details such as:
+
+- Official source or third-party discovery source.
+- Original application link.
+- Last source check.
+- Last application link check.
+- Deadline confirmation status.
+- Important corrections or updates.
+
+The platform should distinguish organization identity verification from listing freshness and link availability.
+
+## 7.9 Feature 9: Weekly and Daily Opportunity Digest
+
+Allow users to receive a personalized email digest.
+
+Possible digest types:
+
+- Daily new opportunities.
+- Weekly opportunity summary.
+- Closing-soon digest.
+- Internship-only digest.
+- Fresher-job digest.
+- Scholarship digest.
+- Hackathon digest.
+- Opportunities by graduation batch.
+
+Users must be able to configure frequency and categories and unsubscribe easily.
+
+## 7.10 Feature 10: Opportunity Collections
+
+Create curated collections such as:
+
+- Opportunities for first-year students.
+- Internships for 2027 graduates.
+- No-experience jobs in India.
+- Remote internships.
+- Undergraduate research opportunities.
+- Scholarships for engineering students.
+- Corporate student programs.
+- Open-source opportunities for beginners.
+- Upcoming hackathons.
+- Government and PSU opportunities.
+
+Collections should be manageable by the editorial/admin team and support search-engine-friendly public URLs.
+
+---
+
+# 8. MVP Scope and Prioritization
+
+## 8.1 MVP objective
+
+Validate whether a trusted, personalized, frequently updated opportunity platform can help students discover relevant opportunities earlier and return regularly.
+
+The MVP should prove the core value before expanding into extensive career tools.
+
+## 8.2 P0: Must-have for initial release
+
+### Public experience
+- Homepage.
+- Opportunity discovery page.
+- Opportunity category pages.
+- Search.
+- Core filters.
+- Opportunity detail page.
+- New opportunities section.
+- Closing-soon section.
+- Responsive mobile design.
+- Public browsing without login.
+
+### Authentication
+- Google sign-in.
+- Phone OTP sign-in.
+- Secure account creation and login.
+- Account recovery and logout.
+
+### Student experience
+- Basic onboarding.
+- Education profile.
+- Graduation year.
+- Skills and interests.
+- Preferred categories.
+- Location and work preferences.
+- Eligibility-aware opportunity feed.
+- Save opportunities.
+- Basic application tracker.
+- Notification preferences.
+
+### Opportunity intelligence
+- Structured opportunity data.
+- Official application link.
+- Source information.
+- Last-checked timestamp.
+- Deadline information and type.
+- Basic duplicate detection.
+- Basic eligibility rules.
+- Expired listing status.
+
+### Admin
+- Admin dashboard.
+- Add and edit opportunities.
+- Review and publish opportunities.
+- Manage categories.
+- Manage sources.
+- Mark expired listings.
+- Review user reports.
+- Record verification history.
+
+### Notifications
+- In-app notifications.
+- Email alerts.
+- Closing-soon reminders.
+- Basic personalized opportunity digest.
+
+## 8.3 P1: Post-launch improvements
+
+- Recurring opportunity tracker.
+- Deadline change detection.
+- Advanced eligibility rules.
+- More automated source connectors.
+- User-submitted opportunities.
+- Opportunity calendar.
+- Application reminder scheduler.
+- Advanced collections.
+- Browser push notifications.
+- More granular search filters.
+- Advanced source health dashboard.
+- Shareable student profiles.
+- Profile timeline.
+
+## 8.4 P2: Expansion
+
+- AI career roadmap.
+- Resume builder.
+- AI interview preparation.
+- Advanced portfolio management.
+- College and placement-cell dashboards.
+- Employer and organization portal.
+- Sponsored opportunities.
+- Recruiter tools.
+- Premium subscriptions.
+- International opportunity coverage.
+- Multilingual support.
+- Native mobile application, if validated by usage.
+
+## 8.5 Explicitly out of scope for the MVP
+
+- Full recruitment ATS.
+- Automated job applications.
+- Guaranteed placement services.
+- Professional social networking.
+- Full online course marketplace.
+- Full interview-preparation platform.
+- Paid access to basic opportunity listings.
+- Complex AI career coaching.
+- Native Android/iOS applications.
+- Unrestricted web crawling of external platforms.
+
+These exclusions protect the product from unnecessary complexity.
+
+---
+
+# 9. User Experience and Core User Journeys
+
+## 9.1 Anonymous visitor journey
+
+1. User lands on the homepage.
+2. Understands the product promise.
+3. Searches opportunities.
+4. Browses results without registration.
+5. Opens a detailed listing.
+6. Checks eligibility and application details.
+7. Follows the official application link.
+8. Is invited to create an account to save or track the opportunity.
+
+Success condition: A visitor can discover and understand an opportunity without being forced to register.
+
+## 9.2 New student onboarding journey
+
+1. User selects Sign Up.
+2. Registers through Google or OTP.
+3. Selects student or graduate status.
+4. Enters education details.
+5. Adds academic year and graduation year.
+6. Selects interests and goals.
+7. Adds skills.
+8. Sets notification preferences.
+9. Receives an initial personalized opportunity feed.
+
+Success condition: The user can see useful recommendations after a short onboarding process.
+
+Optional fields should be skippable.
+
+## 9.3 Opportunity discovery journey
+
+1. User opens their Opportunity Radar.
+2. Sees recommended opportunities.
+3. Reviews eligibility information.
+4. Filters by category, location, academic year or deadline.
+5. Saves interesting opportunities.
+6. Opens the official application.
+7. Tracks the application.
+
+Success condition: Users can identify relevant opportunities and move toward an action.
+
+## 9.4 Deadline reminder journey
+
+1. User saves an opportunity.
+2. The platform records its deadline.
+3. The user chooses reminder preferences.
+4. The platform schedules eligible reminders.
+5. Deadline changes are detected and reconciled.
+6. The user receives updates.
+
+Success condition: A user is informed about important date changes and approaching deadlines according to their preferences.
+
+## 9.5 Recurring opportunity journey
+
+1. User follows an annual program.
+2. The platform stores the followed program.
+3. The platform records historical cycles when available.
+4. It monitors official sources for a new cycle.
+5. It notifies the user when a new official application window is discovered.
+
+Success condition: The user can prepare for recurring opportunities without continuously checking the source website.
+
+## 9.6 Admin publishing journey
+
+1. New opportunity enters the review queue.
+2. Admin reviews its original source.
+3. Required structured fields are checked.
+4. Eligibility and dates are assessed.
+5. Duplicate records are identified.
+6. Listing is approved or rejected.
+7. Approved listing becomes publicly discoverable.
+8. Its status is monitored over time.
+
+Success condition: Only listings meeting the publishing quality rules become active public records.
+
+---
+
+# 10. Functional Requirements
+
+The following requirements are the initial product acceptance baseline.
+
+## 10.1 Public discovery
+
+**PRD-FR-001:** Users must be able to browse public opportunity listings without creating an account.
+
+**PRD-FR-002:** Users must be able to search by title, organization, category, skill or keyword.
+
+**PRD-FR-003:** Users must be able to filter by opportunity type, academic stage, graduation year, location, work mode, experience requirement and deadline.
+
+**PRD-FR-004:** Users must be able to sort by relevance, newest discovery, deadline and publication date where known.
+
+**PRD-FR-005:** Each public listing must expose its details, source information and official application link when available.
+
+**PRD-FR-006:** Expired listings must not appear as currently open opportunities.
+
+## 10.2 User account and onboarding
+
+**PRD-FR-007:** Users must be able to create accounts using supported authentication methods.
+
+**PRD-FR-008:** Users must be able to manage education, interests, skills and career preferences.
+
+**PRD-FR-009:** Users must be able to update their profile without repeating onboarding.
+
+**PRD-FR-010:** Optional profile details must be skippable.
+
+## 10.3 Personalization
+
+**PRD-FR-011:** The system must match opportunities against structured user profile information.
+
+**PRD-FR-012:** The system must distinguish eligible, potentially eligible and ineligible opportunities.
+
+**PRD-FR-013:** The system must provide human-readable reasons for relevant eligibility and recommendation outcomes.
+
+**PRD-FR-014:** Users must be able to hide or report irrelevant recommendations.
+
+## 10.4 Saved opportunities and applications
+
+**PRD-FR-015:** Authenticated users must be able to save and remove opportunities.
+
+**PRD-FR-016:** Users must be able to track application status.
+
+**PRD-FR-017:** Users must be able to add personal application notes and reminders.
+
+**PRD-FR-018:** Application information must remain private to the account unless the user explicitly shares it.
+
+## 10.5 Deadlines and notifications
+
+**PRD-FR-019:** The platform must store deadline type and source evidence.
+
+**PRD-FR-020:** The platform must identify and display opportunities closing soon.
+
+**PRD-FR-021:** Users must control notification categories, timing and channels.
+
+**PRD-FR-022:** The system must avoid sending duplicate notifications for the same event.
+
+**PRD-FR-023:** Material deadline updates must be recorded and communicated according to user preferences.
+
+## 10.6 Admin and moderation
+
+**PRD-FR-024:** Authorized admins must be able to create, edit, review, publish and expire listings.
+
+**PRD-FR-025:** Admins must be able to manage sources and review history.
+
+**PRD-FR-026:** The platform must retain a record of meaningful changes to published listings.
+
+**PRD-FR-027:** Users must be able to report incorrect, expired, suspicious or misleading listings.
+
+**PRD-FR-028:** Admins must be able to process user reports and record outcomes.
+
+## 10.7 Trust and verification
+
+**PRD-FR-029:** Published opportunities must have a traceable source.
+
+**PRD-FR-030:** The platform must record the latest source and application-link checks.
+
+**PRD-FR-031:** The platform must distinguish an official source from a third-party discovery source.
+
+**PRD-FR-032:** Listings with uncertain or incomplete critical information must be flagged for review.
+
+**PRD-FR-033:** The platform must not invent missing deadlines, compensation, requirements or selection outcomes.
+
+---
+
+# 11. Trust, Verification and Data Quality Policy
+
+This is a core part of the product, not an optional admin feature.
+
+## 11.1 Source categories
+
+### Official source
+
+The listing originates from the organization responsible for the opportunity or its official application platform.
+
+### Authorized partner source
+
+The source has an established relationship or authorized distribution arrangement.
+
+### Trusted third-party source
+
+The information originates from a third-party publisher with a documented history of reliable information.
+
+### Community submission
+
+The listing was submitted by a user, student community or external contributor and has not necessarily been independently verified.
+
+## 11.2 Verification dimensions
+
+Verification must be represented using separate attributes rather than one generic verified badge.
+
+**Source authenticity:** Has the source been connected to the actual organization?
+
+**Listing accuracy:** Have the title, organization and opportunity details been checked?
+
+**Application link:** Does the application destination appear accessible and relevant?
+
+**Deadline:** Is the closing date supported by the original source?
+
+**Eligibility:** Have the mandatory eligibility conditions been checked against the source?
+
+**Freshness:** When was the listing last checked?
+
+## 11.3 Publishing requirements
+
+A public active listing should ideally have:
+
+- Clear opportunity type.
+- Organization or organizer identity.
+- Original source.
+- Application destination, if applications are open.
+- Known deadline or explicit unknown/rolling status.
+- Available eligibility details.
+- Last-checked information.
+
+Listings should not be published as confirmed active opportunities when the source cannot support that representation.
+
+## 11.4 Expiration policy
+
+The platform should monitor:
+
+- Explicit deadline passage.
+- Official closure announcements.
+- Source-page disappearance.
+- Application-form closure.
+- Material changes to eligibility.
+- Manual corrections.
+
+A broken link alone does not necessarily prove that an opportunity is closed. Such cases should be flagged for rechecking or review.
+
+## 11.5 Data correction
+
+Users should be able to report:
+
+- Expired opportunity.
+- Broken link.
+- Wrong deadline.
+- Incorrect eligibility.
+- Incorrect compensation.
+- Duplicate listing.
+- Suspicious organization.
+- Misleading description.
+
+All reports must be reviewable by the moderation team.
+
+---
+
+# 12. Information Architecture: Product Modules
+
+The detailed sitemap will be finalized in the dedicated Information Architecture prompt. The initial product structure should contain the following modules.
+
+## 12.1 Public website
+
+- Homepage.
+- Explore opportunities.
+- Category pages.
+- Search results.
+- Closing soon.
+- Newly discovered.
+- Upcoming.
+- Collections.
+- Opportunity details.
+- Organization profiles.
+- How it works.
+- Verification methodology.
+- Submit opportunity.
+- Newsletter.
+- About, contact and policy pages.
+
+## 12.2 Authentication and onboarding
+
+- Signup.
+- Login.
+- Google authentication.
+- Phone OTP verification.
+- Session and callback handling.
+- Profile onboarding.
+- Interest selection.
+- Education setup.
+- Notification preferences.
+
+## 12.3 Student workspace
+
+- Dashboard.
+- Personalized Opportunity Radar.
+- Saved opportunities.
+- Application tracker.
+- Calendar.
+- Alert center.
+- Profile overview.
+- Education timeline.
+- Skills.
+- Experience.
+- Projects.
+- Achievements.
+- Settings.
+- Notification controls.
+- Privacy and security.
+
+## 12.4 Admin workspace
+
+- Overview.
+- Opportunity management.
+- Review queue.
+- Source registry.
+- Source health.
+- Verification history.
+- Expired listings.
+- Duplicate management.
+- Organization management.
+- User reports.
+- Moderation.
+- Content and collections.
+- Notifications.
+- Analytics.
+- Roles and audit logs.
+
+## 12.5 Future partner workspace
+
+- Organization onboarding.
+- Organization verification.
+- Opportunity submission.
+- Opportunity management.
+- Campaign management.
+- Listing analytics.
+- College and community partnerships.
+
+---
+
+# 13. Design and Experience Requirements
+
+## 13.1 Design personality
+
+The website should feel:
+
+- Modern.
+- Trustworthy.
+- Friendly.
+- Organized.
+- Optimistic.
+- Fast.
+- Easy to navigate.
+- Professional without feeling corporate or intimidating.
+
+## 13.2 Visual direction
+
+Use a light-first design system with a restrained indigo/blue identity, neutral backgrounds and selective teal and amber accents.
+
+Avoid cluttered job-board layouts, excessive gradients, overly colorful cards and aggressive deadline warnings.
+
+The design should prioritize information clarity.
+
+## 13.3 Typography
+
+Recommended starting typography:
+
+- Headings: Manrope.
+- Body text: Inter.
+- Metadata and numbers: Inter with tabular numerals.
+
+The design system must define consistent text sizes, line heights, spacing, component states and responsive behavior.
+
+## 13.4 Layout requirements
+
+- Mobile-first and responsive.
+- Consistent navigation.
+- Clear content hierarchy.
+- Accessible text contrast.
+- Compact filters.
+- Readable opportunity cards.
+- Visible deadlines and eligibility.
+- Predictable loading and empty states.
+- Keyboard-accessible navigation.
+- Consistent component behavior.
+
+## 13.5 Experience requirements
+
+- No forced registration for public browsing.
+- No misleading urgency countdowns.
+- No unnecessary popups.
+- No hidden eligibility information.
+- No overwhelming number of homepage filters.
+- No excessive notification prompts.
+- No automatic public sharing of personal profile information.
+
+---
+
+# 14. Notification and Distribution Strategy
+
+## 14.1 Core distribution principle
+
+The product should deliver opportunity information outside the website, because the problem is partly caused by users not knowing when to return.
+
+## 14.2 Initial channels
+
+**Email:**
+- New matching opportunities.
+- Daily or weekly digests.
+- Closing-soon reminders.
+- Material deadline updates.
+
+**In-app:**
+- New recommendations.
+- Saved listing changes.
+- Application reminders.
+- Source corrections.
+
+## 14.3 Later channels
+
+- Browser push.
+- Mobile push.
+- WhatsApp, with explicit opt-in and compliant messaging arrangements.
+- Calendar integration.
+
+## 14.4 Notification quality rules
+
+- No duplicate alerts.
+- Respect user quiet hours.
+- Allow frequency controls.
+- Explain why a user received an alert.
+- Suppress alerts after a listing is known to be closed.
+- Do not send irrelevant alerts merely to increase engagement.
+- Provide clear unsubscribe and preference controls.
+
+---
+
+# 15. Non-Functional Requirements
+
+## 15.1 Performance
+
+The product should feel fast on typical Indian mobile networks and mid-range devices.
+
+Initial engineering targets to validate:
+
+- Key public pages should aim for good Core Web Vitals.
+- Search and filtering should return results promptly.
+- Initial content should render without waiting for nonessential personalization.
+- Large images should be optimized.
+- Pagination or incremental loading should be used for large results.
+
+These are targets to test, not claims about existing performance.
+
+## 15.2 Reliability
+
+- Public browsing should remain available even when an ingestion source fails.
+- Background collection failures should not break the main application.
+- Important user data should be backed up.
+- Notification failures should be logged and retryable.
+- Source failures should be observable.
+
+## 15.3 Security
+
+- Secure authentication and authorization.
+- Server-side validation.
+- Protection against brute-force OTP attempts.
+- Rate limiting.
+- Role-based admin access.
+- Secure session management.
+- Database row-level security where applicable.
+- Audit logs for sensitive administrative actions.
+- Secrets kept outside client-side code.
+- Protection against common web application vulnerabilities.
+
+## 15.4 Privacy
+
+- Collect only information needed for product functionality.
+- Keep profiles private by default.
+- Explain data usage.
+- Allow notification preference changes.
+- Provide account and data-management controls.
+- Avoid selling personal student information.
+- Limit access to sensitive profile information.
+- Review legal requirements before production launch.
+
+## 15.5 Accessibility
+
+- Semantic page structure.
+- Keyboard navigation.
+- Clear focus states.
+- Text alternatives for relevant images.
+- Accessible form labels and errors.
+- Adequate contrast.
+- Responsive text and components.
+
+## 15.6 Scalability
+
+The product should initially use a maintainable architecture that can grow without prematurely introducing unnecessary distributed services.
+
+Prioritize clear module boundaries, reliable background processing, reusable components and well-designed data models.
+
+---
+
+# 16. Search Engine and Organic Growth Strategy
+
+Public opportunity pages can become a major acquisition channel.
+
+## 16.1 Indexable public pages
+
+Create public URLs for:
+
+- Opportunity details.
+- Category pages.
+- Role-specific pages.
+- Graduation-batch collections.
+- Student-stage collections.
+- Location-based collections.
+- Organization profiles.
+- Curated opportunity collections.
+
+## 16.2 Content standards
+
+Every indexable listing must provide useful, unique information.
+
+Do not publish thousands of low-quality pages containing copied titles and duplicate descriptions.
+
+Use canonical URLs and appropriate indexing controls for expired pages, duplicate listings and filtered search combinations.
+
+## 16.3 Organic growth channels
+
+- Search engine traffic.
+- Student newsletters.
+- College communities.
+- Campus ambassadors.
+- Student clubs.
+- Relevant LinkedIn content.
+- Developer communities.
+- Hackathon communities.
+- University and placement-cell partnerships.
+- Referral sharing.
+
+## 16.4 Growth loop
+
+1. A user discovers a relevant opportunity.
+2. They share it with friends or classmates.
+3. Friends discover the platform.
+4. Some users create an account.
+5. Their profiles improve the relevance of recommendations.
+6. They receive and share more useful opportunities.
+
+The growth loop must be based on useful discovery, not forced sharing or spam.
+
+---
+
+# 17. Monetization Strategy
+
+## 17.1 Commercial principle
+
+Core opportunity discovery should remain free for students.
+
+Do not place publicly available opportunities behind a subscription paywall.
+
+## 17.2 Revenue streams
+
+### A. Sponsored opportunities
+
+Companies or organizers pay for clearly labeled promotional visibility.
+
+Sponsored listings must be visually distinguishable from organic recommendations.
+
+### B. Employer and organization campaigns
+
+Companies may pay to promote:
+
+- Internships.
+- Fresher recruitment.
+- Hackathons.
+- Competitions.
+- Student programs.
+- Campus campaigns.
+
+### C. Premium convenience tools
+
+Potential features:
+
+- Advanced personalized alerts.
+- More saved searches.
+- Advanced application tracking.
+- Custom digest configurations.
+- Enhanced career tools.
+
+Basic opportunity alerts and meaningful discovery must remain accessible without payment.
+
+### D. College partnerships
+
+Offer colleges and placement cells:
+
+- Relevant opportunity feeds.
+- Student engagement dashboards.
+- Curated collections.
+- Internal sharing tools.
+- Aggregate engagement reporting.
+
+### E. Recruiter and organization services
+
+Later, organizations may pay for verified campaigns, structured opportunity submissions or relevant recruitment services.
+
+### F. Affiliate partnerships
+
+Relevant educational or career services may provide affiliate revenue, subject to transparent disclosure.
+
+## 17.3 Revenue safeguards
+
+- No selling personal student information.
+- No undisclosed paid placements.
+- No artificial ranking manipulation.
+- No misleading employment claims.
+- No pay-to-access public opportunity information.
+
+## 17.4 Monetization timeline
+
+Initially focus on discovery quality and retention.
+
+Introduce limited sponsorships after the platform can demonstrate useful reach and listing quality.
+
+Premium subscriptions and enterprise services should follow evidence of recurring student usage and measurable organization value.
+
+---
+
+# 18. Product Metrics and Success Criteria
+
+The platform must measure whether it actually prevents missed opportunities.
+
+## 18.1 North-star metric
+
+**Relevant pre-deadline opportunity actions per active user.**
+
+This measures opportunities that match a user, are discovered before the relevant deadline and lead to meaningful actions such as viewing, saving, registering or following the official application link.
+
+The metric should be reported alongside quality and trust indicators to prevent artificial inflation.
+
+## 18.2 Primary metrics
+
+### Discovery speed
+
+**Discovery delay:** Time between an opportunity becoming available at its original source and our platform discovering it.
+
+This is one of the most important metrics in the entire business.
+
+### Relevance
+
+- Relevant opportunities per active user.
+- Percentage of recommendations with explainable eligibility.
+- User feedback on recommendation quality.
+- Percentage of alerts users consider useful.
+
+### Freshness and trust
+
+- Percentage of active listings with a recent source check.
+- Percentage of confirmed deadlines.
+- Percentage of working application links.
+- Incorrect-listing report rate.
+- Median time to resolve reports.
+- Expired-listing detection delay.
+
+### Engagement
+
+- Search-to-opportunity-detail conversion.
+- Opportunity saves.
+- Official application-link clicks.
+- Alert open and click rates.
+- Weekly returning users.
+- Digest engagement.
+
+### Retention
+
+- Weekly active users.
+- Returning users.
+- Saved-search subscriptions.
+- Repeat opportunity tracking.
+- Notification preference retention.
+
+### Business
+
+- Organization submissions.
+- Sponsored campaign conversions.
+- Partner retention.
+- Revenue per organization.
+- Premium conversion, if introduced.
+
+## 18.3 Guardrail metrics
+
+The team must also watch for:
+
+- Irrelevant alert volume.
+- False eligibility matches.
+- Expired listings displayed as open.
+- Duplicate listings.
+- Unsubscribe rates.
+- Notification complaints.
+- Broken application destinations.
+- User trust complaints.
+
+Do not increase notification volume or listing counts at the expense of relevance and accuracy.
+
+## 18.4 Metric definitions
+
+A "discovery" is not the same as an "application."
+
+The product should separately record:
+
+- Opportunity discovered.
+- Opportunity published.
+- User recommendation shown.
+- Opportunity viewed.
+- Opportunity saved.
+- Official application link clicked.
+- Application status manually recorded.
+- Selection outcome recorded by the user.
+
+The product must not claim that an external application was completed simply because a user clicked an application link.
+
+---
+
+# 19. Data and Operating Model
+
+## 19.1 Source strategy
+
+Prioritize:
+
+1. Official organization career pages.
+2. Public APIs and feeds.
+3. Official government and educational portals.
+4. Official hackathon and competition pages.
+5. Authorized partner sources.
+6. Trusted third-party publications.
+7. Community submissions.
+
+## 19.2 Source registry
+
+Each source should have:
+
+- Name.
+- Organization.
+- URL.
+- Source category.
+- Supported opportunity types.
+- Collection method.
+- Permission or access notes.
+- Update frequency.
+- Last successful check.
+- Reliability history.
+- Responsible owner.
+
+## 19.3 Publishing workflow
+
+**Discover → Extract → Normalize → Deduplicate → Verify → Review → Publish → Monitor → Update or Expire**
+
+Automated extraction may assist with collection and structuring.
+
+Human review should remain available for uncertain, suspicious or high-impact records.
+
+## 19.4 Source coverage strategy
+
+The objective is not to claim complete coverage of the internet.
+
+The initial team should maintain a manageable, documented set of relevant sources and expand based on:
+
+- User demand.
+- Source reliability.
+- Category gaps.
+- Discovery delay.
+- Actual contribution to relevant opportunities.
+
+## 19.5 Data rights and collection constraints
+
+- Respect website terms and access restrictions.
+- Prefer authorized APIs and feeds.
+- Do not bypass CAPTCHA, logins or technical protections.
+- Do not copy full third-party articles.
+- Preserve original source references.
+- Use concise factual summaries.
+- Maintain a clear correction and takedown process.
+
+---
+
+# 20. Risks, Assumptions and Mitigation
+
+## 20.1 Key risks
+
+### Risk 1: Existing platforms already aggregate opportunities
+
+**Impact:** A broad listing platform may have no distinct reason for users to switch.
+
+**Mitigation:** Focus on early discovery, verified freshness, eligibility intelligence and personal deadline monitoring.
+
+### Risk 2: Source coverage becomes expensive
+
+**Impact:** Too many sources become difficult to maintain.
+
+**Mitigation:** Start with prioritized sources, public APIs, controlled integrations and human-assisted publishing.
+
+### Risk 3: Data becomes outdated
+
+**Impact:** Users lose trust after encountering expired or inaccurate opportunities.
+
+**Mitigation:** Store verification timestamps, monitor source status, track changes and provide reporting.
+
+### Risk 4: AI extraction makes mistakes
+
+**Impact:** Incorrect eligibility or deadlines could cause users to miss real opportunities.
+
+**Mitigation:** Treat AI output as proposed structured data, validate critical fields and route uncertain information to human review.
+
+### Risk 5: Notification fatigue
+
+**Impact:** Users unsubscribe or ignore the platform.
+
+**Mitigation:** Personalize alerts, provide frequency controls and prioritize quality.
+
+### Risk 6: Too much product scope
+
+**Impact:** Development slows and the core product never becomes reliable.
+
+**Mitigation:** Protect MVP boundaries and defer nonessential career features.
+
+### Risk 7: SEO produces low-quality traffic
+
+**Impact:** Search engines may not value pages with duplicated or thin information.
+
+**Mitigation:** Publish useful, unique opportunity pages and avoid uncontrolled indexation.
+
+### Risk 8: Monetization undermines user trust
+
+**Impact:** Students stop trusting recommendations if paid placements are hidden.
+
+**Mitigation:** Clearly label sponsored content and keep organic recommendations independent.
+
+## 20.2 Assumptions to validate
+
+- Students will use one platform to discover multiple opportunity types.
+- Personalized alerts provide more value than manually browsing multiple websites.
+- Students are willing to complete a short profile if the recommendations become more useful.
+- Source freshness and eligibility transparency improve trust.
+- Curated opportunity discovery can generate repeat weekly usage.
+- Organizations will see value in reaching relevant students through the platform.
+
+These are product hypotheses, not proven market facts.
+
+---
+
+# 21. Launch Strategy
+
+## 21.1 Initial launch objective
+
+Validate the main promise:
+
+**Can we consistently help Indian students discover relevant opportunities earlier than they otherwise would?**
+
+## 21.2 Initial launch approach
+
+Start with a controlled beta.
+
+Invite a diverse group of students from different:
+
+- Academic years.
+- Colleges.
+- Branches.
+- Geographic locations.
+- Career interests.
+
+Provide a reliable set of opportunities across the initial categories.
+
+## 21.3 Initial opportunity coverage
+
+Prioritize three clusters:
+
+**Cluster 1: Employment**
+- Internships.
+- Fresher jobs.
+- Off-campus drives.
+- Graduate programs.
+
+**Cluster 2: Student participation**
+- Hackathons.
+- Coding competitions.
+- Technical challenges.
+- Open-source programs.
+- Student developer programs.
+
+**Cluster 3: Academic and financial opportunities**
+- Scholarships.
+- Research internships.
+- Fellowships.
+- Grants.
+- Student programs.
+
+Other categories can be introduced progressively as source coverage and verification quality improve.
+
+## 21.4 Beta feedback
+
+Collect feedback on:
+
+- Opportunities users found valuable.
+- Opportunities users missed.
+- Incorrect listings.
+- Eligibility mistakes.
+- Deadline mistakes.
+- Unhelpful alerts.
+- Missing categories.
+- Difficult filters.
+- Onboarding friction.
+
+Use this feedback to improve the product before aggressively scaling the number of users or sources.
+
+---
+
+# 22. Release Plan
+
+## Release 1: Discovery MVP
+
+**Goal:** Deliver useful opportunity discovery.
+
+Deliver:
+- Public website.
+- Search and filters.
+- Category pages.
+- Opportunity detail pages.
+- Structured listings.
+- Admin publishing.
+- Source and freshness information.
+- Google and OTP authentication.
+- Basic onboarding.
+- Basic personalized feed.
+- Save opportunities.
+- Email alerts.
+
+**Release success condition:** Users can reliably find, understand and save relevant opportunities.
+
+## Release 2: Personal Opportunity Radar
+
+**Goal:** Make the product proactively useful.
+
+Deliver:
+- Advanced matching.
+- Deadline notifications.
+- Closing-soon alerts.
+- Application tracker.
+- Opportunity calendar.
+- Saved searches.
+- More source monitoring.
+- Recurring opportunity following.
+
+**Release success condition:** Users return because new and changing opportunities are delivered to them.
+
+## Release 3: Opportunity Passport
+
+**Goal:** Make the platform useful throughout the student's journey.
+
+Deliver:
+- Full education timeline.
+- Projects.
+- Experience.
+- Skills.
+- Achievements.
+- Shareable profile.
+- Career milestones.
+- Resume generation.
+
+**Release success condition:** Users maintain a useful personal profile and use it to explore future opportunities.
+
+## Release 4: Opportunity Ecosystem
+
+**Goal:** Build partnerships and sustainable business models.
+
+Deliver:
+- Organization portal.
+- Sponsored opportunities.
+- College partnerships.
+- Recruiter tools.
+- Advanced career assistance.
+- Expanded source coverage.
+- Premium functionality.
+
+**Release success condition:** Organizations receive measurable value and the business can sustain its discovery infrastructure.
+
+---
+
+# 23. Definition of Done for the MVP
+
+The first release should not be considered complete simply because all pages exist.
+
+It is complete when the following can be demonstrated end to end:
+
+1. An anonymous visitor can browse, search and open opportunities.
+2. Opportunity details show structured information and the original source.
+3. Users can register through Google or OTP.
+4. A user can complete basic education and interest onboarding.
+5. The system can match a profile to appropriate opportunities using explicit eligibility rules.
+6. A user can save an opportunity.
+7. A user can track an application.
+8. A user can subscribe to suitable alerts.
+9. The platform can detect and display relevant deadline information.
+10. An admin can create, review, publish, update and expire a listing.
+11. A user can report an inaccurate opportunity.
+12. The system can preserve source information and verification timestamps.
+13. The website is usable on mobile and desktop.
+14. Sensitive profile information is protected.
+15. The key user flows have been tested.
+
+A feature that only works with hardcoded demo data does not satisfy the requirement.
+
+---
+
+# 24. Open Product Decisions
+
+The following decisions must be finalized in later product and implementation sessions.
+
+| Decision | Current recommendation | Status |
+|---|---|---|
+| Final brand name | Research distinct names and availability | Open |
+| Product tagline | Never find out too late | Proposed |
+| Initial geography | India | Recommended |
+| Initial language | English | Recommended |
+| Primary platform | Responsive website / PWA | Recommended |
+| Public browsing | No mandatory account | Decided |
+| Authentication | Google and OTP | Decided |
+| User audience | Students and recent graduates | Recommended |
+| Early-career coverage | Include relevant 0–3-year opportunities | Recommended |
+| Initial business model | Free student discovery, later B2B and sponsorship | Recommended |
+| Automated source collection | Start with official and authorized sources | Decided in principle |
+| Exact initial source list | Prioritized source mapping required | Open |
+| Notification channels | Email and in-app first | Recommended |
+| Native mobile app | Defer | Recommended |
+| Premium subscription | Validate retention first | Recommended |
+
+---
+
+# 25. Final Product Strategy
+
+Opportunity Radar should not become another website where students have to remember to search for opportunities.
+
+Its purpose is to continuously observe the opportunity ecosystem, understand what matters to an individual student and surface relevant information at the right time.
+
+A student should be able to:
+
+1. Create a profile.
+2. Tell the platform their education, interests and goals.
+3. Receive relevant opportunities.
+4. Know whether they are eligible.
+5. Understand what an opportunity offers.
+6. See when applications are opening or closing.
+7. Get timely reminders.
+8. Track their applications and achievements.
+9. Prepare for recurring programs before they open.
+
+The platform's most important promise is not the number of opportunities listed.
+
+It is the number of meaningful opportunities a student discovers **before it is too late**.
+
+## Product north star
+
+**Make sure students do not miss relevant opportunities simply because they did not know where or when to look.**
+
+## Final positioning statement
+
+**Opportunity Radar — Never find out too late.**
+
+A smarter way to discover what is possible, understand what is within reach and act before the opportunity passes.
+
+---
+
+**End of PRD v1.0**

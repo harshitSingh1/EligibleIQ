@@ -1,0 +1,994 @@
+# PROMPT 14: SAVED OPPORTUNITIES, APPLICATION TRACKER & CALENDAR
+
+You are the senior full-stack engineer, product designer, and UX architect working on **MaukaLoop**, an India-focused opportunity intelligence platform for students and freshers.
+
+Your task is to build and refine a complete student opportunity-management workflow covering:
+
+1. Saved Opportunities.
+2. Application Tracker.
+3. Application statuses and progress.
+4. Personal reminders and follow-ups.
+5. Opportunity and application deadlines.
+6. Calendar and upcoming events.
+7. Integration with the Student Dashboard, Opportunity Radar, Eligibility Passport, and Student Profile.
+
+**This is an implementation task. Inspect the latest codebase, modify the actual application, connect the required functionality, and verify the results. Do not return only a plan or mockup.**
+
+Product tagline: **"Never find out too late."**
+
+The central objective is to help students manage the entire journey from discovering an opportunity to completing an application and tracking its outcome.
+
+---
+
+# 1. AUDIT THE EXISTING CODEBASE FIRST
+
+Before implementation, inspect the current project and understand the existing workflow.
+
+Pay particular attention to:
+
+- `components/OpportunityRadarApp.tsx`
+- `components/StudentDashboardWorkspace.tsx`
+- `components/OpportunityDiscoveryWorkspace.tsx`
+- `components/OpportunityDetailDrawer.tsx`
+- `components/EligibilityPassportWorkspace.tsx`
+- `components/StudentProfileWorkspace.tsx`, if present.
+- Existing Collections implementation.
+- Existing Application Tracker implementation.
+- Existing calendar and reminder components.
+- `lib/opportunities-data.ts`
+- `lib/dashboard/dashboard-selectors.ts`
+- `lib/discovery/*`
+- Existing application and tracker types.
+- Existing date and deadline utilities.
+- Existing localStorage and Firestore persistence.
+- `firestore.rules`
+- Existing notification and alert infrastructure.
+- Existing theme and shared design system.
+
+These filenames are starting points. Locate the actual implementations and dependencies before modifying anything.
+
+## Important existing architecture
+
+The Prompt 12 engineering report describes the following existing application stages:
+
+- Saved
+- Interested
+- Preparing
+- Applied
+- Assessment
+- Interview
+- Selected
+- Rejected
+- Withdrawn
+
+It also describes shared application state persisted in localStorage for guests and under:
+
+`/users/{userId}/applications/{appId}`
+
+for authenticated users.
+
+The Opportunity Radar's Saved filter and dashboard tracker summaries already consume this shared application state.
+
+**Verify this architecture against the current codebase. Do not blindly assume the report is still completely accurate.**
+
+Your implementation must extend the existing canonical model.
+
+Do not create:
+- A second saved-opportunity database.
+- A separate application tracker.
+- Duplicate application-status definitions.
+- An unrelated calendar data model.
+- Independent bookmark states in individual components.
+
+All relevant parts of the application must remain synchronized.
+
+---
+
+# 2. PRODUCT EXPERIENCE AND DESIGN DIRECTION
+
+The workflow should feel like a polished opportunity-management product, not a spreadsheet or administrative dashboard.
+
+Preserve the existing MaukaLoop design decisions:
+
+- Light mode is the default.
+- Users can switch between light and dark mode.
+- Theme preference persists.
+- Plus Jakarta Sans for headings.
+- Inter for body text and interface elements.
+- Existing design tokens and shared UI components.
+- Responsive navigation.
+- Public homepage at `/`.
+- MaukaLoop logo navigates to `/`.
+- Opportunity Radar remains separate.
+- No mobile OTP authentication UI.
+
+## Design goals
+
+Create:
+- Clean and beautiful opportunity cards.
+- Easy-to-understand status indicators.
+- An intuitive tracker layout.
+- A visually attractive calendar.
+- Clear deadline information.
+- Readable timeline and application history.
+- Compact, useful reminders.
+- Consistent buttons and form controls.
+- Smooth, purposeful interactions.
+- Excellent mobile usability.
+
+Avoid:
+- Spreadsheet-like interfaces.
+- Overcrowded tables.
+- Too many dashboard statistics.
+- Excessive badges.
+- Excessive gradients.
+- Large empty spaces.
+- Too many competing primary actions.
+- Tiny text.
+- Decorative metrics that do not help students.
+
+Use color meaningfully and consistently. Status must never be communicated by color alone.
+
+The overall experience should feel calm, motivating, and trustworthy.
+
+---
+
+# 3. SAVED OPPORTUNITIES WORKSPACE
+
+Create a polished Saved Opportunities experience that allows students to organize opportunities they may want to pursue.
+
+Reuse the canonical application state and existing saved filter.
+
+## A. Saved Opportunities overview
+
+Show a clear page heading:
+
+**"Your saved opportunities"**
+
+Supporting text:
+
+"Keep the opportunities you care about in one place and decide what to pursue next."
+
+Provide a concise overview of:
+- Total saved opportunities.
+- Saved opportunities with upcoming deadlines.
+- Opportunities currently being prepared for.
+- Applications already submitted, if relevant.
+
+All counts must be calculated from real application records.
+
+Do not display fabricated metrics.
+
+## B. Saved opportunity cards
+
+Each saved item should show useful information where available:
+
+- Opportunity title.
+- Organization.
+- Category.
+- Short description.
+- Location or work mode.
+- Deadline.
+- Time remaining.
+- Compensation or stipend, if verified.
+- Current application status.
+- Eligibility state, if evaluated.
+- Date saved, if reliably recorded.
+
+Provide clear actions:
+- View details.
+- Update application status.
+- Add a reminder.
+- Open the official application page.
+- Remove from saved opportunities.
+
+Use existing opportunity detail navigation and official application links.
+
+Do not create duplicate opportunity records when saving an item.
+
+## C. Organizing saved opportunities
+
+Allow students to organize their saved items.
+
+Potential capabilities:
+- Filter by category.
+- Filter by deadline.
+- Filter by application status.
+- Search saved opportunities.
+- Sort by deadline.
+- Sort by recently saved.
+- Sort by opportunity name.
+- Show only opportunities with upcoming deadlines.
+
+If the existing Collections feature already supports grouping, reuse it rather than introducing another folder system.
+
+Do not create two competing ways to organize saved opportunities.
+
+## D. Saved versus applied
+
+Saving an opportunity must not automatically mark it as applied.
+
+Similarly:
+- Removing an opportunity from a saved list must not automatically delete an application history record.
+- Changing an application status must not unexpectedly erase personal reminders.
+- A student must be able to distinguish opportunities they are considering from applications they have submitted.
+
+If the existing stage model represents these states differently, preserve its semantics and document them.
+
+## E. Empty states
+
+For students with no saved opportunities, display an attractive empty state.
+
+Suggested copy:
+
+**"Your next opportunity could start with a save."**
+
+Explain that they can bookmark opportunities from the Radar and return to them later.
+
+Provide a button to explore opportunities.
+
+---
+
+# 4. APPLICATION TRACKER
+
+The Application Tracker should become the central place where students manage their progress.
+
+It must support the existing canonical stages without introducing incompatible statuses.
+
+## A. Tracker overview
+
+Create a clear overview showing:
+- Saved.
+- Interested.
+- Preparing.
+- Applied.
+- Assessment.
+- Interview.
+- Selected.
+- Rejected.
+- Withdrawn.
+
+You may group related statuses visually to make the interface easier to scan, but preserve the canonical underlying stages.
+
+For example, a compact summary could group:
+- Considering: Saved, Interested.
+- Preparing: Preparing.
+- In progress: Applied, Assessment, Interview.
+- Outcomes: Selected, Rejected, Withdrawn.
+
+Clearly explain any grouping.
+
+Do not silently rename or merge the underlying statuses.
+
+## B. Tracker views
+
+Provide useful ways to view applications.
+
+At minimum, implement:
+
+### 1. List view
+
+A clean list or card-based view displaying:
+- Opportunity.
+- Organization.
+- Current stage.
+- Deadline.
+- Last updated.
+- Next action, if configured.
+
+### 2. Board view
+
+If the current architecture supports it cleanly, provide a Kanban-style board with columns based on the existing canonical application stages.
+
+Requirements:
+- Students can update stages through an accessible control.
+- Drag-and-drop may be supported, but must not be the only way to change a stage.
+- Moving a card must persist the change.
+- Board and list views must share the same underlying records.
+- Avoid horizontal overflow on mobile.
+
+If the existing tracker already has a board view, improve it instead of building another.
+
+### 3. Calendar view
+
+Provide a direct connection to the calendar workspace described later in this prompt.
+
+## C. Application details
+
+Each tracked application should support relevant information such as:
+
+- Opportunity reference.
+- Organization.
+- Current stage.
+- Date saved.
+- Date applied.
+- Application deadline.
+- Last updated.
+- Next follow-up date.
+- Personal notes.
+- Official application URL.
+- Relevant reminders.
+- Application history.
+
+Use the existing canonical opportunity record wherever possible.
+
+Avoid duplicating opportunity details into separate application records unnecessarily.
+
+Only display fields that have actual values.
+
+## D. Stage updates
+
+Students must be able to update the application stage.
+
+Support the existing canonical values:
+- Saved.
+- Interested.
+- Preparing.
+- Applied.
+- Assessment.
+- Interview.
+- Selected.
+- Rejected.
+- Withdrawn.
+
+When changing a stage:
+- Show a clear success state.
+- Persist the change.
+- Update the Dashboard summary.
+- Update the Saved Opportunities view where relevant.
+- Update the Radar's Saved filter where relevant.
+- Preserve reminders and notes.
+- Record the change in application history if supported.
+
+Do not create fake application history entries.
+
+Do not assume that every stage transition follows a single mandatory sequence. Students may update their records to reflect their real application journey.
+
+## E. Application notes
+
+Allow students to maintain private notes for each tracked opportunity.
+
+Examples:
+- "Need to update resume."
+- "Contacted recruiter."
+- "Prepare for technical round."
+- "Waiting for assessment result."
+
+Notes must be:
+- Editable.
+- Deletable.
+- Saved against the correct application.
+- Private by default.
+- Excluded from public Student Profiles.
+
+Do not display private notes in public profile pages or opportunity listings.
+
+## F. Application history
+
+Where feasible, maintain a chronological record of meaningful changes:
+- Application saved.
+- Stage updated.
+- Application submitted.
+- Reminder added.
+- Follow-up completed.
+- Notes updated, if appropriate.
+
+Keep the history useful rather than logging every trivial UI interaction.
+
+Do not fabricate past events when migrating existing records.
+
+If an existing application has no history, show the current status without inventing a historical timeline.
+
+---
+
+# 5. REMINDERS AND FOLLOW-UPS
+
+Reminders are a key part of MaukaLoop's value proposition.
+
+A student should be able to set personal reminders related to opportunities and applications.
+
+## A. Reminder types
+
+Support useful reminder types such as:
+
+- Application deadline.
+- Submit application.
+- Complete application.
+- Prepare for assessment.
+- Prepare for interview.
+- Follow up with recruiter.
+- Review application status.
+- Personal reminder.
+- Custom reminder.
+
+Reuse existing reminder types if present.
+
+## B. Reminder fields
+
+A reminder may include:
+- Unique ID.
+- Associated opportunity or application ID, when applicable.
+- Title.
+- Description.
+- Reminder date.
+- Reminder time, if supported.
+- Reminder type.
+- Completion status.
+- Creation timestamp.
+- Optional recurrence, only if the existing architecture can support it safely.
+
+Do not require an associated opportunity for a personal reminder.
+
+Validate dates and times.
+
+Do not allow malformed or invalid reminders to enter the calendar.
+
+## C. Reminder creation
+
+Allow students to create reminders from:
+- Saved opportunity cards.
+- Opportunity detail drawer.
+- Application Tracker.
+- Calendar.
+- Student Dashboard, where relevant.
+
+When a reminder is created from an opportunity, automatically associate it with the correct canonical opportunity/application record.
+
+Pre-fill sensible information where appropriate, but let the student edit it.
+
+## D. Reminder management
+
+Students must be able to:
+- Edit reminders.
+- Delete reminders with confirmation.
+- Mark reminders complete.
+- Reopen reminders if necessary.
+- View upcoming reminders.
+- View overdue reminders.
+- Navigate to the associated opportunity.
+
+Use clear visual states:
+- Upcoming.
+- Due today.
+- Overdue.
+- Completed.
+
+Do not confuse an overdue personal reminder with an expired opportunity application deadline.
+
+These are different events.
+
+## E. Notification behavior
+
+Inspect the existing notification and alert infrastructure.
+
+Implement reminders using the most reliable mechanism already available.
+
+Potential options, depending on the current architecture:
+- In-app notification center.
+- Browser notifications with explicit permission.
+- Email reminders through an existing configured service.
+- Scheduled backend reminders, if a trusted scheduler already exists.
+
+Important:
+- Do not claim that reminders will be delivered when the browser is closed unless a working server-side delivery mechanism exists.
+- Do not claim email notifications work unless an actual email provider and backend workflow are configured.
+- Do not request browser notification permission immediately on page load.
+- Ask for permission only after the student explicitly enables browser notifications.
+- Explain what browser notification permission does.
+- Provide a way to disable notifications.
+
+If only in-app reminders can be supported by the existing architecture, implement those correctly and clearly document the limitation.
+
+Do not add a fake notification system that only changes a badge count.
+
+---
+
+# 6. CALENDAR WORKSPACE
+
+Build a polished calendar that brings together the student's important opportunity and application dates.
+
+The calendar should make it easy to understand what is happening next.
+
+## A. Calendar event types
+
+Clearly distinguish the following:
+
+1. Application deadline.
+2. Personal reminder.
+3. Opportunity opening date.
+4. Recurring program cycle.
+5. Application follow-up.
+6. Interview or assessment date, if the student has recorded one.
+7. Other student-created events, if supported.
+
+Do not treat these event types as interchangeable.
+
+Use the existing timeline selectors and calendar models where possible.
+
+## B. Calendar views
+
+Implement useful calendar navigation.
+
+At minimum:
+- Month view.
+- Upcoming list view.
+
+If it fits the existing architecture:
+- Week view.
+
+Students should be able to:
+- Navigate between months.
+- Return to today.
+- Open an event.
+- View event details.
+- Create a personal reminder.
+- Complete a reminder.
+- Navigate to the relevant opportunity or application.
+
+Do not create duplicate event records simply because an item appears in more than one view.
+
+## C. Calendar presentation
+
+Create a visually refined calendar.
+
+Requirements:
+- Clear month heading.
+- Accessible previous/next navigation.
+- Highlight today's date.
+- Distinguish event types with labels and icons.
+- Support multiple events on the same day.
+- Avoid overcrowded day cells.
+- Provide an event list for dates with many events.
+- Make mobile calendar interaction easy.
+- Support light and dark themes.
+
+Use clear event labels, not color alone.
+
+## D. Date correctness
+
+Date handling is critical.
+
+Inspect existing date parsing and timezone utilities before implementation.
+
+Requirements:
+- Handle date-only application deadlines correctly.
+- Avoid off-by-one-day errors caused by converting date-only strings to UTC.
+- Distinguish date-only events from time-specific reminders.
+- Use the user's local timezone for personal reminder display.
+- Handle events at midnight correctly.
+- Handle daylight-saving transitions where relevant to users in other timezones.
+- Do not invent missing event times.
+- Do not show expired deadlines as upcoming events.
+- Preserve the source's intended deadline date.
+
+For recurring opportunities, distinguish:
+- A confirmed current application deadline.
+- A recurring program's estimated next cycle.
+- A historical date from a previous cycle.
+
+Do not display an estimated recurring date as a confirmed deadline.
+
+If the project uses annual recurring programs, preserve their existing cycle semantics.
+
+## E. Upcoming timeline
+
+Provide an upcoming list showing the next meaningful events.
+
+Each event should display:
+- Event title.
+- Event type.
+- Date.
+- Time, if available.
+- Associated organization or opportunity.
+- Current status.
+- A useful action.
+
+Sort chronologically.
+
+Provide a clear distinction between:
+- Upcoming.
+- Due today.
+- Overdue reminders.
+- Completed reminders.
+- Past application deadlines.
+
+Do not mix completed reminders into the upcoming list.
+
+---
+
+# 7. CROSS-PRODUCT INTEGRATION
+
+The saved opportunities, tracker, reminders, and calendar must work consistently throughout MaukaLoop.
+
+## Opportunity Radar
+
+From the Radar:
+- Saving an opportunity updates the canonical application state.
+- Removing a saved opportunity updates the same state.
+- Updating a stage is reflected in the tracker.
+- Reminder creation associates the correct opportunity.
+- Saved filters remain synchronized.
+
+## Opportunity Detail Drawer
+
+From the detail drawer:
+- Save or unsave.
+- View current application status.
+- Update application stage.
+- Add a personal reminder.
+- Open the official application link.
+- Navigate to the relevant tracker entry.
+
+Preserve eligibility information and official source links.
+
+## Student Dashboard
+
+Keep the existing dashboard sections connected to the shared data:
+- Closing soon.
+- Priority actions.
+- Upcoming timeline.
+- Application progress.
+- Saved opportunities.
+- Quick actions.
+
+Any update made in the tracker must immediately be reflected in the relevant dashboard summaries.
+
+Do not create separate dashboard-only counts.
+
+## Eligibility Passport
+
+Eligibility results should remain separate from application status.
+
+A student can be:
+- Likely eligible but not yet saved.
+- Interested but not yet assessed.
+- Preparing an application.
+- Already applied.
+- Selected or rejected.
+
+Do not conflate eligibility with application progress.
+
+## Collections
+
+If Collections already organizes saved opportunities, ensure the saved workflow remains compatible.
+
+Do not delete or silently move opportunities between collections when their application stage changes.
+
+## Student Profile
+
+Application Tracker data, private notes, reminders, and saved opportunities must not appear in public Student Profile pages.
+
+---
+
+# 8. DATA MODEL AND PERSISTENCE
+
+Inspect the current canonical application, reminder, calendar, and user data models.
+
+Reuse them wherever possible.
+
+If new fields are necessary, add them through typed, validated models.
+
+Potential logical entities include:
+
+- TrackedApplication.
+- ApplicationStageHistory.
+- PersonalReminder.
+- CalendarEvent.
+- UserNotification.
+
+Adapt these to the existing architecture.
+
+Do not create separate competing models if equivalent structures already exist.
+
+## Persistence requirements
+
+For guests:
+- Reuse existing local persistence.
+- Explain when data is stored locally only.
+- Do not promise cross-device synchronization.
+- Preserve guest-to-account migration.
+
+For authenticated users:
+- Use the existing Firestore structure and security conventions.
+- Associate records with the authenticated user.
+- Preserve existing data during migrations.
+- Handle network failures.
+- Prevent duplicate saves.
+- Avoid overwriting newer local edits with stale cloud snapshots.
+
+## Firestore security
+
+Inspect `firestore.rules` before making changes.
+
+Ensure:
+- Users can access only their own private applications.
+- Users can access only their own personal reminders.
+- Users cannot change another user's records.
+- Private notes are never publicly readable.
+- Calendar events derived from public opportunity data do not accidentally expose private user data.
+- Application history remains private.
+- New documents follow the existing ownership and validation model.
+
+Do not weaken existing security rules.
+
+If schema migration is required:
+- Document the migration.
+- Preserve existing application records.
+- Handle missing fields safely.
+- Do not silently reset user stages or reminders.
+
+---
+
+# 9. PERFORMANCE AND RELIABILITY
+
+The workflow must remain responsive as students save more opportunities and create more reminders.
+
+Requirements:
+- Avoid repeated expensive filtering and sorting.
+- Reuse shared selectors.
+- Avoid unnecessary Firestore listeners.
+- Avoid duplicate network requests.
+- Keep calendar calculations efficient.
+- Use stable identifiers.
+- Handle empty datasets.
+- Handle partial data.
+- Avoid unnecessary full-page reloads.
+- Keep loading states stable.
+- Handle failed writes without silently losing data.
+- Prevent duplicate reminders or application records from repeated clicks.
+
+If pagination or incremental loading is already supported, reuse it where appropriate.
+
+Do not introduce unnecessary libraries for simple calendar or date operations if the project already has suitable dependencies.
+
+---
+
+# 10. RESPONSIVE DESIGN AND ACCESSIBILITY
+
+Test at:
+- 320px.
+- 375px.
+- 430px.
+- 768px.
+- 1024px.
+- 1440px.
+
+Ensure:
+- Saved opportunity cards are readable on mobile.
+- Tracker list view works on narrow screens.
+- Kanban view, if present, does not create unusable horizontal scrolling.
+- Calendar is usable on mobile.
+- Reminder forms fit narrow screens.
+- Dialogs and drawers remain accessible.
+- Buttons have comfortable touch targets.
+- No horizontal overflow occurs.
+- Theme contrast remains readable.
+- Keyboard navigation works.
+- Focus states are visible.
+- Icon-only controls have accessible names.
+- Status is not communicated by color alone.
+- Screen readers receive meaningful event and status labels.
+
+Respect `prefers-reduced-motion`.
+
+---
+
+# 11. EMPTY STATES AND ERROR HANDLING
+
+Create polished empty states.
+
+### No saved opportunities
+
+Explain how saving opportunities helps students return to them later.
+
+Provide an Explore Opportunities action.
+
+### No tracked applications
+
+Explain how students can move a saved opportunity into their application workflow.
+
+Provide a link to the Radar.
+
+### No upcoming reminders
+
+Encourage the student to create a personal reminder.
+
+### No calendar events
+
+Explain that events will appear when the student saves opportunities, tracks applications, or creates reminders.
+
+### No search results
+
+Display the search query, offer a clear action to reset it, and preserve other relevant state when appropriate.
+
+### Failed save or status update
+
+Show a clear error and a retry option.
+
+Do not show success feedback when persistence has failed.
+
+### Offline or partial data
+
+Where the existing application supports offline data:
+- Clearly identify unsynchronized changes.
+- Avoid losing locally stored edits.
+- Reconcile data carefully when connectivity returns.
+
+Do not falsely imply that all cloud operations succeeded.
+
+---
+
+# 12. TESTING REQUIREMENTS
+
+Add or update tests for the following.
+
+## Saved opportunities
+- Saving creates or updates the canonical application record.
+- Repeated saves do not create duplicates.
+- Removing a saved item does not erase unrelated application history.
+- Saved filters reflect the current application state.
+- Collections remain compatible.
+- Missing opportunity data is handled gracefully.
+
+## Application tracker
+- All canonical stages are supported.
+- Stage changes persist.
+- List and board views share the same data.
+- Dashboard summaries update after stage changes.
+- Notes remain private.
+- Application history records real changes.
+- Existing records survive migration.
+
+## Reminders
+- Reminders can be created, edited, completed, reopened, and deleted.
+- Reminder dates are validated.
+- Associated opportunity IDs are correct.
+- Overdue reminders are distinguished from expired deadlines.
+- Reminder state persists.
+- Duplicate reminders are prevented where appropriate.
+
+## Calendar
+- Month navigation works.
+- Today's date is identified correctly.
+- Multiple events on the same date are handled.
+- Upcoming events sort chronologically.
+- Completed reminders are excluded from upcoming events.
+- Date-only deadlines do not shift by one day.
+- Time-specific reminders respect the local timezone.
+- Recurring program estimates are not treated as confirmed deadlines.
+- Event navigation opens the correct opportunity or application.
+
+## Integration
+- Radar save actions update the tracker.
+- Tracker changes update dashboard summaries.
+- Detail drawer actions update canonical state.
+- Reminders appear in the calendar.
+- Private tracker information is excluded from public profiles.
+- Passport eligibility remains independent of application stage.
+
+## Persistence and security
+- Guest data persists locally.
+- Guest-to-account migration preserves the correct user's data.
+- Authenticated records are scoped to the correct user.
+- Private notes cannot be read by other users.
+- Stale snapshots do not overwrite newer edits.
+- Existing data remains intact.
+
+## Regression
+Verify:
+- Public homepage.
+- Student Dashboard.
+- Opportunity Radar.
+- Eligibility Passport.
+- Student Profile.
+- Collections.
+- Authentication.
+- Light mode default.
+- Persistent theme toggle.
+- Existing typography.
+- No mobile OTP UI.
+
+Run the actual project test suite, lint checks, and production build.
+
+Fix regressions introduced by your changes.
+
+Do not claim a test or build passed unless it was actually executed.
+
+---
+
+# 13. IMPLEMENTATION ORDER
+
+Work in these phases.
+
+### Phase 1: Audit
+
+Inspect existing application records, stages, persistence, reminders, calendar selectors, navigation, and security rules.
+
+### Phase 2: Canonical data model
+
+Identify reusable models and define only the missing fields and entities.
+
+Preserve existing user data.
+
+### Phase 3: Saved Opportunities
+
+Implement the saved workspace, search, filtering, sorting, and synchronization with existing collections and application records.
+
+### Phase 4: Application Tracker
+
+Improve the list and board views, stage updates, notes, and application history.
+
+### Phase 5: Reminders
+
+Implement reminder creation, management, completion, and appropriate notification behavior.
+
+### Phase 6: Calendar
+
+Integrate all supported event types, month navigation, upcoming list, and date-correct behavior.
+
+### Phase 7: Cross-product integration
+
+Connect Radar, Detail Drawer, Dashboard, Collections, Tracker, and Calendar to the same underlying records.
+
+### Phase 8: QA
+
+Verify persistence, security, dates, mobile layouts, accessibility, both themes, and regressions.
+
+Run tests, lint, and production build.
+
+Do not stop after implementing the UI.
+
+---
+
+# 14. FINAL ACCEPTANCE CRITERIA
+
+The implementation is complete when:
+
+1. Students can save and organize opportunities.
+2. Saved opportunities share canonical application state with the Radar.
+3. Students can manage applications through all existing stages.
+4. Stage changes persist and synchronize across the product.
+5. Students can maintain private application notes.
+6. Application history reflects genuine changes.
+7. Students can create, edit, complete, reopen, and delete reminders.
+8. Reminders are correctly associated with opportunities or applications.
+9. Calendar displays supported deadlines, reminders, and events.
+10. Month and upcoming-list views work correctly.
+11. Date-only deadlines do not shift across timezones.
+12. Estimated recurring dates are not represented as confirmed deadlines.
+13. Dashboard summaries remain synchronized.
+14. Private tracker information is not exposed publicly.
+15. Guest and authenticated persistence work correctly.
+16. Existing user data is preserved.
+17. The interface is polished, responsive, and accessible.
+18. Both light and dark themes work correctly.
+19. Tests, lint, and production build have been executed.
+20. Remaining limitations are documented honestly.
+
+---
+
+# 15. FINAL ENGINEERING REPORT
+
+After implementation, provide a concise report containing:
+
+1. Features implemented.
+2. Files created or modified.
+3. Existing models reused.
+4. New data models or fields introduced.
+5. How saved opportunities synchronize with the Radar.
+6. How application stages and history work.
+7. How private notes are stored and protected.
+8. How reminders work.
+9. Which notification channels actually work.
+10. How calendar events are generated.
+11. How date and timezone handling works.
+12. Any Firestore rule or schema changes.
+13. Migration behavior for existing user records.
+14. Tests executed and results.
+15. Lint results.
+16. Production build result.
+17. Remaining limitations and manual setup.
+
+Be explicit about any feature that is only partially implemented.
+
+**Final instruction:** Build a reliable student opportunity-management system. A student should be able to save an opportunity today, prepare for it tomorrow, submit an application later, set follow-up reminders, and understand the entire journey from one connected workspace. Every action must update the correct underlying data rather than creating disconnected UI states.

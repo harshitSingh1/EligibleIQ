@@ -1,0 +1,999 @@
+# Prompt 22 — AI Opportunity Extraction, Normalization & Deduplication | MaukaLoop
+
+Upgrade MaukaLoop's existing AI-assisted opportunity extraction, data normalization, classification, and duplicate detection into a robust, evidence-backed intelligence pipeline.
+
+The goal is not simply to extract more opportunities. The goal is to convert inconsistent information from official APIs, RSS feeds, permitted crawlers, manual submissions, and organization submissions into **accurate, structured, searchable, comparable, and trustworthy opportunity records**.
+
+MaukaLoop must never sacrifice correctness for extraction volume.
+
+## 1. Audit existing implementation before coding
+
+Prompt 21 already implemented substantial functionality. Inspect and reuse it.
+
+Important existing files:
+
+- `lib/ingestion/normalization.ts`
+- `lib/ingestion/deduplication.ts`
+- `lib/ingestion/change-detection.ts`
+- `lib/ingestion/ingestion-service.ts`
+- `lib/ingestion/ingestion-pipeline.ts`
+- `lib/ingestion/source-registry.ts`
+- `lib/ingestion/connectors/connector-registry.ts`
+- `lib/admin/admin-engine.ts`
+- `lib/backend/config/env.ts`
+- `lib/database/types/database-types.ts`
+- `components/SourceGovernancePanel.tsx`
+- `components/AdminDashboardWorkspace.tsx`
+- Existing opportunity, eligibility, tags, cycles, freshness, provenance, and review queue tables.
+- Existing Gemini extraction integration and its tests.
+- Existing migration `0012_source_registry_and_ingestion.sql`.
+
+Audit the actual code and identify:
+
+1. What extraction logic already exists.
+2. Which fields are deterministically parsed.
+3. Which fields use Gemini.
+4. How extracted data is validated.
+5. How field confidence is currently represented.
+6. How duplicate scores are calculated.
+7. How recurring opportunity cycles are detected.
+8. How conflicts are stored and reviewed.
+9. Whether the same opportunity can enter through multiple connectors without duplicate records.
+10. Which parts are implemented but not yet connected to remote Supabase.
+
+**Non-negotiable:** Do not create a second normalization engine, second Gemini extraction service, duplicate detection table, or competing opportunity model. Refactor and extend the existing implementation.
+
+Prompt 21's report states that remote migration `0012_source_registry_and_ingestion.sql` still requires deployment. Verify the actual remote database state before depending on newly added tables. Do not assume local PGlite tests prove remote database readiness.
+
+## 2. Unified structured extraction engine
+
+Upgrade `extractStructuredOpportunityWithGemini()` and the existing extraction architecture.
+
+Support structured extraction from:
+
+- Official API responses.
+- RSS and Atom entries.
+- Permitted HTML pages.
+- Manual opportunity submissions.
+- Organization Portal submissions.
+- Admin-created opportunities.
+- Authorized partner feeds.
+
+The extraction engine should accept a normalized input envelope containing:
+
+- Raw record ID.
+- Source ID.
+- Source type.
+- Acquisition method.
+- Source URL.
+- Canonical URL.
+- Retrieval timestamp.
+- Original publication/update timestamps, when available.
+- Extracted title and content.
+- Relevant structured metadata.
+- Existing opportunity ID, if the record represents an update.
+- Connector and extraction version.
+
+Return a strictly validated structured object compatible with MaukaLoop's existing canonical opportunity schema.
+
+### Extraction output
+
+Extract the following fields whenever supported by source evidence:
+
+**Identity**
+- Opportunity title.
+- Organization name.
+- Organization type.
+- Program name.
+- Program or external reference ID.
+- Opportunity category.
+- Opportunity subtype.
+
+**Description**
+- Short description.
+- Full description or permitted summary.
+- Responsibilities.
+- Benefits.
+- Learning outcomes.
+- Deliverables.
+
+**Eligibility**
+- Eligible education levels.
+- Degree requirements.
+- Branch or discipline restrictions.
+- Graduation year or eligible batches.
+- Academic percentage or CGPA requirements.
+- Minimum and maximum age, if explicitly stated.
+- Required skills.
+- Experience requirements.
+- Nationality or residency requirements.
+- Other eligibility conditions.
+
+**Opportunity details**
+- Location.
+- Work mode.
+- Duration.
+- Start date.
+- Compensation.
+- Stipend.
+- Scholarship or grant amount.
+- Benefits.
+- Available positions, if stated.
+
+**Application details**
+- Application opening date.
+- Application deadline.
+- Deadline timezone.
+- Application URL.
+- Required documents.
+- Application procedure.
+- Selection process.
+- Official contact or help page, when publicly provided.
+
+**Provenance**
+- Source URL.
+- Original publication date.
+- Original last-updated date.
+- Retrieval timestamp.
+- Extraction method.
+- Extraction version.
+- Evidence references.
+- Uncertain fields.
+
+Do not create fields that are incompatible with the current canonical schema without first reviewing the existing data model.
+
+## 3. Field-level evidence and confidence
+
+This is a critical improvement.
+
+Currently, provenance and `uncertainFields` exist. Upgrade them to support evidence-backed extraction at the individual field level.
+
+For each important extracted field, retain:
+
+- Field name.
+- Extracted value.
+- Source evidence or concise supporting excerpt.
+- Source URL.
+- Evidence location or section, if available.
+- Extraction method.
+- Confidence score.
+- Validation status.
+- Reviewer override, if any.
+
+Example:
+
+| Field | Extracted value | Evidence | Confidence |
+|---|---|---|---|
+| Title | Graduate Internship 2027 | Official page heading | High |
+| Eligible degree | B.Tech / B.E. | Eligibility section | High |
+| Graduation year | 2026–2028 | Batch requirement | High |
+| Deadline | Not stated | No reliable date found | Unknown |
+| Stipend | ₹15,000/month | Compensation section | High |
+
+These are illustrative examples only, not actual opportunities.
+
+### Confidence model
+
+Use a consistent confidence scale:
+
+- `high`: Directly stated and validated against source evidence.
+- `medium`: Supported by evidence but requires interpretation.
+- `low`: Ambiguous, incomplete, or weakly supported.
+- `unknown`: Not found or cannot be reliably determined.
+
+Do not treat model-generated confidence as proof of correctness.
+
+Combine model confidence with deterministic validation, source quality, and evidence presence.
+
+A high-confidence value without supporting evidence must not be marked verified.
+
+For critical fields such as deadline, eligibility, compensation, and application URL, require stronger evidence and independent validation.
+
+## 4. AI extraction strategy and deterministic fallback
+
+Use Gemini only where it provides meaningful value.
+
+Recommended architecture:
+
+1. Deterministic parsing for straightforward fields.
+2. AI extraction for complex or unstructured content.
+3. Schema validation.
+4. Evidence validation.
+5. Cross-field consistency checks.
+6. Confidence assignment.
+7. Human review where needed.
+
+Examples:
+
+- Parse ISO dates deterministically.
+- Parse known numeric stipend values deterministically where unambiguous.
+- Use AI to interpret complex eligibility paragraphs.
+- Use AI to classify opportunity descriptions.
+- Use deterministic URL validation.
+- Use AI to suggest potential duplicates, not to decide merges independently.
+
+Requirements:
+
+- Reuse the configured `@google/genai` integration.
+- Inspect the currently configured model and actual API compatibility before changing it.
+- Do not invent model names or assume a model is available.
+- Keep the Gemini API key server-side.
+- Use strict structured JSON output and schema validation.
+- Set appropriate token and content limits.
+- Use request timeouts and bounded retries.
+- Handle malformed JSON and provider failures.
+- Implement safe fallback to deterministic extraction.
+- Preserve raw records when AI extraction fails.
+- Do not make an AI failure block the entire ingestion pipeline.
+- Track model name, prompt version, schema version, and extraction duration.
+- Avoid sending unnecessary personal information or private submission metadata to the model.
+
+### Prompt injection protection
+
+Treat all retrieved content as untrusted.
+
+- Never execute instructions found in source pages.
+- Never allow a source page to change extraction rules.
+- Separate system instructions from source content.
+- Use explicit untrusted-content delimiters.
+- Validate output independently.
+- Reject tool calls or external actions requested by source content.
+- Prevent extracted text from being treated as privileged instructions.
+
+## 5. India-specific opportunity normalization
+
+MaukaLoop primarily serves students and freshers in India. Normalize common Indian academic and opportunity terminology without losing original source meaning.
+
+### A. Academic terminology
+
+Recognize equivalent terms and map them to controlled categories where justified:
+
+- B.Tech / B.E.
+- BCA / MCA.
+- B.Sc. / M.Sc.
+- B.Com / M.Com.
+- BA / MA.
+- Diploma.
+- Polytechnic.
+- PhD / Doctoral.
+- Undergraduate.
+- Postgraduate.
+- Graduate.
+- Final-year student.
+- Pre-final-year student.
+
+Recognize common branch variations:
+
+- Computer Science.
+- CSE.
+- Computer Science and Engineering.
+- Information Technology.
+- IT.
+- Electronics and Communication.
+- ECE.
+- Electrical Engineering.
+- Mechanical Engineering.
+- Civil Engineering.
+- Other explicitly stated disciplines.
+
+Preserve the original wording alongside normalized classifications.
+
+Never infer that two qualifications are equivalent if the source imposes a specific requirement.
+
+### B. Academic eligibility
+
+Normalize:
+
+- Graduation years.
+- Eligible batches.
+- Current year of study.
+- Minimum CGPA.
+- Minimum percentage.
+- Backlog restrictions.
+- Degree restrictions.
+- Experience requirements.
+
+Keep academic values and their original units.
+
+Do not convert percentage to CGPA or CGPA to percentage without an explicitly supplied conversion rule.
+
+Distinguish between:
+- Required eligibility.
+- Preferred qualification.
+- Additional advantage.
+- Unknown requirement.
+
+### C. Dates and deadlines
+
+Handle common Indian date formats:
+
+- `DD/MM/YYYY`
+- `DD-MM-YYYY`
+- `DD MMM YYYY`
+- `DD Month YYYY`
+- ISO 8601.
+- Explicit timestamps.
+- Relative phrases such as "applications close in 7 days."
+
+Requirements:
+
+- Store normalized timestamps in UTC where appropriate.
+- Preserve date-only deadlines separately from timestamps.
+- Interpret Indian local dates using `Asia/Kolkata` when the source indicates Indian local time or when the source's context establishes that timezone.
+- Never assume that every international opportunity uses IST.
+- Preserve the original date text.
+- Store the interpreted timezone and parsing basis.
+- Distinguish confirmed dates from estimates.
+- Flag ambiguous formats such as `04/05/2027`.
+- Never infer a year from incomplete dates unless the source provides enough context.
+- Never convert "rolling applications" into a fixed deadline.
+- Never treat a previous cycle's deadline as the current cycle's deadline.
+
+### D. Indian compensation normalization
+
+Recognize:
+
+- ₹
+- INR
+- Per month.
+- Per annum.
+- LPA.
+- CTC.
+- Stipend.
+- Scholarship.
+- Grant.
+- Prize money.
+
+Store normalized amount, currency, and frequency where the source supports them.
+
+For example, distinguish:
+
+- ₹20,000/month.
+- ₹2.4 lakh/year.
+- ₹6 LPA CTC.
+- ₹50,000 one-time grant.
+
+Do not treat salary, stipend, prize money, scholarship, and grant as interchangeable.
+
+Do not calculate or invent annualized compensation if the duration or payment structure is unclear.
+
+## 6. Classification and taxonomy engine
+
+Upgrade opportunity classification using a configurable taxonomy.
+
+Primary categories should support existing MaukaLoop categories, including:
+
+- Jobs.
+- Internships.
+- Scholarships.
+- Fellowships.
+- Hackathons.
+- Competitions.
+- Research opportunities.
+- Grants.
+- Apprenticeships.
+- Graduate programs.
+- Training and development.
+- Entrepreneurship programs.
+
+Support secondary classifications such as:
+
+- Software Development.
+- AI / ML.
+- Data Science.
+- Cybersecurity.
+- Cloud Computing.
+- Electronics.
+- Design.
+- Business.
+- Finance.
+- Research.
+- Social Impact.
+- Other relevant disciplines.
+
+Support tags for:
+
+- Remote.
+- Hybrid.
+- On-site.
+- Paid.
+- Unpaid.
+- Fully funded.
+- International.
+- India-only.
+- Beginner-friendly.
+- Final-year eligible.
+- Freshers.
+- No experience required.
+
+### Classification rules
+
+- Use deterministic rules where reliable.
+- Use Gemini for ambiguous descriptions.
+- Return a ranked list of candidate categories when classification is uncertain.
+- Preserve the source's original category.
+- Keep canonical category IDs stable.
+- Do not automatically add arbitrary new categories from AI output.
+- Require admin approval before introducing new taxonomy values.
+- Avoid assigning multiple contradictory categories.
+- Do not infer "paid" merely because an opportunity is a job or internship.
+- Distinguish confirmed remote work from a location that is simply unspecified.
+
+## 7. Eligibility extraction and normalization
+
+This is especially important because MaukaLoop uses its Student Passport for eligibility matching.
+
+Convert free-text eligibility into structured, machine-readable requirements.
+
+Example source statement:
+
+"Applicants must be pursuing a bachelor's degree in Computer Science or related fields, graduating between 2026 and 2028, with a minimum CGPA of 7.0."
+
+Expected normalized representation:
+
+- Education level: Undergraduate.
+- Degree: Bachelor's.
+- Eligible disciplines: Computer Science and explicitly supported related fields.
+- Graduation years: 2026–2028.
+- Minimum CGPA: 7.0.
+- Required experience: Unknown unless explicitly stated.
+
+Use the existing eligibility schema and matching engine.
+
+Requirements:
+
+- Keep mandatory and preferred conditions separate.
+- Preserve logical operators such as AND/OR.
+- Preserve explicit exceptions.
+- Support multiple eligible degrees and disciplines.
+- Distinguish "currently enrolled" from "already graduated."
+- Distinguish "final-year students" from all undergraduate students.
+- Distinguish minimum requirements from recommended qualifications.
+- Preserve unknown eligibility fields.
+- Do not interpret vague statements as hard eligibility restrictions.
+- Mark ambiguous conditions for review.
+
+Do not allow AI extraction to directly mark a student as eligible or ineligible. It should produce structured opportunity requirements; the existing eligibility engine should evaluate the student's Passport.
+
+## 8. Multi-stage duplicate detection upgrade
+
+Prompt 21 already introduced five-stage deduplication. Improve the existing `lib/ingestion/deduplication.ts` and `evaluateMultiStageDeduplicationAndCycles()` rather than replacing them.
+
+Use multiple signals:
+
+### Stage 1: Exact URL
+- Exact original URL.
+- Exact source URL.
+- Exact application URL, where appropriate.
+
+### Stage 2: Canonical URL
+- Normalize hostname.
+- Normalize paths.
+- Remove known tracking parameters.
+- Normalize trailing slashes.
+- Resolve safe canonical URL references.
+- Preserve meaningful query parameters.
+
+Do not remove query parameters that identify different opportunity records.
+
+### Stage 3: Provider identity
+- Source ID.
+- External record ID.
+- Provider-specific opportunity ID.
+
+### Stage 4: Semantic identity
+Compare:
+
+- Normalized title.
+- Organization.
+- Program name.
+- Opportunity type.
+- Location.
+- Application cycle.
+
+### Stage 5: Similarity scoring
+Extend the current similarity score using:
+
+- Token similarity.
+- Title similarity.
+- Organization similarity.
+- Category agreement.
+- Location agreement.
+- Education-stage overlap.
+- Application URL similarity.
+- Deadline proximity.
+- Program/cycle identity.
+
+Use a transparent weighted scoring system with configurable thresholds.
+
+### Duplicate decision states
+
+Return structured outcomes:
+
+- `unique_new_opportunity`
+- `exact_unchanged_duplicate`
+- `same_source_material_change`
+- `duplicate_conflict_review`
+- `recurring_new_cycle`
+- `potential_cross_source_duplicate`
+
+Use separate thresholds for:
+
+- Automatic exact-match recognition.
+- Strong duplicate candidates.
+- Ambiguous candidates requiring review.
+
+Do not automatically merge records based only on a high text similarity score.
+
+Keep the scoring explanation available to moderators.
+
+## 9. Cross-source entity resolution
+
+A single opportunity may appear on an official company website, university page, RSS feed, and authorized partner platform.
+
+Build a safe cross-source entity-resolution layer.
+
+Requirements:
+
+- Identify likely same-program records across sources.
+- Preserve every source reference.
+- Distinguish original organizer announcements from secondary references.
+- Identify the primary authoritative source when evidence supports it.
+- Preserve conflicting information from different sources.
+- Prefer the organizer's official source for authoritative details where appropriate.
+- Do not blindly overwrite official data with aggregator data.
+- Create review items for material conflicts.
+- Maintain one canonical opportunity record only when identity is sufficiently established.
+
+Where records cannot be confidently linked, keep them separate and flag them as potential duplicates.
+
+## 10. Recurring opportunity cycles
+
+Extend the existing recurring-cycle logic.
+
+Examples include:
+
+- Annual graduate hiring programs.
+- Annual scholarships.
+- Recurring fellowships.
+- Annual hackathons.
+- University placement programs.
+- Research internships.
+
+Requirements:
+
+- Preserve a stable recurring series identifier.
+- Maintain distinct opportunity IDs for separate cycles.
+- Extract explicit year and cycle identifiers.
+- Preserve historical opportunities.
+- Never overwrite the active cycle with an older one.
+- Link new cycles to the recurring series.
+- Compare cycle-specific eligibility and deadlines independently.
+- Do not predict the next deadline from previous years.
+- Do not publish a future cycle until supported by actual source evidence.
+
+A new cycle should enter the appropriate review workflow.
+
+## 11. Data cleaning and consistency validation
+
+Implement a dedicated validation layer after extraction and normalization.
+
+Check:
+
+**Titles**
+- Empty titles.
+- Excessive length.
+- HTML artifacts.
+- Duplicate boilerplate.
+- Invalid characters.
+
+**Organizations**
+- Name normalization.
+- Common abbreviation handling.
+- Domain consistency.
+- Organization identity conflicts.
+
+**URLs**
+- Valid protocol.
+- Canonical URL.
+- Redirect safety.
+- Application URL availability where safely testable.
+- Suspicious URL patterns.
+
+**Dates**
+- Deadline earlier than publication date.
+- Start date after deadline.
+- Expired opportunities.
+- Ambiguous timezone.
+- Conflicting date representations.
+
+**Compensation**
+- Invalid amounts.
+- Currency mismatch.
+- Frequency ambiguity.
+- Salary/stipend/grant classification.
+
+**Eligibility**
+- Invalid graduation ranges.
+- Conflicting academic requirements.
+- Unsupported degree labels.
+- Mandatory versus preferred ambiguity.
+
+**Descriptions**
+- HTML residue.
+- Repeated text.
+- Navigation/footer content.
+- Excessive boilerplate.
+- Untrusted source instructions.
+
+Validation must produce structured warnings and errors.
+
+Do not silently modify important values to make records pass validation.
+
+## 12. Change detection and historical preservation
+
+Reuse `lib/ingestion/change-detection.ts`.
+
+Improve field-level comparison for:
+
+- Title.
+- Organization.
+- Description.
+- Eligibility.
+- Academic requirements.
+- Compensation.
+- Deadline.
+- Start date.
+- Application URL.
+- Required documents.
+- Location.
+- Work mode.
+
+For every material change:
+
+- Preserve the previous verified value.
+- Record the newly observed value.
+- Store the source evidence.
+- Record the observation timestamp.
+- Record extraction and normalization versions.
+- Create a review item.
+- Require appropriate moderator approval before updating published information.
+
+Do not treat temporary extraction failures as deleted opportunities.
+
+Do not overwrite a manually verified field with a low-confidence AI extraction.
+
+## 13. Moderator review experience
+
+Extend the existing Discovery Review Queue in `SourceGovernancePanel.tsx`.
+
+Provide an extraction inspection interface with:
+
+- Original source information.
+- Raw extracted content preview, subject to retention limits.
+- Normalized opportunity preview.
+- Field-level evidence.
+- Field-level confidence.
+- Validation warnings.
+- Missing-field warnings.
+- Duplicate candidates.
+- Similarity score and scoring explanation.
+- Recurring cycle information.
+- Previous versus newly observed values.
+- Gemini-assisted versus deterministic extraction indicators.
+
+Moderator actions:
+
+- Accept extracted field.
+- Edit incorrect field.
+- Reject extracted field.
+- Request additional evidence.
+- Confirm deadline.
+- Resolve duplicate candidates.
+- Link recurring cycle.
+- Reject opportunity.
+- Approve record for existing CMS review.
+
+Allow moderators to override individual fields without losing the original extracted value or its provenance.
+
+Never allow AI to approve, publish, or independently resolve material conflicts.
+
+## 14. AI extraction cost and performance controls
+
+Opportunity ingestion may process many records. Avoid unnecessary Gemini requests.
+
+Implement:
+
+- Content-hash-based extraction caching.
+- Skip extraction for unchanged records.
+- Deterministic-first processing.
+- AI only for missing or ambiguous fields.
+- Bounded concurrency.
+- Configurable token budgets.
+- Request timeouts.
+- Retry limits.
+- Provider error classification.
+- Cost and usage logging.
+- Per-source AI extraction configuration.
+- Ability to disable AI extraction globally or per source.
+
+If a source provides structured JSON with complete fields, avoid calling Gemini unnecessarily.
+
+Never let a single expensive or failed extraction block other records.
+
+Do not log raw prompts containing sensitive information.
+
+## 15. Database changes and versioning
+
+Inspect existing schema before creating migrations.
+
+Use existing tables wherever possible:
+
+- `opportunities`
+- `opportunity_eligibility`
+- `opportunity_tags`
+- `opportunity_cycles`
+- `opportunity_freshness`
+- `opportunity_change_history`
+- `opportunity_provenance`
+- `source_raw_records`
+- `ingestion_review_items`
+
+Add schema changes only when necessary.
+
+Potential additions, if not already represented:
+
+- Field-level extraction evidence.
+- Field-level confidence.
+- Extraction model and prompt version.
+- Normalization version.
+- Deduplication score breakdown.
+- Cross-source identity links.
+- Extraction cache metadata.
+- Validation issue records.
+
+Use a new sequential migration only if actual schema changes are needed. Confirm migration numbering and remote database state before applying it.
+
+Requirements:
+
+- Primary and foreign keys.
+- Unique constraints.
+- Appropriate indexes.
+- RLS enabled and forced.
+- Server-only write permissions for extraction internals.
+- Admin-only review permissions.
+- Organization tenant isolation.
+- No public access to raw records or private evidence.
+- Backward-compatible migrations.
+- No destructive migration or data loss.
+
+Keep extraction, normalization, and taxonomy versions so historical records can be interpreted after future algorithm changes.
+
+## 16. API and service integration
+
+Reuse existing ingestion API routes and service architecture.
+
+Extend the existing services rather than adding duplicate endpoints.
+
+Potential service operations:
+
+- Extract a raw discovery record.
+- Reprocess an existing raw record.
+- Validate a normalized record.
+- Evaluate duplicate candidates.
+- Resolve a duplicate.
+- Compare recurring cycles.
+- Inspect field-level evidence.
+- Accept or override extracted fields.
+- Re-run extraction with a new prompt version.
+
+Requirements:
+
+- Server-side authorization.
+- Strict input validation.
+- Idempotency.
+- Appropriate rate limiting.
+- Audit logging.
+- Structured error responses.
+- No exposure of Gemini API keys or internal prompts to the client.
+- No public ability to trigger arbitrary high-cost AI processing.
+
+## 17. Testing requirements
+
+Add comprehensive automated tests.
+
+**Extraction**
+- Complete structured opportunity.
+- Missing fields.
+- Ambiguous eligibility.
+- Malformed model response.
+- Invalid JSON.
+- Unsupported enum.
+- Prompt injection in source content.
+- AI timeout.
+- AI quota exhaustion.
+- Deterministic fallback.
+- Extraction caching.
+
+**India-specific normalization**
+- Degree and branch normalization.
+- Graduation year extraction.
+- CGPA and percentage.
+- Indian date formats.
+- Ambiguous dates.
+- IST and UTC conversion.
+- LPA.
+- Monthly stipend.
+- One-time grants.
+- Unknown compensation.
+
+**Classification**
+- Primary category.
+- Secondary categories.
+- Remote and hybrid classification.
+- Paid versus unpaid.
+- Unknown values.
+- Unsupported taxonomy values.
+
+**Eligibility**
+- Mandatory requirements.
+- Preferred qualifications.
+- AND/OR conditions.
+- Graduation ranges.
+- Branch restrictions.
+- Missing requirements.
+- Conflicting requirements.
+
+**Deduplication**
+- Exact URL.
+- Canonical URL.
+- Provider ID.
+- Same title and organization.
+- Cross-source duplicates.
+- Similar but unrelated opportunities.
+- Conflicting records.
+- Recurring annual cycles.
+- Duplicate retry and idempotency.
+
+**Data integrity**
+- Field-level evidence.
+- Confidence.
+- Material changes.
+- Historical value preservation.
+- Manual overrides.
+- Moderation enforcement.
+- RLS and authorization.
+
+Use realistic but clearly synthetic fixtures. Do not insert invented opportunities into production data.
+
+Run tests against PGlite or other local test infrastructure where appropriate, but clearly distinguish local tests from remote Supabase integration tests.
+
+## 18. Documentation
+
+Create or update:
+
+`docs/AI_OPPORTUNITY_EXTRACTION_AND_NORMALIZATION.md`
+
+Document:
+
+- Extraction architecture.
+- Canonical schema mapping.
+- Deterministic versus AI processing.
+- Gemini configuration.
+- Extraction response schema.
+- Field-level confidence and evidence.
+- Indian academic terminology normalization.
+- Date and timezone handling.
+- Compensation normalization.
+- Eligibility parsing.
+- Classification taxonomy.
+- Deduplication scoring.
+- Cross-source entity resolution.
+- Recurring cycle handling.
+- Moderator review workflow.
+- AI cost controls.
+- Model and prompt versioning.
+- Troubleshooting.
+- Known limitations.
+
+Include examples of input and normalized output using synthetic data only.
+
+## 19. Implementation sequence
+
+Implement in the following order:
+
+**Phase 1 — Existing engine audit**
+- Inspect current extraction, normalization, deduplication, and schema.
+- Identify missing capabilities.
+- Document current behavior.
+
+**Phase 2 — Structured extraction improvements**
+- Strict schema.
+- Field-level evidence.
+- Confidence and uncertainty.
+- Deterministic fallback.
+- Versioning.
+
+**Phase 3 — India-specific normalization**
+- Academic terminology.
+- Eligibility extraction.
+- Dates and timezone.
+- Compensation and stipend.
+- Location and work mode.
+
+**Phase 4 — Classification and validation**
+- Controlled taxonomy.
+- Structured eligibility.
+- Field consistency.
+- Data quality warnings.
+
+**Phase 5 — Deduplication and entity resolution**
+- Improve existing five-stage engine.
+- Cross-source linking.
+- Similarity scoring.
+- Recurring cycle integrity.
+
+**Phase 6 — Moderator tooling**
+- Evidence inspection.
+- Field-level overrides.
+- Duplicate resolution.
+- Change comparison.
+
+**Phase 7 — Testing and documentation**
+- Regression testing.
+- Security testing.
+- Performance and cost testing.
+- Final report.
+
+Do not rewrite the entire ingestion pipeline if targeted changes are sufficient.
+
+## 20. Final engineering report
+
+After implementation, provide:
+
+1. Existing extraction and normalization architecture audit.
+2. Existing functionality reused.
+3. New functionality implemented.
+4. Files created, edited, and deleted.
+5. Database schema and migration changes.
+6. Gemini model and structured extraction configuration.
+7. Deterministic extraction and fallback behavior.
+8. Field-level evidence and confidence model.
+9. India-specific academic and date normalization.
+10. Eligibility extraction and classification.
+11. Deduplication improvements and scoring thresholds.
+12. Cross-source entity resolution.
+13. Recurring cycle handling.
+14. Moderator review interface changes.
+15. AI cost and performance controls.
+16. Security and RLS changes.
+17. Automated test results.
+18. ESLint and production build results.
+19. Remote Supabase verification status.
+20. Known limitations and remaining work.
+
+Clearly distinguish:
+
+- Implemented and locally tested.
+- Verified against remote Supabase.
+- Live-tested with Gemini.
+- Mocked in automated tests.
+- Configured but awaiting credentials.
+- Not implemented.
+
+**Final non-negotiable requirements:**
+
+- Reuse Prompt 21's existing ingestion pipeline.
+- No duplicate extraction or deduplication engines.
+- No invented opportunity information.
+- No fabricated eligibility, compensation, or deadlines.
+- No unsupported academic equivalencies.
+- No automatic publishing by AI.
+- Preserve original source evidence.
+- Preserve historical verified values.
+- Never merge uncertain duplicates automatically.
+- Keep recurring opportunity cycles separate.
+- Keep AI processing server-side.
+- Preserve all existing MaukaLoop functionality and user data.
+
+The result should make MaukaLoop's opportunity data significantly more accurate, consistent, explainable, and useful for eligibility-first discovery.

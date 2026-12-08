@@ -1,0 +1,1299 @@
+# Prompt 16 — Admin Dashboard, CMS & Moderation UI
+
+## Objective
+
+Build a secure, professional, fully functional **Admin Dashboard, Content Management System (CMS), Opportunity Moderation, Source Management, and Platform Analytics** for MaukaLoop.
+
+MaukaLoop is an India-focused opportunity intelligence platform for students and freshers. Its core purpose is to help students discover relevant opportunities, understand their eligibility, track applications, and avoid missing important deadlines.
+
+The platform needs an internal administration system to manage the quality, accuracy, freshness, and publication of opportunity information.
+
+The Admin Dashboard should allow authorized administrators and moderators to:
+
+1. Monitor platform activity and operational health.
+2. Create, edit, review, approve, reject, publish, archive, and expire opportunities.
+3. Manage opportunity sources and verify source reliability.
+4. Review submissions and flagged listings.
+5. Manage categories, organizations, and tags.
+6. Monitor listing freshness, deadlines, and data quality.
+7. View meaningful platform analytics.
+8. Manage administrative roles and permissions securely.
+9. Maintain an audit trail of important administrative actions.
+
+**This is an internal administration system, not a public-facing feature. Security, data integrity, and trustworthy opportunity information are more important than visual appearance.**
+
+Do not build a superficial dashboard with fake metrics, sample records presented as real data, or buttons that do not perform actual operations.
+
+---
+
+# PHASE 1 — COMPLETE CODEBASE AND SECURITY AUDIT
+
+Before implementing anything, inspect the actual codebase.
+
+Do not assume the application has a backend capability merely because a frontend component exists.
+
+## 1.1 Existing opportunity architecture
+
+Inspect:
+
+- `lib/opportunities-data.ts`
+- Existing opportunity interfaces and types.
+- Opportunity discovery and filtering.
+- Opportunity Detail Drawer.
+- Dashboard selectors.
+- Saved Opportunities and Application Tracker.
+- Collections.
+- Existing opportunity categories.
+- Organization and source information.
+- Existing opportunity status and verification fields.
+- Existing opportunity ingestion or governance functionality.
+- Any existing opportunity creation or editing functionality.
+
+Determine:
+
+- Where opportunity records currently originate.
+- Whether opportunities are hardcoded, locally stored, or cloud-persisted.
+- Whether the application has a canonical opportunity ID.
+- Whether multiple opportunities can represent the same program.
+- Whether source URLs and official links are stored.
+- Whether listing status, verification status, and freshness are represented.
+- How updates to opportunity records affect saved opportunities and applications.
+
+**Important:** Prompt 15 and earlier prompts established a functioning student-side platform. Preserve its existing functionality and data relationships.
+
+## 1.2 Existing backend and infrastructure
+
+Inspect:
+
+- Firebase configuration.
+- Firestore collections and document structures.
+- `firestore.rules`.
+- Firebase Authentication.
+- Firebase Storage, if configured.
+- Cloud Functions, if configured.
+- Server-side API routes.
+- Existing admin or role-related fields.
+- Any scheduled jobs or ingestion infrastructure.
+- Existing source-management services.
+
+Identify which administrative operations can safely run on the server and which require new infrastructure.
+
+## 1.3 Existing authentication and account deletion audit
+
+Prompt 15 reported:
+
+- Google OAuth and Email/Password authentication.
+- Guest browsing.
+- A strict Firestore user document schema.
+- Client-side account deletion involving `/users/{uid}/applications/*`, `/users/{uid}`, and Firebase Auth deletion.
+- Local-only reminder and browser notification data.
+- Public profile privacy filtering.
+
+Before proceeding, verify:
+
+1. Whether other user-owned Firestore subcollections exist.
+2. Whether public profile records are stored separately.
+3. Whether Storage objects are associated with users.
+4. Whether account deletion removes every supported user-owned record.
+5. Whether any user data could remain publicly accessible after deletion.
+6. Whether deletion can partially succeed and leave orphaned records.
+
+If the current deletion implementation is incomplete, fix it using a secure, supported approach.
+
+Do not rely on deleting a parent Firestore document to delete its subcollections.
+
+Do not introduce a risky migration merely to improve the dashboard.
+
+Document any infrastructure limitations that prevent complete deletion.
+
+---
+
+# PHASE 2 — ADMIN SECURITY AND ROLE-BASED ACCESS CONTROL
+
+This is the highest-priority requirement.
+
+## 2.1 Administrative roles
+
+Implement a role-based access control model.
+
+Suggested roles:
+
+| Role | Permissions |
+|---|---|
+| Super Admin | Full administrative access, role management, platform configuration |
+| Admin | Opportunity management, source management, moderation, analytics |
+| Moderator | Review submissions, flag listings, approve or reject content where authorized |
+| Viewer / Analyst | Read-only access to dashboard, listings, and analytics |
+
+Use the existing authentication system.
+
+Do not create a separate insecure admin login system.
+
+## 2.2 Secure role assignment
+
+Administrative roles must never be granted through:
+
+- Public signup.
+- A client-side form.
+- LocalStorage.
+- Editable user profile fields.
+- URL parameters.
+- A frontend-only role check.
+
+Use trusted server-side role assignment.
+
+Preferred implementation:
+- Firebase custom claims, if supported by the current Firebase configuration.
+- Otherwise, a server-controlled role record with strict Firestore security rules and trusted server-side authorization.
+
+Only an already authorized Super Admin or a trusted provisioning process should be able to assign administrative roles.
+
+Do not let users promote themselves.
+
+Do not provide a public "Become Admin" feature.
+
+If no existing Super Admin account or secure provisioning process exists, document how the first administrator must be provisioned securely. Do not hardcode an administrator password or expose a secret in the client bundle.
+
+## 2.3 Enforce authorization everywhere
+
+Every sensitive operation must enforce authorization on the server or through database security rules.
+
+This includes:
+- Creating opportunities.
+- Editing opportunities.
+- Publishing or unpublishing opportunities.
+- Approving or rejecting submissions.
+- Deleting listings.
+- Managing sources.
+- Changing verification status.
+- Managing categories.
+- Viewing sensitive moderation information.
+- Assigning administrative roles.
+- Viewing privileged analytics.
+
+Hiding buttons in React is not security.
+
+Direct Firestore requests and API requests from unauthorized users must be rejected.
+
+Guests and ordinary registered students must not be able to access administrative data or operations.
+
+## 2.4 Admin route protection
+
+Suggested route:
+
+`/admin`
+
+Suggested subroutes:
+
+- `/admin`
+- `/admin/opportunities`
+- `/admin/opportunities/new`
+- `/admin/sources`
+- `/admin/moderation`
+- `/admin/categories`
+- `/admin/analytics`
+- `/admin/users`
+- `/admin/settings`
+- `/admin/audit-log`
+
+Use the existing routing conventions.
+
+Requirements:
+- Redirect unauthorized users to the public homepage or an appropriate access-denied page.
+- Show a clear 403-style state for authenticated users without administrative privileges.
+- Avoid exposing sensitive administrative data while authorization is loading.
+- Validate authorization on every server-side operation.
+- Prevent access through direct URL navigation when unauthorized.
+
+The Admin Dashboard must not appear in ordinary student navigation.
+
+---
+
+# PHASE 3 — ADMIN DASHBOARD OVERVIEW
+
+Build a premium administrative overview page.
+
+## 3.1 Dashboard layout
+
+Use a dedicated internal admin layout with:
+
+**Sidebar:**
+- Overview
+- Opportunities
+- Create Opportunity
+- Sources
+- Moderation Queue
+- Categories & Organizations
+- Analytics
+- Users & Roles
+- Audit Log
+- Admin Settings
+
+**Main content:**
+- Page heading.
+- Operational summary.
+- Relevant charts.
+- Recent activity.
+- Action-required sections.
+- Data quality alerts.
+
+Provide responsive navigation for smaller screens.
+
+Keep the public MaukaLoop experience separate from the admin experience.
+
+## 3.2 Operational metrics
+
+Display actual metrics derived from the existing database or supported data services.
+
+Suggested cards:
+
+- Total Opportunities.
+- Published Opportunities.
+- Draft Opportunities.
+- Pending Review.
+- Rejected Opportunities.
+- Expired Opportunities.
+- Opportunities Closing Soon.
+- Sources Requiring Review.
+
+Do not fabricate values.
+
+If a metric cannot be computed from the current data model, show an unavailable state rather than an invented number.
+
+## 3.3 Recent administrative activity
+
+Display real activity when audit records exist:
+
+- Recently created listings.
+- Recently updated listings.
+- Recently approved listings.
+- Recently rejected listings.
+- Recently modified sources.
+- Recent administrative actions.
+
+If no activity records exist, show a proper empty state.
+
+## 3.4 Action-required panels
+
+Provide actionable alerts for:
+
+- Pending moderation.
+- Listings with missing official links.
+- Listings with missing deadlines.
+- Expired published opportunities.
+- Listings approaching their review date.
+- Broken or unavailable source URLs, if link checking is implemented.
+- Sources overdue for review.
+- Duplicate opportunity candidates.
+
+Every alert should lead to the appropriate management screen.
+
+---
+
+# PHASE 4 — OPPORTUNITY CMS
+
+Build a complete Opportunity Content Management System.
+
+This is the central feature of Prompt 16.
+
+## 4.1 Opportunity management table
+
+Create a searchable, filterable, sortable opportunity management workspace.
+
+Display:
+
+- Opportunity title.
+- Organization.
+- Category.
+- Opportunity type.
+- Location or work mode.
+- Application deadline.
+- Publication status.
+- Verification status.
+- Source.
+- Last updated date.
+- Assigned reviewer, if supported.
+- Available actions.
+
+Filters:
+- All.
+- Draft.
+- Pending Review.
+- Approved.
+- Published.
+- Rejected.
+- Archived.
+- Expired.
+- Needs Verification.
+- Closing Soon.
+
+Additional filters:
+- Category.
+- Organization.
+- Source.
+- Opportunity type.
+- Deadline range.
+- Verification state.
+- Last updated date.
+
+Support:
+- Search by title, organization, category, and ID.
+- Pagination or efficient loading.
+- Sorting by deadline, creation date, updated date, and status.
+- Bulk selection for safe administrative actions.
+
+Do not load the entire dataset into the browser if the dataset becomes large.
+
+## 4.2 Create opportunity
+
+Build a polished opportunity creation form.
+
+Suggested fields:
+
+### Basic information
+- Opportunity title.
+- Organization.
+- Short description.
+- Full description.
+- Opportunity category.
+- Opportunity type.
+
+### Eligibility information
+- Eligible education levels.
+- Eligible degrees.
+- Eligible academic branches.
+- Graduation year range.
+- Experience requirements.
+- Skills required.
+- Location eligibility.
+- Other relevant eligibility criteria.
+
+### Application information
+- Application start date.
+- Application deadline.
+- Official application URL.
+- Application instructions.
+- Selection process.
+- Required documents.
+
+### Opportunity details
+- Work mode.
+- Location.
+- Compensation or stipend, where officially specified.
+- Duration, where applicable.
+- Program benefits.
+- Important dates.
+
+### Source and verification
+- Source organization.
+- Official source URL.
+- Supporting reference URL, if available.
+- Source publication date, if known.
+- Last verified date.
+- Verification notes.
+- Reviewer notes.
+
+### Publication controls
+- Draft.
+- Submit for Review.
+- Publish, only for authorized roles.
+- Schedule publication, only if actual scheduling infrastructure exists.
+
+## 4.3 Field validation
+
+Validate:
+
+- Required fields.
+- URL formats.
+- Date formats.
+- Deadline after opening date where applicable.
+- Valid graduation year ranges.
+- Duplicate opportunity candidates.
+- Invalid or contradictory eligibility information.
+- Empty organization names.
+- Unsupported publication states.
+
+Do not invent missing values to make a listing pass validation.
+
+For unknown deadlines, explicitly represent the deadline as unknown or not announced.
+
+Never convert an estimated recurring program date into a confirmed deadline.
+
+## 4.4 Edit opportunity
+
+Allow authorized users to edit existing listings.
+
+Requirements:
+- Preserve stable opportunity IDs.
+- Track updated timestamps.
+- Record the editor.
+- Preserve application references and saved opportunity relationships.
+- Avoid deleting historical application records when opportunity information changes.
+- Show unsaved changes.
+- Provide confirmation before discarding significant edits.
+
+## 4.5 Opportunity lifecycle
+
+Implement a controlled lifecycle.
+
+Suggested states:
+
+1. Draft
+2. Pending Review
+3. Approved
+4. Published
+5. Rejected
+6. Archived
+7. Expired
+
+Define valid transitions.
+
+Example:
+
+- Draft → Pending Review.
+- Pending Review → Approved.
+- Pending Review → Rejected.
+- Approved → Published.
+- Published → Archived.
+- Published → Expired.
+- Rejected → Draft for correction.
+
+Only authorized roles may perform each transition.
+
+Do not allow an ordinary student to publish an opportunity.
+
+Do not make a listing publicly visible merely because its status field was changed in the browser.
+
+## 4.6 Preview before publication
+
+Provide an Opportunity Preview that resembles the actual student-facing Opportunity Detail Drawer.
+
+Show:
+- Title.
+- Organization.
+- Description.
+- Eligibility.
+- Deadline.
+- Official links.
+- Verification information.
+- Category and tags.
+
+Allow reviewers to catch formatting problems before publishing.
+
+## 4.7 Publication integration
+
+Published opportunities should flow into the existing student-facing product.
+
+Integrate with:
+- Opportunity Radar.
+- Student Dashboard.
+- Opportunity Detail Drawer.
+- Saved Opportunities.
+- Collections.
+- Eligibility Passport recommendations.
+- Search and filters.
+
+Only approved and published listings should appear in public discovery.
+
+Do not break existing static or curated opportunity data.
+
+If the current architecture uses hardcoded opportunity records, create a safe, backward-compatible data source abstraction rather than abruptly replacing the entire catalog.
+
+Preserve existing stable IDs so student bookmarks and tracker references continue working.
+
+---
+
+# PHASE 5 — OPPORTUNITY MODERATION
+
+Create a dedicated moderation workspace.
+
+## 5.1 Moderation queue
+
+Display listings awaiting review.
+
+Each queue item should show:
+- Opportunity title.
+- Organization.
+- Submitted by / created by, if available.
+- Submission date.
+- Source URL.
+- Category.
+- Deadline.
+- Verification status.
+- Assigned moderator, if supported.
+
+Allow moderators to open a detailed review view.
+
+## 5.2 Review checklist
+
+Create a structured checklist:
+
+- Is the organization identifiable?
+- Is the official source credible?
+- Does the official URL work?
+- Is the opportunity currently open?
+- Is the deadline supported by an official source?
+- Are eligibility requirements clear?
+- Is the description accurate?
+- Are compensation claims supported?
+- Are there duplicate listings?
+- Are any important fields missing?
+
+The checklist should support:
+- Pass.
+- Needs attention.
+- Not applicable.
+
+Do not automatically mark a listing as verified simply because a moderator opened it.
+
+## 5.3 Moderator actions
+
+Provide:
+- Approve.
+- Reject.
+- Request Changes.
+- Flag for Further Verification.
+- Assign Reviewer, if role permissions support it.
+
+Require a reason for rejection or a request for changes.
+
+Record:
+- Moderator identity.
+- Timestamp.
+- Previous status.
+- New status.
+- Review notes.
+- Action reason.
+
+## 5.4 Flagged opportunities
+
+Support flags for:
+- Incorrect deadline.
+- Broken official URL.
+- Eligibility mismatch.
+- Duplicate listing.
+- Outdated opportunity.
+- Suspicious source.
+- Incorrect compensation.
+- Misleading description.
+- Other issue.
+
+Allow authorized moderators to resolve or dismiss flags with an explanation.
+
+Do not remove published listings automatically merely because a student flags them. Apply the configured moderation workflow.
+
+## 5.5 Moderation integrity
+
+- Preserve historical moderation decisions.
+- Avoid deleting review history.
+- Do not let a moderator approve their own submission if the configured policy prohibits it.
+- Prevent unauthorized status transitions.
+- Keep internal moderation notes private.
+- Do not expose internal reviewer comments on student-facing pages.
+
+---
+
+# PHASE 6 — SOURCE MANAGEMENT AND VERIFICATION
+
+Create a Source Management workspace.
+
+Opportunity quality depends on reliable source information.
+
+## 6.1 Source directory
+
+Allow authorized administrators to manage source records.
+
+Suggested source fields:
+
+- Source name.
+- Organization.
+- Official website.
+- Source URL.
+- Source type.
+- Country or region.
+- Source category.
+- Reliability status.
+- Verification status.
+- Last checked date.
+- Next review date.
+- Notes.
+- Created by.
+- Updated by.
+
+Possible source types:
+- Official company careers page.
+- Government website.
+- University website.
+- Scholarship portal.
+- Internship program portal.
+- Competition or hackathon organizer.
+- Research institution.
+- Other.
+
+## 6.2 Source reliability states
+
+Suggested states:
+
+- Unreviewed.
+- Trusted.
+- Needs Review.
+- Unreliable.
+- Inactive.
+
+These are internal editorial classifications.
+
+Do not display a source as officially endorsed by MaukaLoop unless the platform has actually established that relationship.
+
+## 6.3 Source-to-opportunity relationships
+
+Allow administrators to:
+- View opportunities associated with a source.
+- Identify sources with no active opportunities.
+- See when a source was last verified.
+- Identify listings whose source is overdue for review.
+- Update source details without breaking associated opportunities.
+
+## 6.4 Source verification
+
+Where safe and technically supported, provide a manual "Check Source URL" action.
+
+It should:
+- Validate URL formatting.
+- Attempt a safe server-side availability check.
+- Record the last checked time.
+- Report the result.
+- Distinguish HTTP errors, redirects, timeouts, and unavailable pages where possible.
+
+Important security requirements:
+- Perform external URL checks server-side.
+- Prevent SSRF and access to private/internal network addresses.
+- Restrict supported protocols to HTTP/HTTPS.
+- Apply timeouts and response-size limits.
+- Do not execute downloaded page scripts.
+- Do not expose server network details.
+
+A successful HTTP response does not prove that an opportunity is legitimate or current.
+
+Do not automatically change a source to Trusted based only on URL availability.
+
+## 6.5 Source freshness
+
+Create indicators for:
+- Recently verified.
+- Verification due soon.
+- Overdue for review.
+- Verification failed.
+
+Use configurable freshness thresholds.
+
+Do not invent a source verification date.
+
+---
+
+# PHASE 7 — CATEGORIES, ORGANIZATIONS, AND TAGS
+
+Build an administrative taxonomy manager.
+
+## 7.1 Categories
+
+Allow authorized administrators to:
+- Create categories.
+- Edit category names and descriptions.
+- Change category icons or presentation metadata where supported.
+- Activate or deactivate categories.
+- View associated opportunity counts.
+
+Preserve existing category values and mappings.
+
+Do not break existing discovery filters.
+
+## 7.2 Organizations
+
+Provide an organization directory.
+
+Fields may include:
+- Organization name.
+- Website.
+- Organization type.
+- Description.
+- Logo, if supported.
+- Associated opportunity count.
+- Verification state.
+
+Avoid creating duplicate organizations with slightly different spellings.
+
+## 7.3 Tags
+
+Allow management of tags such as:
+- Internship.
+- Scholarship.
+- Hackathon.
+- Graduate Program.
+- Research.
+- Fellowship.
+- Competition.
+- Entry-Level Job.
+
+Tags should remain consistent across discovery and filtering.
+
+Do not create unnecessary taxonomies that duplicate existing categories.
+
+---
+
+# PHASE 8 — PLATFORM ANALYTICS
+
+Build a useful analytics section.
+
+All metrics must come from real available data.
+
+If data is missing, display "Not available" or an appropriate empty state.
+
+Never fabricate platform activity.
+
+## 8.1 Opportunity analytics
+
+Where data supports it, show:
+
+- Total opportunities.
+- Published opportunities.
+- New listings over time.
+- Opportunities by category.
+- Opportunities by organization.
+- Opportunities by work mode.
+- Opportunities by status.
+- Expiring opportunities.
+- Expired listings.
+- Average listing age.
+- Verification coverage.
+- Source distribution.
+
+## 8.2 Moderation analytics
+
+Where moderation events are stored, show:
+
+- Pending review count.
+- Approved listings.
+- Rejected listings.
+- Average review time.
+- Listings requiring additional verification.
+- Moderation actions over time.
+
+Do not calculate average review time if timestamps are missing or unreliable.
+
+## 8.3 Student engagement analytics
+
+Only implement metrics supported by actual event tracking or stored data.
+
+Potential metrics:
+- Registered students.
+- Guest sessions, if tracked.
+- Saved opportunities.
+- Application tracker activity.
+- Most saved opportunity categories.
+- Opportunity detail views.
+- Search activity.
+- Application stage distribution.
+
+Do not infer unique users from raw browser events without a reliable definition.
+
+Do not expose personally identifiable student information in aggregate analytics.
+
+Use aggregated reporting wherever possible.
+
+## 8.4 Date filters
+
+Provide:
+- Last 7 days.
+- Last 30 days.
+- Last 90 days.
+- Custom date range.
+
+Ensure date calculations respect the platform's timezone conventions.
+
+## 8.5 Analytics performance
+
+- Use database aggregation or server-side queries where appropriate.
+- Avoid loading all user records into the browser.
+- Apply role checks to analytics endpoints.
+- Avoid exposing sensitive individual-level data to viewers who do not need it.
+- Add loading, empty, and error states.
+
+---
+
+# PHASE 9 — USER AND ROLE MANAGEMENT
+
+Create a restricted Users & Roles workspace.
+
+Only Super Admins should be able to manage administrative role assignments.
+
+## 9.1 User overview
+
+Display only the user information necessary for legitimate platform administration.
+
+Potential fields:
+- User ID.
+- Display name.
+- Email, only for authorized administrative purposes.
+- Account type.
+- Account creation date, if available.
+- Account status, if supported.
+- Assigned administrative role, if any.
+
+Do not expose:
+- Passwords.
+- Authentication tokens.
+- Private application notes.
+- Personal reminders.
+- Private academic eligibility data.
+- Sensitive Passport information.
+
+## 9.2 Role management
+
+Super Admins may:
+- View existing admin roles.
+- Assign Admin, Moderator, or Viewer.
+- Revoke administrative privileges.
+- Review role changes.
+
+Requirements:
+- Confirm sensitive role changes.
+- Record every role assignment and revocation.
+- Prevent accidental removal of the last Super Admin.
+- Do not permit users to modify their own role.
+- Use trusted backend authorization.
+- Never rely on client-side state.
+
+If role management cannot be securely implemented with current infrastructure, provide a read-only view and document the provisioning requirement.
+
+## 9.3 Student account moderation
+
+Do not implement arbitrary student account suspension or deletion unless the platform has a clear policy and secure backend support.
+
+Do not expose sensitive student information simply because an administrator can access the dashboard.
+
+Keep student privacy a first-class requirement.
+
+---
+
+# PHASE 10 — AUDIT LOG AND ADMINISTRATIVE ACCOUNTABILITY
+
+Create an Audit Log.
+
+Record important administrative operations.
+
+Events should include:
+
+- Opportunity created.
+- Opportunity edited.
+- Opportunity submitted for review.
+- Opportunity approved.
+- Opportunity rejected.
+- Opportunity published.
+- Opportunity archived.
+- Opportunity deleted, if permitted.
+- Source created or updated.
+- Source verification state changed.
+- Category changed.
+- Role assigned or revoked.
+- Moderation flag resolved.
+
+Each record should include:
+- Event ID.
+- Actor identity.
+- Actor role.
+- Action type.
+- Target entity type.
+- Target entity ID.
+- Timestamp.
+- Previous state, where appropriate.
+- New state, where appropriate.
+- Reason or notes, where relevant.
+
+Requirements:
+- Audit records must be written through trusted backend logic.
+- Ordinary users must not be able to edit or delete audit records.
+- Moderators must not be able to alter their own audit history.
+- Do not expose sensitive personal data in audit payloads.
+- Provide filtering by actor, action, entity, and date.
+- Use pagination for large logs.
+
+---
+
+# PHASE 11 — DATA ARCHITECTURE AND PERSISTENCE
+
+Build the administrative architecture around a clear canonical model.
+
+Suggested logical entities:
+
+- Opportunity.
+- OpportunitySource.
+- Organization.
+- OpportunityCategory.
+- OpportunityTag.
+- ModerationReview.
+- ModerationFlag.
+- AdminRole.
+- AdminAuditEvent.
+
+These are conceptual entities. Reuse existing models if equivalent ones already exist.
+
+## 11.1 Opportunity model
+
+Ensure the canonical opportunity record can represent:
+
+- Stable ID.
+- Title.
+- Organization.
+- Description.
+- Category.
+- Opportunity type.
+- Eligibility requirements.
+- Application URL.
+- Opening date.
+- Confirmed deadline.
+- Estimated recurring cycle, separately identified.
+- Location.
+- Work mode.
+- Compensation information.
+- Source reference.
+- Verification state.
+- Publication state.
+- Created timestamp.
+- Updated timestamp.
+- Created by.
+- Updated by.
+- Published timestamp.
+- Last verified timestamp.
+
+Do not force optional fields to contain fabricated values.
+
+Clearly distinguish:
+- Confirmed deadline.
+- Estimated deadline.
+- Unknown deadline.
+- Not announced.
+
+## 11.2 Backward compatibility
+
+The existing platform may use static or curated opportunity data.
+
+Do not abruptly replace it with a new database model.
+
+Instead:
+
+1. Audit the current data model.
+2. Establish a canonical opportunity interface.
+3. Preserve existing opportunity IDs.
+4. Create a compatible data access layer.
+5. Support existing records.
+6. Add CMS-managed records safely.
+7. Ensure public discovery only receives eligible published records.
+
+Do not break saved opportunities, tracker records, or collection references.
+
+## 11.3 Firestore and database security
+
+If using Firestore:
+
+- Add appropriate collections and indexes.
+- Update security rules.
+- Enforce authorization for every privileged operation.
+- Prevent direct unauthorized writes.
+- Keep audit records protected.
+- Restrict moderation data.
+- Protect role assignment.
+- Validate document ownership and relationships.
+
+If a trusted server-side function is required, use the existing supported Firebase backend architecture.
+
+Do not put Firebase Admin SDK credentials or service account secrets in browser code.
+
+Do not weaken existing `/users/{uid}` security rules to make administrative operations easier.
+
+## 11.4 Data migration
+
+If a migration is required:
+- Make it backward-compatible.
+- Preserve existing data.
+- Avoid changing stable IDs.
+- Avoid destructive updates.
+- Document rollback considerations.
+- Test with representative records before applying changes.
+
+Do not perform irreversible migrations without a clear technical requirement.
+
+---
+
+# PHASE 12 — ADMIN DESIGN SYSTEM AND UX
+
+The Admin Dashboard should have its own professional internal workspace while remaining visually consistent with MaukaLoop.
+
+Design direction:
+
+- Premium SaaS administration interface.
+- Clear visual hierarchy.
+- Compact but readable data tables.
+- Well-designed cards and analytics charts.
+- Clean status badges.
+- Consistent icons.
+- Subtle animations.
+- Clear action hierarchy.
+- Efficient workflows for repetitive moderation tasks.
+
+Preserve:
+- Plus Jakarta Sans headings.
+- Inter body and UI text.
+- Existing theme system.
+- Light Mode as the default.
+- Dark Mode support.
+- Existing persistent ThemeToggle.
+- Responsive layouts.
+
+Do not make the admin interface look like a generic template.
+
+## 12.1 Status visualization
+
+Use distinct icon + text + visual treatment for:
+
+- Draft.
+- Pending Review.
+- Approved.
+- Published.
+- Rejected.
+- Archived.
+- Expired.
+- Verified.
+- Needs Verification.
+
+Never rely on color alone.
+
+## 12.2 Tables and forms
+
+Implement:
+- Search.
+- Filters.
+- Pagination.
+- Sort controls.
+- Bulk selection.
+- Confirmation dialogs.
+- Inline validation.
+- Save indicators.
+- Empty states.
+- Loading skeletons.
+- Error states.
+
+## 12.3 Responsive behavior
+
+Desktop:
+- Full sidebar.
+- Detailed data tables.
+- Multi-column dashboard.
+
+Tablet:
+- Collapsible sidebar.
+- Responsive tables.
+
+Mobile:
+- Compact navigation.
+- Readable cards or responsive tables.
+- Accessible forms.
+- No horizontal overflow.
+- Touch-friendly controls.
+
+---
+
+# PHASE 13 — PROMPT 15 SECURITY AND DATA-MANAGEMENT HARDENING
+
+Before declaring Prompt 16 complete, revisit the Prompt 15 implementation and verify the following.
+
+### 13.1 Account deletion
+
+Verify that deleting an account removes all supported user-owned data, not just the parent user document and application subcollection.
+
+Audit:
+- User profile.
+- Passport.
+- Applications.
+- Reminders, where stored.
+- Public profile records.
+- Collections, where user-owned.
+- Uploaded files, if any.
+- Other user-owned subcollections.
+
+If the current architecture cannot delete all these resources securely, implement the necessary trusted backend operation where feasible or document the exact remaining limitation.
+
+Never claim complete account deletion if residual data remains.
+
+### 13.2 Data export
+
+Verify that JSON export includes all supported user-owned data, including local-only reminders and relevant settings.
+
+Ensure the export is scoped to the active user.
+
+Never export credentials or authentication tokens.
+
+### 13.3 Privacy filtering
+
+Verify that `buildSafePublicProfileRepresentation` or its actual equivalent continues excluding private account and student data.
+
+Test the public profile after changes to administrative or profile-related data.
+
+### 13.4 Notification preferences
+
+Verify that category preferences actually affect the corresponding notification events.
+
+If a preference is stored but not consumed by the notification system, classify it as incomplete and correct it where feasible.
+
+Do not silently claim that every notification category is independently controlled if the event architecture does not support it.
+
+**Do not rebuild Prompt 15 unnecessarily. Make targeted fixes only where the audit identifies a real defect.**
+
+---
+
+# PHASE 14 — TESTING AND QUALITY ASSURANCE
+
+Add comprehensive tests.
+
+## 14.1 Authorization tests
+
+- Guest cannot access admin pages.
+- Ordinary registered student cannot access admin pages.
+- Moderator cannot perform Super Admin operations.
+- Viewer cannot modify records.
+- Admin cannot grant themselves Super Admin privileges.
+- Unauthorized direct API requests are rejected.
+- Unauthorized Firestore writes are rejected.
+- Role revocation takes effect.
+- Protected data is not exposed while authorization is loading.
+
+## 14.2 CMS tests
+
+- Opportunity creation.
+- Required field validation.
+- Invalid URL handling.
+- Invalid date handling.
+- Duplicate detection.
+- Opportunity editing.
+- Stable ID preservation.
+- Publication state transitions.
+- Unauthorized publication rejection.
+- Public discovery excludes drafts and pending listings.
+- Published listing updates reach the student-facing product.
+
+## 14.3 Moderation tests
+
+- Pending queue filtering.
+- Approval.
+- Rejection with reason.
+- Request changes.
+- Flag creation.
+- Flag resolution.
+- Reviewer permissions.
+- Audit event creation.
+- Private moderation notes never appear publicly.
+
+## 14.4 Source tests
+
+- Source creation.
+- Source editing.
+- Reliability state changes.
+- Source-opportunity relationships.
+- URL validation.
+- Safe URL-check behavior.
+- No automatic trust promotion from HTTP success alone.
+
+## 14.5 Analytics tests
+
+- Metrics calculated from actual data.
+- Correct date filtering.
+- Empty-state handling.
+- No fabricated metrics.
+- No unauthorized analytics access.
+- No exposure of sensitive student information.
+
+## 14.6 Regression tests
+
+Ensure existing student functionality continues working:
+
+- Public homepage.
+- Opportunity Radar.
+- Opportunity detail drawer.
+- Student Dashboard.
+- Opportunity Passport.
+- Student Profile.
+- Saved Opportunities.
+- Application Tracker.
+- Reminders.
+- Calendar.
+- Settings.
+- Light/Dark theme.
+- Guest browsing.
+- Google OAuth.
+- Email/password authentication.
+- Data export.
+- Account deletion.
+
+Run the complete test suite, lint, and production build.
+
+Do not remove existing tests to make the build pass.
+
+---
+
+# PHASE 15 — FINAL ENGINEERING REPORT
+
+After implementation, provide a detailed engineering report with:
+
+1. Existing architecture audit.
+2. Admin route and navigation.
+3. Role-based access control architecture.
+4. Secure administrator provisioning procedure.
+5. Opportunity CMS implementation.
+6. Opportunity lifecycle and publication workflow.
+7. Moderation queue and review workflow.
+8. Source management and verification.
+9. Category and organization management.
+10. Platform analytics and actual data sources.
+11. User and role management.
+12. Audit logging.
+13. Firestore rules and backend changes.
+14. Prompt 15 security fixes, if any.
+15. Files created and modified.
+16. Database schema changes.
+17. Tests added and executed.
+18. Lint and production build results.
+19. Known limitations and external dependencies.
+20. Manual testing instructions.
+21. Final production-readiness assessment.
+
+For every major feature, classify its implementation as:
+
+- Fully implemented and tested.
+- Implemented with limitations.
+- UI-only / unavailable.
+- Requires backend infrastructure.
+
+Clearly identify any feature that still requires:
+- Firebase Admin SDK or trusted server functions.
+- Custom claims or role provisioning.
+- Firestore rules changes.
+- Storage configuration.
+- Scheduled jobs.
+- External APIs.
+- Additional infrastructure.
+
+---
+
+# FINAL PRODUCT PRINCIPLES
+
+1. **Security first:** No administrative operation may rely only on frontend checks.
+2. **Verified information:** Never fabricate opportunities, sources, deadlines, or verification claims.
+3. **Editorial accountability:** Important content changes must be traceable.
+4. **Student privacy:** Administrative access does not justify unnecessary access to personal student information.
+5. **One canonical data model:** Avoid duplicate opportunity records and inconsistent status systems.
+6. **Backward compatibility:** Preserve existing student-side features and stable opportunity references.
+7. **Honest analytics:** Show only metrics supported by real data.
+8. **Controlled publication:** Only approved and authorized listings may appear in public discovery.
+9. **Reliable moderation:** Preserve review history and require reasons for important decisions.
+10. **Premium experience:** Make the internal dashboard efficient, polished, and intuitive.
+
+**Now audit the actual codebase, identify the existing backend capabilities and security limitations, and implement Prompt 16. Start with the security and architecture audit. Do not stop after building the dashboard UI.**

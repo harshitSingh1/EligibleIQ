@@ -1,0 +1,840 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Reusable Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.adminRole == 'super_admin' ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin' &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+        ) ||
+        request.auth.token.email == 'sharshitsingh007@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.adminRole in ['super_admin', 'admin', 'moderator', 'viewer'] ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+        ) ||
+        request.auth.token.email == 'sharshitsingh007@gmail.com'
+      );
+    }
+
+    // Entity Validation Blueprints (Pillar 2)
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'email',
+        'academicStage',
+        'degree',
+        'branch',
+        'institution',
+        'graduationYear',
+        'experienceMonths',
+        'skills',
+        'interests',
+        'preferredLocations',
+        'preferredWorkModes',
+        'qualifiedExams',
+        'digestFrequency',
+        'quietHours',
+        'followedPrograms',
+        'hiddenOpportunityIds',
+        'onboardingCompleted',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'email',
+        'academicStage',
+        'degree',
+        'branch',
+        'institution',
+        'graduationYear',
+        'experienceMonths',
+        'skills',
+        'interests',
+        'preferredLocations',
+        'preferredWorkModes',
+        'qualifiedExams',
+        'digestFrequency',
+        'quietHours',
+        'followedPrograms',
+        'hiddenOpportunityIds',
+        'onboardingCompleted',
+        'updatedAt'
+      ]) &&
+      data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.uid == request.auth.uid &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+      data.academicStage is string && data.academicStage.size() <= 40 &&
+      data.academicStage in [
+        'First Year',
+        'Second Year',
+        'Third Year',
+        'Final Year',
+        'Recent Graduate',
+        'Early Career (0-3 Yrs)'
+      ] &&
+      data.degree is string && data.degree.size() >= 1 && data.degree.size() <= 60 &&
+      data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 80 &&
+      data.institution is string && data.institution.size() <= 140 &&
+      data.graduationYear is number && data.graduationYear >= 2015 && data.graduationYear <= 2032 &&
+      data.experienceMonths is number && data.experienceMonths >= 0 && data.experienceMonths <= 120 &&
+      data.skills is list && data.skills.size() <= 20 && (data.skills.size() == 0 || (data.skills[0] is string && data.skills[0].size() <= 50)) &&
+      data.interests is list && data.interests.size() <= 15 && (data.interests.size() == 0 || (data.interests[0] is string && data.interests[0].size() <= 50)) &&
+      data.preferredLocations is list && data.preferredLocations.size() <= 10 && (data.preferredLocations.size() == 0 || (data.preferredLocations[0] is string && data.preferredLocations[0].size() <= 50)) &&
+      data.preferredWorkModes is list && data.preferredWorkModes.size() <= 5 && (data.preferredWorkModes.size() == 0 || (data.preferredWorkModes[0] is string && data.preferredWorkModes[0].size() <= 20)) &&
+      data.qualifiedExams is list && data.qualifiedExams.size() <= 10 && (data.qualifiedExams.size() == 0 || (data.qualifiedExams[0] is string && data.qualifiedExams[0].size() <= 40)) &&
+      data.digestFrequency is string && data.digestFrequency.size() <= 30 &&
+      data.digestFrequency in ['Daily', 'Weekly', 'Closing Soon Only', 'Paused'] &&
+      data.quietHours is string && data.quietHours.size() <= 40 &&
+      data.followedPrograms is list && data.followedPrograms.size() <= 20 && (data.followedPrograms.size() == 0 || (data.followedPrograms[0] is string && data.followedPrograms[0].size() <= 80)) &&
+      data.hiddenOpportunityIds is list && data.hiddenOpportunityIds.size() <= 50 && (data.hiddenOpportunityIds.size() == 0 || (data.hiddenOpportunityIds[0] is string && data.hiddenOpportunityIds[0].size() <= 128)) &&
+      data.onboardingCompleted is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOpportunity(data) {
+      return data.keys().hasAll([
+        'title',
+        'organization',
+        'category',
+        'classification',
+        'summary',
+        'location',
+        'workMode',
+        'compensation',
+        'compensationType',
+        'deadline',
+        'deadlineType',
+        'eligibleStages',
+        'eligibleDegrees',
+        'eligibleBatches',
+        'maxExperienceMonths',
+        'requiredSkills',
+        'requiredExam',
+        'officialUrl',
+        'sourceType',
+        'sourceName',
+        'lastChecked',
+        'status',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title',
+        'organization',
+        'category',
+        'classification',
+        'summary',
+        'location',
+        'workMode',
+        'compensation',
+        'compensationType',
+        'deadline',
+        'deadlineType',
+        'eligibleStages',
+        'eligibleDegrees',
+        'eligibleBatches',
+        'maxExperienceMonths',
+        'requiredSkills',
+        'requiredExam',
+        'officialUrl',
+        'sourceType',
+        'sourceName',
+        'lastChecked',
+        'status',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+      data.organization is string && data.organization.size() >= 2 && data.organization.size() <= 120 &&
+      data.category is string && data.category.size() <= 40 &&
+      data.category in [
+        'Internships',
+        'Jobs',
+        'Government',
+        'Exam-based recruitment',
+        'Hackathons',
+        'Competitions',
+        'Scholarships',
+        'Fellowships',
+        'Open source',
+        'Student programs',
+        'Virtual experiences',
+        'Research',
+        'Apprenticeships'
+      ] &&
+      data.classification is string && data.classification.size() >= 2 && data.classification.size() <= 40 &&
+      data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 600 &&
+      data.location is string && data.location.size() >= 2 && data.location.size() <= 80 &&
+      data.workMode is string && data.workMode.size() <= 20 && data.workMode in ['Remote', 'Hybrid', 'On-site'] &&
+      data.compensation is string && data.compensation.size() >= 1 && data.compensation.size() <= 100 &&
+      data.compensationType is string && data.compensationType.size() <= 30 &&
+      data.compensationType in ['Stipend', 'Salary', 'Grant / Scholarship', 'Prize Pool', 'Unpaid / Academic'] &&
+      data.deadline is string && data.deadline.size() >= 2 && data.deadline.size() <= 40 &&
+      data.deadlineType is string && data.deadlineType.size() <= 30 &&
+      data.deadlineType in [
+        'Officially announced',
+        'Historically estimated',
+        'Rolling applications',
+        'Extended',
+        'Closed'
+      ] &&
+      data.eligibleStages is list && data.eligibleStages.size() <= 10 && (data.eligibleStages.size() == 0 || (data.eligibleStages[0] is string && data.eligibleStages[0].size() <= 40)) &&
+      data.eligibleDegrees is list && data.eligibleDegrees.size() <= 10 && (data.eligibleDegrees.size() == 0 || (data.eligibleDegrees[0] is string && data.eligibleDegrees[0].size() <= 60)) &&
+      data.eligibleBatches is list && data.eligibleBatches.size() <= 10 && (data.eligibleBatches.size() == 0 || data.eligibleBatches[0] is number) &&
+      data.maxExperienceMonths is number && data.maxExperienceMonths >= 0 && data.maxExperienceMonths <= 120 &&
+      data.requiredSkills is list && data.requiredSkills.size() <= 15 && (data.requiredSkills.size() == 0 || (data.requiredSkills[0] is string && data.requiredSkills[0].size() <= 50)) &&
+      data.requiredExam is string && data.requiredExam.size() <= 40 &&
+      data.officialUrl is string && data.officialUrl.size() >= 8 && data.officialUrl.size() <= 300 &&
+      data.sourceType is string && data.sourceType.size() <= 40 &&
+      data.sourceType in [
+        'Official source',
+        'Authorized partner source',
+        'Trusted third-party source',
+        'Community submission'
+      ] &&
+      data.sourceName is string && data.sourceName.size() >= 2 && data.sourceName.size() <= 100 &&
+      data.lastChecked is string && data.lastChecked.size() >= 2 && data.lastChecked.size() <= 40 &&
+      data.status is string && data.status.size() <= 20 && data.status in ['published', 'pending_review', 'expired'] &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidApplicationRecord(data) {
+      return data.keys().hasAll([
+        'userId',
+        'opportunityId',
+        'opportunityTitle',
+        'organization',
+        'category',
+        'deadline',
+        'officialUrl',
+        'stage',
+        'notes',
+        'reminderDate',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'opportunityId',
+        'opportunityTitle',
+        'organization',
+        'category',
+        'deadline',
+        'officialUrl',
+        'stage',
+        'notes',
+        'reminderDate',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.userId == request.auth.uid &&
+      data.opportunityId is string && data.opportunityId.size() >= 1 && data.opportunityId.size() <= 128 && data.opportunityId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.opportunityTitle is string && data.opportunityTitle.size() >= 1 && data.opportunityTitle.size() <= 160 &&
+      data.organization is string && data.organization.size() >= 1 && data.organization.size() <= 120 &&
+      data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+      data.deadline is string && data.deadline.size() <= 40 &&
+      data.officialUrl is string && data.officialUrl.size() <= 300 &&
+      data.stage is string && data.stage.size() <= 30 &&
+      data.stage in [
+        'Saved',
+        'Interested',
+        'Preparing',
+        'Applied',
+        'Assessment',
+        'Interview',
+        'Selected',
+        'Rejected',
+        'Withdrawn'
+      ] &&
+      data.notes is string && data.notes.size() <= 1000 &&
+      data.reminderDate is string && data.reminderDate.size() <= 40 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidIssueReport(data) {
+      return data.keys().hasAll([
+        'reporterId',
+        'opportunityId',
+        'opportunityTitle',
+        'reason',
+        'details',
+        'status',
+        'resolutionNotes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'reporterId',
+        'opportunityId',
+        'opportunityTitle',
+        'reason',
+        'details',
+        'status',
+        'resolutionNotes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 && data.reporterId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.opportunityId is string && data.opportunityId.size() >= 1 && data.opportunityId.size() <= 128 && data.opportunityId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.opportunityTitle is string && data.opportunityTitle.size() >= 1 && data.opportunityTitle.size() <= 160 &&
+      data.reason is string && data.reason.size() <= 50 &&
+      data.reason in [
+        'Expired opportunity',
+        'Broken link',
+        'Wrong deadline',
+        'Incorrect eligibility',
+        'Incorrect compensation',
+        'Duplicate listing',
+        'Suspicious organization',
+        'Misleading description'
+      ] &&
+      data.details is string && data.details.size() <= 1000 &&
+      data.status is string && data.status.size() <= 20 &&
+      data.status in ['open', 'resolved', 'dismissed'] &&
+      data.resolutionNotes is string && data.resolutionNotes.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRoleRecord(data) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'displayName',
+        'role',
+        'assignedByUid',
+        'assignedByEmail',
+        'status',
+        'updatedAt'
+      ]) &&
+      data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+      data.displayName is string && data.displayName.size() <= 100 &&
+      data.role in ['super_admin', 'admin', 'moderator', 'viewer'] &&
+      data.status in ['active', 'revoked'] &&
+      data.assignedByUid == request.auth.uid;
+    }
+
+    function isValidAuditLogEntry(data) {
+      return data.keys().hasAll([
+        'actorUid',
+        'actorEmail',
+        'actorRole',
+        'action',
+        'targetEntityType',
+        'targetEntityId',
+        'targetLabel',
+        'timestamp'
+      ]) &&
+      data.actorUid == request.auth.uid &&
+      data.actorEmail is string && data.actorEmail.size() <= 150 &&
+      data.actorRole in ['super_admin', 'admin', 'moderator'] &&
+      data.action is string && data.action.size() <= 60 &&
+      data.targetEntityType in ['opportunity', 'source', 'category', 'organization', 'tag', 'role', 'flag'] &&
+      data.targetEntityId is string && data.targetEntityId.size() <= 128 &&
+      data.targetLabel is string && data.targetLabel.size() <= 160 &&
+      data.timestamp is string && data.timestamp.size() <= 40;
+    }
+
+    // 1. /admins/{adminId} (Protected RBAC Registry — Only Super Admins can assign/revoke; controlled bootstrap allowed)
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(adminId) &&
+        incoming().uid == adminId &&
+        isValidAdminRoleRecord(incoming()) &&
+        (
+          adminId != request.auth.uid ||
+          (incoming().role == 'super_admin' && incoming().status == 'active')
+        );
+      allow delete: if isSuperAdmin() &&
+        isValidId(adminId) &&
+        adminId != request.auth.uid;
+    }
+
+    // 2. /users/{userId} (PII Isolated to Owner or Admin)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidUserProfile(incoming()) &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'academicStage',
+            'degree',
+            'branch',
+            'institution',
+            'graduationYear',
+            'experienceMonths',
+            'skills',
+            'interests',
+            'preferredLocations',
+            'preferredWorkModes',
+            'qualifiedExams',
+            'digestFrequency',
+            'quietHours',
+            'followedPrograms',
+            'hiddenOpportunityIds',
+            'onboardingCompleted',
+            'updatedAt'
+          ]) ||
+          isAdmin()
+        );
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 3. /opportunities/{opportunityId}
+    match /opportunities/{opportunityId} {
+      allow get: if isValidId(opportunityId) && (existing().status == 'published' || isAdmin() || (isVerifiedUser() && existing().createdBy == request.auth.uid));
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(opportunityId) &&
+        isValidOpportunity(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          incoming().status == 'pending_review'
+        );
+      allow update: if isVerifiedUser() &&
+        isValidOpportunity(incoming()) &&
+        isValidId(opportunityId) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        (
+          // Action 1: Admin Status / Moderation Transition
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastChecked', 'updatedAt']) ||
+          // Action 2: Admin Full Metadata Edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'organization',
+            'category',
+            'classification',
+            'summary',
+            'location',
+            'workMode',
+            'compensation',
+            'compensationType',
+            'deadline',
+            'deadlineType',
+            'eligibleStages',
+            'eligibleDegrees',
+            'eligibleBatches',
+            'maxExperienceMonths',
+            'requiredSkills',
+            'requiredExam',
+            'officialUrl',
+            'sourceType',
+            'sourceName',
+            'lastChecked',
+            'status',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(opportunityId) && isAdmin();
+    }
+
+    // 4. /applications/{applicationId}
+    match /applications/{applicationId} {
+      allow get: if isVerifiedUser() && isValidId(applicationId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(applicationId) &&
+        isValidApplicationRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/opportunities/$(incoming().opportunityId));
+      allow update: if isVerifiedUser() &&
+        isValidApplicationRecord(incoming()) &&
+        isValidId(applicationId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().opportunityId == existing().opportunityId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Stage & Notes Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'notes', 'reminderDate', 'updatedAt']) ||
+          isAdmin()
+        );
+      allow delete: if isVerifiedUser() && isValidId(applicationId) && existing().userId == request.auth.uid;
+    }
+
+    // 5. /reports/{reportId}
+    match /reports/{reportId} {
+      allow get: if isVerifiedUser() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidIssueReport(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().resolutionNotes == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/opportunities/$(incoming().opportunityId));
+      allow update: if isVerifiedUser() &&
+        isValidIssueReport(incoming()) &&
+        isValidId(reportId) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().opportunityId == existing().opportunityId &&
+        incoming().opportunityTitle == existing().opportunityTitle &&
+        incoming().reason == existing().reason &&
+        incoming().details == existing().details &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        // Terminal State Lock + Admin Resolution Action
+        isAdmin() &&
+        existing().status == 'open' &&
+        incoming().status in ['resolved', 'dismissed'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNotes', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(reportId) && isAdmin();
+    }
+
+    // 6. /adminAuditLogs/{eventId} (Immutable Administrative Audit Log — Never Updatable or Deletable)
+    match /adminAuditLogs/{eventId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(eventId) &&
+        isValidAuditLogEntry(incoming());
+      allow update, delete: if false;
+    }
+
+    // 7. /sources/{sourceId} (Administrative Source Directory)
+    match /sources/{sourceId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(sourceId);
+    }
+
+    // =========================================================================
+    // Phase 13.2: Multi-Tenant Organization & Partner Portal Rules (Prompt 17)
+    // =========================================================================
+
+    function isActiveOrgMember(orgId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)).data.status == 'Active';
+    }
+
+    function hasOrgRoleIn(orgId, allowedRoles) {
+      return isActiveOrgMember(orgId) &&
+        get(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)).data.role in allowedRoles;
+    }
+
+    function isValidOrganizationRecord(data) {
+      return data.keys().hasAll([
+        'id',
+        'name',
+        'legalName',
+        'slug',
+        'organizationType',
+        'officialWebsite',
+        'officialEmailDomain',
+        'officialContactEmail',
+        'status',
+        'verificationStatus',
+        'createdByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+      data.legalName is string && data.legalName.size() >= 2 && data.legalName.size() <= 160 &&
+      data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
+      data.organizationType in [
+        'Company',
+        'Startup',
+        'University',
+        'Research Institute',
+        'Government Body',
+        'Non-Profit / Foundation',
+        'Student Organization'
+      ] &&
+      data.officialWebsite is string && data.officialWebsite.size() >= 8 && data.officialWebsite.size() <= 300 &&
+      data.officialContactEmail is string && data.officialContactEmail.size() >= 5 && data.officialContactEmail.size() <= 150 &&
+      data.status in [
+        'Draft',
+        'Pending Verification',
+        'Verified',
+        'Verification Needs Attention',
+        'Rejected',
+        'Suspended',
+        'Archived'
+      ] &&
+      data.verificationStatus in [
+        'Not Submitted',
+        'Pending Verification',
+        'Under Review',
+        'Needs More Information',
+        'Verified',
+        'Rejected',
+        'Suspended'
+      ];
+    }
+
+    // 8. /organizations/{orgId}
+    match /organizations/{orgId} {
+      // Public can read Verified organizations; members and admins can read their own
+      allow get: if isValidId(orgId) && (
+        existing().status == 'Verified' ||
+        isActiveOrgMember(orgId) ||
+        (isVerifiedUser() && existing().createdByUid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'Verified' || isAdmin() || isActiveOrgMember(orgId);
+
+      // Organization creation: Never allowed to self-verify on registration
+      allow create: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganizationRecord(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status in ['Draft', 'Pending Verification'] &&
+        incoming().verificationStatus in ['Not Submitted', 'Pending Verification'];
+
+      // Organization update: Admins can change verification status; Org Owners/Admins can edit profile but CANNOT self-verify
+      allow update: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganizationRecord(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        (
+          isAdmin() ||
+          (
+            hasOrgRoleIn(orgId, ['organization_owner', 'organization_admin']) &&
+            (
+              // Cannot elevate status to Verified unless it was already Verified and legal identity did not change
+              incoming().verificationStatus in ['Not Submitted', 'Pending Verification'] ||
+              (
+                existing().verificationStatus == 'Verified' &&
+                incoming().verificationStatus == 'Verified' &&
+                incoming().legalName == existing().legalName &&
+                incoming().officialWebsite == existing().officialWebsite &&
+                incoming().organizationType == existing().organizationType
+              )
+            )
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(orgId);
+    }
+
+    // 9. /organizationMemberships/{membershipId}
+    match /organizationMemberships/{membershipId} {
+      allow get, list: if isVerifiedUser() && (
+        existing().userId == request.auth.uid ||
+        isActiveOrgMember(existing().organizationId) ||
+        isAdmin()
+      );
+      allow create, update: if isVerifiedUser() &&
+        isValidId(membershipId) &&
+        incoming().organizationId is string &&
+        incoming().userId is string &&
+        incoming().role in [
+          'organization_owner',
+          'organization_admin',
+          'opportunity_manager',
+          'campaign_manager',
+          'analyst',
+          'viewer'
+        ] &&
+        incoming().status in ['Invited', 'Active', 'Suspended', 'Revoked', 'Expired'] &&
+        (
+          isAdmin() ||
+          hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin']) ||
+          // Creator bootstrapping initial owner membership for their newly created organization
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().role == 'organization_owner' &&
+            exists(/databases/$(database)/documents/organizations/$(incoming().organizationId)) &&
+            get(/databases/$(database)/documents/organizations/$(incoming().organizationId)).data.createdByUid == request.auth.uid
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 10. /organizationInvitations/{inviteId}
+    match /organizationInvitations/{inviteId} {
+      allow get, list: if isVerifiedUser() && (
+        existing().invitedEmail == request.auth.token.email ||
+        isActiveOrgMember(existing().organizationId) ||
+        isAdmin()
+      );
+      allow create, update: if isVerifiedUser() &&
+        isValidId(inviteId) &&
+        incoming().organizationId is string &&
+        (
+          isAdmin() ||
+          hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin']) ||
+          (existing() != null && existing().invitedEmail == request.auth.token.email && incoming().status == 'Active')
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 11. /organizationVerificationDocs/{docId} (Private Verification Document Metadata — Restricted to Org Owner/Admin & Moderators)
+    match /organizationVerificationDocs/{docId} {
+      allow get, list: if isVerifiedUser() && (
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(docId) &&
+        incoming().organizationId is string &&
+        incoming().uploadedByUid == request.auth.uid &&
+        incoming().mimeType in ['application/pdf', 'image/png', 'image/jpeg'] &&
+        incoming().sizeBytes is number &&
+        incoming().sizeBytes > 0 &&
+        incoming().sizeBytes <= 5242880 &&
+        (
+          hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin']) ||
+          isAdmin()
+        );
+      allow update, delete: if isVerifiedUser() && (
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        isAdmin()
+      );
+    }
+
+    // 12. /campaigns/{campaignId}
+    match /campaigns/{campaignId} {
+      allow get, list: if existing().status == 'Published' ||
+        isActiveOrgMember(existing().organizationId) ||
+        isAdmin();
+      allow create, update: if isVerifiedUser() &&
+        isValidId(campaignId) &&
+        incoming().organizationId is string &&
+        incoming().status in [
+          'Draft',
+          'Pending Review',
+          'Approved',
+          'Published',
+          'Paused',
+          'Ended',
+          'Archived'
+        ] &&
+        (
+          isAdmin() ||
+          (
+            hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin', 'campaign_manager']) &&
+            // Organization members can never self-approve or self-publish campaigns
+            incoming().status in ['Draft', 'Pending Review', 'Paused', 'Archived']
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 13. /analyticsEvents/{eventId} (Anonymized Raw Events — Zero Student PII; Admin/Server Read Only)
+    match /analyticsEvents/{eventId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(eventId) &&
+        incoming().eventType in [
+          'opportunity_impression',
+          'opportunity_click',
+          'opportunity_save',
+          'application_started',
+          'application_status_changed',
+          'campaign_impression',
+          'campaign_click',
+          'organization_profile_view'
+        ] &&
+        incoming().canonicalOrganizationId is string &&
+        !('uid' in incoming()) &&
+        !('email' in incoming()) &&
+        !('phoneNumber' in incoming());
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // 14. /analyticsAggregates/{aggregateId} (Privacy-Safe k-Anonymized Organization Rollups)
+    match /analyticsAggregates/{aggregateId} {
+      allow get, list: if isVerifiedUser() && (
+        hasOrgRoleIn(existing().organizationId, [
+          'organization_owner',
+          'organization_admin',
+          'opportunity_manager',
+          'campaign_manager',
+          'analyst'
+        ]) ||
+        isAdmin()
+      );
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 15. /notificationOutbox/{outboxId} (Transactional Notification Outbox — Admin/System Only)
+    match /notificationOutbox/{outboxId} {
+      allow get, list: if isAdmin() || (isVerifiedUser() && existing().recipientUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 16. /workerRuns/{jobExecutionId} (Scheduled Freshness Worker Execution Logs)
+    match /workerRuns/{jobExecutionId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 17. /accountDeletionJobs/{deletionJobId} (Account Lifecycle Deletion Progress & Retry Records)
+    match /accountDeletionJobs/{deletionJobId} {
+      allow get: if isVerifiedUser() && (existing().targetUid == request.auth.uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser() && incoming().targetUid == request.auth.uid;
+      allow update, delete: if isSuperAdmin();
+    }
+  }
+}

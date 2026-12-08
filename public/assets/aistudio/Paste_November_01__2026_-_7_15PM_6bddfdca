@@ -1,0 +1,907 @@
+# PROMPT 3: COMPLETE COMPETITOR TEARDOWN & PRODUCT DIFFERENTIATION
+
+## Your Role
+
+Act as a senior product strategist, competitive intelligence analyst, UX researcher, startup founder, and product growth architect.
+
+Your task is to conduct a comprehensive competitor teardown of **MaukaLoop**, our working brand for an India-first Opportunity Intelligence Platform.
+
+Do not build another generic job board. Identify the precise market gap MaukaLoop can own, determine how existing platforms serve students and freshers, and translate the findings into a differentiated product strategy that can realistically be built and validated by a solo founder.
+
+You must examine the existing codebase and current application before making changes. Preserve the branding work and functional features already implemented in earlier phases unless there is a clear, evidence-backed reason to improve them.
+
+This is Prompt 3 of a larger product-building sequence. Your output must establish the competitive foundation for the next development phases.
+
+---
+
+# 1. PRODUCT CONTEXT
+
+## Working brand
+
+MaukaLoop is a provisional name, not a finalized legal or trademark-cleared brand.
+
+**Category:** Opportunity Intelligence Platform
+
+**Working tagline:** Never find out too late.
+
+**Core promise:** Discover relevant opportunities while there is still time to act.
+
+**Core positioning:**
+
+MaukaLoop helps Indian students, recent graduates, and early-career candidates discover opportunities from across the internet, understand whether they qualify, and act before deadlines pass.
+
+The platform should bring together opportunities that are fragmented across corporate career pages, government portals, university websites, program websites, newsletters, communities, and other legitimate sources.
+
+The primary problem is not simply that users cannot find jobs.
+
+It is that people frequently discover important opportunities too late, overlook opportunities they qualify for, misunderstand eligibility, or waste time navigating multiple websites.
+
+The emotional reaction we want to address is:
+
+"Why didn't I know about this earlier?"
+
+## Target audience
+
+Initially prioritize:
+
+1. Indian college students across academic years.
+2. Final-year students preparing for placements.
+3. Recent graduates and freshers.
+4. Candidates with 0–3 years of experience.
+5. Students searching for internships, scholarships, hackathons, competitions, fellowships, and student programs.
+6. Candidates preparing for recruitment opportunities associated with examinations or qualifications such as TCS iON NQT and GATE, where applicable.
+7. Students seeking virtual job simulations, open-source programs, research opportunities, and industry exposure.
+
+The platform may expand to broader job seekers later, but do not allow that expansion to weaken the initial student-and-fresher proposition.
+
+## Opportunity categories
+
+Evaluate the competitive landscape across these categories:
+
+- Fresher and entry-level jobs.
+- Off-campus recruitment drives.
+- Technical and non-technical internships.
+- Government and public-sector opportunities.
+- Examination-based recruitment.
+- Scholarships and fellowships.
+- Hackathons and coding competitions.
+- Innovation challenges and project competitions.
+- Virtual job simulations.
+- Open-source programs, including Google Summer of Code.
+- Corporate virtual internships and student programs.
+- Student developer programs.
+- Research internships.
+- Campus ambassador programs.
+- Apprenticeships.
+- Training and certification programs.
+- Startup opportunities.
+- International opportunities open to Indian applicants.
+
+Do not treat all these categories as equivalent. A job, internship, simulation, training program, scholarship, and competition have different outcomes and must be represented accurately.
+
+---
+
+# 2. COMPETITORS TO INVESTIGATE
+
+Research the following competitors and determine which ones actually compete with MaukaLoop, which are indirect competitors, and which are potential distribution partners or data sources.
+
+## Direct and broad opportunity-discovery competitors
+
+- InternAtlas
+- UpNxtWork
+- FirstHire
+- Internshala
+- Unstop
+- Freshersworld
+- FreshersNow
+- Opportunity Desk
+- Opportunities4All
+- OpenAjar
+- YesIntern
+- Hyriko
+
+## Job discovery and recruitment platforms
+
+- HireDoor
+- Jobfound.org
+- Wellfound
+- Cutshort
+- Instahyre
+- HuntingCube
+- Flexiple
+- GoodSpace
+- FindMyJobss
+- Lets-Code
+
+## Specialized opportunity platforms
+
+- AICTE National Internship Portal
+- MY Bharat
+- Forage
+- Google Summer of Code
+- Major hackathon platforms such as Devfolio, HackerEarth, Hack2skill, and MLH
+- BioTecNika for biotechnology-related opportunities
+
+Also identify additional meaningful competitors through independent research.
+
+Do not assume that every listed website is currently active, trustworthy, or relevant. Verify this.
+
+### Research requirements
+
+Use the current web and official product pages where available.
+
+For every important competitor, investigate:
+
+- Primary audience.
+- Core use case.
+- Main opportunity categories.
+- Geographic focus.
+- Search and filtering capabilities.
+- Eligibility information.
+- Personalization.
+- Deadline tracking.
+- Notifications and newsletters.
+- Verification practices.
+- Direct links to official application pages.
+- Duplicate listings and expired-opportunity handling, where evidence is available.
+- Application tracking.
+- Career preparation tools.
+- AI capabilities.
+- Mobile experience.
+- Signup requirements.
+- Pricing and monetization.
+- Partnerships and distribution.
+- What users appear to value.
+- Complaints or weaknesses supported by credible evidence.
+- Potential strategic advantages that would make the competitor difficult to beat.
+
+Clearly distinguish between:
+
+1. Verified facts from official sources.
+2. Competitor claims that have not been independently verified.
+3. User reviews or community feedback.
+4. Your own analysis and hypotheses.
+
+Cite sources and include direct links to important evidence.
+
+Do not fabricate user complaints, product capabilities, traffic figures, market shares, revenue, or competitor weaknesses.
+
+If a feature cannot be verified, label it "Not verified" rather than assuming it does not exist.
+
+---
+
+# 3. BUILD A COMPETITIVE LANDSCAPE
+
+Create a competitor classification model with these groups:
+
+A. General student opportunity aggregators.
+
+B. Internship and entry-level job platforms.
+
+C. Mainstream recruitment marketplaces.
+
+D. Hackathon and competition platforms.
+
+E. Government and institutional opportunity portals.
+
+F. Corporate programs and virtual simulations.
+
+G. Specialized opportunity and industry portals.
+
+H. Career preparation and AI job-search tools.
+
+For each group, explain:
+
+- What user problem it solves.
+- What it does particularly well.
+- What it does not primarily focus on.
+- Why a user would choose it instead of MaukaLoop.
+- Why a user might still need MaukaLoop alongside it.
+- Whether it is a direct competitor, indirect competitor, potential partner, or combination.
+
+Do not portray every competitor as inferior.
+
+Identify what MaukaLoop should learn from the strongest existing products rather than rebuilding everything from scratch.
+
+---
+
+# 4. CREATE A DETAILED FEATURE COMPARISON MATRIX
+
+Create a comprehensive matrix covering at least the 12 most relevant competitors.
+
+Compare features such as:
+
+- Jobs.
+- Internships.
+- Scholarships.
+- Hackathons.
+- Competitions.
+- Fellowships.
+- Government opportunities.
+- Corporate student programs.
+- Virtual job simulations.
+- Open-source programs.
+- Cross-category discovery.
+- Personalized recommendations.
+- Profile-based eligibility matching.
+- Academic-year filtering.
+- Graduation-batch filtering.
+- Branch and degree filtering.
+- Exam-score or qualification-based filtering.
+- Deadline visibility.
+- Closing-soon notifications.
+- Saved searches.
+- Email digests.
+- Application tracking.
+- Duplicate detection.
+- Expired listing detection.
+- Official-source linking.
+- Last-verified timestamps.
+- AI-powered extraction.
+- AI-assisted opportunity matching.
+- Resume and interview tools.
+- Mobile usability.
+- Free access to core listings.
+- Premium features.
+
+Use a clear notation:
+
+- Confirmed.
+- Partial or limited.
+- Not verified.
+- Not applicable.
+
+Do not mark a competitor as lacking a feature just because you could not find it.
+
+Prioritize accuracy over filling every cell.
+
+After the matrix, provide a short analysis identifying the most important competitive patterns.
+
+Do not equate having more features with having a better product.
+
+---
+
+# 5. IDENTIFY THE REAL MARKET GAP
+
+Investigate whether the market genuinely lacks a platform that combines:
+
+1. Cross-category opportunity discovery.
+2. Personalized eligibility intelligence.
+3. Reliable deadline and recurrence tracking.
+4. Official-source verification.
+5. Timely alerts.
+6. Clear opportunity-type distinctions.
+7. Transparent listing freshness.
+8. A useful experience for students from first year through their first job.
+
+Determine which of these capabilities already exist in competing products and where MaukaLoop could realistically differentiate.
+
+Specifically answer:
+
+- Is broad opportunity aggregation already a crowded market?
+- How close are InternAtlas and UpNxtWork to our proposed concept?
+- What do they already do well?
+- What would make MaukaLoop meaningfully better?
+- Which features are easy for competitors to copy?
+- Which advantages could become defensible over time?
+- Is there a narrower, more valuable starting niche than "all opportunities for everyone"?
+- What should MaukaLoop deliberately avoid building?
+
+Do not force the conclusion that MaukaLoop has a unique opportunity.
+
+If the research shows that the current concept is insufficiently differentiated, say so clearly and recommend a better positioning.
+
+---
+
+# 6. DESIGN A DISTINCTIVE DIFFERENTIATION STRATEGY
+
+Develop at least five potential differentiation strategies.
+
+Evaluate each on:
+
+- User value.
+- Competitive uniqueness.
+- Technical feasibility for a solo founder.
+- Ongoing maintenance cost.
+- Data availability.
+- Time to launch.
+- Monetization potential.
+- Difficulty for competitors to copy.
+- Measurability through experiments.
+
+Consider the following strategic directions, but do not automatically assume they are the best options.
+
+### Direction A: Eligibility Intelligence
+
+Users enter their degree, branch, graduation year, academic year, experience, skills, location, and relevant qualifications.
+
+MaukaLoop identifies opportunities that match their profile and explains:
+
+- Why they appear eligible.
+- Which requirements are confirmed.
+- Which requirements remain uncertain.
+- Which eligibility requirements make them ineligible.
+- What they need to verify on the official page.
+
+Avoid guaranteeing eligibility when the source is ambiguous.
+
+### Direction B: Opportunity Freshness and Trust
+
+Each listing includes:
+
+- Original official source.
+- Application or registration link.
+- Last checked timestamp.
+- Deadline and timezone where available.
+- Current status.
+- Verification confidence.
+- A way to report incorrect information.
+
+Investigate how this could become a meaningful advantage rather than a cosmetic feature.
+
+### Direction C: Never-Miss Alerts
+
+Allow users to follow opportunity types, companies, programs, graduation batches, skills, and qualifications.
+
+Provide timely, configurable notifications for:
+
+- Newly discovered matching opportunities.
+- Upcoming deadlines.
+- Application windows that have opened.
+- Recurring programs that are expected to reopen.
+- Changes to eligibility or application status, when reliably detected.
+
+Clearly distinguish confirmed dates from predicted recurrence windows.
+
+### Direction D: Opportunity Lifecycle Intelligence
+
+Track the complete opportunity lifecycle:
+
+Discovered → Verified → Open → Closing Soon → Closed → Archived.
+
+Where appropriate, connect annual programs across cycles so users can prepare for the next application window.
+
+Do not imply that a recurring program is guaranteed to reopen.
+
+### Direction E: Student Opportunity Passport
+
+Build a reusable profile that lets students configure their academic stage, degree, branch, graduation batch, skills, interests, location preferences, and qualifications.
+
+Use it to reduce repeated filtering and explain personalized recommendations.
+
+Keep profile collection proportionate and privacy-conscious.
+
+### Direction F: Opportunity Graph
+
+Explore connections between:
+
+- Companies.
+- Programs.
+- Eligibility requirements.
+- Degrees and branches.
+- Skills.
+- Academic years.
+- Previous and upcoming application cycles.
+- Related opportunities.
+- Required qualifications.
+- Possible career pathways.
+
+Determine whether a full graph is needed at launch or whether a simpler relational database and recommendation system would provide enough value.
+
+### Direction G: Opportunity Discovery for Underserved Students
+
+Consider users outside elite campuses, students who lack strong placement networks, students in smaller cities, and candidates who discover opportunities through fragmented channels.
+
+Assess how MaukaLoop could serve them better without relying on unsupported claims about these populations.
+
+For every proposed direction, identify the evidence required to validate demand.
+
+---
+
+# 7. FIND OUR STRONGEST INITIAL NICHE
+
+Recommend a focused launch strategy rather than attempting to serve every category equally on day one.
+
+Evaluate possible starting segments, such as:
+
+- Indian engineering students and CSE/IT freshers.
+- Students searching for off-campus fresher drives.
+- First- and second-year students seeking early-career exposure.
+- Students seeking hackathons, fellowships, and open-source programs.
+- Students who want both corporate programs and internships.
+- Candidates who qualify through exams or specific credentials.
+
+Score each niche using:
+
+- Problem severity.
+- Frequency of need.
+- Existing competition.
+- Ease of collecting reliable data.
+- Ability to demonstrate value quickly.
+- Likelihood of organic sharing.
+- Willingness to pay.
+- Market expansion potential.
+
+Recommend:
+
+1. One primary launch niche.
+2. One secondary niche.
+3. Categories to defer until the platform has reliable data coverage.
+
+Explain why this is a sensible starting point for a solo founder building in India.
+
+---
+
+# 8. DEFINE THE SIGNATURE PRODUCT EXPERIENCE
+
+Design a user experience that competitors cannot easily replicate merely by adding more filters.
+
+Explore a user journey that begins with:
+
+"I am a second-year B.Tech student. What opportunities can I apply for right now, what is closing soon, and what should I prepare for next?"
+
+The resulting experience should help the user understand:
+
+- What they can apply for now.
+- What they may qualify for but need to verify.
+- Which deadlines are approaching.
+- Which opportunities are worth prioritizing.
+- Which programs are expected to return, if supported by historical evidence.
+- What they should prepare for future opportunities.
+- Why each opportunity was recommended.
+
+Propose a compact, mobile-friendly interface with clear hierarchy.
+
+Avoid turning the homepage into a dense dashboard full of charts, filters, and widgets.
+
+Specify the minimum useful information for an opportunity card:
+
+- Title.
+- Organization.
+- Opportunity type.
+- Eligibility summary.
+- Deadline.
+- Salary, stipend, prize, or benefit where applicable.
+- Location and work mode where applicable.
+- Official application link.
+- Verification status.
+- Last-checked timestamp.
+- Save action.
+- Application tracking action, where appropriate.
+
+Explain which information should be visible immediately and which should appear after opening a listing.
+
+Keep browsing possible without mandatory signup. Explain when an account becomes genuinely useful.
+
+---
+
+# 9. IDENTIFY TRUST AND DATA-QUALITY RISKS
+
+An opportunity platform is only valuable if its information is reliable.
+
+Analyze risks including:
+
+- Expired opportunities.
+- Incorrect deadlines.
+- Incorrect eligibility information.
+- Fake recruitment drives.
+- Scam listings.
+- Unofficial application links.
+- Duplicate listings.
+- Mislabelled training programs presented as jobs.
+- Virtual simulations presented as real internships.
+- Unpaid opportunities presented misleadingly.
+- AI-generated hallucinations.
+- Incorrectly inferred recurring program dates.
+- Geographic restrictions that are easy to overlook.
+- Application pages that disappear or change.
+- Copyright, scraping, website terms, and rate-limit issues.
+- Privacy risks associated with student profiles and application histories.
+
+Design a practical quality-control system covering:
+
+1. Source registry.
+2. Collection method and permission constraints.
+3. Structured extraction.
+4. Field-level source attribution.
+5. Duplicate detection.
+6. Deadline normalization.
+7. Eligibility normalization.
+8. Link and status checks.
+9. Confidence scoring.
+10. Human review for ambiguous or high-risk cases.
+11. User reporting.
+12. Expiry and archival.
+13. Audit history.
+14. Privacy and data retention.
+
+Separate automated checks from decisions requiring human judgment.
+
+Recommend a realistic process for a solo founder instead of an expensive enterprise-scale system.
+
+---
+
+# 10. DEVELOP A DEFENSIBLE ADVANTAGE
+
+Identify advantages that may compound over time.
+
+Consider:
+
+- A normalized database of opportunity histories.
+- Reliable records of past and current program cycles.
+- Eligibility rules and their change history.
+- Source reliability and freshness records.
+- High-quality user preference signals.
+- Better opportunity matching.
+- User feedback and corrections.
+- Distribution through newsletters and student communities.
+- Campus ambassadors and college communities.
+- Trusted relationships with organizations.
+- Structured records of what happened after an opportunity was published.
+
+For each potential advantage, explain:
+
+- How it would be built.
+- What data it requires.
+- How long it may take to become useful.
+- Whether it is realistically defensible.
+- How it improves the user experience.
+- What privacy, consent, or legal concerns apply.
+
+Do not call a feature a moat merely because it uses AI.
+
+Prioritize compounding advantages created by reliable data, user trust, distribution, and accumulated historical knowledge.
+
+---
+
+# 11. MONETIZATION AND COMPETITIVE POSITIONING
+
+Evaluate how competitors make money and what MaukaLoop could offer without undermining trust.
+
+Potential models include:
+
+- Sponsored opportunities.
+- Clearly labelled employer campaigns.
+- Premium personalized alerts.
+- Advanced tracking and preparation tools.
+- Recruiter services.
+- College and placement-cell partnerships.
+- Affiliate partnerships where genuinely relevant.
+- Paid employer dashboards.
+- Advertising as a later option.
+
+For each model, analyze:
+
+- Likely buyer.
+- Value provided.
+- Implementation complexity.
+- Revenue potential.
+- User trust risks.
+- Time until the model becomes viable.
+
+Recommend what should remain free.
+
+Do not charge users simply to see public opportunities or hide critical eligibility and deadline information behind a paywall.
+
+Do not fabricate revenue projections. If using numerical examples, identify every assumption and label the results as illustrative rather than forecasted.
+
+---
+
+# 12. BUILD A FEATURE PRIORITIZATION FRAMEWORK
+
+Create a prioritized feature roadmap with four groups.
+
+## P0: Must exist for a credible MVP
+
+Features necessary for users to discover relevant opportunities and trust the information.
+
+## P1: Differentiators
+
+Features that make MaukaLoop noticeably more useful than basic aggregators.
+
+## P2: Retention and growth
+
+Features that increase repeat use, sharing, and long-term engagement.
+
+## P3: Later-stage expansion
+
+Features that should wait until the product has demonstrated traction and reliable data coverage.
+
+For each feature, include:
+
+- User problem.
+- Competitive rationale.
+- Expected benefit.
+- Engineering complexity.
+- Data dependency.
+- Maintenance cost.
+- Success metric.
+- Dependencies.
+
+Use a prioritization method such as RICE or a simpler scoring framework suitable for an early-stage solo-founder project.
+
+Avoid assigning precise scores that pretend to be research findings when they are only estimates.
+
+Clearly label estimates.
+
+---
+
+# 13. DEFINE EXPERIMENTS THAT CAN PROVE DIFFERENTIATION
+
+Recommend at least seven practical validation experiments.
+
+Examples include:
+
+- Interviews with students from different academic years.
+- A landing page test comparing alternative value propositions.
+- A weekly curated opportunity digest.
+- A small, manually verified opportunity database.
+- A personalized eligibility-matching prototype.
+- A deadline alert test.
+- An experiment comparing generic listings with profile-specific recommendations.
+- A feedback mechanism for reporting incorrect or expired listings.
+
+For each experiment, define:
+
+- Hypothesis.
+- Target participants.
+- Method.
+- Time and effort.
+- Primary metric.
+- What result would support the hypothesis.
+- What result would weaken it.
+- Next decision.
+
+Distinguish between validating demand and measuring long-term retention.
+
+Do not recommend spending heavily on advertising before organic value has been demonstrated.
+
+---
+
+# 14. PRODUCT METRICS
+
+Recommend a focused set of metrics for the first 90 days.
+
+Include:
+
+### Discovery quality
+- Relevant opportunities viewed.
+- Official application-link clicks.
+- Save rate.
+- Search success.
+- Profile-to-recommendation relevance.
+
+### Trust
+- Working-link rate.
+- Correct-deadline rate.
+- Eligibility accuracy.
+- Percentage of listings with official sources.
+- Time taken to identify expired opportunities.
+- User-reported errors.
+
+### Retention
+- Repeat visits.
+- Newsletter opens and clicks.
+- Return usage by academic stage.
+- Saved-opportunity revisit rate.
+- Alert usefulness.
+
+### Growth
+- Organic visits.
+- Shares.
+- Newsletter subscribers.
+- Referrals.
+- Campus community acquisition.
+
+Prioritize a small number of north-star and diagnostic metrics rather than tracking everything equally.
+
+Do not invent target values without a baseline. Propose initial baselines and explain how targets should be set after measurement.
+
+---
+
+# 15. IMPLEMENT THE STRATEGY IN THE EXISTING APPLICATION
+
+This task includes both research and product work.
+
+Do not stop after producing a strategy document.
+
+First inspect the existing application, current routes, components, styling, and data structures.
+
+The previous phase added a Brand & Naming Validation Studio and applied the MaukaLoop working identity.
+
+Preserve these existing capabilities.
+
+## Add a new section
+
+Create a polished, interactive **Competitive Intelligence & Product Differentiation Studio** under the existing Brand & Governance area, or integrate it into the closest appropriate navigation section without cluttering the interface.
+
+It should match the existing design system.
+
+Use the current palette and typography rather than inventing a second design language.
+
+The interface should support the following modules:
+
+### A. Competitive Landscape
+
+Display competitors grouped by category.
+
+Allow users to filter by:
+
+- Competitor category.
+- Audience.
+- Opportunity type.
+- Business model.
+- Geographic focus.
+
+### B. Competitor Profiles
+
+Each profile should show:
+
+- Name.
+- Official website.
+- Category.
+- Target audience.
+- Core strengths.
+- Verified capabilities.
+- Limitations or gaps supported by evidence.
+- Monetization model, where verified.
+- Source links.
+- Research date.
+- Confidence or evidence status.
+
+### C. Feature Comparison Matrix
+
+Provide a usable, horizontally scrollable and responsive comparison matrix.
+
+Allow users to:
+
+- Select competitors.
+- Filter feature categories.
+- View evidence for individual cells.
+- Distinguish confirmed capabilities from unverified ones.
+- Identify areas where the evidence suggests a potential differentiation opportunity.
+
+Do not hardcode unsupported competitor weaknesses as facts.
+
+### D. Market Gap Analysis
+
+Show the most promising opportunities for differentiation, along with:
+
+- Evidence.
+- Confidence.
+- Competitive intensity.
+- User value.
+- Implementation effort.
+- Validation required.
+
+### E. Strategic Positioning
+
+Compare multiple positioning options and display their trade-offs.
+
+Include the recommended primary niche, secondary niche, and deferred categories.
+
+### F. Feature Prioritization
+
+Display the P0–P3 roadmap with editable priorities and clear explanations.
+
+### G. Validation Experiments
+
+Display experiments as a practical validation board with status, hypothesis, effort, and success metrics.
+
+### H. Source Registry
+
+Maintain a list of research sources with:
+
+- Competitor or claim supported.
+- Source title.
+- Official or third-party classification.
+- URL.
+- Date accessed.
+- Evidence notes.
+- Confidence.
+
+### I. Research Quality
+
+Show the proportion of claims that are:
+
+- Supported by official sources.
+- Supported by third-party sources.
+- Based on analysis or hypotheses.
+- Not yet verified.
+
+Do not present incomplete research as comprehensive or conclusive.
+
+---
+
+# 16. DATA AND ARCHITECTURE REQUIREMENTS
+
+Inspect the current application architecture and follow its conventions.
+
+Separate the following concepts:
+
+- Competitors.
+- Competitor capabilities.
+- Evidence sources.
+- Market-gap hypotheses.
+- Strategic positioning options.
+- Product features.
+- Prioritization scores.
+- Validation experiments.
+- Product metrics.
+
+Use reusable components and structured data rather than placing all content in one large component.
+
+Where appropriate, create or update modules similar to:
+
+- `lib/competitive-intelligence-data.ts`
+- `lib/competitor-feature-matrix.ts`
+- `lib/product-differentiation-data.ts`
+- `components/CompetitiveIntelligenceStudio.tsx`
+
+These are suggested names, not mandatory if the project uses a different structure.
+
+Do not introduce unnecessary dependencies.
+
+Do not invent backend capabilities if the application is currently frontend-only.
+
+If the app has no persistent database, clearly distinguish local demo data from persistent research records.
+
+Use real source links for researched facts. If an item has not been researched, visibly label it as unverified or pending research.
+
+Do not use decorative charts with fabricated numbers.
+
+Any displayed scores must be either evidence-backed or explicitly identified as strategic estimates.
+
+---
+
+# 17. ACCEPTANCE CRITERIA
+
+The work is complete only when:
+
+1. The existing brand studio still works.
+2. The existing visual identity remains consistent.
+3. The competitive intelligence section is accessible through the application.
+4. The competitor categories are clear.
+5. The most relevant competitors have detailed profiles.
+6. The feature matrix is usable on desktop and mobile.
+7. Individual claims can be traced to evidence.
+8. Unverified capabilities are not falsely marked absent.
+9. The market-gap analysis distinguishes evidence from hypotheses.
+10. The recommended launch niche is clearly explained.
+11. The roadmap is actionable for a solo founder.
+12. Validation experiments include measurable outcomes.
+13. Monetization recommendations account for user trust.
+14. The research sources are accessible through working links.
+15. No fake market statistics or fabricated user reviews are presented as facts.
+16. The UI contains meaningful information rather than empty placeholder cards.
+17. Existing functionality is not broken by the new work.
+18. The application builds successfully.
+19. Any incomplete research or technical limitation is explicitly documented.
+
+---
+
+# 18. FINAL DELIVERABLE
+
+When finished, provide a concise implementation report containing:
+
+1. The most important competitive findings.
+2. The strongest direct competitors and why they matter.
+3. The market gap MaukaLoop can realistically pursue.
+4. The recommended initial niche.
+5. The top five differentiating capabilities.
+6. The P0–P3 roadmap.
+7. The validation experiments that should be run first.
+8. Files created or modified.
+9. Build and test results.
+10. Known limitations and unresolved research questions.
+11. The recommended next prompt in our product-building sequence.
+
+## Final instruction
+
+Be evidence-driven, strategically honest, and implementation-focused.
+
+Do not conclude that MaukaLoop is unique simply because we want it to be.
+
+The goal is to discover a defensible reason for users to choose it, validate that reason with real students, and build only the features that materially improve their experience.
+
+**The guiding question is: How can MaukaLoop help someone discover the right opportunity early enough to actually benefit from it, better than the platforms they already use?**

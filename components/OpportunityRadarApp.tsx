@@ -1,0 +1,3358 @@
+'use client';
+
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import {
+  CheckCircle2,
+  Layers,
+  ChevronRight,
+  ChevronDown,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Database,
+  Compass,
+  Settings,
+  Bell,
+  Menu,
+  X,
+  Calendar,
+  Bookmark,
+  User,
+  Building2,
+  Shield,
+  LayoutDashboard,
+  FolderHeart,
+  CheckSquare,
+  Clock,
+} from 'lucide-react';
+import BrandLogo from '@/components/BrandLogo';
+import {
+  useFirebase,
+  FirestorePaths,
+} from './FirebaseProvider';
+import { auth } from '@/lib/firebase';
+import { fetchSupabaseServerSession } from '@/lib/auth/firebase-auth-adapter';
+import {
+  doc,
+  setDoc,
+  deleteDoc,
+  collection,
+  onSnapshot,
+  serverTimestamp,
+} from 'firebase/firestore';
+import {
+  OPPORTUNITY_CATEGORIES,
+  CURATED_COLLECTIONS,
+  INITIAL_OPPORTUNITIES,
+  DEFAULT_STUDENT_PROFILE,
+  OpportunityRecord,
+  StudentProfile,
+  TrackedApplication,
+  IssueReportRecord,
+  OpportunityCategory,
+  AcademicStage,
+  ApplicationStage,
+  REPORT_REASONS,
+  ReportReason,
+  WorkMode,
+  SourceCategory,
+  evaluateEligibility,
+} from '@/lib/opportunities-data';
+import {
+  BRAND_CANDIDATES,
+  ALTERNATIVE_TAGLINES,
+} from '@/lib/brand-strategy-data';
+import {
+  CategoryPillarId,
+  DiscoverySortOption,
+} from '@/lib/discovery/discovery-types';
+import {
+  INITIAL_REGISTERED_SOURCES,
+  FRESHNESS_POLICIES,
+} from '@/lib/ingestion/ingestion-data';
+import {
+  Button,
+  OpportunityCard,
+  AccessibleModal,
+  FormField,
+  TextInput,
+  SelectInput,
+  TextareaInput,
+} from '@/components/ui/design-system';
+import { OpportunityDiscoveryWorkspace } from './OpportunityDiscoveryWorkspace';
+import OpportunityDetailDrawer from './OpportunityDetailDrawer';
+import AuthenticationModal from './AuthenticationModal';
+import { EligibleIQHomepage } from './EligibleIQHomepage';
+import { AuthFlowMode, AuthMethodTab } from '@/lib/auth/auth-types';
+import { ThemeToggle } from './ThemeToggle';
+import { EligibilityPassportWorkspace } from './EligibilityPassportWorkspace';
+import { PassportSectionId } from '@/lib/passport/passport-engine';
+import { StudentDashboardWorkspace } from './StudentDashboardWorkspace';
+import { mergeCloudAndLocalProfile } from '@/lib/dashboard/dashboard-selectors';
+import { SavedTrackerCalendarWorkspace } from './SavedTrackerCalendarWorkspace';
+import {
+  TrackerWorkspaceSubTab,
+  PersonalReminder,
+  CreateOrUpdateReminderInput,
+  upsertCanonicalApplication,
+  unsaveOpportunityPreservingHistory,
+  upsertPersonalReminder,
+  togglePersonalReminderCompletion,
+  deletePersonalReminder,
+  mergeCloudAndLocalApplications,
+  ScheduledOpportunityReminder,
+  ReminderOffsetKey,
+  generateDeterministicOpportunityReminders,
+  toggleScheduledReminderEnabled,
+  snoozeScheduledReminder,
+  dismissScheduledReminder,
+  buildPrioritizedStudentNotifications,
+  generatePersonalizedStudentDigest,
+  enqueueStudentDigestToOutbox,
+  reconcileGuestRemindersAndNotifications,
+  handleDeadlineLifecycleEvent,
+} from '@/lib/tracker/tracker-calendar-engine';
+import { SettingsWorkspace } from './SettingsWorkspace';
+import { clearMaukaLoopLocalData } from '@/lib/settings/settings-engine';
+import { filterPublicPublishedOpportunities } from '@/lib/admin/admin-engine';
+import { NotificationCenterDrawer } from './NotificationCenterDrawer';
+
+export type NavTab =
+  | 'home'
+  | 'dashboard'
+  | 'discover'
+  | 'collections'
+  | 'tracker'
+  | 'passport'
+  | 'settings'
+  | 'brand'
+  | 'pipeline'
+  | 'admin';
+
+const LOCAL_STORAGE_KEYS = {
+  PROFILE: 'maukaloop_v2_guest_profile',
+  APPLICATIONS: 'maukaloop_v2_guest_applications',
+  REMINDERS: 'maukaloop_v2_reminders',
+  SCHEDULED_REMINDERS: 'maukaloop_v2_scheduled_reminders',
+  NOTIFICATION_READ_STATE: 'maukaloop_v2_notif_read_state',
+  BROWSER_NOTIFICATIONS: 'maukaloop_v2_browser_notif',
+  OPPORTUNITIES: 'maukaloop_v2_opportunities',
+  REPORTS: 'maukaloop_v2_reports',
+};
+
+export default function OpportunityRadarApp({
+  initialTab = 'home',
+}: {
+  initialTab?: NavTab;
+} = {}) {
+  const {
+    user,
+    isAdmin,
+    db,
+    isAuthReady,
+    signOutUser,
+    authController,
+    authenticatedUserSummary,
+    providerCapabilities,
+    migrationReport,
+  } = useFirebase();
+
+  // Navigation & Primary View State — Defaults to 'home' (Homepage at `/`)
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [showStudioNav, setShowStudioNav] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const [selectedBrandId, setSelectedBrandId] = useState<string>('maukaloop');
+  const [selectedTaglineIndex, setSelectedTaglineIndex] = useState<number>(0);
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
+    null
+  );
+  const [initialPillarForRadar, setInitialPillarForRadar] =
+    useState<CategoryPillarId>('all');
+  const [initialRadarOnlySaved, setInitialRadarOnlySaved] = useState<
+    boolean | undefined
+  >(undefined);
+  const [initialRadarSortBy, setInitialRadarSortBy] = useState<
+    DiscoverySortOption | undefined
+  >(undefined);
+
+  // Sub-view inside Saved, Application Tracker, Reminders & Calendar Workspace
+  const [trackerSubTab, setTrackerSubTab] =
+    useState<TrackerWorkspaceSubTab>('applications');
+  const [focusedPassportSection, setFocusedPassportSection] =
+    useState<PassportSectionId | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  // Detail Drawer & Modals (Declared before any useEffect that references them)
+  const [inspectedOppId, setInspectedOppId] = useState<string | null>(null);
+  const [reportingOpp, setReportingOpp] = useState<OpportunityRecord | null>(
+    null
+  );
+  const [reportIssueReason, setReportIssueReason] =
+    useState<ReportReason>('Broken link');
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportErrors, setReportErrors] = useState<Record<string, string>>({});
+
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [submitFormErrors, setSubmitFormErrors] = useState<
+    Record<string, string>
+  >({});
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Unified Authentication Modal State
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalOptions, setAuthModalOptions] = useState<{
+    mode?: AuthFlowMode;
+    method?: AuthMethodTab;
+    context?: string;
+  }>({});
+
+  const openAuthModal = useCallback(
+    (options?: {
+      mode?: AuthFlowMode;
+      method?: AuthMethodTab;
+      context?: string;
+    }) => {
+      setAuthModalOptions(options || {});
+      setIsAuthModalOpen(true);
+    },
+    []
+  );
+
+  const closeAuthModal = useCallback(() => {
+    setIsAuthModalOpen(false);
+  }, []);
+
+  // Application Data State
+  const [opportunities, setOpportunities] =
+    useState<OpportunityRecord[]>(INITIAL_OPPORTUNITIES);
+  const [profile, setProfile] = useState<StudentProfile>(
+    DEFAULT_STUDENT_PROFILE
+  );
+  const [applications, setApplications] = useState<TrackedApplication[]>([]);
+  const [reminders, setReminders] = useState<PersonalReminder[]>([]);
+  const [scheduledReminders, setScheduledReminders] = useState<
+    ScheduledOpportunityReminder[]
+  >([]);
+  const [notificationReadState, setNotificationReadState] = useState<
+    Record<
+      string,
+      {
+        isRead?: boolean;
+        readAtIso?: string | null;
+        isDismissed?: boolean;
+        dismissedAtIso?: string | null;
+      }
+    >
+  >({});
+  const [isNotificationCenterOpen, setIsNotificationCenterOpen] =
+    useState(false);
+  const [digestOutboxStatusLabel, setDigestOutboxStatusLabel] = useState<
+    string | null
+  >(null);
+  const [browserNotificationsEnabled, setBrowserNotificationsEnabled] =
+    useState(false);
+  const [browserNotificationPermission, setBrowserNotificationPermission] =
+    useState<NotificationPermission | 'unsupported'>('default');
+  const [trackerPersistenceError, setTrackerPersistenceError] = useState<
+    string | null
+  >(null);
+  const [reports, setReports] = useState<IssueReportRecord[]>([]);
+  const [hasHydratedClient, setHasHydratedClient] = useState(false);
+
+  // Submit Opportunity Form
+  const [newOppForm, setNewOppForm] = useState({
+    title: '',
+    organization: '',
+    category: 'Internships' as OpportunityCategory,
+    classification: 'Summer Internship',
+    summary: '',
+    location: 'Remote / India',
+    workMode: 'Remote' as WorkMode,
+    compensation: '',
+    compensationType: 'Stipend' as OpportunityRecord['compensationType'],
+    deadline: '2026-11-25',
+    officialUrl: '',
+    sourceName: '',
+    sourceType: 'Official source' as SourceCategory,
+    eligibleDegrees: ['B.Tech / B.E.', 'B.Sc / BCA'],
+    eligibleBatches: [2026, 2027],
+    eligibleStages: ['Third Year', 'Final Year'] as AcademicStage[],
+    requiredSkills: 'Python, TypeScript',
+  });
+
+  // Hydrate client-only localStorage & URL deep-link state after initial render
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    queueMicrotask(() => {
+      try {
+        const savedOpps = localStorage.getItem(
+          LOCAL_STORAGE_KEYS.OPPORTUNITIES
+        );
+        if (savedOpps) {
+          const parsedOpps = JSON.parse(savedOpps) as OpportunityRecord[];
+          if (Array.isArray(parsedOpps) && parsedOpps.length > 0) {
+            const deduped = new Map<string, OpportunityRecord>();
+            parsedOpps.forEach((o, i) => {
+              if (o && o.title) {
+                const key = o.id || o.slug || `opp-hydrated-${i}`;
+                deduped.set(key, { ...o, id: key });
+              }
+            });
+            if (deduped.size > 0) {
+              setOpportunities(Array.from(deduped.values()));
+            }
+          }
+        }
+
+        const savedProfile = localStorage.getItem(LOCAL_STORAGE_KEYS.PROFILE);
+        if (savedProfile) {
+          setProfile(JSON.parse(savedProfile) as StudentProfile);
+        }
+
+        const savedApps = localStorage.getItem(LOCAL_STORAGE_KEYS.APPLICATIONS);
+        if (savedApps) {
+          setApplications(JSON.parse(savedApps) as TrackedApplication[]);
+        }
+
+        const savedReminders = localStorage.getItem(
+          LOCAL_STORAGE_KEYS.REMINDERS
+        );
+        if (savedReminders) {
+          const parsedRem = JSON.parse(savedReminders) as PersonalReminder[];
+          if (Array.isArray(parsedRem)) {
+            setReminders(parsedRem);
+          }
+        }
+
+        const savedSchedReminders = localStorage.getItem(
+          LOCAL_STORAGE_KEYS.SCHEDULED_REMINDERS
+        );
+        if (savedSchedReminders) {
+          const parsedSched = JSON.parse(
+            savedSchedReminders
+          ) as ScheduledOpportunityReminder[];
+          if (Array.isArray(parsedSched)) {
+            setScheduledReminders(parsedSched);
+          }
+        }
+
+        const savedNotifReadState = localStorage.getItem(
+          LOCAL_STORAGE_KEYS.NOTIFICATION_READ_STATE
+        );
+        if (savedNotifReadState) {
+          setNotificationReadState(JSON.parse(savedNotifReadState));
+        }
+
+        const savedNotifPref = localStorage.getItem(
+          LOCAL_STORAGE_KEYS.BROWSER_NOTIFICATIONS
+        );
+        if (typeof Notification === 'undefined') {
+          setBrowserNotificationPermission('unsupported');
+        } else {
+          setBrowserNotificationPermission(Notification.permission);
+          if (
+            savedNotifPref === 'true' &&
+            Notification.permission === 'granted'
+          ) {
+            setBrowserNotificationsEnabled(true);
+          }
+        }
+
+        const savedReports = localStorage.getItem(LOCAL_STORAGE_KEYS.REPORTS);
+        if (savedReports) {
+          setReports(JSON.parse(savedReports) as IssueReportRecord[]);
+        }
+
+        // Check URL parameters for deep links or active discovery filters
+        const params = new URLSearchParams(window.location.search);
+        const oppIdParam = params.get('opp');
+        if (oppIdParam) {
+          setInspectedOppId(oppIdParam);
+        }
+
+        const viewParam = params.get('view') || params.get('tab');
+        if (
+          initialTab === 'settings' ||
+          window.location.pathname === '/settings' ||
+          viewParam === 'settings'
+        ) {
+          setActiveTab('settings');
+        } else if (viewParam === 'dashboard') {
+          setActiveTab('dashboard');
+        } else if (viewParam === 'discover') {
+          setActiveTab('discover');
+        } else if (viewParam === 'collections') {
+          setActiveTab('collections');
+        } else if (viewParam === 'admin') {
+          setActiveTab('admin');
+        } else if (viewParam === 'organization') {
+          window.location.replace('/organizations');
+          return;
+        } else if (viewParam === 'saved') {
+          setTrackerSubTab('saved');
+          setActiveTab('tracker');
+        } else if (viewParam === 'tracker') {
+          setTrackerSubTab('applications');
+          setActiveTab('tracker');
+        } else if (viewParam === 'calendar') {
+          setTrackerSubTab('calendar');
+          setActiveTab('tracker');
+        } else if (viewParam === 'reminders') {
+          setTrackerSubTab('reminders');
+          setActiveTab('tracker');
+        } else if (viewParam === 'passport') {
+          setActiveTab('passport');
+        }
+
+        // Handle returning from `/auth/callback` (Prompt 36)
+        const authStatusParam = params.get('auth_status');
+        const authCodeParam = params.get('auth_code');
+        const authErrorParam = params.get('auth_error');
+        const authEmailParam = params.get('auth_email');
+
+        if (authStatusParam || authErrorParam) {
+          if (authStatusParam === 'verified') {
+            void fetchSupabaseServerSession().then((sessionUser) => {
+              authController.handleEmailCallbackOutcome({
+                status: 'verified',
+                code: authCodeParam,
+                user: sessionUser,
+              });
+              setAuthModalOptions({ mode: 'verification_success' });
+              setIsAuthModalOpen(true);
+            });
+          } else {
+            const isExpired =
+              authStatusParam === 'expired' ||
+              authErrorParam === 'AUTH_EMAIL_LINK_EXPIRED' ||
+              authErrorParam === 'AUTH_EMAIL_LINK_ALREADY_USED' ||
+              authErrorParam === 'AUTH_OTP_EXPIRED';
+            authController.handleEmailCallbackOutcome({
+              status: isExpired ? 'expired' : 'error',
+              code: authErrorParam,
+              email: authEmailParam,
+            });
+            setAuthModalOptions({
+              mode: 'link_expired',
+              method: 'otp',
+            });
+            setIsAuthModalOpen(true);
+          }
+
+          // Clean transient callback params from URL while preserving tab/view/opp params
+          params.delete('auth_status');
+          params.delete('auth_code');
+          params.delete('auth_error');
+          params.delete('auth_email');
+          const cleanQs = params.toString();
+          window.history.replaceState(
+            null,
+            '',
+            cleanQs
+              ? `${window.location.pathname}?${cleanQs}`
+              : window.location.pathname
+          );
+        }
+
+        const discoveryKeys = [
+          'q',
+          'category',
+          'pillar',
+          'education',
+          'year',
+          'batch',
+          'branch',
+          'deadline',
+          'location',
+          'city',
+          'compensation',
+          'verified',
+          'eligibility',
+          'skill',
+          'org',
+          'saved',
+          'sort',
+        ];
+        const hasDiscoveryFilter = discoveryKeys.some((k) => {
+          const v = params.get(k);
+          return Boolean(v && v.trim().length > 0);
+        });
+        if (hasDiscoveryFilter) {
+          setActiveTab('discover');
+        }
+      } catch (e) {
+        console.error('Failed to hydrate client state:', e);
+      } finally {
+        setHasHydratedClient(true);
+      }
+    });
+  }, [initialTab, authController]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  }, []);
+
+  const navigateToHome = useCallback(() => {
+    setActiveTab('home');
+    setShowStudioNav(false);
+    setActiveCollectionId(null);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const currentOpp = params.get('opp');
+      const basePath =
+        window.location.pathname === '/settings'
+          ? '/'
+          : window.location.pathname;
+      const nextUrl = currentOpp
+        ? `${basePath}?opp=${encodeURIComponent(currentOpp)}`
+        : basePath;
+      window.history.pushState(null, '', nextUrl);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  // Sync Opportunity Detail Drawer state (`?opp=<id>`) with URL query parameter
+  useEffect(() => {
+    if (!hasHydratedClient || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (inspectedOppId) {
+      if (params.get('opp') !== inspectedOppId) {
+        params.set('opp', inspectedOppId);
+        const qs = params.toString();
+        window.history.pushState(
+          null,
+          '',
+          qs ? `${window.location.pathname}?${qs}` : window.location.pathname
+        );
+      }
+    } else if (params.has('opp')) {
+      params.delete('opp');
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        qs ? `${window.location.pathname}?${qs}` : window.location.pathname
+      );
+    }
+  }, [inspectedOppId, hasHydratedClient]);
+
+  // Listen to browser Back/Forward navigation for `?opp=` deep link
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      setInspectedOppId(params.get('opp'));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Persist local state and extended tracker/reminder records after initial client hydration
+  useEffect(() => {
+    if (!hasHydratedClient || typeof window === 'undefined') return;
+    try {
+      if (!user) {
+        localStorage.setItem(
+          LOCAL_STORAGE_KEYS.PROFILE,
+          JSON.stringify(profile)
+        );
+      }
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.APPLICATIONS,
+        JSON.stringify(applications)
+      );
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.REMINDERS,
+        JSON.stringify(reminders)
+      );
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.SCHEDULED_REMINDERS,
+        JSON.stringify(scheduledReminders)
+      );
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.NOTIFICATION_READ_STATE,
+        JSON.stringify(notificationReadState)
+      );
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.OPPORTUNITIES,
+        JSON.stringify(opportunities)
+      );
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.REPORTS,
+        JSON.stringify(reports)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    profile,
+    applications,
+    reminders,
+    scheduledReminders,
+    notificationReadState,
+    opportunities,
+    reports,
+    user,
+    hasHydratedClient,
+  ]);
+
+  // Firestore Real-Time Listeners
+  useEffect(() => {
+    if (!isAuthReady || !db) return;
+
+    const unsubOpps = onSnapshot(
+      collection(db, FirestorePaths.opportunities()),
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const remoteOpps: OpportunityRecord[] = [];
+          snapshot.forEach((docSnap) => {
+            const raw = docSnap.data() as OpportunityRecord;
+            if (raw && raw.title) {
+              remoteOpps.push({
+                ...raw,
+                id: raw.id || docSnap.id,
+              });
+            }
+          });
+          setOpportunities((prev) => {
+            const map = new Map<string, OpportunityRecord>();
+            prev.forEach((o, i) => {
+              const key = o.id || o.slug || `opp-local-${i}`;
+              map.set(key, { ...o, id: key });
+            });
+            remoteOpps.forEach((o, i) => {
+              const key = o.id || o.slug || `opp-remote-${i}`;
+              map.set(key, { ...o, id: key });
+            });
+            return Array.from(map.values());
+          });
+        }
+      },
+      (error) => {
+        console.warn('Firestore opportunities listener warning:', error);
+      }
+    );
+
+    let unsubProfile: (() => void) | undefined;
+    let unsubApps: (() => void) | undefined;
+
+    if (user && auth.currentUser) {
+      unsubProfile = onSnapshot(
+        doc(db, FirestorePaths.userProfile(user.uid)),
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const cloudData = docSnap.data() as Partial<StudentProfile>;
+            setProfile((prev) => {
+              const merged = mergeCloudAndLocalProfile(
+                cloudData,
+                prev,
+                user.uid
+              );
+              try {
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem(
+                    LOCAL_STORAGE_KEYS.PROFILE,
+                    JSON.stringify(merged)
+                  );
+                }
+              } catch {
+                // Ignore storage quota errors
+              }
+              return merged;
+            });
+          }
+        },
+        (error) => {
+          console.warn('Profile sync warning:', error);
+        }
+      );
+
+      unsubApps = onSnapshot(
+        collection(db, FirestorePaths.userApplications(user.uid)),
+        (snapshot) => {
+          const remoteApps: TrackedApplication[] = [];
+          snapshot.forEach((docSnap) => {
+            remoteApps.push(docSnap.data() as TrackedApplication);
+          });
+          setApplications((prev) =>
+            mergeCloudAndLocalApplications(remoteApps, prev, user.uid)
+          );
+          // Reconcile guest scheduled reminders to authenticated student identity inside snapshot callback
+          setScheduledReminders((prev) => {
+            if (prev.length === 0) return prev;
+            const reconciled = reconcileGuestRemindersAndNotifications({
+              guestScheduledReminders: prev,
+              cloudScheduledReminders: [],
+              guestNotificationState: {},
+              cloudNotificationState: {},
+              authenticatedUid: user.uid,
+            });
+            return reconciled.mergedReminders;
+          });
+        },
+        (error) => {
+          console.warn('Applications sync warning:', error);
+        }
+      );
+    }
+
+    return () => {
+      unsubOpps();
+      if (unsubProfile) unsubProfile();
+      if (unsubApps) unsubApps();
+    };
+  }, [isAuthReady, db, user]);
+
+  // Active Brand & Tagline
+  const activeBrand = useMemo(
+    () =>
+      BRAND_CANDIDATES.find((b) => b.id === selectedBrandId) ||
+      BRAND_CANDIDATES[0],
+    [selectedBrandId]
+  );
+  const activeTagline =
+    ALTERNATIVE_TAGLINES[selectedTaglineIndex]?.tagline ||
+    ALTERNATIVE_TAGLINES[0].tagline;
+
+  const isProfileIncomplete = useMemo(() => {
+    return (
+      !profile.degree ||
+      !profile.branch ||
+      !profile.graduationYear ||
+      profile.skills.length === 0
+    );
+  }, [profile]);
+
+  // Active Public Opportunities (strictly excludes drafts, pending_review, rejected, archived, expired, demo records, and private reviewer notes)
+  const activePublicOpportunities = useMemo(
+    () => filterPublicPublishedOpportunities(opportunities),
+    [opportunities]
+  );
+
+  // Sync helper for Firestore application writes
+  const persistApplicationToCloud = useCallback(
+    async (updatedApp: TrackedApplication) => {
+      if (!user || !db || !auth.currentUser) return;
+      const path = `${FirestorePaths.userApplications(user.uid)}/${updatedApp.id}`;
+      try {
+        await setDoc(doc(db, path), updatedApp);
+        setTrackerPersistenceError(null);
+      } catch (error) {
+        console.warn('Cloud application sync deferred to local storage:', error);
+      }
+    },
+    [user, db]
+  );
+
+  // Save or Update Application Stage (from Opportunity Cards, Detail Drawer, or Tracker)
+  const handleSaveOrUpdateApplication = async (
+    opp: OpportunityRecord,
+    stage: ApplicationStage = 'Saved',
+    notes?: string,
+    reminderDate?: string
+  ) => {
+    const { updatedApplication, applications: nextApps } =
+      upsertCanonicalApplication({
+        existingApplications: applications,
+        opportunity: opp,
+        userId: user?.uid || 'guest',
+        stage,
+        notes,
+        reminderDate,
+        isSavedBookmark: true,
+      });
+
+    setApplications(nextApps);
+    await persistApplicationToCloud(updatedApplication);
+    showToast(`Saved "${opp.title}" under ${stage}.`);
+  };
+
+  // Update extended application details (notes, follow-up date, interview date, reference ID, stage)
+  const handleUpdateApplication = async (params: {
+    opportunity: OpportunityRecord;
+    stage?: ApplicationStage;
+    notes?: string;
+    reminderDate?: string;
+    nextFollowUpDate?: string;
+    interviewOrAssessmentDate?: string;
+    referenceId?: string;
+    isSavedBookmark?: boolean;
+  }) => {
+    const { updatedApplication, applications: nextApps } =
+      upsertCanonicalApplication({
+        existingApplications: applications,
+        opportunity: params.opportunity,
+        userId: user?.uid || 'guest',
+        stage: params.stage,
+        notes: params.notes,
+        reminderDate: params.reminderDate,
+        nextFollowUpDate: params.nextFollowUpDate,
+        interviewOrAssessmentDate: params.interviewOrAssessmentDate,
+        referenceId: params.referenceId,
+        isSavedBookmark: params.isSavedBookmark,
+      });
+
+    setApplications(nextApps);
+    await persistApplicationToCloud(updatedApplication);
+    showToast(`Updated "${params.opportunity.title}".`);
+  };
+
+  // Unsave from Saved Opportunities list while preserving submitted/active application history
+  const handleUnsaveFromSavedList = async (oppId: string) => {
+    const existing = applications.find((a) => a.opportunityId === oppId);
+    if (!existing) return;
+
+    const outcome = unsaveOpportunityPreservingHistory(applications, oppId);
+    if (outcome.action === 'removed') {
+      await handleRemoveApplication(oppId);
+    } else if (outcome.updatedRecord) {
+      setApplications(outcome.applications);
+      await persistApplicationToCloud(outcome.updatedRecord);
+      showToast(
+        `Removed "${existing.opportunityTitle}" from Saved list (application history preserved in Tracker).`
+      );
+    }
+  };
+
+  const handleRemoveApplication = async (oppId: string) => {
+    const existing = applications.find((a) => a.opportunityId === oppId);
+    if (!existing) return;
+
+    setApplications((prev) => prev.filter((a) => a.opportunityId !== oppId));
+
+    if (user && db && auth.currentUser) {
+      const path = `${FirestorePaths.userApplications(user.uid)}/${existing.id}`;
+      try {
+        await deleteDoc(doc(db, path));
+      } catch (error) {
+        console.warn('Cloud application delete warning:', error);
+      }
+    }
+    showToast('Removed from your Application Tracker.');
+  };
+
+  // Personal Reminder Handlers
+  const handleSaveReminder = useCallback(
+    (input: CreateOrUpdateReminderInput) => {
+      const outcome = upsertPersonalReminder(reminders, {
+        ...input,
+        userId: user?.uid || input.userId || 'guest',
+      });
+      if (outcome.valid) {
+        setReminders(outcome.reminders);
+        showToast(
+          outcome.wasDuplicateMerged
+            ? 'Updated existing matching reminder.'
+            : input.id
+              ? 'Reminder updated.'
+              : 'Reminder scheduled.'
+        );
+      }
+      return {
+        valid: outcome.valid,
+        errors: outcome.errors,
+      };
+    },
+    [reminders, user, showToast]
+  );
+
+  const handleToggleReminderComplete = useCallback(
+    (reminderId: string, completed: boolean) => {
+      setReminders((prev) =>
+        togglePersonalReminderCompletion(prev, reminderId, completed)
+      );
+      showToast(completed ? 'Reminder marked complete.' : 'Reminder reopened.');
+    },
+    [showToast]
+  );
+
+  const handleDeleteReminder = useCallback(
+    (reminderId: string) => {
+      setReminders((prev) => deletePersonalReminder(prev, reminderId));
+      showToast('Reminder deleted.');
+    },
+    [showToast]
+  );
+
+  // Prompt 25: Scheduled Opportunity Offset Reminders & Notification Center State
+  const handleToggleScheduledReminderOffset = useCallback(
+    (
+      opp: OpportunityRecord,
+      offsetKey: Exclude<ReminderOffsetKey, 'custom'>
+    ) => {
+      const studentUid = user?.uid || 'guest';
+      setScheduledReminders((prev) => {
+        const existing = prev.find(
+          (r) =>
+            r.opportunityId === opp.id &&
+            r.offsetKey === offsetKey &&
+            r.status !== 'superseded_by_deadline_change' &&
+            r.status !== 'dismissed' &&
+            r.status !== 'cancelled_stage_terminal'
+        );
+        if (existing) {
+          const next = toggleScheduledReminderEnabled(
+            prev,
+            existing.id,
+            !existing.enabled
+          );
+          showToast(
+            !existing.enabled
+              ? `Enabled ${existing.offsetKey} reminder for "${opp.title}".`
+              : `Disabled ${existing.offsetKey} reminder.`
+          );
+          return next;
+        }
+        const generated = generateDeterministicOpportunityReminders({
+          opportunity: opp,
+          studentUid,
+          selectedOffsets: [offsetKey],
+          existingScheduledReminders: prev,
+          referenceDateKey: '2026-11-01',
+        });
+        showToast(`Scheduled reminder (${offsetKey}) for "${opp.title}".`);
+        return generated.allReminders;
+      });
+    },
+    [user, showToast]
+  );
+
+  const handleToggleScheduledReminderEnabled = useCallback(
+    (reminderId: string, enabled: boolean) => {
+      setScheduledReminders((prev) =>
+        toggleScheduledReminderEnabled(prev, reminderId, enabled)
+      );
+      showToast(enabled ? 'Scheduled reminder enabled.' : 'Scheduled reminder paused.');
+    },
+    [showToast]
+  );
+
+  const handleSnoozeScheduledReminder = useCallback(
+    (reminderId: string) => {
+      setScheduledReminders((prev) =>
+        snoozeScheduledReminder(prev, reminderId, '2026-11-02', '09:00')
+      );
+      showToast('Reminder snoozed for 24 hours.');
+    },
+    [showToast]
+  );
+
+  const handleDismissScheduledReminder = useCallback(
+    (reminderId: string) => {
+      setScheduledReminders((prev) =>
+        dismissScheduledReminder(prev, reminderId)
+      );
+      showToast('Scheduled reminder dismissed.');
+    },
+    [showToast]
+  );
+
+  // Close dropdowns on outside click or Escape key, and lock body scroll when mobile drawer is open
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (
+        moreMenuRef.current &&
+        target &&
+        !moreMenuRef.current.contains(target)
+      ) {
+        setIsMoreMenuOpen(false);
+      }
+      if (
+        accountMenuRef.current &&
+        target &&
+        !accountMenuRef.current.contains(target)
+      ) {
+        setIsAccountMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMoreMenuOpen(false);
+        setIsAccountMenuOpen(false);
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isMobileMenuOpen) {
+      const previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = previousOverflow;
+      };
+    }
+  }, [isMobileMenuOpen]);
+
+  const prioritizedNotificationResult = useMemo(() => {
+    // Strictly require an authenticated user before computing or showing any notifications
+    if (!user) {
+      return {
+        notifications: [],
+        unreadCount: 0,
+        criticalCount: 0,
+        quietHoursActive: false,
+        groupedByCategory: {
+          closing_soon: [],
+          newly_matched: [],
+          stage_follow_up: [],
+          verification_alert: [],
+          personal_reminder: [],
+        },
+      };
+    }
+
+    // Only surface untracked "newly matched" alerts after the user has completed onboarding
+    const relevantOpportunitiesForNotifications = profile.onboardingCompleted
+      ? activePublicOpportunities
+      : activePublicOpportunities.filter((opp) =>
+          applications.some((app) => app.opportunityId === opp.id)
+        );
+
+    return buildPrioritizedStudentNotifications({
+      profile: { ...profile, uid: user.uid },
+      opportunities: relevantOpportunitiesForNotifications,
+      applications,
+      personalReminders: reminders,
+      scheduledReminders,
+      existingNotificationState: notificationReadState,
+      referenceDateKey: '2026-11-01',
+      browserPermissionGranted:
+        browserNotificationsEnabled &&
+        browserNotificationPermission === 'granted',
+    });
+  }, [
+    user,
+    profile,
+    activePublicOpportunities,
+    applications,
+    reminders,
+    scheduledReminders,
+    notificationReadState,
+    browserNotificationsEnabled,
+    browserNotificationPermission,
+  ]);
+
+  const personalizedDigest = useMemo(
+    () =>
+      generatePersonalizedStudentDigest({
+        profile: { ...profile, uid: user?.uid || profile.uid || 'guest' },
+        opportunities: activePublicOpportunities,
+        applications,
+        personalReminders: reminders,
+        referenceDateKey: '2026-11-01',
+      }),
+    [user, profile, activePublicOpportunities, applications, reminders]
+  );
+
+  const handleMarkNotificationRead = useCallback(
+    (idempotencyKey: string, isRead: boolean) => {
+      const nowIso = new Date().toISOString();
+      setNotificationReadState((prev) => ({
+        ...prev,
+        [idempotencyKey]: {
+          ...prev[idempotencyKey],
+          isRead,
+          readAtIso: isRead ? nowIso : null,
+        },
+      }));
+    },
+    []
+  );
+
+  const handleDismissNotification = useCallback((idempotencyKey: string) => {
+    const nowIso = new Date().toISOString();
+    setNotificationReadState((prev) => ({
+      ...prev,
+      [idempotencyKey]: {
+        ...prev[idempotencyKey],
+        isDismissed: true,
+        dismissedAtIso: nowIso,
+      },
+    }));
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    setNotificationReadState((prev) => {
+      const next = { ...prev };
+      for (const notif of prioritizedNotificationResult.notifications) {
+        if (!notif.isDismissed) {
+          next[notif.idempotencyKey] = {
+            ...next[notif.idempotencyKey],
+            isRead: true,
+            readAtIso: nowIso,
+          };
+        }
+      }
+      return next;
+    });
+    showToast('All notifications marked as read.');
+  }, [prioritizedNotificationResult.notifications, showToast]);
+
+  const handleEnqueueDigestToOutbox = useCallback(() => {
+    const outcome = enqueueStudentDigestToOutbox({
+      digest: personalizedDigest,
+      profile: {
+        ...profile,
+        email: profile.email || user?.email || 'student@campus.ac.in',
+      },
+    });
+    setDigestOutboxStatusLabel(outcome.honestStatusLabel);
+    showToast(outcome.honestStatusLabel);
+  }, [personalizedDigest, profile, user, showToast]);
+
+  // Opt-In Browser Notification Handlers
+  const handleRequestBrowserNotifications = useCallback(async () => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+      setBrowserNotificationPermission('unsupported');
+      showToast('Browser notifications are not supported in this environment.');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserNotificationPermission(perm);
+      if (perm === 'granted') {
+        setBrowserNotificationsEnabled(true);
+        localStorage.setItem(LOCAL_STORAGE_KEYS.BROWSER_NOTIFICATIONS, 'true');
+        showToast('Browser notifications enabled for this session.');
+      } else {
+        setBrowserNotificationsEnabled(false);
+        localStorage.setItem(LOCAL_STORAGE_KEYS.BROWSER_NOTIFICATIONS, 'false');
+        showToast('Browser notification permission was not granted.');
+      }
+    } catch {
+      showToast('Could not request browser notification permission.');
+    }
+  }, [showToast]);
+
+  const handleDisableBrowserNotifications = useCallback(() => {
+    setBrowserNotificationsEnabled(false);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(LOCAL_STORAGE_KEYS.BROWSER_NOTIFICATIONS, 'false');
+    }
+    showToast('Browser notifications paused.');
+  }, [showToast]);
+
+  const handleSaveProfile = async (updatedProfile: StudentProfile) => {
+    setIsSavingProfile(true);
+    const nextProfile: StudentProfile = {
+      ...updatedProfile,
+      onboardingCompleted: true,
+      lastUpdatedAt: updatedProfile.lastUpdatedAt || new Date().toISOString(),
+    };
+    setProfile(nextProfile);
+
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(
+          LOCAL_STORAGE_KEYS.PROFILE,
+          JSON.stringify(nextProfile)
+        );
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (user && db && auth.currentUser) {
+      const path = FirestorePaths.userProfile(user.uid);
+      try {
+        const firestoreProfilePayload = {
+          uid: user.uid,
+          displayName: (nextProfile.displayName || 'Student').slice(0, 100),
+          email: (
+            nextProfile.email ||
+            user.email ||
+            'student@campus.ac.in'
+          ).slice(0, 150),
+          academicStage: nextProfile.academicStage,
+          degree: (nextProfile.degree || 'B.Tech / B.E.').slice(0, 60),
+          branch: (nextProfile.branch || 'Computer Science').slice(0, 80),
+          institution: (nextProfile.institution || '').slice(0, 140),
+          graduationYear: Math.min(
+            2032,
+            Math.max(2015, Number(nextProfile.graduationYear) || 2027)
+          ),
+          experienceMonths: Math.min(
+            120,
+            Math.max(0, Number(nextProfile.experienceMonths) || 0)
+          ),
+          skills: (nextProfile.skills || []).slice(0, 20),
+          interests: (nextProfile.interests || []).slice(0, 15),
+          preferredLocations: (nextProfile.preferredLocations || []).slice(
+            0,
+            10
+          ),
+          preferredWorkModes: (nextProfile.preferredWorkModes || []).slice(
+            0,
+            5
+          ),
+          qualifiedExams: (nextProfile.qualifiedExams || []).slice(0, 10),
+          digestFrequency: nextProfile.digestFrequency || 'Daily',
+          quietHours: (nextProfile.quietHours || '22:00 - 08:00 IST').slice(
+            0,
+            40
+          ),
+          followedPrograms: (nextProfile.followedPrograms || []).slice(0, 20),
+          hiddenOpportunityIds: (nextProfile.hiddenOpportunityIds || []).slice(
+            0,
+            50
+          ),
+          onboardingCompleted: true,
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, path), firestoreProfilePayload);
+      } catch (error) {
+        console.warn('Profile cloud sync warning:', error);
+      }
+    }
+    setIsSavingProfile(false);
+    showToast('Opportunity Passport updated.');
+  };
+
+  const handleToggleFollowProgram = async (programId: string) => {
+    const exists = profile.followedPrograms.includes(programId);
+    const nextFollowed = exists
+      ? profile.followedPrograms.filter((id) => id !== programId)
+      : [...profile.followedPrograms, programId];
+
+    await handleSaveProfile({
+      ...profile,
+      followedPrograms: nextFollowed,
+    });
+  };
+
+  const handleClearLocalData = useCallback(() => {
+    clearMaukaLoopLocalData();
+    if (!user) {
+      setProfile(DEFAULT_STUDENT_PROFILE);
+      setApplications([]);
+    }
+    setReminders([]);
+    setScheduledReminders([]);
+    setNotificationReadState({});
+    setBrowserNotificationsEnabled(false);
+    showToast('Local browser data cleared for this device.');
+  }, [user, showToast]);
+
+  const handleAccountDeleted = useCallback(async () => {
+    if (user?.uid) {
+      handleDeadlineLifecycleEvent({
+        event: { type: 'account_deleted', studentUid: user.uid },
+        scheduledReminders,
+        personalReminders: reminders,
+      });
+    }
+    clearMaukaLoopLocalData();
+    setProfile(DEFAULT_STUDENT_PROFILE);
+    setApplications([]);
+    setReminders([]);
+    setScheduledReminders([]);
+    setNotificationReadState({});
+    setBrowserNotificationsEnabled(false);
+    await signOutUser();
+    setActiveTab('home');
+    if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', '/');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    showToast('Your account and personal data have been permanently deleted.');
+  }, [user, scheduledReminders, reminders, signOutUser, showToast]);
+
+  // Report Inaccurate / Expired Opportunity
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportingOpp) return;
+
+    const errors: Record<string, string> = {};
+    if (reportDescription.trim().length < 5) {
+      errors.description =
+        'Please provide at least a short explanation (5+ characters) of the issue.';
+    }
+    if (Object.keys(errors).length > 0) {
+      setReportErrors(errors);
+      return;
+    }
+
+    const reportSub: IssueReportRecord = {
+      id: `report-${Date.now()}`,
+      reporterId: user?.uid || 'guest-reporter',
+      opportunityId: reportingOpp.id,
+      opportunityTitle: reportingOpp.title,
+      reason: reportIssueReason,
+      details: reportDescription.trim(),
+      status: 'open',
+      resolutionNotes: '',
+      createdAt: new Date().toISOString().split('T')[0],
+    };
+
+    setReports((prev) => [reportSub, ...prev]);
+
+    setOpportunities((prev) =>
+      prev.map((o) =>
+        o.id === reportingOpp.id
+          ? {
+              ...o,
+              verificationStatus: 'needs_review',
+            }
+          : o
+      )
+    );
+
+    setReportingOpp(null);
+    setReportDescription('');
+    setReportErrors({});
+    showToast('Issue logged. Listing queued for verification review.');
+  };
+
+  // Submit New Opportunity to Verification Queue
+  const handleCreateOpportunity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errors: Record<string, string> = {};
+    if (newOppForm.title.trim().length < 5) {
+      errors.title = 'Title must be at least 5 characters.';
+    }
+    if (newOppForm.organization.trim().length < 2) {
+      errors.organization = 'Organization name is required.';
+    }
+    if (!newOppForm.officialUrl.startsWith('http')) {
+      errors.officialUrl = 'Please enter a valid http:// or https:// URL.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setSubmitFormErrors(errors);
+      return;
+    }
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const createdOpp: OpportunityRecord = {
+      id: `opp-custom-${Date.now()}`,
+      title: newOppForm.title.trim(),
+      organization: newOppForm.organization.trim(),
+      category: newOppForm.category,
+      classification: newOppForm.classification.trim(),
+      summary: newOppForm.summary.trim(),
+      location: newOppForm.location.trim(),
+      workMode: newOppForm.workMode,
+      compensation: newOppForm.compensation.trim(),
+      compensationType: newOppForm.compensationType,
+      deadline: newOppForm.deadline,
+      deadlineType: 'Officially announced',
+      eligibleStages: newOppForm.eligibleStages,
+      eligibleDegrees: newOppForm.eligibleDegrees,
+      eligibleBatches: newOppForm.eligibleBatches,
+      maxExperienceMonths: 24,
+      requiredSkills: newOppForm.requiredSkills
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      requiredExam: 'None',
+      officialUrl: newOppForm.officialUrl.trim(),
+      sourceType: newOppForm.sourceType,
+      sourceName: newOppForm.sourceName.trim() || newOppForm.organization.trim(),
+      lastChecked: `${today} 10:00 IST`,
+      status: isAdmin ? 'published' : 'pending_review',
+      createdBy: user?.uid || 'guest',
+      verificationStatus: isAdmin ? 'officially_verified' : 'needs_review',
+    };
+
+    setOpportunities((prev) => [createdOpp, ...prev]);
+    setShowSubmitModal(false);
+    setSubmitFormErrors({});
+    showToast(
+      isAdmin
+        ? 'Opportunity published to live verified feed.'
+        : 'Submitted to Verification Queue. Admins can approve in Verification Studio.'
+    );
+  };
+
+  const getAppStage = useCallback(
+    (oppId: string): ApplicationStage | undefined => {
+      const found = applications.find((a) => a.opportunityId === oppId);
+      if (!found) return undefined;
+      if (found.isSavedBookmark === false && found.stage === 'Saved') {
+        return undefined;
+      }
+      return found.stage;
+    },
+    [applications]
+  );
+
+  return (
+    <div className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col">
+      <a
+        href="#main-workspace"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#6D4AFF] focus:text-white focus:font-bold focus:text-xs focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      {/* =====================================================================
+          4. REDESIGNED GLOBAL NAVIGATION HEADER (STICKY GLASS, AUTH-AWARE, RESPONSIVE)
+         ===================================================================== */}
+      <header
+        data-testid="global-navbar"
+        className="sticky top-0 z-40 eiq-glass-nav transition-colors"
+      >
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* ZONE 1 (LEFT): Brand Identity — Clicking Logo Returns to Homepage (`/`) */}
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setIsMoreMenuOpen(false);
+                setIsAccountMenuOpen(false);
+                setIsMobileMenuOpen(false);
+                navigateToHome();
+              }}
+              aria-label="EligibleIQ — Return to Homepage"
+              className="flex items-center gap-2.5 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] rounded-xl py-1 px-1.5 -ml-1.5 transition-transform active:scale-[0.99]"
+            >
+              <BrandLogo size="md" showWordmark={true} />
+            </button>
+          </div>
+
+          {/* ZONE 2 (CENTER): Auth-Aware Primary Navigation (Desktop & Tablet) */}
+          {user ? (
+            <nav
+              aria-label="Primary student navigation"
+              data-testid="authenticated-desktop-nav"
+              className="hidden md:flex items-center gap-1 bg-slate-100/85 dark:bg-[#121A2F]/90 p-1 rounded-2xl border border-slate-200/90 dark:border-[#293650] shadow-xs"
+            >
+              {(
+                [
+                  { id: 'discover', label: 'Discover', hideOnTablet: false },
+                  {
+                    id: 'collections',
+                    label: 'Collections',
+                    hideOnTablet: false,
+                  },
+                  {
+                    id: 'tracker',
+                    label: 'Tracker',
+                    count: applications.length,
+                    hideOnTablet: false,
+                  },
+                  {
+                    id: 'passport',
+                    label: 'My Profile',
+                    hideOnTablet: true,
+                  },
+                ] as const
+              ).map((item) => {
+                const active =
+                  item.id === 'tracker'
+                    ? activeTab === 'tracker' && trackerSubTab !== 'calendar'
+                    : activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => {
+                      if (item.id === 'tracker') {
+                        if (trackerSubTab === 'calendar') {
+                          setTrackerSubTab('applications');
+                        }
+                        setActiveTab('tracker');
+                      } else {
+                        setActiveTab(item.id);
+                      }
+                      setIsMoreMenuOpen(false);
+                      setIsAccountMenuOpen(false);
+                      setShowStudioNav(false);
+                    }}
+                    className={`${
+                      item.hideOnTablet ? 'hidden lg:inline-flex' : 'inline-flex'
+                    } items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] ${
+                      active
+                        ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-[0_3px_12px_rgba(109,74,255,0.32)]'
+                        : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-white/90 dark:hover:bg-[#18233B]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {'count' in item && item.count > 0 && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums ${
+                          active
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[#6D4AFF]/12 dark:bg-[#0B1020] text-[#6D4AFF] dark:text-[#22D3EE] border border-[#6D4AFF]/25 dark:border-[#293650]'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Secondary Destinations Dropdown: "More" */}
+              <div ref={moreMenuRef} className="relative">
+                <button
+                  type="button"
+                  data-testid="nav-more-dropdown-trigger"
+                  aria-expanded={isMoreMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => {
+                    setIsMoreMenuOpen((prev) => !prev);
+                    setIsAccountMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] ${
+                    isMoreMenuOpen ||
+                    activeTab === 'dashboard' ||
+                    (activeTab === 'tracker' && trackerSubTab === 'calendar')
+                      ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-[0_3px_12px_rgba(109,74,255,0.32)]'
+                      : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-white/90 dark:hover:bg-[#18233B]'
+                  }`}
+                >
+                  <span>More</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      isMoreMenuOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {isMoreMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Additional student tools"
+                    data-testid="nav-more-dropdown-menu"
+                    className="absolute left-0 mt-2.5 w-64 rounded-2xl eiq-glass-popover p-2 z-50 space-y-1"
+                  >
+                    <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                      Student Workspace Tools
+                    </div>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setTrackerSubTab('calendar');
+                        setActiveTab('tracker');
+                        setIsMoreMenuOpen(false);
+                        setShowStudioNav(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'tracker' && trackerSubTab === 'calendar'
+                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
+                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Calendar className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Calendar</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-[#A7B4CC]">
+                        Deadlines
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('dashboard');
+                        setIsMoreMenuOpen(false);
+                        setShowStudioNav(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'dashboard'
+                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
+                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <LayoutDashboard className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Student Dashboard</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setTrackerSubTab('saved');
+                        setActiveTab('tracker');
+                        setIsMoreMenuOpen(false);
+                        setShowStudioNav(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'tracker' && trackerSubTab === 'saved'
+                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
+                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Bookmark className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Saved Bookmarks</span>
+                      </span>
+                      {applications.filter((a) => a.isSavedBookmark !== false)
+                        .length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-slate-200/80 dark:bg-[#0B1020] text-slate-700 dark:text-[#22D3EE]">
+                          {
+                            applications.filter(
+                              (a) => a.isSavedBookmark !== false
+                            ).length
+                          }
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setTrackerSubTab('reminders');
+                        setActiveTab('tracker');
+                        setIsMoreMenuOpen(false);
+                        setShowStudioNav(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'tracker' && trackerSubTab === 'reminders'
+                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
+                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Clock className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Deadline Reminders</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('passport');
+                        setIsMoreMenuOpen(false);
+                        setShowStudioNav(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'passport'
+                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
+                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <User className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Opportunity Passport</span>
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-200 dark:border-[#293650]" />
+
+                    <Link
+                      href="/organizations"
+                      role="menuitem"
+                      onClick={() => setIsMoreMenuOpen(false)}
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#22D3EE]" />
+                        <span>For Organizations</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </nav>
+          ) : (
+            <nav
+              aria-label="Public navigation"
+              data-testid="logged-out-desktop-nav"
+              className="hidden md:flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                aria-current={activeTab === 'discover' ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab('discover');
+                  setShowStudioNav(false);
+                }}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] ${
+                  activeTab === 'discover'
+                    ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-[0_3px_12px_rgba(109,74,255,0.32)]'
+                    : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                }`}
+              >
+                Discover
+              </button>
+
+              <Link
+                href="/organizations"
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+              >
+                For Organizations
+              </Link>
+            </nav>
+          )}
+
+          {/* ZONE 3 (RIGHT): Theme Toggle + Auth-Aware Actions + Mobile Menu Button */}
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+
+            {!isAuthReady || !hasHydratedClient ? (
+              <div
+                data-testid="header-auth-loading-skeleton"
+                aria-hidden="true"
+                className="hidden sm:flex items-center gap-2"
+              >
+                <div className="h-9 w-20 rounded-xl bg-slate-200/70 dark:bg-[#18233B] animate-pulse" />
+                <div className="h-9 w-24 rounded-xl bg-slate-200/70 dark:bg-[#18233B] animate-pulse" />
+              </div>
+            ) : user ? (
+              <>
+                {/* Notification Bell — Shown ONLY when user is logged in */}
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationCenterOpen(true)}
+                  aria-label={
+                    prioritizedNotificationResult.unreadCount > 0
+                      ? `Open Notification Center (${prioritizedNotificationResult.unreadCount} unread)`
+                      : 'Open Notification Center'
+                  }
+                  data-testid="header-notification-bell-button"
+                  className="relative inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[38px] min-w-[38px] rounded-xl text-xs font-semibold border bg-white/80 dark:bg-[#121A2F]/90 text-slate-700 dark:text-[#A7B4CC] border-slate-300/90 dark:border-[#293650] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+                >
+                  <Bell
+                    className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]"
+                    aria-hidden="true"
+                  />
+                  {prioritizedNotificationResult.unreadCount > 0 && (
+                    <span
+                      data-testid="header-notification-unread-badge"
+                      className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums bg-[#6D4AFF] text-white shadow-xs"
+                    >
+                      {prioritizedNotificationResult.unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {/* Authenticated Account Menu Dropdown */}
+                <div ref={accountMenuRef} className="relative hidden md:block">
+                  <button
+                    type="button"
+                    data-testid="header-account-menu-button"
+                    aria-expanded={isAccountMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => {
+                      setIsAccountMenuOpen((prev) => !prev);
+                      setIsMoreMenuOpen(false);
+                    }}
+                    className="inline-flex items-center gap-2 pl-2.5 pr-2.5 py-1.5 min-h-[38px] rounded-xl text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] bg-white/85 dark:bg-[#121A2F]/90 hover:bg-slate-100 dark:hover:bg-[#18233B] border border-slate-300/90 dark:border-[#293650] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+                  >
+                    <span
+                      className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#6D4AFF] to-[#0891B2] text-white font-display font-bold text-[11px] flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      {(
+                        authenticatedUserSummary?.displayName ||
+                        user.email ||
+                        'S'
+                      )
+                        .charAt(0)
+                        .toUpperCase()}
+                    </span>
+                    <span className="max-w-[120px] truncate hidden lg:inline">
+                      {authenticatedUserSummary?.displayName ||
+                        user.email ||
+                        'Account'}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-500 dark:text-[#A7B4CC] transition-transform duration-150 ${
+                        isAccountMenuOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {isAccountMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Account menu"
+                      data-testid="header-account-dropdown-menu"
+                      className="absolute right-0 mt-2.5 w-64 rounded-2xl eiq-glass-popover p-2 z-50 space-y-1"
+                    >
+                      <div className="px-3 py-2 border-b border-slate-200 dark:border-[#293650]">
+                        <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                          {authenticatedUserSummary?.displayName ||
+                            profile.displayName ||
+                            'EligibleIQ Student'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-[#A7B4CC] truncate">
+                          {user.email || profile.email || 'Synced session'}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActiveTab('passport');
+                          setIsAccountMenuOpen(false);
+                          setShowStudioNav(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer"
+                      >
+                        <User className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>My Profile &amp; Passport</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActiveTab('settings');
+                          setIsAccountMenuOpen(false);
+                          setShowStudioNav(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer"
+                      >
+                        <Settings className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Settings &amp; Preferences</span>
+                      </button>
+
+                      <Link
+                        href="/organization"
+                        role="menuitem"
+                        onClick={() => setIsAccountMenuOpen(false)}
+                        className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#34D399]" />
+                          <span>Organization Dashboard</span>
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      </Link>
+
+                      {isAdmin && (
+                        <>
+                          <div className="my-1 border-t border-slate-200 dark:border-[#293650]" />
+                          <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                            Admin &amp; Governance
+                          </div>
+                          <Link
+                            href="/admin"
+                            role="menuitem"
+                            onClick={() => setIsAccountMenuOpen(false)}
+                            className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Shield className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                              <span>Admin Console</span>
+                            </span>
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                          </Link>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setShowStudioNav((prev) => !prev);
+                              setActiveTab('pipeline');
+                              setIsAccountMenuOpen(false);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer"
+                          >
+                            <Layers className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                            <span>Governance &amp; Ingestion Studios</span>
+                          </button>
+                        </>
+                      )}
+
+                      <div className="my-1 border-t border-slate-200 dark:border-[#293650]" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          signOutUser();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 dark:hover:bg-[#F87171]/15 transition-colors cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              /* Logged-Out Actions: Clean Sign In + Get Started CTA (No Bell, No Settings, No Unread Counts) */
+              <div
+                data-testid="logged-out-auth-actions"
+                className="hidden md:flex items-center gap-2"
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="header-sign-in-button"
+                  onClick={() =>
+                    openAuthModal({
+                      mode: 'login',
+                      method: 'google',
+                      context: 'Sign in to EligibleIQ',
+                    })
+                  }
+                >
+                  Sign In
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid="header-get-started-button"
+                  onClick={() =>
+                    openAuthModal({
+                      mode: 'signup',
+                      method: 'google',
+                      context: 'Create your EligibleIQ Passport and Tracker',
+                    })
+                  }
+                >
+                  Get Started
+                </Button>
+              </div>
+            )}
+
+            {/* Mobile Hamburger Button (Visible below `md`) */}
+            <button
+              type="button"
+              data-testid="mobile-menu-toggle-button"
+              aria-label={
+                isMobileMenuOpen
+                  ? 'Close navigation menu'
+                  : 'Open navigation menu'
+              }
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-navigation-drawer"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+              className="md:hidden inline-flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-xl border bg-white/80 dark:bg-[#121A2F]/90 text-slate-800 dark:text-[#F8FAFC] border-slate-300/90 dark:border-[#293650] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+            >
+              {isMobileMenuOpen ? (
+                <X className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <Menu className="w-5 h-5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Admin-Only Governance Studio Bar (Only visible when an Admin activates it) */}
+        {isAdmin &&
+          (showStudioNav ||
+            activeTab === 'brand' ||
+            activeTab === 'pipeline' ||
+            activeTab === 'admin') && (
+            <div className="bg-slate-100/95 dark:bg-[#121A2F] border-t border-slate-200 dark:border-[#293650] px-4 sm:px-6 py-2">
+              <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600 dark:text-[#A7B4CC] font-medium">
+                  Admin Architecture &amp; Source Governance Studios:
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('brand')}
+                    className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'brand'
+                        ? 'bg-[#6D4AFF] text-white'
+                        : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-200/70 dark:hover:bg-[#18233B]'
+                    }`}
+                  >
+                    Brand Strategy Studio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('pipeline')}
+                    className={`px-3 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      activeTab === 'pipeline'
+                        ? 'bg-[#6D4AFF] text-white'
+                        : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-200/70 dark:hover:bg-[#18233B]'
+                    }`}
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    <span>Ingestion &amp; Verification Pipeline</span>
+                  </button>
+                  <Link
+                    href="/admin"
+                    className="px-3 py-1 rounded-lg font-semibold transition-colors bg-white dark:bg-[#18233B] text-[#6D4AFF] dark:text-[#22D3EE] border border-slate-300 dark:border-[#293650] hover:bg-[#6D4AFF] hover:text-white"
+                  >
+                    Admin Console (/admin)
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
+
+        {/* Responsive Mobile Slide-Out Navigation Drawer */}
+        {isMobileMenuOpen && (
+          <div
+            className="fixed inset-0 top-16 z-50 md:hidden flex justify-end bg-slate-950/60 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsMobileMenuOpen(false);
+              }
+            }}
+          >
+            <div
+              id="mobile-navigation-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile navigation menu"
+              data-testid="mobile-navigation-drawer"
+              className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto bg-white dark:bg-[#0B1020] border-l border-slate-200 dark:border-[#293650] p-5 flex flex-col justify-between gap-6 shadow-2xl"
+            >
+              {user ? (
+                <div className="space-y-5">
+                  {/* User Identity Card */}
+                  <div className="p-3.5 rounded-2xl bg-slate-100/90 dark:bg-[#121A2F] border border-slate-200 dark:border-[#293650] flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6D4AFF] to-[#0891B2] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
+                      {(
+                        authenticatedUserSummary?.displayName ||
+                        user.email ||
+                        'S'
+                      )
+                        .charAt(0)
+                        .toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        {authenticatedUserSummary?.displayName ||
+                          profile.displayName ||
+                          'EligibleIQ Student'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-[#A7B4CC] truncate">
+                        {user.email || profile.email || 'Synced session'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Primary Student Links */}
+                  <div className="space-y-1">
+                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                      Primary Navigation
+                    </div>
+                    {(
+                      [
+                        {
+                          id: 'discover',
+                          label: 'Discover',
+                          icon: Compass,
+                        },
+                        {
+                          id: 'collections',
+                          label: 'Collections',
+                          icon: FolderHeart,
+                        },
+                        {
+                          id: 'tracker',
+                          label: 'Tracker',
+                          icon: CheckSquare,
+                          count: applications.length,
+                        },
+                        {
+                          id: 'passport',
+                          label: 'My Profile',
+                          icon: User,
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      const active =
+                        item.id === 'tracker'
+                          ? activeTab === 'tracker' &&
+                            trackerSubTab !== 'calendar'
+                          : activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (item.id === 'tracker') {
+                              if (trackerSubTab === 'calendar') {
+                                setTrackerSubTab('applications');
+                              }
+                              setActiveTab('tracker');
+                            } else {
+                              setActiveTab(item.id);
+                            }
+                            setIsMobileMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-sm'
+                              : 'text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-3">
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <span>{item.label}</span>
+                          </span>
+                          {'count' in item && item.count > 0 && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs font-mono ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-slate-200 dark:bg-[#121A2F] text-slate-800 dark:text-[#22D3EE]'
+                              }`}
+                            >
+                              {item.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Secondary Student Workspace Links */}
+                  <div className="space-y-1 pt-2 border-t border-slate-200 dark:border-[#293650]">
+                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                      More Student Tools
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrackerSubTab('calendar');
+                        setActiveTab('tracker');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] cursor-pointer"
+                    >
+                      <Calendar className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                      <span>Calendar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('dashboard');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] cursor-pointer"
+                    >
+                      <LayoutDashboard className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                      <span>Student Dashboard</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('settings');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] cursor-pointer"
+                    >
+                      <Settings className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                      <span>Settings</span>
+                    </button>
+                    <Link
+                      href="/organization"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]"
+                    >
+                      <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#34D399]" />
+                      <span>Organization Dashboard</span>
+                    </Link>
+                    {isAdmin && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setIsMobileMenuOpen(false)}
+                        className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]"
+                      >
+                        <Shield className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <span>Admin Console</span>
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Logged-Out Mobile Drawer Content */
+                <div className="space-y-5">
+                  <div className="space-y-1">
+                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                      Explore EligibleIQ
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('discover');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'discover'
+                          ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white'
+                          : 'text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                      }`}
+                    >
+                      <Compass className="w-4 h-4" />
+                      <span>Discover Opportunities</span>
+                    </button>
+                    <Link
+                      href="/organizations"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]"
+                    >
+                      <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#22D3EE]" />
+                      <span>For Organizations</span>
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Drawer Action Area */}
+              <div className="pt-4 border-t border-slate-200 dark:border-[#293650] space-y-2.5">
+                {user ? (
+                  <Button
+                    variant="danger"
+                    size="md"
+                    className="w-full"
+                    iconLeft={<LogOut className="w-4 h-4" />}
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      signOutUser();
+                    }}
+                  >
+                    Sign Out
+                  </Button>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5">
+                    <Button
+                      variant="primary"
+                      size="md"
+                      className="w-full"
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        openAuthModal({
+                          mode: 'signup',
+                          method: 'google',
+                          context: 'Create your EligibleIQ Passport and Tracker',
+                        });
+                      }}
+                    >
+                      Get Started
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      className="w-full"
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        openAuthModal({
+                          mode: 'login',
+                          method: 'google',
+                          context: 'Sign in to EligibleIQ',
+                        });
+                      }}
+                    >
+                      Sign In
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 bg-[#18233B] text-[#F8FAFC] border border-[#22D3EE]/50 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2.5 max-w-md"
+        >
+          <CheckCircle2
+            className="w-4 h-4 text-[#34D399] shrink-0"
+            aria-hidden="true"
+          />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MAIN WORKSPACE CONTAINER
+         ===================================================================== */}
+      <main
+        id="main-workspace"
+        tabIndex={-1}
+        className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-8 focus:outline-none"
+      >
+        {/* ===================================================================
+            TAB 0: REAL HOMEPAGE AT `/`
+           =================================================================== */}
+        {activeTab === 'home' && (
+          <EligibleIQHomepage
+            opportunities={opportunities}
+            profile={profile}
+            getAppStage={getAppStage}
+            onUpdateStage={(oppId, stage) => {
+              if (stage === 'Remove') {
+                handleRemoveApplication(oppId);
+              } else {
+                const target = opportunities.find((o) => o.id === oppId);
+                if (target) handleSaveOrUpdateApplication(target, stage);
+              }
+            }}
+            onInspectOpportunity={(oppId) => setInspectedOppId(oppId)}
+            onExploreOpportunities={() => {
+              setInitialPillarForRadar('all');
+              setActiveTab('discover');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectPillar={(pillar) => {
+              setInitialPillarForRadar(pillar);
+              setActiveTab('discover');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenPassport={() => {
+              setActiveTab('passport');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenTracker={() => {
+              setActiveTab('tracker');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenCollections={() => {
+              setActiveTab('collections');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenDashboard={() => {
+              setActiveTab('dashboard');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {/* ===================================================================
+            TAB 0.5: PERSONALIZED STUDENT DASHBOARD
+           =================================================================== */}
+        {activeTab === 'dashboard' && (
+          <StudentDashboardWorkspace
+            opportunities={opportunities}
+            profile={profile}
+            applications={applications}
+            reminders={reminders}
+            isAuthenticated={Boolean(user)}
+            onUpdateStage={(oppId, stage) => {
+              if (stage === 'Remove') {
+                handleRemoveApplication(oppId);
+              } else {
+                const target = opportunities.find((o) => o.id === oppId);
+                if (target) handleSaveOrUpdateApplication(target, stage);
+              }
+            }}
+            onInspectOpportunity={(id) => setInspectedOppId(id)}
+            onOpenRadar={(options) => {
+              setInitialPillarForRadar('all');
+              setInitialRadarOnlySaved(options?.onlySaved);
+              setInitialRadarSortBy(
+                options?.sortBy as DiscoverySortOption | undefined
+              );
+              setActiveTab('discover');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenPassport={(section) => {
+              setFocusedPassportSection(section || null);
+              setActiveTab('passport');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenTracker={(subTab) => {
+              setTrackerSubTab(subTab || 'applications');
+              setActiveTab('tracker');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenCollections={() => {
+              setActiveTab('collections');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {/* ===================================================================
+            TAB 1: OPPORTUNITY RADAR (DISCOVERY WORKSPACE)
+           =================================================================== */}
+        {activeTab === 'discover' && (
+          <OpportunityDiscoveryWorkspace
+            opportunities={opportunities}
+            profile={profile}
+            applications={applications}
+            isProfileIncomplete={isProfileIncomplete}
+            onEditPassport={() => setActiveTab('passport')}
+            getAppStage={getAppStage}
+            onUpdateStage={(oppId, stage) => {
+              if (stage === 'Remove') {
+                handleRemoveApplication(oppId);
+              } else {
+                const target = opportunities.find((o) => o.id === oppId);
+                if (target) handleSaveOrUpdateApplication(target, stage);
+              }
+            }}
+            onInspectOpportunity={(id) => setInspectedOppId(id)}
+            onOpenSubmitModal={() => setShowSubmitModal(true)}
+            initialPillarFilter={initialPillarForRadar}
+            onConsumedInitialPillar={() => setInitialPillarForRadar('all')}
+            initialOnlySaved={initialRadarOnlySaved}
+            initialSortBy={initialRadarSortBy}
+            onConsumedInitialRadarOptions={() => {
+              setInitialRadarOnlySaved(undefined);
+              setInitialRadarSortBy(undefined);
+            }}
+          />
+        )}
+
+        {/* ===================================================================
+            TAB 2: CURATED COLLECTIONS (SECTION 9)
+           =================================================================== */}
+        {activeTab === 'collections' && (
+          <div className="space-y-8">
+            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                  <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>HIGH-SIGNAL PATHWAYS</span>
+                </div>
+                <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight">
+                  Curated Opportunity Collections
+                </h1>
+                <p className="text-sm text-[#A7B4CC] max-w-2xl">
+                  Hand-picked cohorts of verified opportunities organized by
+                  student stage, domain, and career objective.
+                </p>
+              </div>
+              {activeCollectionId && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setActiveCollectionId(null)}
+                >
+                  Show All Collections
+                </Button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {CURATED_COLLECTIONS.map((col) => {
+                const matchingOpps = activePublicOpportunities.filter((o) =>
+                  col.filterPredicate(o)
+                );
+                const isSelected = activeCollectionId === col.id;
+                return (
+                  <div
+                    key={col.id}
+                    onClick={() =>
+                      setActiveCollectionId(isSelected ? null : col.id)
+                    }
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveCollectionId(isSelected ? null : col.id);
+                      }
+                    }}
+                    className={`group rounded-2xl border p-6 transition-all cursor-pointer flex flex-col justify-between gap-5 ${
+                      isSelected
+                        ? 'bg-[#18233B] border-[#8B5CF6] shadow-[0_12px_28px_rgba(139,92,246,0.2)]'
+                        : 'bg-[#121A2F] border-[#293650] hover:bg-[#18233B] hover:border-[#8B5CF6]/50'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 text-[#C4B5FD]">
+                          {col.targetAudience}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-[#22D3EE] bg-[#0B1020] px-2.5 py-1 rounded-md border border-[#293650]">
+                          {matchingOpps.length} active
+                        </span>
+                      </div>
+                      <h2 className="font-display font-bold text-lg text-[#F8FAFC] group-hover:text-[#C4B5FD] transition-colors">
+                        {col.title}
+                      </h2>
+                      <p className="text-xs text-[#A7B4CC] leading-relaxed">
+                        {col.subtitle}
+                      </p>
+                    </div>
+                    <div className="pt-3 border-t border-[#293650] flex items-center justify-between text-xs font-semibold text-[#22D3EE]">
+                      <span>
+                        {isSelected ? 'Viewing collection' : 'Open collection'}
+                      </span>
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {activeCollectionId && (
+              <div className="space-y-4 pt-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display font-bold text-xl text-[#F8FAFC]">
+                    Opportunities in{' '}
+                    {
+                      CURATED_COLLECTIONS.find(
+                        (c) => c.id === activeCollectionId
+                      )?.title
+                    }
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                  {activePublicOpportunities
+                    .filter((o) => {
+                      const col = CURATED_COLLECTIONS.find(
+                        (c) => c.id === activeCollectionId
+                      );
+                      return col ? col.filterPredicate(o) : false;
+                    })
+                    .map((opp) => (
+                      <OpportunityCard
+                        key={opp.id}
+                        opportunity={opp}
+                        eligibility={evaluateEligibility(opp, profile)}
+                        savedStage={getAppStage(opp.id)}
+                        onInspect={(id) => setInspectedOppId(id)}
+                        onSaveToggle={(_, stage) => {
+                          if (stage === 'Remove') {
+                            handleRemoveApplication(opp.id);
+                          } else {
+                            handleSaveOrUpdateApplication(opp, stage);
+                          }
+                        }}
+                      />
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            TAB 3: SAVED OPPORTUNITIES, APPLICATION TRACKER, REMINDERS & CALENDAR
+           =================================================================== */}
+        {activeTab === 'tracker' && (
+          <SavedTrackerCalendarWorkspace
+            opportunities={activePublicOpportunities}
+            profile={profile}
+            applications={applications}
+            reminders={reminders}
+            isAuthenticated={Boolean(user)}
+            activeSubTab={trackerSubTab}
+            onChangeSubTab={(nextTab) => setTrackerSubTab(nextTab)}
+            onInspectOpportunity={(id) => setInspectedOppId(id)}
+            onExploreRadar={() => {
+              setActiveTab('discover');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenSignIn={() =>
+              openAuthModal({
+                mode: 'signup',
+                method: 'google',
+                context:
+                  'Sync your Saved Opportunities, Tracker, and Reminders across devices',
+              })
+            }
+            onUpdateApplication={handleUpdateApplication}
+            onUnsaveFromSavedList={handleUnsaveFromSavedList}
+            onDeleteApplicationRecord={handleRemoveApplication}
+            onSaveReminder={handleSaveReminder}
+            onToggleReminderComplete={handleToggleReminderComplete}
+            onDeleteReminder={handleDeleteReminder}
+            onToggleFollowProgram={handleToggleFollowProgram}
+            onUpdateDigestPreferences={async (digestFrequency, quietHours) => {
+              await handleSaveProfile({
+                ...profile,
+                digestFrequency,
+                quietHours,
+              });
+            }}
+            browserNotificationsEnabled={browserNotificationsEnabled}
+            browserNotificationPermission={browserNotificationPermission}
+            onRequestBrowserNotifications={handleRequestBrowserNotifications}
+            onDisableBrowserNotifications={handleDisableBrowserNotifications}
+            persistenceError={trackerPersistenceError}
+            onRetryPersistence={() => setTrackerPersistenceError(null)}
+            scheduledReminders={scheduledReminders}
+            onToggleScheduledReminderEnabled={
+              handleToggleScheduledReminderEnabled
+            }
+            onSnoozeScheduledReminder={handleSnoozeScheduledReminder}
+            onDismissScheduledReminder={handleDismissScheduledReminder}
+          />
+        )}
+
+        {/* ===================================================================
+            TAB 4: STUDENT ONBOARDING & ELIGIBILITY PASSPORT WORKSPACE
+           =================================================================== */}
+        {activeTab === 'passport' && (
+          <EligibilityPassportWorkspace
+            key={`passport-${profile.lastUpdatedAt || 'init'}-${focusedPassportSection || 'none'}`}
+            profile={profile}
+            opportunities={activePublicOpportunities}
+            isAuthenticated={Boolean(user)}
+            isSavingProfile={isSavingProfile}
+            initialFocusedSection={focusedPassportSection}
+            onSaveProfile={handleSaveProfile}
+            onExploreOpportunities={() => {
+              setFocusedPassportSection(null);
+              setActiveTab('discover');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenSignIn={() =>
+              openAuthModal({
+                mode: 'signup',
+                method: 'google',
+                context: 'Sync your Eligibility Passport across devices',
+              })
+            }
+          />
+        )}
+
+        {/* ===================================================================
+            TAB 4.5: SETTINGS, NOTIFICATIONS & ACCOUNT MANAGEMENT WORKSPACE
+           =================================================================== */}
+        {activeTab === 'settings' && (
+          <SettingsWorkspace
+            key={`settings-${profile.lastUpdatedAt || 'init'}-${user?.uid || 'guest'}`}
+            profile={profile}
+            applications={applications}
+            reminders={reminders}
+            user={user}
+            db={db}
+            authenticatedUserSummary={authenticatedUserSummary}
+            isSavingProfile={isSavingProfile}
+            onSaveProfile={handleSaveProfile}
+            onOpenPassport={(section) => {
+              setFocusedPassportSection(section || null);
+              setActiveTab('passport');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenSignIn={(mode) =>
+              openAuthModal({
+                mode: mode || 'login',
+                method: 'google',
+                context: 'Account Management & Cloud Sync',
+              })
+            }
+            onSignOut={async () => {
+              await signOutUser();
+              showToast('Signed out of your EligibleIQ session.');
+            }}
+            onClearLocalData={handleClearLocalData}
+            onAccountDeleted={handleAccountDeleted}
+            browserNotificationsEnabled={browserNotificationsEnabled}
+            browserNotificationPermission={browserNotificationPermission}
+            onRequestBrowserNotifications={handleRequestBrowserNotifications}
+            onDisableBrowserNotifications={handleDisableBrowserNotifications}
+            onShowToast={showToast}
+          />
+        )}
+
+        {/* ===================================================================
+            TAB 5: BRAND STRATEGY STUDIO (SECTION 11 — DARK-FIRST)
+           =================================================================== */}
+        {activeTab === 'brand' && (
+          <div className="space-y-8">
+            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#22D3EE]">
+                STRATEGIC ARCHITECTURE
+              </div>
+              <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC]">
+                Brand Strategy &amp; Positioning Studio
+              </h1>
+              <p className="text-sm text-[#A7B4CC] max-w-3xl">
+                Interactive evaluation of brand identity candidates, tagline
+                system, and trust governance principles.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {BRAND_CANDIDATES.slice(0, 4).map((cand) => {
+                const isSelected = cand.id === selectedBrandId;
+                return (
+                  <div
+                    key={cand.id}
+                    onClick={() => setSelectedBrandId(cand.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedBrandId(cand.id);
+                      }
+                    }}
+                    className={`rounded-2xl border p-5 cursor-pointer transition-all flex flex-col justify-between ${
+                      isSelected
+                        ? 'bg-[#18233B] border-[#8B5CF6] shadow-lg'
+                        : 'bg-[#121A2F] border-[#293650] hover:bg-[#18233B]'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-display font-bold text-base text-[#F8FAFC]">
+                          {cand.name}
+                        </span>
+                        {cand.priority === 1 && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+                            Primary
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-medium text-[#C4B5FD]">
+                        {cand.direction}
+                      </p>
+                      <p className="text-xs text-[#A7B4CC] leading-relaxed">
+                        {cand.whyItFits}
+                      </p>
+                    </div>
+                    <div className="mt-4 pt-2 border-t border-[#293650] flex items-center justify-between text-[11px]">
+                      <span className="font-mono text-[#A7B4CC]">
+                        {cand.domainCandidates[0]}
+                      </span>
+                      <span className="font-semibold text-[#22D3EE]">
+                        {isSelected ? 'Active' : 'Preview'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
+              <h2 className="font-display font-bold text-lg text-[#F8FAFC]">
+                Tagline System (Click to preview in live header)
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {ALTERNATIVE_TAGLINES.slice(0, 6).map((t, idx) => {
+                  const active = idx === selectedTaglineIndex;
+                  return (
+                    <button
+                      key={t.tagline}
+                      type="button"
+                      onClick={() => setSelectedTaglineIndex(idx)}
+                      className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#18233B] border-[#8B5CF6]'
+                          : 'bg-[#0B1020] border-[#293650] hover:border-[#3B4C6E]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#22D3EE]">
+                        {t.direction}
+                      </div>
+                      <div className="font-display font-bold text-sm text-[#F8FAFC] mt-1">
+                        &ldquo;{t.tagline}&rdquo;
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TAB 6: INGESTION & VERIFICATION PIPELINE STUDIO (DARK-FIRST)
+           =================================================================== */}
+        {activeTab === 'pipeline' && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded bg-[#8B5CF6]/20 text-[#C4B5FD] text-[11px] font-mono font-semibold">
+                    PIPELINE ENGINE
+                  </span>
+                </div>
+                <h1 className="font-display font-bold text-2xl text-[#F8FAFC]">
+                  Source Ingestion, Deduplication &amp; Freshness Policies
+                </h1>
+                <p className="text-xs text-[#A7B4CC] max-w-3xl">
+                  Inspect registered sources, freshness cadence policies, and
+                  verification rules.
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  showToast('Verified all active source adapters against baseline.')
+                }
+                iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
+              >
+                Verify Source Adapters
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {FRESHNESS_POLICIES.map((pol) => (
+                <div
+                  key={pol.id}
+                  className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-display font-bold text-sm text-[#F8FAFC]">
+                      {pol.policyName}
+                    </span>
+                    <span className="font-mono text-xs text-[#22D3EE] bg-[#0B1020] px-2.5 py-0.5 rounded border border-[#293650]">
+                      Every {pol.targetCheckIntervalHours}h
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#C4B5FD]">{pol.appliesTo}</p>
+                  <p className="text-xs text-[#A7B4CC]">{pol.rationale}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TAB 7: VERIFICATION STUDIO (ADMIN & COMMUNITY QUEUE)
+           =================================================================== */}
+        {activeTab === 'admin' && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="font-display font-bold text-2xl text-[#F8FAFC]">
+                  Verification &amp; Source Governance Studio
+                </h1>
+                <p className="text-xs text-[#A7B4CC] mt-1">
+                  Audit official domains, review community submissions, and
+                  enforce EligibleIQ&apos;s verification policy.
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setShowSubmitModal(true)}
+                iconLeft={<Plus className="w-4 h-4" />}
+              >
+                Add Listing
+              </Button>
+            </div>
+
+            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
+              <h2 className="font-display font-bold text-lg text-[#F8FAFC]">
+                Official Source Registry ({INITIAL_REGISTERED_SOURCES.length}{' '}
+                Monitored Sources)
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#293650] text-[#A7B4CC]">
+                      <th className="py-2.5 pr-4">Source Name</th>
+                      <th className="py-2.5 px-4">Type</th>
+                      <th className="py-2.5 px-4">Cadence</th>
+                      <th className="py-2.5 pl-4">Trust Classification</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#293650]/60">
+                    {INITIAL_REGISTERED_SOURCES.map((src) => (
+                      <tr key={src.id}>
+                        <td className="py-2.5 pr-4 font-semibold text-[#F8FAFC]">
+                          {src.name}
+                        </td>
+                        <td className="py-2.5 px-4 text-[#A7B4CC]">
+                          {src.sourceType}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[#22D3EE]">
+                          Every {src.pollingFrequencyHours}h
+                        </td>
+                        <td className="py-2.5 pl-4 text-[#34D399]">
+                          {src.trustClassification}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* =====================================================================
+          OPPORTUNITY DETAIL DRAWER
+         ===================================================================== */}
+      <OpportunityDetailDrawer
+        inspectedOppId={inspectedOppId}
+        opportunities={opportunities}
+        profile={profile}
+        applications={applications}
+        isAdmin={isAdmin}
+        allowDemoData={activeTab === 'pipeline' || activeTab === 'admin'}
+        onClose={() => setInspectedOppId(null)}
+        onSelectOpportunity={(nextId) => setInspectedOppId(nextId)}
+        onSaveOrUpdateApplication={handleSaveOrUpdateApplication}
+        onRemoveApplication={handleRemoveApplication}
+        onReportOpportunity={(targetOpp) => {
+          setReportingOpp(targetOpp);
+          setReportErrors({});
+        }}
+        onNavigateToPassport={(section) => {
+          setFocusedPassportSection(section || null);
+          setActiveTab('passport');
+        }}
+        onOpenTrackerEntry={(_oppId) => {
+          setTrackerSubTab('applications');
+          setActiveTab('tracker');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onCreatePersonalReminder={(opp, remDate, notes) => {
+          handleSaveReminder({
+            userId: user?.uid || 'guest',
+            opportunityId: opp.id,
+            opportunityTitle: opp.title,
+            organization: opp.organization,
+            title: `Reminder: ${opp.title}`,
+            reminderType: 'Application deadline',
+            reminderDate: remDate,
+            reminderTime: '09:00',
+            description: notes,
+          });
+        }}
+        onToggleFollowProgram={handleToggleFollowProgram}
+        onExploreCategory={() => {
+          setActiveTab('discover');
+        }}
+        onShowToast={showToast}
+        scheduledReminders={scheduledReminders}
+        onToggleScheduledReminderOffset={handleToggleScheduledReminderOffset}
+      />
+
+      {/* =====================================================================
+          NOTIFICATION CENTER DRAWER (PROMPT 25 SECTION 5)
+         ===================================================================== */}
+      <NotificationCenterDrawer
+        isOpen={isNotificationCenterOpen}
+        onClose={() => setIsNotificationCenterOpen(false)}
+        notifications={prioritizedNotificationResult.notifications}
+        unreadCount={prioritizedNotificationResult.unreadCount}
+        criticalCount={prioritizedNotificationResult.criticalCount}
+        quietHoursActive={prioritizedNotificationResult.quietHoursActive}
+        quietHoursSummary={profile.quietHours}
+        digest={personalizedDigest}
+        digestOutboxStatusLabel={digestOutboxStatusLabel}
+        onQueueDigestToOutbox={handleEnqueueDigestToOutbox}
+        onToggleRead={handleMarkNotificationRead}
+        onDismissNotification={handleDismissNotification}
+        onMarkAllRead={handleMarkAllNotificationsRead}
+        onNavigateDeepLink={(target) => {
+          if (target.inspectOpportunityId) {
+            setInspectedOppId(target.inspectOpportunityId);
+          }
+          if (target.trackerSubTab) {
+            setTrackerSubTab(target.trackerSubTab);
+          }
+          setActiveTab(target.workspaceTab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenNotificationSettings={() => {
+          setActiveTab('settings');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        browserPermission={browserNotificationPermission}
+      />
+
+      {/* =====================================================================
+          MODAL: REPORT INACCURATE / EXPIRED OPPORTUNITY
+         ===================================================================== */}
+      <AccessibleModal
+        isOpen={Boolean(reportingOpp)}
+        onClose={() => setReportingOpp(null)}
+        title="Report Opportunity Issue"
+        subtitle={
+          reportingOpp
+            ? `Help keep EligibleIQ reliable by flagging "${reportingOpp.title}".`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        {reportingOpp && (
+          <form onSubmit={handleReportSubmit} className="space-y-4" noValidate>
+            <FormField label="Issue Type" required>
+              {(props) => (
+                <SelectInput
+                  {...props}
+                  value={reportIssueReason}
+                  onChange={(e) =>
+                    setReportIssueReason(e.target.value as ReportReason)
+                  }
+                >
+                  {REPORT_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </SelectInput>
+              )}
+            </FormField>
+
+            <FormField
+              label="Verification Details"
+              required
+              error={reportErrors.description}
+              hint="Share the updated deadline, broken URL behavior, or official circular note."
+            >
+              {(props) => (
+                <TextareaInput
+                  {...props}
+                  rows={3}
+                  value={reportDescription}
+                  onChange={(e) => {
+                    setReportDescription(e.target.value);
+                    if (reportErrors.description) setReportErrors({});
+                  }}
+                  placeholder="Describe what you observed on the official portal..."
+                />
+              )}
+            </FormField>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button
+                variant="ghost"
+                size="md"
+                onClick={() => setReportingOpp(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" size="md">
+                Submit Verification Flag
+              </Button>
+            </div>
+          </form>
+        )}
+      </AccessibleModal>
+
+      {/* =====================================================================
+          MODAL: SUBMIT OPPORTUNITY TO VERIFICATION QUEUE
+         ===================================================================== */}
+      <AccessibleModal
+        isOpen={showSubmitModal}
+        onClose={() => setShowSubmitModal(false)}
+        title="Submit Opportunity to Verification Queue"
+        subtitle="Every submission is checked against official source domain rules before publication."
+        maxWidthClass="max-w-xl"
+      >
+        <form
+          onSubmit={handleCreateOpportunity}
+          className="space-y-4"
+          noValidate
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <FormField
+                label="Opportunity Title"
+                required
+                error={submitFormErrors.title}
+              >
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    value={newOppForm.title}
+                    onChange={(e) =>
+                      setNewOppForm({ ...newOppForm, title: e.target.value })
+                    }
+                    placeholder="e.g., DRDO — GTRE Undergraduate Research Internship 2026"
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField
+                label="Host Organization"
+                required
+                error={submitFormErrors.organization}
+              >
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    value={newOppForm.organization}
+                    onChange={(e) =>
+                      setNewOppForm({
+                        ...newOppForm,
+                        organization: e.target.value,
+                      })
+                    }
+                    placeholder="e.g., DRDO / Ministry of Defence"
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField label="Master Category" required>
+                {(props) => (
+                  <SelectInput
+                    {...props}
+                    value={newOppForm.category}
+                    onChange={(e) =>
+                      setNewOppForm({
+                        ...newOppForm,
+                        category: e.target.value as OpportunityCategory,
+                        classification: e.target.value,
+                      })
+                    }
+                  >
+                    {OPPORTUNITY_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </SelectInput>
+                )}
+              </FormField>
+            </div>
+
+            <div className="sm:col-span-2">
+              <FormField label="Factual Summary" required>
+                {(props) => (
+                  <TextareaInput
+                    {...props}
+                    rows={2}
+                    value={newOppForm.summary}
+                    onChange={(e) =>
+                      setNewOppForm({ ...newOppForm, summary: e.target.value })
+                    }
+                    placeholder="Describe what the opportunity offers and core eligibility requirements..."
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField label="Location" required>
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    value={newOppForm.location}
+                    onChange={(e) =>
+                      setNewOppForm({ ...newOppForm, location: e.target.value })
+                    }
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField label="Work Mode" required>
+                {(props) => (
+                  <SelectInput
+                    {...props}
+                    value={newOppForm.workMode}
+                    onChange={(e) =>
+                      setNewOppForm({
+                        ...newOppForm,
+                        workMode: e.target.value as WorkMode,
+                      })
+                    }
+                  >
+                    <option value="Remote">Remote</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="On-site">On-site</option>
+                  </SelectInput>
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField label="Compensation / Stipend / Grant" required>
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    value={newOppForm.compensation}
+                    onChange={(e) =>
+                      setNewOppForm({
+                        ...newOppForm,
+                        compensation: e.target.value,
+                      })
+                    }
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField label="Official Deadline (YYYY-MM-DD)" required>
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    type="date"
+                    mono
+                    value={newOppForm.deadline}
+                    onChange={(e) =>
+                      setNewOppForm({ ...newOppForm, deadline: e.target.value })
+                    }
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField label="Required Skills (comma-separated)">
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    value={newOppForm.requiredSkills}
+                    onChange={(e) =>
+                      setNewOppForm({
+                        ...newOppForm,
+                        requiredSkills: e.target.value,
+                      })
+                    }
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div>
+              <FormField
+                label="Official Application URL"
+                required
+                error={submitFormErrors.officialUrl}
+              >
+                {(props) => (
+                  <TextInput
+                    {...props}
+                    type="url"
+                    value={newOppForm.officialUrl}
+                    onChange={(e) =>
+                      setNewOppForm({
+                        ...newOppForm,
+                        officialUrl: e.target.value,
+                      })
+                    }
+                    placeholder="https://careers.example.com"
+                  />
+                )}
+              </FormField>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#293650]">
+            <Button
+              variant="ghost"
+              size="md"
+              onClick={() => setShowSubmitModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="md">
+              {isAdmin ? 'Publish Listing Now' : 'Submit to Review Queue'}
+            </Button>
+          </div>
+        </form>
+      </AccessibleModal>
+
+      {/* =====================================================================
+          UNIFIED AUTHENTICATION MODAL (GOOGLE OAUTH + EMAIL/PASSWORD + GUEST)
+         ===================================================================== */}
+      <AuthenticationModal
+        isOpen={isAuthModalOpen}
+        onClose={closeAuthModal}
+        controller={authController}
+        authenticatedUser={authenticatedUserSummary}
+        providerCapabilities={providerCapabilities}
+        migrationReport={migrationReport}
+        isProfileIncomplete={isProfileIncomplete}
+        trackedAppsCount={applications.length}
+        initialMode={authModalOptions.mode}
+        initialMethod={authModalOptions.method}
+        returnContext={authModalOptions.context}
+        onSignOut={signOutUser}
+        onNavigateToPassport={() => setActiveTab('passport')}
+        onNavigateToTracker={() => setActiveTab('tracker')}
+      />
+
+      {/* =====================================================================
+          3.7 POLISHED FOOTER
+         ===================================================================== */}
+      <footer className="bg-[#0B1020] border-t border-[#293650] px-4 sm:px-6 py-10 mt-12">
+        <div className="max-w-[1360px] mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={navigateToHome}
+              className="flex items-center gap-2.5 text-left group cursor-pointer"
+            >
+              <BrandLogo size="sm" showWordmark={true} />
+              <span className="text-xs text-[#6D4AFF] dark:text-[#22D3EE] font-semibold ml-1">
+                · Hard-Eligibility Matching &amp; Opportunity Intelligence
+              </span>
+            </button>
+            <p className="text-xs text-[#A7B4CC] max-w-xl">
+              Opportunity intelligence for Indian students and freshers. Every
+              listing links directly to its official application portal with
+              transparent eligibility and deadline context.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#A7B4CC]">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('discover');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+            >
+              Discover
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('collections');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+            >
+              Collections
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTrackerSubTab('applications');
+                setActiveTab('tracker');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+            >
+              Tracker
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('passport');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+            >
+              My Profile
+            </button>
+            <Link
+              href="/organizations"
+              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+            >
+              For Organizations
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

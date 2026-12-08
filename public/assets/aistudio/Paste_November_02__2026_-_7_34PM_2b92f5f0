@@ -1,0 +1,675 @@
+# PROMPT 11: STUDENT ONBOARDING & ELIGIBILITY PASSPORT
+
+You are the senior product engineer, UX architect, and frontend designer working on **MaukaLoop**, an India-focused opportunity intelligence platform for students and freshers.
+
+Your task is to implement a production-quality **Student Onboarding & Eligibility Passport** in the existing codebase.
+
+This is an implementation task, not a planning exercise. Inspect the current architecture, understand the existing authentication, opportunity eligibility logic, design system, persistence layer, and navigation before making changes. Then implement, test, and build the complete feature.
+
+Do not replace existing functionality unnecessarily. Preserve the established product architecture and all working features.
+
+---
+
+# 1. IMPORTANT PRODUCT AND DESIGN REQUIREMENTS
+
+## A. Light mode must be the default
+
+The recent UI overhaul introduced a dark-first visual system. I want to change that direction.
+
+Implement these requirements:
+
+- Light mode must be the default for first-time visitors.
+- Provide a clearly visible, dedicated Light/Dark mode toggle in the global navigation or settings area.
+- Use a recognizable sun/moon icon and an accessible label or tooltip.
+- Switching themes must update the entire application, not just one component.
+- Remember the user's chosen theme across page navigation and future visits.
+- Respect an explicitly stored preference.
+- Avoid flashing the wrong theme while the application loads.
+- Make both themes readable, polished, and visually consistent.
+- Do not force the user to use dark mode.
+- Keep the theme toggle independent of authentication.
+
+Suggested light palette:
+- Main background: `#F8FAFC`
+- Primary surface: `#FFFFFF`
+- Secondary surface: `#F1F5F9`
+- Primary text: `#172033`
+- Secondary text: `#64748B`
+- Borders: `#E2E8F0`
+- Primary brand accent: `#6D4AFF`
+- Secondary accent: `#0891B2`
+- Success: `#15803D`
+- Warning: `#B45309`
+
+Suggested dark palette:
+- Main background: `#0B1020`
+- Primary surface: `#121A2F`
+- Elevated surface: `#18233B`
+- Primary text: `#F8FAFC`
+- Secondary text: `#A7B4CC`
+- Primary brand accent: `#A78BFA`
+- Secondary accent: `#22D3EE`
+
+Treat these as starting design tokens, not as a reason to overwrite the existing design system indiscriminately. Ensure sufficient contrast for text, buttons, form controls, focus indicators, borders, and status labels.
+
+## B. Improve typography
+
+I did not like the font styles introduced in the previous redesign. Replace them with a more attractive, modern, readable font system.
+
+Preferred typography:
+- Headings and prominent display text: **Plus Jakarta Sans**
+- Body text, forms, metadata, labels, and interface controls: **Inter**
+
+Implementation requirements:
+- Load fonts using the project's existing font-loading approach. If the application uses Next.js, prefer `next/font/google` when compatible with the current setup.
+- Use sensible font weights and consistent line heights.
+- Avoid excessively bold headings, cramped text, tiny metadata, and oversized typography that wastes screen space.
+- Create a coherent hierarchy for page titles, section headings, card titles, body text, helper text, and labels.
+- Check how both fonts render on Windows, Android, and mobile browsers.
+- If either font cannot be loaded reliably, provide appropriate fallback fonts.
+- Apply the typography system consistently to onboarding, the Eligibility Passport, authentication, the homepage, opportunity discovery, detail drawers, and other shared application screens.
+
+Do not introduce a third font without a clear technical reason.
+
+## C. Preserve the existing product identity
+
+MaukaLoop's tagline is:
+
+**"Never find out too late."**
+
+Maintain the existing brand identity while making the experience more polished, approachable, and user-friendly.
+
+Avoid:
+- A newspaper-like layout.
+- Dense walls of text.
+- Generic admin-dashboard aesthetics.
+- Excessive cards, borders, gradients, or decorative elements.
+- Constant animations that distract from completing a task.
+- Redesigning unrelated functionality unnecessarily.
+
+Use whitespace, clear grouping, meaningful icons, refined typography, restrained shadows, and subtle transitions.
+
+---
+
+# 2. PRIMARY FEATURE: STUDENT ONBOARDING
+
+Create a beautiful, intuitive, multi-step onboarding experience that helps students describe themselves and build their Eligibility Passport.
+
+The purpose is to collect useful information for matching students with opportunities such as internships, scholarships, fellowships, hackathons, competitions, graduate jobs, and other relevant programs.
+
+The onboarding must feel like a short guided setup, not a long application form.
+
+## Entry points
+
+Inspect the existing application and integrate onboarding into its current flows.
+
+Possible entry points:
+- A newly registered user.
+- A signed-in user whose Eligibility Passport is incomplete.
+- An existing user opening their Passport for the first time.
+- A user choosing to complete or update their profile later.
+
+Do not force every guest visitor to register before browsing opportunities.
+
+Allow users to skip optional questions and return later.
+
+If a user has already completed onboarding, do not repeatedly display the initial setup flow.
+
+## Onboarding introduction
+
+Create a welcoming introduction screen.
+
+Suggested headline:
+
+**"Let's find opportunities that fit you."**
+
+Supporting copy:
+
+"Tell MaukaLoop a little about your background and goals. We'll use your profile to help you discover relevant opportunities and understand their eligibility requirements."
+
+Display a concise explanation of:
+- What information is collected.
+- How it improves opportunity matching.
+- Which information is optional.
+- How the user can edit their Passport later.
+
+Primary action: "Build my Passport"
+
+Secondary action: "Explore opportunities first"
+
+Do not promise guaranteed eligibility, automatic acceptance, or perfect matching.
+
+## Step 1: Education
+
+Collect relevant education details.
+
+Fields should be conditional where appropriate:
+
+- Current education status.
+- Highest completed qualification.
+- Current qualification or degree.
+- Degree or course name.
+- Stream or specialization.
+- Institution name.
+- Current year or semester.
+- Expected graduation year.
+- Graduation year, if already graduated.
+- Current academic score, if the user wishes to provide it.
+- Academic score type: percentage, CGPA, GPA, or other.
+- Optional academic achievements.
+
+Requirements:
+- Use dropdowns, searchable selectors, or structured inputs where appropriate.
+- Support school students, undergraduate students, postgraduate students, and graduates.
+- Do not assume all students follow a four-year degree structure.
+- Do not require an academic score.
+- Validate dates and graduation years sensibly.
+- Explain fields that could affect eligibility matching.
+
+Do not ask for unnecessary sensitive academic documents or identity information.
+
+## Step 2: Skills and experience
+
+Allow users to describe what they can do.
+
+Suggested fields:
+- Technical skills.
+- Non-technical skills.
+- Programming languages.
+- Tools and technologies.
+- Areas of interest.
+- Projects or portfolio URL.
+- GitHub URL.
+- LinkedIn URL.
+- Resume URL, only if supported by the existing product architecture.
+- Internship or work experience.
+- Certifications and achievements.
+
+Requirements:
+- Use searchable multi-select inputs or accessible tag-entry controls.
+- Allow users to add and remove skills easily.
+- Do not require every category.
+- Validate URLs without making users fight overly strict validation.
+- Clearly distinguish skills the user has from skills they want to learn.
+- Avoid collecting large amounts of free-form text unnecessarily.
+
+If the codebase already has a suitable skills taxonomy, reuse it instead of creating a conflicting taxonomy.
+
+## Step 3: Goals and interests
+
+Help users describe what they want to discover.
+
+Include relevant options such as:
+- Internships.
+- Full-time jobs.
+- Graduate or fresher opportunities.
+- Scholarships.
+- Fellowships.
+- Hackathons.
+- Competitions.
+- Research opportunities.
+- Training programs.
+- Entrepreneurship programs.
+- Government or public-sector opportunities, where supported by the current platform.
+
+Allow multiple selections.
+
+Also collect:
+- Preferred industries or domains.
+- Preferred roles.
+- Career goals.
+- Topics the user wants to learn.
+- Preferred opportunity categories.
+- Remote, hybrid, or onsite preferences, where relevant.
+- Preferred work locations or willingness to relocate, if useful.
+
+Avoid requiring users to provide a complete career plan before continuing.
+
+## Step 4: Preferences and eligibility details
+
+Collect only information that can genuinely improve discovery or eligibility assessment.
+
+Potential fields:
+- Preferred opportunity locations.
+- Remote or onsite preference.
+- Graduation timeline.
+- Experience level.
+- Opportunity types of interest.
+- Preferred application or deadline reminders, if supported.
+- Optional eligibility-related details required by specific opportunity types.
+
+Some programs have eligibility rules involving academic year, age, location, nationality, qualification, income, category, or other criteria.
+
+Important requirements:
+- Do not collect every potentially sensitive attribute during general onboarding.
+- Ask for sensitive or highly personal eligibility information only when necessary, with a clear explanation and optional participation wherever possible.
+- Never infer an attribute from a name, institution, location, or other unrelated profile information.
+- Do not invent eligibility requirements.
+- Allow users to leave unknown or unprovided details blank.
+- Treat missing information as "Not provided" rather than automatically marking the user eligible or ineligible.
+- Make clear that the final decision depends on the official opportunity rules and the applicant's circumstances.
+
+If a field is not used by the current eligibility engine, do not add it just to make the form longer.
+
+## Step 5: Review and completion
+
+Before saving the final Passport, show a review screen summarizing the user's entries.
+
+The user must be able to:
+- Edit individual sections.
+- See which sections are complete.
+- See which information remains optional.
+- Correct mistakes before saving.
+- Finish with an incomplete Passport if they prefer not to answer everything.
+
+Use a clear completion indicator, but do not pressure users into disclosing more personal information.
+
+Suggested completion screen:
+
+**"Your Eligibility Passport is ready."**
+
+Supporting copy:
+
+"Your profile can now help MaukaLoop surface relevant opportunities and highlight eligibility requirements that may need your attention."
+
+Actions:
+- "Explore matching opportunities"
+- "View my Passport"
+
+Do not claim that opportunities have been verified against the user's profile unless the existing matching engine has actually performed that evaluation.
+
+---
+
+# 3. ELIGIBILITY PASSPORT
+
+Implement a dedicated, polished Passport experience using the existing navigation and routing conventions.
+
+The Passport should act as the user's reusable student profile for opportunity discovery.
+
+It is not merely a static profile page. It should help users understand how their profile relates to the requirements of individual opportunities.
+
+## Passport overview
+
+Display:
+- Education summary.
+- Skills and experience.
+- Career interests.
+- Opportunity preferences.
+- Profile completion percentage.
+- Last-updated information, where available.
+- Missing optional information that could improve matching.
+- A clear edit action for each section.
+
+Use a visually appealing layout with clear section hierarchy.
+
+Avoid showing every possible field at once. Use expandable sections, tabs, or grouped panels where appropriate.
+
+## Profile completeness
+
+Calculate completeness from meaningful, applicable fields.
+
+Requirements:
+- Do not count irrelevant conditional fields as missing.
+- Do not treat optional sensitive information as necessary for a complete profile.
+- Use consistent completion logic.
+- Show how the percentage is calculated or provide a concise explanation.
+- Recalculate when the profile changes.
+- Avoid arbitrary completion scores disconnected from actual data.
+
+A user with a simple but useful profile should not be shown as incomplete simply because they did not provide optional personal information.
+
+## Editing experience
+
+Users must be able to edit each section independently without restarting the entire onboarding flow.
+
+Provide:
+- Inline editing or focused edit forms.
+- Save and cancel actions.
+- Field validation.
+- Clear success and error feedback.
+- Loading states.
+- Unsaved-changes protection when appropriate.
+- Keyboard accessibility.
+
+Ensure the saved profile remains consistent across the Passport, discovery workspace, and matching features.
+
+---
+
+# 4. CONNECT THE PASSPORT TO OPPORTUNITY ELIGIBILITY
+
+This is the most important product requirement.
+
+The Passport should eventually help MaukaLoop answer:
+
+**"How well does this opportunity fit my background, and what requirements should I check?"**
+
+Inspect the existing opportunity schema and eligibility logic before implementation.
+
+Reuse existing canonical fields and matching functions. Do not introduce a parallel eligibility system.
+
+Where the current architecture supports it, use Passport information to compare the user profile against actual opportunity requirements.
+
+Possible requirement categories:
+- Education and qualification.
+- Academic score or GPA.
+- Graduation year.
+- Experience level.
+- Skills.
+- Location.
+- Other explicit requirements already represented in the opportunity data.
+
+## Eligibility states
+
+Use understandable states such as:
+
+1. **Likely eligible**
+   - All known mandatory criteria have been checked.
+   - No known mismatch exists.
+   - The result must still be presented as an estimate, not a guarantee.
+
+2. **Potential mismatch**
+   - At least one known criterion appears not to match the opportunity's explicit requirements.
+
+3. **More information needed**
+   - One or more mandatory criteria cannot be evaluated because relevant profile information is missing.
+
+4. **Not evaluated**
+   - The opportunity does not have enough structured eligibility information for a meaningful assessment.
+
+Adapt these states to the existing domain model if equivalent states already exist.
+
+Do not display a definitive "Eligible" label when required information is missing.
+
+Do not treat an unstructured description as a verified eligibility rule unless the current system explicitly supports reliable extraction and validation.
+
+Do not fabricate a match percentage. If the existing matching engine supports a documented score, reuse it and explain its meaning.
+
+## Opportunity detail integration
+
+Where appropriate, show a concise eligibility summary on opportunity detail pages.
+
+Examples:
+- "Your graduation year matches the stated requirement."
+- "Add your current academic year to check this requirement."
+- "The opportunity lists a minimum score, but you haven't provided your academic score."
+- "Check the official eligibility rules before applying."
+
+Only show statements supported by actual opportunity data and the saved Passport.
+
+Include a link to view or update the relevant Passport field.
+
+If an opportunity has incomplete or unverified eligibility data, communicate that limitation instead of implying certainty.
+
+---
+
+# 5. DATA MODEL AND PERSISTENCE
+
+Inspect the existing Firebase, Firestore, authentication, user-profile, and guest-data architecture before modifying persistence.
+
+Requirements:
+- Reuse existing profile documents and types wherever possible.
+- Add only the fields required for this feature.
+- Use typed schemas and clear validation.
+- Preserve existing user accounts and saved information.
+- Keep user-specific data isolated and protected by existing security rules.
+- Follow the existing Firestore rules and authorization patterns.
+- Never expose one user's Passport to another user.
+- Avoid duplicating the same information across unrelated documents.
+- Handle partially completed profiles safely.
+- Handle loading failures, network errors, and retry behavior.
+- Ensure saving one section does not erase information from other sections.
+
+If the current product supports guest browsing, preserve it.
+
+Do not silently attach guest data to the wrong account. Reuse existing guest-to-account migration logic and ensure the Passport is associated with the authenticated user's correct profile.
+
+Do not create fake student profiles, fake opportunities, or fabricated match results for the demo.
+
+If a database migration or Firestore rule change is necessary, document the exact change and its implications.
+
+---
+
+# 6. USER EXPERIENCE AND VISUAL DESIGN
+
+The onboarding and Passport must follow the new MaukaLoop design system.
+
+## Visual direction
+
+Aim for a polished consumer product that feels welcoming, intelligent, and trustworthy.
+
+Use:
+- Light mode by default.
+- A functional, persistent dark-mode toggle.
+- Plus Jakarta Sans headings.
+- Inter body text.
+- Clean spacing and strong visual hierarchy.
+- Refined input fields and selection controls.
+- Subtle shadows and restrained borders.
+- Small, meaningful icons.
+- Clear primary and secondary actions.
+- Responsive layouts.
+- Helpful empty states.
+- Accessible focus states.
+- Smooth but restrained transitions.
+
+Avoid:
+- Huge forms with dozens of visible fields.
+- Excessive gradients.
+- Oversized empty spaces that force unnecessary scrolling.
+- Too many competing accent colors.
+- Excessive rounded cards that all look identical.
+- Tiny text.
+- Aggressive progress indicators.
+- Animations that interfere with input or accessibility.
+
+## Step navigation
+
+Use a clear step indicator such as:
+
+Education → Skills → Goals → Preferences → Review
+
+Requirements:
+- Display the current step and overall progress.
+- Allow backward navigation without losing entered information.
+- Preserve form values when changing steps.
+- Validate required fields at the correct time.
+- Clearly distinguish required and optional fields.
+- Make the flow work on narrow mobile screens.
+- Provide sensible loading and save states.
+- Support keyboard navigation and screen readers.
+
+Do not make the user start over if a validation error occurs.
+
+## Motion and interactions
+
+Use subtle transitions for:
+- Step changes.
+- Expanding or collapsing sections.
+- Adding or removing skill tags.
+- Saving Passport sections.
+- Completion feedback.
+
+Respect `prefers-reduced-motion`.
+
+Animations must not block form input, delay navigation unnecessarily, or reduce usability.
+
+---
+
+# 7. NAVIGATION AND AUTHENTICATION
+
+Integrate the feature into the existing application without creating duplicate navigation destinations.
+
+Requirements:
+- Reuse the current Opportunity Passport route if one exists.
+- Preserve the logo's link to the real homepage at `/`.
+- Do not add a separate Home button to the primary navigation.
+- Keep Opportunity Radar as a separate destination.
+- Keep Collections and Tracker working.
+- Do not break existing authentication or account synchronization.
+- Do not reintroduce mobile OTP authentication.
+- Keep Google OAuth and email/password authentication if currently configured.
+- Let guests explore public opportunities without being forced into onboarding.
+- If a guest attempts to save a Passport, explain why authentication is needed and offer a clear sign-in path.
+- After authentication, return the user to the intended destination where feasible.
+
+Do not require login simply to inspect the Passport onboarding preview or learn how the feature works, unless the current persistence architecture makes a specific authenticated action necessary.
+
+---
+
+# 8. RESPONSIVENESS AND ACCESSIBILITY
+
+Test at these viewport widths:
+- 320px
+- 375px
+- 430px
+- 768px
+- 1024px
+- 1440px
+
+Check:
+- No horizontal overflow.
+- No clipped form controls.
+- No overlapping buttons.
+- Usable step navigation on mobile.
+- Correct modal and drawer sizing.
+- Readable text in both themes.
+- Consistent spacing.
+- Proper focus visibility.
+- Accessible labels and error messages.
+- Appropriate keyboard behavior.
+- Reduced-motion support.
+
+Do not rely on color alone to communicate eligibility states or validation errors.
+
+---
+
+# 9. TESTING AND QUALITY ASSURANCE
+
+Add or update tests for:
+
+### Onboarding
+- First-time users can start onboarding.
+- Users can navigate between steps.
+- Backward navigation preserves entered values.
+- Optional fields can remain empty.
+- Conditional fields behave correctly.
+- Validation errors are displayed appropriately.
+- Users can review and edit their information.
+- Completed users are not forced through onboarding again.
+
+### Passport
+- Profile information loads correctly.
+- Sections can be edited independently.
+- Changes persist.
+- Completeness is calculated correctly.
+- Missing optional fields do not incorrectly lower completeness.
+- Partially completed profiles are handled safely.
+
+### Eligibility
+- Matching known requirements works correctly.
+- Missing profile information results in "More information needed" where appropriate.
+- Explicit mismatches are identified.
+- Incomplete opportunity requirements are not treated as verified.
+- No unsupported eligibility claims are generated.
+
+### Themes and typography
+- Light mode is the first-visit default.
+- The theme toggle changes the complete interface.
+- Theme preference persists.
+- Typography is consistent across shared components.
+- Both themes maintain readable contrast.
+
+### Regression
+- Homepage still works.
+- Opportunity Radar still works.
+- Opportunity detail drawers still work.
+- Collections still work.
+- Tracker and calendar still work.
+- Authentication still works.
+- Guest browsing still works.
+- Guest-to-account migration remains intact.
+- No mobile OTP interface has returned.
+- Existing data is preserved.
+
+Run the project's available test suite, lint checks, and production build. Use the actual commands and report the results truthfully.
+
+Do not claim a test passed if it was not run.
+
+---
+
+# 10. IMPLEMENTATION WORKFLOW
+
+Work in this order:
+
+**Phase 1: Architecture audit**
+- Inspect the existing routes, components, data model, authentication, eligibility logic, and design tokens.
+- Identify the existing Passport implementation and determine what can be reused.
+- List the files that need modification.
+
+**Phase 2: Design foundation**
+- Make light mode the default.
+- Implement the dedicated theme toggle and persistent preference.
+- Replace the current font choices with Plus Jakarta Sans and Inter.
+- Verify shared components in both themes.
+
+**Phase 3: Onboarding**
+- Implement the multi-step flow.
+- Add validation, navigation, conditional fields, review, and save behavior.
+- Integrate with existing user-profile persistence.
+
+**Phase 4: Eligibility Passport**
+- Implement the overview and independent section editing.
+- Add meaningful profile completeness.
+- Integrate with existing opportunity matching logic.
+
+**Phase 5: Opportunity integration**
+- Add supported eligibility summaries to opportunity detail views.
+- Handle missing or incomplete data honestly.
+- Link relevant missing fields to Passport editing.
+
+**Phase 6: Testing**
+- Run tests, lint, and production build.
+- Fix regressions caused by the changes.
+- Verify responsive layouts and both themes.
+
+Do not stop after creating static screens. Implement real state handling, persistence, validation, and integration.
+
+If you encounter a missing backend capability, implement the frontend honestly around the existing architecture and document the limitation instead of fabricating functionality.
+
+---
+
+# 11. FINAL ACCEPTANCE CRITERIA
+
+The task is complete only when:
+
+1. Light mode is the default for first-time visitors.
+2. A dedicated Light/Dark toggle works across the application and remembers the user's choice.
+3. Plus Jakarta Sans and Inter replace the disliked typography consistently.
+4. Students can complete the multi-step onboarding flow.
+5. Users can skip optional fields and return later.
+6. The Eligibility Passport displays saved information and supports independent editing.
+7. Profile completeness reflects meaningful fields rather than arbitrary percentages.
+8. The Passport integrates with existing eligibility logic wherever supported.
+9. Missing information is distinguished from an actual eligibility mismatch.
+10. Existing authentication, guest browsing, navigation, and data remain intact.
+11. No mobile OTP UI is reintroduced.
+12. The experience is responsive and accessible.
+13. Tests, lint, and the production build have been run, with results reported accurately.
+
+# 12. FINAL ENGINEERING REPORT
+
+After implementation, provide a concise report covering:
+
+- Features implemented.
+- Files changed.
+- How onboarding works.
+- How Passport data is stored.
+- How eligibility matching uses the Passport.
+- How profile completeness is calculated.
+- How theme persistence works.
+- Which fonts were configured and how.
+- Tests, lint, and build results.
+- Any limitations or follow-up tasks.
+- Any manual setup required.
+
+Do not return only a plan, mockup, or summary. Modify the actual project, verify the implementation, and report the real outcome.

@@ -1,0 +1,6 @@
+{
+  "name": "EligibleIQ",
+  "description": "EligibleIQ is India's premier opportunity discovery and hard-eligibility matching platform for students, researchers, and freshers. Match eligibility criteria, track applications, and never miss deadlines.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

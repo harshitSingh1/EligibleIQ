@@ -1,0 +1,753 @@
+You are Gemini 4 Argon, acting as a senior full-stack engineer, data-platform architect, web-crawling specialist, and trust-and-safety engineer. Continue developing my existing **MaukaLoop** application in the current repository.
+
+# PROJECT CONTEXT
+
+**Product:** MaukaLoop  
+**Tagline:** Never find out too late.  
+**Category:** Opportunity Intelligence Platform  
+**Primary audience:** Indian students, particularly B.Tech/B.E./STEM students in years 1–4, followed by recent graduates and freshers.
+
+MaukaLoop helps users discover relevant opportunities before deadlines pass. It covers internships, jobs, off-campus drives, scholarships, fellowships, government recruitment, exams, apprenticeships, research programs, hackathons, competitions, corporate student programs, open-source programs, and virtual job simulations.
+
+Our differentiation depends on:
+- Reliable, traceable source information.
+- Accurate deadlines and eligibility information.
+- Clear distinction between official and unverified listings.
+- Timely identification of changes, closures, and recurring opportunities.
+- Duplicate detection across sources.
+- Transparent reporting and administrative verification.
+- Never presenting fabricated or unverified information as confirmed fact.
+
+**Your task:** Implement the next major platform capability: an **Ingestion Pipeline, Source Provenance Crawler & Verification Workflow Engine**.
+
+Do not merely describe the architecture or create a static dashboard. Audit the current implementation, build the necessary components and workflows, connect them to existing application state and persistence where possible, and verify the results.
+
+---
+
+# 1. AUDIT THE EXISTING APPLICATION FIRST
+
+Before editing, inspect the current repository and identify the actual implementation of:
+
+- `components/OpportunityRadarApp.tsx`
+- `components/ui/design-system.tsx`
+- `components/InformationArchitectureStudio.tsx`
+- `components/DesignSystemStudio.tsx`
+- `lib/route-registry.ts`
+- Existing opportunity types, seed data, source metadata, eligibility logic, saved opportunities, application tracker, and collections.
+- Existing admin moderation and issue-reporting workflows.
+- Current Firebase/Firestore configuration, security rules, authentication, and persistence.
+- Existing ingestion, API, scheduled-task, or external-data integrations, if any.
+
+Reuse the existing design system, route registry, opportunity schema, and application state. Do not create parallel opportunity stores or duplicate existing moderation systems.
+
+**Important:** The previous implementation report confirms that the application has a stateful workspace and a route registry, but not necessarily a separate Next.js page for every registered route. Respect the architecture that actually exists. Do not assume that a listed route, Firestore integration, or external API is fully operational without checking the code.
+
+Before implementation, briefly establish:
+1. What is already functional.
+2. What is only represented by seed data or a mock.
+3. What infrastructure is available.
+4. What must be added for a working ingestion and verification pipeline.
+
+Then implement the feature.
+
+# 2. BUILD A SOURCE REGISTRY
+
+Create a structured, typed registry of sources from which MaukaLoop can obtain or verify opportunities.
+
+Suggested files, adapted to the existing project structure:
+
+- `lib/ingestion/source-types.ts`
+- `lib/ingestion/source-registry.ts`
+- `lib/ingestion/ingestion-types.ts`
+- `lib/ingestion/normalization.ts`
+- `lib/ingestion/deduplication.ts`
+- `lib/ingestion/verification.ts`
+- `lib/ingestion/ingestion-service.ts`
+- `lib/ingestion/ingestion-data.ts`
+- `components/IngestionGovernanceStudio.tsx`
+
+These are suggestions, not a requirement to create redundant files. Follow the repository's conventions.
+
+Each registered source should support fields such as:
+
+- Stable source ID.
+- Source name.
+- Organization or publisher.
+- Canonical source URL.
+- Source category.
+- Supported opportunity categories.
+- Geographic coverage.
+- Source type: official organization, government portal, university, recognized program organizer, third-party aggregator, or community submission.
+- Trust classification.
+- Ingestion method: manual entry, official API, permitted feed, sitemap discovery, or permitted page extraction.
+- Supported extraction capabilities.
+- Polling or review frequency, if configured.
+- Last attempted check.
+- Last successful check.
+- Last content change detected.
+- Last verified timestamp.
+- Source status.
+- Failure count and last failure reason.
+- Assigned reviewer, if applicable.
+- Notes about access limitations or extraction constraints.
+
+Use a stable source ID rather than relying on the display name.
+
+### Source registration experience
+
+Build a source-management interface where an authorized administrator can:
+
+- View registered sources.
+- Search and filter by category, trust level, status, and ingestion method.
+- Inspect source details and recent check history.
+- Add or edit a source.
+- Enable or pause ingestion.
+- Trigger a permitted manual check.
+- Inspect extraction failures.
+- Review the source's opportunity records.
+- View verification history.
+
+Use realistic example source records representing Indian government portals, official recruitment pages, university opportunities, established program organizers, and third-party aggregators.
+
+These examples must be clearly labeled as sample configurations unless they have actually been tested against the live source.
+
+Do not imply that an organization endorses or partners with MaukaLoop merely because its website appears in the registry.
+
+# 3. DESIGN THE INGESTION PIPELINE
+
+Implement a staged ingestion process that transforms discovered source content into structured opportunity records.
+
+Use this conceptual pipeline:
+
+**Source Registry → Fetch/Discover → Extract → Normalize → Validate → Deduplicate → Verification Queue → Publish or Reject → Monitor Changes**
+
+Each stage should have a clearly defined input, output, status, and error path.
+
+## 3.1 Source fetching and discovery
+
+Support ingestion methods that are realistically available within the existing application.
+
+Preferred order:
+1. Official APIs where available and authorized.
+2. Official RSS, Atom, or other permitted feeds.
+3. Public sitemaps and permitted page discovery.
+4. Permitted extraction from public web pages.
+5. Manual submission or administrator-assisted entry.
+
+Respect applicable terms of service, robots.txt guidance, rate limits, access controls, and privacy requirements.
+
+Do not bypass authentication, CAPTCHAs, paywalls, or technical access restrictions. Do not scrape private data or use aggressive request patterns.
+
+Never assume that a browser-only React component can safely perform unrestricted server-side crawling. Put network fetching and parsing behind an appropriate server-side service or API route if the existing architecture supports it.
+
+If the project does not have a server runtime, explain the limitation and implement the closest working, testable ingestion abstraction without pretending that a background crawler is operating.
+
+## 3.2 Extraction
+
+Define a normalized extraction result that can contain:
+
+- Opportunity title.
+- Organization.
+- Opportunity category.
+- Short description.
+- Official detail URL.
+- Official application URL, when available.
+- Application opening date.
+- Application deadline.
+- Whether the deadline is rolling, fixed, unknown, or already closed.
+- Eligibility requirements.
+- Geographic restrictions.
+- Education and graduation-year requirements.
+- Branch or discipline requirements.
+- Required skills or experience.
+- Stipend, salary, scholarship amount, or benefits when explicitly stated.
+- Required documents.
+- Application process.
+- Program duration, where relevant.
+- Source ID and source URL.
+- Extraction timestamp.
+- Evidence snippets or structured evidence references.
+- Extraction confidence.
+- Fields requiring manual verification.
+
+**Evidence discipline:** Extract only information supported by the source. If a field is absent or ambiguous, store it as unknown or requiring review. Do not generate a plausible deadline, stipend, eligibility rule, or application link to fill a gap.
+
+Keep original extracted values separate from normalized values so reviewers can see what the source actually stated.
+
+## 3.3 Normalization
+
+Create a reusable normalization layer for:
+
+- Whitespace and text cleanup.
+- Organization-name normalization.
+- URL canonicalization.
+- Date parsing and timezone handling.
+- Currency and stipend normalization, when explicit.
+- Category mapping.
+- Education-level normalization.
+- Eligibility-field normalization.
+- Duplicate-title normalization.
+
+Store raw values alongside normalized values when transformation could affect interpretation.
+
+For deadlines:
+- Preserve the original date or text from the source.
+- Normalize dates using an explicit, documented timezone policy.
+- Distinguish a confirmed deadline from an inferred or ambiguous date.
+- Never silently convert “expected,” “tentative,” or “usually opens in March” into a confirmed deadline.
+
+For recurring opportunities, distinguish:
+- A confirmed active cycle.
+- An announced future cycle.
+- A historical cycle.
+- An estimated future preparation window.
+
+Do not present estimated recurrence as an official announcement.
+
+# 4. DEFINE A CANONICAL OPPORTUNITY AND PROVENANCE MODEL
+
+Inspect the current opportunity schema and extend it compatibly rather than introducing an incompatible second schema.
+
+Each opportunity should be traceable to its original source and its verification history.
+
+Include the following concepts where appropriate:
+
+### Identity
+- Stable opportunity ID.
+- Slug.
+- Title.
+- Organization.
+- Category and subcategory.
+
+### Canonical links
+- Official detail URL.
+- Official application URL.
+- Canonical URL.
+- Alternate source URLs.
+
+### Dates
+- Opening date.
+- Deadline.
+- Date status.
+- First discovered timestamp.
+- Last checked timestamp.
+- Last content change timestamp.
+- Last verified timestamp.
+- Closure or expiry timestamp.
+
+### Provenance
+- Primary source ID.
+- Source classification.
+- Evidence references.
+- Original extracted values.
+- Normalized values.
+- Verification status.
+- Verification method.
+- Reviewer ID, where applicable.
+- Verification notes.
+- Version or revision history.
+
+### Lifecycle
+- Discovered.
+- Extracted.
+- Needs review.
+- Verified.
+- Published.
+- Changes detected.
+- Temporarily unavailable.
+- Closed.
+- Expired.
+- Rejected.
+- Archived.
+
+Keep lifecycle status separate from trust status. For example, a previously verified opportunity may be closed, and a newly discovered opportunity may still be unverified.
+
+Use a clear distinction between:
+- **Official source:** the information is published by the relevant organization.
+- **Officially verified:** a reviewer or validated process has checked the relevant claims against an official source.
+- **Third-party source:** information originates from another publisher.
+- **Community submitted:** information was submitted by a user and still requires review.
+- **Needs review:** one or more material fields remain unconfirmed.
+
+Do not use a trust badge as a substitute for verifying the deadline, eligibility, or application URL.
+
+# 5. IMPLEMENT DUPLICATE DETECTION
+
+Build a deterministic duplicate-detection service that identifies likely duplicate opportunities discovered through multiple sources.
+
+Use several signals:
+- Canonicalized URL.
+- Application URL.
+- Organization name.
+- Normalized title.
+- Deadline or cycle.
+- Opportunity category.
+- Similarity of relevant identifying text, if an appropriate library is already available.
+
+Use explainable rules and configurable thresholds.
+
+For example:
+- An identical canonical URL is a strong match.
+- The same organization and title with a matching cycle may be a likely match.
+- Similar titles alone should not automatically merge records.
+
+The system should produce:
+- A duplicate candidate score or classification.
+- The reasons for the match.
+- The existing record ID.
+- The newly discovered record ID.
+- A recommended action: merge review, link as alternate source, or keep separate.
+
+### Duplicate-review workflow
+
+Administrators must be able to:
+- Compare candidate records side by side.
+- Inspect field-level differences.
+- Choose the canonical opportunity record.
+- Preserve alternative source references.
+- Merge approved duplicates.
+- Reject false-positive matches.
+- Record who made the decision and when.
+
+Do not automatically discard a new source record merely because its title resembles an existing record.
+
+Do not overwrite verified information with less reliable information. Preserve field provenance and revision history.
+
+# 6. BUILD SOURCE-CHANGE DETECTION
+
+Create a source-diff mechanism that can compare a new observation with the previously stored observation for an opportunity.
+
+Track meaningful changes to:
+- Application deadline.
+- Application URL.
+- Opening date.
+- Eligibility criteria.
+- Education requirements.
+- Salary, stipend, or funding.
+- Required documents.
+- Application status.
+- Program dates.
+- Organization or program identity.
+
+Classify changes by severity.
+
+Suggested classifications:
+
+**Critical**
+- Application URL has changed or disappeared.
+- Deadline has materially changed.
+- Opportunity has been withdrawn or closed.
+- Eligibility requirements have materially changed.
+
+**Important**
+- Opening date changed.
+- Stipend or funding information changed.
+- Required documents changed.
+- Application process changed.
+
+**Informational**
+- Description wording changed.
+- Additional non-critical details appeared.
+- Source metadata changed without affecting application decisions.
+
+For every detected change, retain:
+- Previous value.
+- New value.
+- Detection timestamp.
+- Source URL.
+- Change category.
+- Severity.
+- Review status.
+- Reviewer decision, if any.
+
+A change detector should not blindly replace the published record. High-impact changes must enter a review queue unless a clearly defined, tested rule makes automated publication safe.
+
+When a source becomes temporarily unavailable, do not immediately label its opportunity invalid or expired. Use a configurable failure policy and preserve the last known verified state with an explicit freshness warning.
+
+# 7. BUILD A VERIFICATION AND MODERATION QUEUE
+
+Integrate ingestion with the existing admin moderation and issue-reporting workflow.
+
+Do not create a separate moderation system that leaves the current reporting functionality disconnected.
+
+The review queue should combine:
+- Newly discovered opportunities.
+- Records with incomplete extraction.
+- Low-confidence fields.
+- Duplicate candidates.
+- Deadline or eligibility changes.
+- Broken or redirected links.
+- Expired opportunities awaiting review.
+- User-reported inaccuracies.
+- Suspicious listings.
+
+### Reviewer interface
+
+Each review item should display:
+- Opportunity title and organization.
+- Category.
+- Source classification.
+- Official source link.
+- Official application link, when available.
+- Last-verified timestamp.
+- Deadline and deadline confidence.
+- Eligibility summary.
+- Missing or uncertain fields.
+- Extraction evidence.
+- Duplicate candidates.
+- Recent source changes.
+- User reports.
+- Suggested review actions.
+
+Provide these actions where appropriate:
+- Verify and publish.
+- Request additional information.
+- Edit normalized fields.
+- Mark a field as uncertain.
+- Reject the record with a reason.
+- Merge with an existing opportunity.
+- Mark closed or expired.
+- Recheck source.
+- Escalate for additional review.
+
+Require a reason for rejection, significant corrections, and manual overrides.
+
+Use the existing shared design-system components and accessible modal/form patterns.
+
+### Important security requirement
+
+A hidden admin tab is not an authorization mechanism.
+
+If authentication and role-based authorization already exist, use them. If they do not, do not invent a working admin identity or claim that authorization is enforced.
+
+Protect privileged writes on the server or through Firestore Security Rules. Validate permissions independently of UI visibility. Do not expose service-account credentials, private API keys, or privileged write access in client-side code.
+
+# 8. ADD SOURCE FRESHNESS AND RELIABILITY MONITORING
+
+Create a source-health view that helps administrators identify sources that need attention.
+
+Useful metrics include:
+- Total registered sources.
+- Enabled sources.
+- Sources never checked.
+- Last successful check.
+- Sources currently failing.
+- Consecutive failures.
+- Opportunities discovered.
+- Opportunities awaiting verification.
+- Opportunities with stale verification.
+- Dead or redirected links.
+- Pending duplicate decisions.
+- Material changes awaiting review.
+
+Define freshness policies by source type or opportunity category rather than pretending that every source can be checked at the same interval.
+
+For example, an active recruitment listing with an approaching deadline may require more frequent checks than a general informational page.
+
+Make thresholds configurable and explain their meaning.
+
+Do not invent live monitoring results. If the application only has sample data, label the metrics as demonstration data. If actual checks are available, distinguish successful checks from simulated events.
+
+# 9. IMPLEMENT AN EXPLICIT SCHEDULING BOUNDARY
+
+Determine whether the existing project supports:
+- Server-side scheduled jobs.
+- Cron endpoints.
+- Background workers.
+- Cloud Functions.
+- A suitable external scheduling service.
+
+If infrastructure is available, implement a safe scheduling adapter for permitted source checks.
+
+If infrastructure is not available, define the scheduler interface and provide:
+- A manual “Run check” workflow.
+- A testable job runner.
+- A documented deployment path for real scheduled execution.
+- Clear status labels distinguishing scheduled, manual, simulated, and unavailable execution.
+
+Do not use `setInterval` in the browser and describe it as a reliable production crawler. Browser timers stop when a tab closes and are not a substitute for server-side scheduling.
+
+Manual checks must provide clear progress, success, partial success, or failure feedback.
+
+Avoid duplicate concurrent runs for the same source. Use a lock, idempotency key, or equivalent protection where supported.
+
+# 10. CREATE THE INGESTION GOVERNANCE STUDIO
+
+Add a dedicated internal studio accessible through the existing **Strategy & Governance** workspace.
+
+Suggested route registry entry:
+
+`/internal/ingestion-governance`
+
+Use the existing route registry conventions. Do not assume the application uses conventional file-based routing if it currently uses stateful in-app navigation.
+
+Organize the studio into these modules:
+
+### Module A — Pipeline Overview
+Visualize the ingestion stages and show counts at each stage.
+
+### Module B — Source Registry
+Search, inspect, add, edit, enable, pause, and manually check sources.
+
+### Module C — Ingestion Runs
+Display run history, source checks, discovered records, failures, and error details.
+
+### Module D — Extraction Review
+Inspect original source evidence and normalized opportunity fields side by side.
+
+### Module E — Duplicate Review
+Compare candidate records and resolve duplicate decisions.
+
+### Module F — Change Detection
+Review source diffs, severity, previous values, new values, and publication decisions.
+
+### Module G — Verification Queue
+Approve, correct, reject, or escalate opportunity records.
+
+### Module H — Source Health
+Inspect freshness, failure trends, stale records, and link-check results.
+
+### Module I — Audit Log
+Review administrative actions, verification decisions, merges, edits, and status changes.
+
+### Module J — Configuration and Testing
+Inspect configured ingestion methods, test normalization, simulate source changes, and run deterministic test cases.
+
+Every module should be useful, navigable, and connected to the underlying data model. Do not build ten disconnected decorative screens.
+
+The studio must use the existing design tokens, shared buttons, alerts, form controls, badges, and modal components.
+
+Use compact, information-dense layouts suitable for governance work. Ensure tables remain usable on mobile through responsive transformations or intentional horizontal scrolling.
+
+# 11. ADD A CONTROLLED DEMONSTRATION WORKFLOW
+
+The project needs a reliable demonstration that judges or reviewers can run without depending on a live third-party website.
+
+Create a clearly labeled **Demo Ingestion Run** using synthetic fixtures.
+
+It should demonstrate this complete sequence:
+
+1. A source is registered.
+2. A sample opportunity is discovered.
+3. Its fields are extracted from a fixture.
+4. The record is normalized.
+5. A possible duplicate is identified.
+6. A reviewer inspects source evidence.
+7. The reviewer verifies and publishes the opportunity.
+8. A later fixture changes the deadline or application URL.
+9. The diff engine detects the change.
+10. The change enters the review queue.
+11. The reviewer approves the correction.
+12. The audit log records the decision.
+
+Include at least one case with a missing deadline and one case with conflicting information between two sources.
+
+Demonstration records must be visibly labeled as **Demo Data** and must never be presented as genuine, currently available opportunities.
+
+Make the demo deterministic and repeatable. Resetting or replaying it must not corrupt existing user data or published opportunity records.
+
+# 12. CONNECT VERIFIED RECORDS TO THE EXISTING PRODUCT
+
+The ingestion pipeline must serve MaukaLoop’s actual user-facing experience.
+
+Once an opportunity has passed the required verification checks and publication rules, it should become available to the existing Opportunity Radar through the canonical opportunity store.
+
+Preserve compatibility with:
+- Search and filters.
+- Eligibility matching.
+- Opportunity detail drawer.
+- Official application links.
+- Saved opportunities.
+- Collections.
+- Application tracker.
+- Deadline displays.
+- Issue reporting.
+- Expiry and closure handling.
+
+Maintain the existing 6-data-point opportunity-card density rule and the 12-part opportunity-detail hierarchy.
+
+The public opportunity card should not expose raw extraction payloads, internal reviewer notes, or administrative metadata.
+
+The detail view should present relevant trust information in plain language:
+- Where the information came from.
+- Whether the source is official.
+- Whether the opportunity has been verified.
+- When it was last checked or verified.
+- Whether a material change is awaiting review.
+- What the user should do if information appears incorrect.
+
+Do not label a record “verified” merely because it was extracted successfully.
+
+If an opportunity becomes stale or a critical change awaits review, show a suitable, non-alarming warning rather than silently treating the record as fully current.
+
+Keep the official application link easy to identify and access.
+
+# 13. PERSISTENCE AND DATA INTEGRITY
+
+Inspect the existing persistence strategy before making changes.
+
+Where Firestore is configured:
+- Reuse the existing project configuration.
+- Define consistent document structures and indexes where needed.
+- Apply appropriate security rules.
+- Validate writes.
+- Preserve timestamps and stable IDs.
+- Avoid duplicate records during retries.
+- Use transactions or batched operations where appropriate.
+- Handle network and permission failures gracefully.
+
+Where Firestore is unavailable or not configured:
+- Do not fabricate a successful database connection.
+- Use a clearly defined local demonstration adapter if appropriate.
+- Make the persistence boundary explicit.
+- Keep the domain model independent of the storage implementation.
+
+Avoid storing large raw HTML pages or unnecessary sensitive information. Store only what is needed for provenance, comparison, debugging, and auditability.
+
+If source content must be retained for comparison, use a controlled retention strategy and store extracted fields or compact snapshots where practical.
+
+# 14. ERROR HANDLING AND OBSERVABILITY
+
+Implement consistent handling for:
+- Network timeouts.
+- Rate limiting.
+- HTTP errors.
+- Invalid or unsupported URLs.
+- Redirects.
+- Malformed feed data.
+- Parsing failures.
+- Invalid dates.
+- Missing mandatory fields.
+- Duplicate candidates.
+- Persistence failures.
+- Permission errors.
+- Concurrent runs.
+- Unexpected source changes.
+
+For each ingestion run, record:
+- Run ID.
+- Source ID.
+- Trigger type.
+- Start and completion times.
+- Final status.
+- Records discovered.
+- Records normalized.
+- Records rejected.
+- Duplicate candidates.
+- Records requiring review.
+- Error count.
+- A concise, safe error summary.
+
+Use structured logs where the runtime supports them. Never log secrets, authentication tokens, or unnecessary personal information.
+
+A failed source should not prevent unrelated sources from being processed.
+
+# 15. TESTING REQUIREMENTS
+
+Add or update tests using the testing framework already installed in the repository. Do not introduce a large new dependency just to support a small test.
+
+At minimum, test:
+
+1. URL canonicalization.
+2. Date normalization and ambiguous deadlines.
+3. Missing or incomplete fields.
+4. Category normalization.
+5. Duplicate detection for identical URLs.
+6. Duplicate detection for matching titles and cycles.
+7. False-positive duplicate handling.
+8. Preservation of verified data during merging.
+9. Detection of deadline changes.
+10. Detection of application-link changes.
+11. Handling of unavailable sources.
+12. Retry and idempotency behavior.
+13. Verification-state transitions.
+14. Rejection of unauthorized administrative writes where the existing infrastructure supports testing them.
+15. Integration of published records with the Opportunity Radar.
+16. Separation of demonstration data from real listings.
+
+Include a test showing that an ambiguous or missing deadline is never silently converted into a confirmed deadline.
+
+Do not claim that tests passed unless they were actually executed.
+
+# 16. DESIGN AND UX REQUIREMENTS
+
+Continue using the existing design system implemented in:
+
+- `app/globals.css`
+- `lib/design-tokens.ts`
+- `components/ui/design-system.tsx`
+
+Preserve the established typography, semantic color tokens, focus styles, reduced-motion support, and responsive behavior.
+
+Use status colors together with text and icons. Do not rely on color alone.
+
+Keep the interface calm and trustworthy. Avoid alarming visuals, unnecessary animation, oversized dashboards, and decorative graphs that do not help users make decisions.
+
+Every action must have a meaningful outcome and clear feedback. Forms must validate input, destructive actions must be confirmed where appropriate, and loading, empty, success, and failure states must be implemented.
+
+# 17. IMPLEMENTATION PRIORITIES
+
+Work in this order:
+
+**P0 — Domain and trust foundations**
+- Audit existing schemas and persistence.
+- Define source registry and provenance types.
+- Implement normalization and validation.
+- Implement deterministic duplicate detection.
+- Define lifecycle and verification states.
+
+**P1 — Working ingestion and review**
+- Implement ingestion service abstractions.
+- Add fixture-driven ingestion.
+- Build the verification queue.
+- Add duplicate review and source-change detection.
+- Integrate with the existing moderation workflow.
+
+**P2 — Operational governance**
+- Add source health and run history.
+- Implement manual checks.
+- Add scheduling interfaces appropriate to the available runtime.
+- Add audit logs and permissions.
+
+**P3 — Product integration and hardening**
+- Connect approved records to the Opportunity Radar.
+- Add stale-data and material-change indicators.
+- Add repeatable demo scenarios.
+- Add tests and update documentation.
+
+Prioritize a small, genuinely working pipeline over an ambitious but non-functional crawler.
+
+# 18. ACCEPTANCE CRITERIA
+
+The implementation is complete only when the following are true:
+
+- A source can be registered and inspected.
+- A controlled ingestion run can create structured opportunity records.
+- Original source values and normalized values remain distinguishable.
+- Missing or uncertain facts remain explicitly uncertain.
+- Duplicate candidates are explainable and reviewable.
+- Material source changes can be detected from controlled observations.
+- Newly discovered opportunities enter the correct review workflow.
+- Authorized reviewers can verify, correct, reject, and publish records where authorization infrastructure exists.
+- Administrative decisions are auditable.
+- Published records connect to the existing Opportunity Radar without duplicating its state.
+- Source-health metrics accurately distinguish real results from demonstration data.
+- The demo can be replayed without corrupting real user data.
+- Existing application features continue to work.
+- The implementation builds and passes available tests and lint checks.
+
+# 19. FINAL RESPONSE AFTER IMPLEMENTATION
+
+After modifying the application, provide a concise but specific engineering report containing:
+
+1. **Files created and modified.**
+2. **Architecture:** how sources, ingestion, normalization, deduplication, verification, publication, and monitoring work together.
+3. **Working functionality:** what is genuinely operational now.
+4. **Demo walkthrough:** exact steps to demonstrate the complete ingestion-to-verification workflow.
+5. **Persistence and security:** what is enforced by the application, server, or database, and what remains unconfigured.
+6. **External integrations:** which APIs, crawlers, schedulers, or feeds are actually connected versus represented by adapters or fixtures.
+7. **Tests and build results:** actual commands run and their outcomes.
+8. **Remaining limitations:** unresolved infrastructure, permissions, source-access constraints, or technical debt.
+9. **Recommended next prompt:** propose the next logical development step based on what was actually completed.
+
+Do not stop after writing an architecture document or building a static dashboard. Implement the feature within the existing project, preserve working functionality, and report honestly on what was and was not verified.

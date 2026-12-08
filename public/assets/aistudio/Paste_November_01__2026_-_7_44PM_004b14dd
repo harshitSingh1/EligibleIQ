@@ -1,0 +1,989 @@
+# PROMPT 4: USER PERSONAS, USER STORIES & END-TO-END USER JOURNEYS
+
+## YOUR ROLE
+
+Act as a senior UX researcher, product manager, behavioral designer, information architect, and user journey specialist.
+
+Your task is to define the users of MaukaLoop, understand their real-world problems, translate those problems into actionable user stories, and design end-to-end journeys that guide product development.
+
+You must inspect the existing MaukaLoop codebase and the outputs of the previous product strategy phases before making changes.
+
+Do not treat this as a generic persona-generation exercise. Every persona, story, journey, and feature recommendation must connect to the product's central promise:
+
+**"Never find out too late."**
+
+The objective is to help users discover relevant opportunities early, understand their eligibility, make informed decisions, prepare when necessary, and take action before deadlines pass.
+
+Build an interactive User Research & Journey Studio inside the existing application, following the current design system.
+
+Do not break existing functionality or rebuild completed modules unnecessarily.
+
+---
+
+# 1. PRODUCT CONTEXT
+
+## Working brand
+
+MaukaLoop is our provisional working brand.
+
+Category: Opportunity Intelligence Platform.
+
+Tagline: Never find out too late.
+
+Core promise: Discover relevant opportunities while there is still time to act.
+
+MaukaLoop helps Indian students, recent graduates, and early-career candidates discover opportunities from legitimate sources across the internet.
+
+The platform is intended to bring together:
+
+- Fresher and entry-level jobs.
+- Off-campus recruitment drives.
+- Internships.
+- Government and public-sector opportunities.
+- Scholarships and fellowships.
+- Hackathons and competitions.
+- Research internships.
+- Corporate student programs.
+- Virtual job simulations.
+- Open-source programs.
+- Apprenticeships.
+- Relevant training and certification opportunities.
+
+Every category must be clearly labelled.
+
+A virtual simulation must not be represented as a real internship. A training course must not be presented as a job. A competition must not be described as guaranteed employment.
+
+## Central user problem
+
+Students often discover important opportunities too late because information is fragmented across corporate websites, government portals, university websites, newsletters, social media, student communities, and individual program pages.
+
+Other problems include:
+
+- Not knowing which opportunities they qualify for.
+- Missing deadlines.
+- Finding expired or misleading listings.
+- Spending too much time searching several websites.
+- Being unaware of recurring programs until their application windows close.
+- Not knowing which skills or documents they should prepare.
+- Having difficulty distinguishing a genuine opportunity from an advertisement or questionable listing.
+- Struggling to prioritize opportunities alongside college, examinations, projects, and placements.
+
+The product must reduce these problems without creating unnecessary complexity.
+
+## Strategic direction from Prompt 3
+
+The initial target market is Indian B.Tech/B.E. and STEM students, particularly those in first through fourth year at Tier-2 and Tier-3 institutions, followed by recent STEM graduates and freshers.
+
+The leading differentiation hypotheses are:
+
+1. Eligibility-first opportunity discovery.
+2. Official-source verification and visible freshness.
+3. Timely deadline alerts.
+4. Preparation windows for recurring opportunities.
+5. A unified view of opportunities across multiple categories.
+6. An external application tracker.
+7. Clear explanations of why an opportunity matches a user's profile.
+
+These are hypotheses to validate, not proven user preferences.
+
+Do not assume that every user wants every feature.
+
+---
+
+# 2. USER RESEARCH PRINCIPLES
+
+Create personas grounded in realistic Indian student and early-career situations.
+
+Clearly distinguish between:
+
+- Research findings supported by evidence.
+- Assumptions derived from product strategy.
+- Hypotheses that require interviews or experiments.
+- Illustrative persona details created to make journeys concrete.
+
+Do not invent interview participants, survey results, percentages, or customer quotations and present them as real research.
+
+If no user interviews have been conducted, label the personas "provisional personas" and provide a plan for validating them.
+
+Avoid stereotypes based on college tier, city, gender, income, language, or technical ability.
+
+Do not assume every student from a Tier-2 or Tier-3 college has the same needs.
+
+Consider differences in:
+
+- Academic year.
+- Degree and branch.
+- Graduation batch.
+- Career interests.
+- Financial constraints.
+- Access to campus placement support.
+- Internet reliability.
+- Time availability.
+- Familiarity with job platforms.
+- Application experience.
+- Location preferences.
+- Eligibility requirements.
+- Confidence and career clarity.
+
+Collect only personal information that materially improves the experience.
+
+Never require sensitive personal details when a less intrusive alternative is sufficient.
+
+---
+
+# 3. CREATE SIX CORE USER PERSONAS
+
+Create six detailed, distinct personas.
+
+## Persona A: First-Year Explorer
+
+A student beginning college who wants to discover opportunities early but does not know where to start.
+
+Explore their needs around:
+
+- Learning what opportunities are open to first-year students.
+- Discovering beginner-friendly hackathons and student programs.
+- Finding virtual simulations and introductory experiences.
+- Understanding the difference between internships, competitions, courses, and programs.
+- Learning which skills to develop for future opportunities.
+- Discovering recurring programs before they open.
+
+The experience should not overwhelm them with senior-only jobs or advanced requirements.
+
+## Persona B: Second-Year Opportunity Builder
+
+A student who wants to build experience before placements begin.
+
+Explore their needs around:
+
+- Summer internships.
+- Research fellowships.
+- Student developer programs.
+- Hackathons.
+- Open-source contributions.
+- Corporate programs.
+- Early application preparation.
+- Building a portfolio.
+
+This persona should be central to the signature product demonstration established in Prompt 3.
+
+## Persona C: Final-Year Placement Seeker
+
+A final-year student actively seeking off-campus jobs and internships.
+
+Explore their needs around:
+
+- Graduation-batch eligibility.
+- Fresher hiring drives.
+- Application deadlines.
+- Salary and location preferences.
+- Recruitment assessments.
+- Required skills.
+- Application tracking.
+- Avoiding expired listings.
+- Prioritizing high-value applications.
+
+Do not assume that every final-year student wants software engineering jobs.
+
+## Persona D: Recent Graduate or Fresher
+
+A graduate with limited professional experience who is looking for an entry-level job.
+
+Explore their needs around:
+
+- Zero-experience and entry-level roles.
+- Eligible recruitment drives.
+- Apprenticeships.
+- Relevant internships where graduates are accepted.
+- Government and private-sector opportunities.
+- Resume preparation.
+- Application tracking.
+- Understanding unclear experience requirements.
+
+Avoid treating every internship as suitable for a graduate.
+
+## Persona E: Exam-Qualified or Specialist Candidate
+
+A candidate whose eligibility depends on a specific examination, degree, discipline, score, or qualification.
+
+Examples may include candidates who have taken GATE, CSIR-NET, or TCS iON NQT, where relevant to a particular opportunity.
+
+Explore their needs around:
+
+- Finding recruitment opportunities that accept their qualification.
+- Understanding examination and score requirements.
+- Identifying relevant public-sector, research, or private-sector openings.
+- Verifying official notifications.
+- Understanding age, discipline, qualification, and score criteria where applicable.
+- Tracking application windows and required documents.
+
+Do not imply that every examination score guarantees an interview or job.
+
+## Persona F: Early-Career Working Professional
+
+A person with approximately one to three years of experience who is exploring a career change, better job opportunities, fellowships, certifications, or specialized programs.
+
+This persona is a secondary audience, not the initial product's main focus.
+
+Explore which MaukaLoop features remain valuable to them and which student-focused features become irrelevant.
+
+Use this persona to determine how the product could expand without diluting its initial positioning.
+
+### For each persona, document:
+
+1. Short profile.
+2. Career and academic context.
+3. Primary goals.
+4. Current discovery methods.
+5. Major frustrations.
+6. Trigger that makes them seek MaukaLoop.
+7. Functional needs.
+8. Emotional needs.
+9. Information required to trust an opportunity.
+10. Likely objections to using the product.
+11. Accessibility and usability considerations.
+12. Features they would value most.
+13. Features they probably do not need.
+14. What would make them return.
+15. What would make them stop using the product.
+16. One provisional success scenario.
+17. Assumptions requiring validation.
+
+Also identify the primary persona for the MVP, the secondary persona, and the personas that should not drive early feature decisions.
+
+---
+
+# 4. MAP THE JOBS USERS ARE TRYING TO COMPLETE
+
+Use the Jobs-to-Be-Done framework.
+
+For each persona, identify:
+
+- The situation that triggers the need.
+- The job the user is trying to accomplish.
+- The obstacle preventing success.
+- The outcome they want.
+- The emotional result they hope to achieve.
+- The alternative they currently use.
+- Why that alternative may be insufficient.
+
+Include practical jobs such as:
+
+- "Help me find internships I can actually apply for."
+- "Tell me which opportunities are closing soon."
+- "Help me discover opportunities I didn't know existed."
+- "Show me programs that are relevant to my academic year."
+- "Tell me what I should prepare before a recurring program opens."
+- "Help me avoid wasting time on expired or ineligible listings."
+- "Let me remember which opportunities I saved and applied to."
+- "Help me identify the next useful opportunity in my career journey."
+
+Avoid defining the job as simply "use MaukaLoop."
+
+Users hire products to accomplish outcomes, not to use features.
+
+Rank the most important jobs by expected frequency, urgency, impact, and confidence in the evidence.
+
+Clearly label unvalidated rankings as provisional.
+
+---
+
+# 5. CREATE THE COMPLETE USER STORY BACKLOG
+
+Create an actionable backlog organized by product capability.
+
+Use the format:
+
+"As a [user type], I want [capability], so that [outcome]."
+
+Include stories for:
+
+## A. Anonymous Discovery
+
+- Browse opportunities without registering.
+- Search by keyword.
+- Filter by opportunity type.
+- Filter by academic year and graduation batch.
+- View deadlines and eligibility summaries.
+- Open official application pages.
+- Understand whether information has been verified.
+
+## B. Opportunity Passport
+
+- Enter academic stage.
+- Select degree and branch.
+- Enter graduation batch.
+- Choose interests and preferred opportunity categories.
+- Specify relevant skills.
+- Select location and work-mode preferences.
+- Add qualifications when relevant.
+- Edit or delete profile information.
+- Understand how profile information affects recommendations.
+
+Do not collect every possible field during onboarding.
+
+Recommend a progressive profile setup that asks for the minimum information needed to produce useful initial recommendations.
+
+## C. Eligibility Intelligence
+
+- See why an opportunity matches.
+- Understand confirmed requirements.
+- Identify missing information.
+- Distinguish "Eligible based on your profile" from "Potential match" and "Check one requirement."
+- See the original source for eligibility requirements.
+- Avoid false eligibility claims when information is ambiguous.
+
+## D. Alerts and Deadline Management
+
+- Save an opportunity.
+- Follow companies or programs.
+- Receive a configurable digest.
+- Receive relevant deadline reminders.
+- Discover newly published matching opportunities.
+- Track recurring program windows.
+- Distinguish historical patterns from confirmed future dates.
+- Disable or modify notifications.
+
+## E. Application Tracking
+
+- Move an opportunity through stages such as Saved, Preparing, Applied, Assessment, Interview, Offer, Rejected, or Withdrawn.
+- Record dates and notes.
+- Track external applications without implying that MaukaLoop can observe the application's real status automatically.
+- Export relevant deadlines to a calendar.
+- Identify opportunities requiring the next action.
+
+## F. Trust and Reporting
+
+- View official source links.
+- View last-checked timestamps.
+- Report a broken link.
+- Report a suspicious listing.
+- Report incorrect eligibility or deadline information.
+- Understand what has and has not been verified.
+
+## G. Preparation and Career Development
+
+- See preparation steps for upcoming opportunities.
+- Discover prerequisite skills or documents.
+- Find beginner-friendly alternatives.
+- Follow a recurring program for its next cycle.
+- Access relevant learning resources without being pushed into unrelated paid courses.
+
+## H. Administration and Data Quality
+
+- Add and review sources.
+- Inspect extracted fields.
+- Review ambiguous eligibility criteria.
+- Approve or reject listings.
+- Detect duplicates.
+- Identify expired opportunities.
+- Review user reports.
+- Maintain a verification history.
+
+## I. Working-Professional Experience
+
+- Filter by experience level.
+- Explore relevant roles and professional programs.
+- Save opportunities.
+- Track applications.
+- Configure alerts without receiving irrelevant student-only listings.
+
+### For every user story, include:
+
+- Story ID.
+- Persona.
+- User story.
+- Priority: P0, P1, P2, or P3.
+- Preconditions.
+- Acceptance criteria.
+- Edge cases.
+- Dependencies.
+- Success metric.
+- Whether it is needed for the MVP.
+
+Write testable acceptance criteria.
+
+Avoid vague criteria such as "works well" or "is user-friendly."
+
+Use Given/When/Then where appropriate.
+
+---
+
+# 6. DESIGN END-TO-END USER JOURNEYS
+
+Create detailed journeys for the six personas.
+
+At minimum, cover the following scenarios.
+
+## Journey 1: First-Year Student Discovers MaukaLoop
+
+The student hears about MaukaLoop through a classmate or college community.
+
+They visit without creating an account.
+
+They choose their academic stage and see relevant beginner opportunities.
+
+They discover a program they had not heard about.
+
+They understand the eligibility requirements, save the opportunity, and decide whether to create a profile.
+
+Show how the product demonstrates immediate value before asking for signup.
+
+## Journey 2: Second-Year Student Prepares for an Upcoming Program
+
+The student is interested in research internships, open-source programs, corporate student programs, and hackathons.
+
+They configure a lightweight profile.
+
+MaukaLoop recommends relevant opportunities and distinguishes currently open opportunities from preparation windows.
+
+The student saves a recurring program whose next application window is not yet confirmed.
+
+The product explains the historical basis of the preparation reminder without promising a future opening date.
+
+The student receives a useful reminder when new official information becomes available.
+
+## Journey 3: Final-Year Student Searches for Off-Campus Jobs
+
+The student selects their graduation batch, branch, experience level, and preferences.
+
+MaukaLoop filters out clearly incompatible opportunities.
+
+The student sees relevant jobs, reviews eligibility, saves promising roles, and opens official application links.
+
+They track their application manually.
+
+The product reminds them of upcoming deadlines without sending irrelevant notifications.
+
+## Journey 4: Graduate Tracks an Application
+
+The graduate discovers a suitable role and applies through an external company website.
+
+They return to MaukaLoop and mark the role as Applied.
+
+Later, they update its status based on what actually happened.
+
+Explain which statuses are entered manually and which, if any, can be confirmed through an authorized integration.
+
+Do not imply that the system can detect interviews or offers automatically without a real data source.
+
+## Journey 5: Exam-Qualified Candidate Finds a Relevant Opening
+
+The user specifies a relevant qualification or examination result.
+
+MaukaLoop identifies potentially relevant openings.
+
+The candidate inspects the official notification and sees the qualification requirements, discipline restrictions, and deadline.
+
+Any ambiguous or unverified requirement is highlighted.
+
+The user proceeds to the official application page only after reviewing the requirements.
+
+## Journey 6: Working Professional Returns to MaukaLoop
+
+The professional wants a career move without irrelevant student-only listings.
+
+They update experience and preferences.
+
+The platform offers a focused discovery experience and lets them control alert frequency.
+
+Explain how this experience differs from the student-first homepage.
+
+## Journey 7: A Saved Opportunity Closes
+
+The user has saved an opportunity.
+
+Its official deadline passes or its application link becomes unavailable.
+
+MaukaLoop updates the listing status after appropriate verification.
+
+The user sees a clear status change and, where useful, a related future preparation option.
+
+Do not automatically imply that every expired program will reopen.
+
+## Journey 8: An Opportunity Is Incorrect or Suspicious
+
+A student reports an incorrect deadline, broken link, misleading eligibility claim, or suspicious listing.
+
+Explain the user-facing confirmation, administrative review, correction process, and outcome notification where appropriate.
+
+Protect users from fraudulent opportunities without promising perfect scam detection.
+
+---
+
+# 7. DOCUMENT EACH JOURNEY IN DETAIL
+
+For every journey, provide:
+
+1. Persona and context.
+2. Trigger.
+3. User goal.
+4. Entry point.
+5. User actions.
+6. Screens encountered.
+7. Information displayed.
+8. System responses.
+9. Decisions and branches.
+10. User emotions and potential confusion.
+11. Failure scenarios.
+12. Recovery paths.
+13. Signup or account requirements.
+14. Trust signals.
+15. Notifications.
+16. Successful end state.
+17. Measurable success criteria.
+
+Use a journey table with stages such as:
+
+Awareness → Entry → Discovery → Evaluation → Decision → Action → Follow-up → Return.
+
+Not every journey needs to use every stage.
+
+Explicitly show where users may abandon the experience and what can reduce that friction.
+
+---
+
+# 8. MAP THE PRODUCT'S CORE STATES AND EDGE CASES
+
+Define how the interface should behave when:
+
+- No opportunities match a profile.
+- A user has not completed their profile.
+- Eligibility is unclear.
+- A deadline is missing.
+- A deadline has passed.
+- A program's next cycle is only predicted.
+- The official link is broken.
+- The official page disagrees with the listing.
+- A duplicate is detected.
+- A listing is under review.
+- A user has no saved opportunities.
+- A user has saved many opportunities.
+- A user has no internet connection or a slow connection.
+- An alert cannot be delivered.
+- A user has disabled notifications.
+- A user is not signed in.
+- A user changes their graduation batch or branch.
+- An opportunity is no longer available.
+- A user reports a scam.
+- A working professional sees too many student opportunities.
+
+For each case, specify:
+
+- What the user sees.
+- What action is available.
+- What happens to saved data.
+- Whether an alert is sent.
+- What the system must never falsely claim.
+
+Use plain language rather than technical error codes.
+
+Empty states should help users take a useful next step instead of merely saying "No results found."
+
+---
+
+# 9. DEFINE THE INFORMATION AND TRUST NEEDS OF USERS
+
+Determine what information each persona needs before deciding to act.
+
+Evaluate:
+
+- Opportunity title.
+- Organization.
+- Opportunity type.
+- Eligibility.
+- Academic year.
+- Graduation batch.
+- Degree and branch.
+- Experience requirements.
+- Skills.
+- Location and work mode.
+- Salary, stipend, prize, or other benefit.
+- Application deadline.
+- Required documents.
+- Application process.
+- Official source.
+- Last-checked timestamp.
+- Current status.
+- Verification confidence.
+- Preparation requirements.
+- Whether the next cycle is confirmed or only anticipated.
+
+Separate information that must appear on a listing card from information that can appear on the detail page.
+
+Do not overload users with every field at once.
+
+Design for progressive disclosure.
+
+Identify the minimum information required to make a good decision and explain why each field matters.
+
+---
+
+# 10. DESIGN ONBOARDING AND PERSONALIZATION
+
+Develop a low-friction onboarding flow.
+
+Compare:
+
+A. Browse first, personalize later.
+
+B. Require full profile setup before browsing.
+
+C. Ask for one or two optional questions, then progressively personalize.
+
+Recommend one approach based on the product's value proposition and likely user behavior.
+
+The onboarding experience should:
+
+- Allow anonymous browsing.
+- Avoid asking for information already visible in the current session.
+- Explain the benefit of providing profile information.
+- Ask only relevant questions.
+- Allow skipping optional fields.
+- Support editing and deletion.
+- Avoid forcing users to provide a phone number unless a feature genuinely requires it.
+- Avoid unnecessary sensitive information.
+- Show useful results as early as possible.
+
+Create a field-by-field onboarding specification with:
+
+- Field name.
+- Why it is needed.
+- Whether it is required.
+- When it should be asked.
+- What features depend on it.
+- Privacy considerations.
+
+Also design the first 60 seconds of product use.
+
+The user should be able to understand MaukaLoop's value and discover at least one relevant opportunity quickly, without being forced through a long form.
+
+---
+
+# 11. CREATE A USER STORY MAP AND MVP BOUNDARIES
+
+Organize the backlog into a story map.
+
+Top-level activities should include:
+
+1. Discover MaukaLoop.
+2. Explore opportunities.
+3. Understand eligibility.
+4. Save opportunities.
+5. Prepare.
+6. Apply externally.
+7. Track applications.
+8. Receive reminders.
+9. Return and discover more.
+10. Report incorrect information.
+11. Administer and verify listings.
+
+For each activity, identify:
+
+- Backbone tasks.
+- Supporting stories.
+- MVP slice.
+- Later enhancements.
+- Dependencies.
+
+Define a realistic MVP that delivers a complete user outcome rather than a large collection of partially implemented features.
+
+Prioritize a smaller number of reliable features over a large but unreliable feature set.
+
+Distinguish between:
+
+- What must exist before launch.
+- What can be simulated for a demo.
+- What requires a real backend.
+- What requires external integrations.
+- What should not be implemented until demand is validated.
+
+Do not label a feature "built" simply because a visual component exists.
+
+---
+
+# 12. DEFINE ACCESSIBILITY, MOBILE, AND LOW-BANDWIDTH REQUIREMENTS
+
+MaukaLoop should work well for students using different devices and internet conditions.
+
+Specify:
+
+- Mobile-first layout behavior.
+- Readable typography.
+- Touch-friendly controls.
+- Clear keyboard focus.
+- Accessible form labels.
+- Appropriate color contrast.
+- Meaningful screen-reader labels.
+- Low-bandwidth behavior.
+- Lightweight opportunity cards.
+- Clear loading states.
+- Useful errors.
+- Reduced-motion support.
+- Avoidance of excessive animation.
+- Graceful behavior on small screens.
+
+Do not create a separate visual identity for each persona.
+
+Use the existing design system and adapt content, filters, and recommended actions to each user's context.
+
+---
+
+# 13. DEFINE PERSONA-SPECIFIC SUCCESS METRICS
+
+Create a measurable outcome for each persona.
+
+Examples:
+
+First-year student:
+- Time to find the first relevant beginner opportunity.
+- Percentage of recommendations with understandable eligibility.
+
+Second-year student:
+- Relevant opportunities saved.
+- Preparation reminders viewed.
+- Return visits before an application window opens.
+
+Final-year student:
+- Time to find a suitable role.
+- Official application-link clicks.
+- Number of clearly ineligible listings encountered.
+- Application tracker usage.
+
+Graduate:
+- Relevant jobs discovered.
+- Applications tracked.
+- Repeat visits to saved opportunities.
+
+Exam-qualified candidate:
+- Relevant official notifications discovered.
+- Accuracy of qualification matching.
+- Percentage of listings with traceable official eligibility requirements.
+
+Working professional:
+- Relevance of recommended roles.
+- Percentage of unwanted student-only listings.
+- Alert usefulness.
+- Repeat use.
+
+Treat these as candidate metrics rather than proven targets.
+
+Define a primary product metric and a small set of supporting metrics for the first 90 days.
+
+Do not optimize for clicks alone. The goal is to help users take informed action on relevant opportunities.
+
+---
+
+# 14. IMPLEMENT AN INTERACTIVE USER RESEARCH & JOURNEY STUDIO
+
+This is a product-building task, not just a writing assignment.
+
+Inspect the existing application and integrate a new section called:
+
+**User Research & Journey Studio**
+
+Place it within the existing Strategy & Governance area or the most suitable current navigation section.
+
+Preserve:
+
+- MaukaLoop branding.
+- Existing Brand & Naming Validation Studio.
+- Existing Competitive Intelligence & Product Differentiation Studio.
+- Existing Opportunity Radar and signature demo.
+- Current typography and color palette.
+- Existing navigation conventions.
+
+Do not create a separate application or introduce an unrelated design system.
+
+## Module A: Persona Explorer
+
+Display all six personas as clear, readable cards.
+
+Each card should reveal:
+
+- Goals.
+- Frustrations.
+- Key needs.
+- Important trust requirements.
+- Preferred features.
+- Main success outcome.
+- Validation status.
+
+Allow selecting a persona to inspect its full profile.
+
+Clearly label provisional assumptions.
+
+## Module B: Jobs-to-Be-Done Explorer
+
+Show the user's situation, desired outcome, barriers, and current alternatives.
+
+Allow filtering by persona and job category.
+
+## Module C: User Story Backlog
+
+Provide a filterable backlog with:
+
+- Story ID.
+- Persona.
+- Priority.
+- Acceptance criteria.
+- Dependencies.
+- MVP status.
+
+Allow users to filter by persona, feature area, priority, and MVP inclusion.
+
+## Module D: Journey Map
+
+Provide a visual journey map with:
+
+- Stages.
+- User actions.
+- System responses.
+- Emotional friction.
+- Opportunities for improvement.
+- Failure paths.
+- Success criteria.
+
+Allow switching between the eight journeys.
+
+Use responsive layouts. On mobile, avoid forcing users to read a giant horizontally scrolling table.
+
+## Module E: Onboarding Flow
+
+Create an interactive representation of the recommended onboarding sequence.
+
+Show:
+
+- What users are asked.
+- Why each question is asked.
+- Which questions are optional.
+- How each answer changes the experience.
+
+The prototype must distinguish simulated behavior from working application functionality.
+
+## Module F: Story Map and MVP Planner
+
+Show the main product activities and map stories into:
+
+- MVP.
+- Next release.
+- Later.
+- Deferred.
+
+Allow filtering and editing priorities where the current architecture supports it.
+
+If changes are only stored in local state, clearly document that they will not persist across devices or sessions.
+
+## Module G: Edge Cases and Recovery
+
+Provide a catalog of common failure states with recommended interface behavior and recovery paths.
+
+## Module H: Validation Plan
+
+Show the research questions, participant profiles, interview prompts, usability tests, and success metrics needed to validate the personas and journeys.
+
+Include a way to distinguish planned research from completed research.
+
+Do not invent interview findings.
+
+---
+
+# 15. TECHNICAL REQUIREMENTS
+
+Inspect the existing codebase and follow its current architecture.
+
+Reuse established components where appropriate.
+
+Possible modules include:
+
+- `lib/user-personas-data.ts`
+- `lib/user-stories-data.ts`
+- `lib/user-journeys-data.ts`
+- `lib/onboarding-flow-data.ts`
+- `components/UserResearchJourneyStudio.tsx`
+
+These filenames are suggestions, not requirements.
+
+Keep persona data, user stories, journey stages, and UI components separated.
+
+Avoid putting all research content in one enormous React component.
+
+Use TypeScript types where appropriate.
+
+Do not add unnecessary dependencies.
+
+Do not fabricate a backend or claim that a simulated action is persisted.
+
+If the application is currently frontend-only, clearly distinguish between:
+
+- Static research content.
+- Interactive local-state prototypes.
+- Features that require authentication.
+- Features that require persistent storage.
+- Features that require email, calendar, or other integrations.
+
+Ensure that the existing application still builds.
+
+---
+
+# 16. ACCEPTANCE CRITERIA
+
+The task is complete when:
+
+1. Six distinct provisional personas are documented.
+2. The primary and secondary MVP personas are explicitly identified.
+3. Each persona has clear jobs-to-be-done.
+4. User stories are testable and prioritized.
+5. All eight end-to-end journeys are documented.
+6. Journey failure paths and recovery behaviors are included.
+7. The onboarding approach minimizes unnecessary friction.
+8. The required and optional profile fields are explained.
+9. Eligibility and trust states use consistent, honest language.
+10. The MVP boundary is explicit.
+11. Accessibility and low-bandwidth requirements are included.
+12. Persona-specific success metrics are defined.
+13. The User Research & Journey Studio is integrated into the existing application.
+14. The persona explorer and journey map are interactive.
+15. The story backlog can be filtered.
+16. Simulated functionality is not misrepresented as production functionality.
+17. No fabricated interviews or research results are presented as real.
+18. Existing modules remain functional.
+19. The application builds successfully.
+20. Known limitations and research questions are documented.
+
+---
+
+# 17. FINAL DELIVERABLE
+
+After implementation, report:
+
+1. The six personas.
+2. The primary MVP persona and rationale.
+3. The most important jobs-to-be-done.
+4. The highest-priority user stories.
+5. The most important end-to-end journeys.
+6. The recommended onboarding flow.
+7. The features included in the MVP and the features deferred.
+8. The most important usability and trust risks.
+9. The research experiments to run first.
+10. Files created or modified.
+11. Build and test results.
+12. Known limitations.
+13. The recommended next prompt in the product-building sequence.
+
+## FINAL PRINCIPLE
+
+Do not design six separate products for six different personas.
+
+Build one coherent product that adapts its discovery experience to the user's academic stage, qualifications, interests, and goals.
+
+Every interaction should help answer at least one of these questions:
+
+- What opportunities can I pursue now?
+- Why am I a potential match?
+- What should I verify before applying?
+- What is closing soon?
+- What should I prepare for next?
+- What action should I take?
+
+The user should leave MaukaLoop feeling more informed, less overwhelmed, and less likely to miss an opportunity that matters to them.

@@ -1,0 +1,489 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator lookup document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin user UID"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Admin email address"
+        }
+      },
+      "required": ["uid", "email"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student Eligibility Passport and journey profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Student full name"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Student email address (PII)"
+        },
+        "academicStage": {
+          "type": "string",
+          "enum": [
+            "First Year",
+            "Second Year",
+            "Third Year",
+            "Final Year",
+            "Recent Graduate",
+            "Early Career (0-3 Yrs)"
+          ],
+          "maxLength": 40
+        },
+        "degree": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "institution": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "graduationYear": {
+          "type": "number",
+          "description": "Graduation batch year e.g. 2027"
+        },
+        "experienceMonths": {
+          "type": "number",
+          "description": "Total prior work experience in months"
+        },
+        "skills": {
+          "type": "array",
+          "description": "List of verified student technical and domain skills (max 20)"
+        },
+        "interests": {
+          "type": "array",
+          "description": "Preferred opportunity categories (max 15)"
+        },
+        "preferredLocations": {
+          "type": "array",
+          "description": "Preferred Indian cities or Remote (max 10)"
+        },
+        "preferredWorkModes": {
+          "type": "array",
+          "description": "Remote, Hybrid, On-site (max 5)"
+        },
+        "qualifiedExams": {
+          "type": "array",
+          "description": "Exams qualified e.g. GATE, TCS NQT (max 10)"
+        },
+        "digestFrequency": {
+          "type": "string",
+          "enum": ["Daily", "Weekly", "Closing Soon Only", "Paused"],
+          "maxLength": 30
+        },
+        "quietHours": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "followedPrograms": {
+          "type": "array",
+          "description": "Recurring program IDs followed (max 20)"
+        },
+        "hiddenOpportunityIds": {
+          "type": "array",
+          "description": "Opportunity IDs dismissed by user (max 50)"
+        },
+        "onboardingCompleted": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "academicStage",
+        "degree",
+        "branch",
+        "institution",
+        "graduationYear",
+        "experienceMonths",
+        "skills",
+        "interests",
+        "preferredLocations",
+        "preferredWorkModes",
+        "qualifiedExams",
+        "digestFrequency",
+        "quietHours",
+        "followedPrograms",
+        "hiddenOpportunityIds",
+        "onboardingCompleted",
+        "updatedAt"
+      ]
+    },
+    "Opportunity": {
+      "title": "Opportunity",
+      "description": "Structured opportunity intelligence listing with verification metadata.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "organization": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Internships",
+            "Jobs",
+            "Government",
+            "Exam-based recruitment",
+            "Hackathons",
+            "Competitions",
+            "Scholarships",
+            "Fellowships",
+            "Open source",
+            "Student programs",
+            "Virtual experiences",
+            "Research",
+            "Apprenticeships"
+          ],
+          "maxLength": 40
+        },
+        "classification": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "workMode": {
+          "type": "string",
+          "enum": ["Remote", "Hybrid", "On-site"],
+          "maxLength": 20
+        },
+        "compensation": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "compensationType": {
+          "type": "string",
+          "enum": ["Stipend", "Salary", "Grant / Scholarship", "Prize Pool", "Unpaid / Academic"],
+          "maxLength": 30
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "deadlineType": {
+          "type": "string",
+          "enum": [
+            "Officially announced",
+            "Historically estimated",
+            "Rolling applications",
+            "Extended",
+            "Closed"
+          ],
+          "maxLength": 30
+        },
+        "eligibleStages": {
+          "type": "array",
+          "description": "Allowed academic stages (max 10)"
+        },
+        "eligibleDegrees": {
+          "type": "array",
+          "description": "Allowed degrees (max 10)"
+        },
+        "eligibleBatches": {
+          "type": "array",
+          "description": "Allowed graduation years (max 10)"
+        },
+        "maxExperienceMonths": {
+          "type": "number"
+        },
+        "requiredSkills": {
+          "type": "array",
+          "description": "Mandatory or preferred skills (max 15)"
+        },
+        "requiredExam": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "officialUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 300
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": [
+            "Official source",
+            "Authorized partner source",
+            "Trusted third-party source",
+            "Community submission"
+          ],
+          "maxLength": 40
+        },
+        "sourceName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "lastChecked": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "pending_review", "expired"],
+          "maxLength": 20
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "organization",
+        "category",
+        "classification",
+        "summary",
+        "location",
+        "workMode",
+        "compensation",
+        "compensationType",
+        "deadline",
+        "deadlineType",
+        "eligibleStages",
+        "eligibleDegrees",
+        "eligibleBatches",
+        "maxExperienceMonths",
+        "requiredSkills",
+        "requiredExam",
+        "officialUrl",
+        "sourceType",
+        "sourceName",
+        "lastChecked",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ApplicationRecord": {
+      "title": "ApplicationRecord",
+      "description": "User-saved opportunity and personal application tracker item.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opportunityId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opportunityTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "organization": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "officialUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "Saved",
+            "Interested",
+            "Preparing",
+            "Applied",
+            "Assessment",
+            "Interview",
+            "Selected",
+            "Rejected",
+            "Withdrawn"
+          ],
+          "maxLength": 30
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "reminderDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "opportunityId",
+        "opportunityTitle",
+        "organization",
+        "category",
+        "deadline",
+        "officialUrl",
+        "stage",
+        "notes",
+        "reminderDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IssueReport": {
+      "title": "IssueReport",
+      "description": "User-submitted data correction or expiration report.",
+      "type": "object",
+      "properties": {
+        "reporterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opportunityId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opportunityTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "Expired opportunity",
+            "Broken link",
+            "Wrong deadline",
+            "Incorrect eligibility",
+            "Incorrect compensation",
+            "Duplicate listing",
+            "Suspicious organization",
+            "Misleading description"
+          ],
+          "maxLength": 50
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "dismissed"],
+          "maxLength": 20
+        },
+        "resolutionNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reporterId",
+        "opportunityId",
+        "opportunityTitle",
+        "reason",
+        "details",
+        "status",
+        "resolutionNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student Eligibility Passport profiles."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": { "$ref": "#/entities/Opportunity" },
+      "description": "Publicly discoverable and admin-moderated opportunity listings."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/ApplicationRecord" },
+      "description": "Private student saved opportunities and application tracker items."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/IssueReport" },
+      "description": "User reports on expired, broken, or inaccurate listings."
+    }
+  }
+}

@@ -1,0 +1,319 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   MAUKALOOP — LIGHT-FIRST & DARK-ADAPTIVE DESIGN SYSTEM TOKENS
+   Light Mode is the default experience for first-time visitors (:root).
+   Dark Mode activates when .dark is present on <html>.
+   ============================================================================ */
+
+:root {
+  /* 1. Brand Identity — Light Mode Default */
+  --color-primary: #6D4AFF;
+  --color-primary-hover: #5B38E6;
+  --color-primary-active: #4C29CC;
+  --color-primary-soft: #EDE9FE;
+  --color-secondary: #0891B2;
+  --color-secondary-soft: #CFFAFE;
+  --color-accent-info: #4F46E5;
+  --color-accent-info-bg: rgba(109, 74, 255, 0.10);
+
+  /* 2. Light Mode Backgrounds & Surfaces (Default) */
+  --color-bg-page: #F8FAFC;
+  --color-bg-subtle: #F1F5F9;
+  --color-surface-card: #FFFFFF;
+  --color-surface-elevated: #F8FAFC;
+  --color-surface-inverse: #172033;
+
+  /* 3. Light Mode Typography & Text */
+  --color-text-primary: #172033;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748B;
+
+  /* 4. Light Mode Borders & Focus */
+  --color-border-default: #E2E8F0;
+  --color-border-strong: #CBD5E1;
+  --color-focus-ring: #6D4AFF;
+
+  /* 5. Semantic Feedback & Opportunity States (Light Mode Accessible) */
+  --color-success: #15803D;
+  --color-success-bg: #F0FDF4;
+  --color-success-border: #BBF7D0;
+
+  --color-warning-text: #B45309;
+  --color-warning-accent: #D97706;
+  --color-warning-bg: #FFFBEB;
+  --color-warning-border: #FDE68A;
+
+  --color-error: #DC2626;
+  --color-error-bg: #FEF2F2;
+  --color-error-border: #FECACA;
+
+  /* 6. Spacing & Layout Rhythm */
+  --space-inline-xs: 0.375rem;
+  --space-icon-gap: 0.5rem;
+  --space-field-gap: 1rem;
+  --space-card-padding: 1.5rem;
+  --space-section-gap: 2rem;
+  --space-page-gutter: 1.5rem;
+  --space-drawer-padding: 2rem;
+
+  /* 7. Radius, Shadow, Z-Index & Motion */
+  --radius-control: 0.625rem;
+  --radius-card-sm: 0.75rem;
+  --radius-card-lg: 1rem;
+  --shadow-card: 0 4px 20px -2px rgba(23, 32, 51, 0.06);
+  --shadow-drawer: 0 24px 48px -12px rgba(15, 23, 42, 0.18);
+  --z-sticky-nav: 30;
+  --z-modal-backdrop: 50;
+  --z-toast: 60;
+  --motion-fast: 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-standard: 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-drawer: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark {
+  /* 1. Brand Identity — Dark Mode */
+  --color-primary: #8B5CF6;
+  --color-primary-hover: #7C3AED;
+  --color-primary-active: #6D28D9;
+  --color-primary-soft: #C4B5FD;
+  --color-secondary: #22D3EE;
+  --color-secondary-soft: #67E8F9;
+  --color-accent-info: #A78BFA;
+  --color-accent-info-bg: rgba(139, 92, 246, 0.16);
+
+  /* 2. Dark Mode Backgrounds & Surfaces */
+  --color-bg-page: #0B1020;
+  --color-bg-subtle: #0F172A;
+  --color-surface-card: #121A2F;
+  --color-surface-elevated: #18233B;
+  --color-surface-inverse: #F8FAFC;
+
+  /* 3. Dark Mode Typography & Text */
+  --color-text-primary: #F8FAFC;
+  --color-text-secondary: #A7B4CC;
+  --color-text-muted: #64748B;
+
+  /* 4. Dark Mode Borders & Focus */
+  --color-border-default: #293650;
+  --color-border-strong: #3B4C6E;
+  --color-focus-ring: #22D3EE;
+
+  /* 5. Semantic Feedback & Opportunity States (Dark Mode) */
+  --color-success: #34D399;
+  --color-success-bg: rgba(52, 211, 153, 0.12);
+  --color-success-border: rgba(52, 211, 153, 0.28);
+
+  --color-warning-text: #FBBF24;
+  --color-warning-accent: #F59E0B;
+  --color-warning-bg: rgba(251, 191, 36, 0.12);
+  --color-warning-border: rgba(251, 191, 36, 0.30);
+
+  --color-error: #F87171;
+  --color-error-bg: rgba(248, 113, 113, 0.12);
+  --color-error-border: rgba(248, 113, 113, 0.30);
+
+  --shadow-card: 0 10px 30px -10px rgba(2, 6, 23, 0.55);
+  --shadow-drawer: 0 24px 48px -12px rgba(2, 6, 23, 0.78);
+}
+
+@theme {
+  --font-display: "Plus Jakarta Sans", var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-bg-page);
+  color: var(--color-text-primary);
+}
+
+/* ============================================================================
+   LIGHT MODE AUTOMATIC SURFACE & CONTRAST HARMONIZATION
+   Ensures all legacy dark-coded surfaces, cards, modals, tables, and text
+   render cleanly in Light Mode while preserving full Dark Mode fidelity.
+   Fixes hover text contrast so hover:text-[#F8FAFC] never turns white on light surfaces.
+   ============================================================================ */
+html:not(.dark) .bg-\[\#0B1020\],
+html:not(.dark) .bg-\[\#0B1020\]\/95,
+html:not(.dark) .bg-\[\#0B1020\]\/90,
+html:not(.dark) .bg-\[\#0B1020\]\/80,
+html:not(.dark) .bg-\[\#0B1020\]\/70 {
+  background-color: #F8FAFC !important;
+}
+
+html:not(.dark) .bg-\[\#121A2F\],
+html:not(.dark) .bg-\[\#121A2F\]\/95,
+html:not(.dark) .bg-\[\#121A2F\]\/90,
+html:not(.dark) .bg-\[\#121A2F\]\/80,
+html:not(.dark) .bg-\[\#121A2F\]\/60 {
+  background-color: #FFFFFF !important;
+}
+
+html:not(.dark) .bg-\[\#18233B\],
+html:not(.dark) .bg-\[\#18233B\]\/90,
+html:not(.dark) .bg-\[\#18233B\]\/60,
+html:not(.dark) .hover\:bg-\[\#18233B\]:hover,
+html:not(.dark) .hover\:bg-\[\#22304E\]:hover {
+  background-color: #F1F5F9 !important;
+}
+
+html:not(.dark) .text-\[\#F8FAFC\],
+html:not(.dark) .text-\[\#F8FAFC\]\/90,
+html:not(.dark) .hover\:text-\[\#F8FAFC\]:hover,
+html:not(.dark) .group:hover .group-hover\:text-\[\#F8FAFC\] {
+  color: #0F172A !important;
+}
+
+/* Preserve white text when background is an explicit vibrant brand accent */
+html:not(.dark) .bg-\[\#8B5CF6\].text-\[\#F8FAFC\],
+html:not(.dark) .bg-\[\#6D28D9\].text-\[\#F8FAFC\],
+html:not(.dark) .bg-\[\#6D4AFF\].text-\[\#F8FAFC\],
+html:not(.dark) .hover\:bg-\[\#8B5CF6\]:hover,
+html:not(.dark) .hover\:bg-\[\#6D28D9\]:hover {
+  color: #FFFFFF !important;
+}
+
+html:not(.dark) .text-\[\#A7B4CC\] {
+  color: #475569 !important;
+}
+
+html:not(.dark) .text-\[\#C4B5FD\],
+html:not(.dark) .text-\[\#A78BFA\],
+html:not(.dark) .hover\:text-\[\#C4B5FD\]:hover,
+html:not(.dark) .group:hover .group-hover\:text-\[\#C4B5FD\] {
+  color: #4F46E5 !important;
+}
+
+html:not(.dark) .text-\[\#22D3EE\],
+html:not(.dark) .hover\:text-\[\#67E8F9\]:hover {
+  color: #0284C7 !important;
+}
+
+html:not(.dark) .text-\[\#34D399\] {
+  color: #15803D !important;
+}
+
+html:not(.dark) .text-\[\#FBBF24\] {
+  color: #B45309 !important;
+}
+
+html:not(.dark) .text-\[\#F87171\] {
+  color: #DC2626 !important;
+}
+
+html:not(.dark) .border-\[\#293650\],
+html:not(.dark) .border-\[\#293650\]\/80,
+html:not(.dark) .border-\[\#293650\]\/70,
+html:not(.dark) .border-\[\#293650\]\/60 {
+  border-color: #E2E8F0 !important;
+}
+
+html:not(.dark) .divide-\[\#293650\] > :not([hidden]) ~ :not([hidden]),
+html:not(.dark) .divide-\[\#293650\]\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #E2E8F0 !important;
+}
+
+/* Modern Glassmorphism & Bento Surface Helpers */
+.eiq-glass-nav {
+  background-color: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 1px 12px -2px rgba(15, 23, 42, 0.05);
+}
+
+.dark .eiq-glass-nav {
+  background-color: rgba(11, 16, 32, 0.84);
+  border-bottom: 1px solid rgba(41, 54, 80, 0.85);
+  box-shadow: 0 4px 20px -4px rgba(2, 6, 23, 0.55);
+}
+
+.eiq-glass-popover {
+  background-color: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  box-shadow: 0 16px 40px -8px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+}
+
+.dark .eiq-glass-popover {
+  background-color: rgba(18, 26, 47, 0.96);
+  border: 1px solid rgba(59, 76, 110, 0.85);
+  box-shadow: 0 20px 44px -8px rgba(2, 6, 23, 0.75), 0 4px 14px -2px rgba(2, 6, 23, 0.45);
+}
+
+.eiq-bento-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.04);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.eiq-bento-card:hover {
+  border-color: #CBD5E1;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.08);
+}
+
+.dark .eiq-bento-card {
+  background-color: rgba(18, 26, 47, 0.85);
+  border: 1px solid rgba(41, 54, 80, 0.9);
+  box-shadow: 0 4px 20px -4px rgba(2, 6, 23, 0.45);
+}
+
+.dark .eiq-bento-card:hover {
+  border-color: rgba(59, 76, 110, 1);
+  box-shadow: 0 14px 32px -6px rgba(2, 6, 23, 0.65);
+}
+
+/* Subtle Hero & Grid Pattern Helpers for Both Light and Dark Modes */
+.ml-hero-glow {
+  background-image:
+    radial-gradient(circle at 16% 18%, rgba(37, 99, 235, 0.10) 0%, transparent 45%),
+    radial-gradient(circle at 84% 20%, rgba(6, 182, 212, 0.10) 0%, transparent 42%),
+    linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+}
+
+.dark .ml-hero-glow {
+  background-image:
+    radial-gradient(circle at 16% 18%, rgba(59, 130, 246, 0.20) 0%, transparent 45%),
+    radial-gradient(circle at 84% 20%, rgba(34, 211, 238, 0.14) 0%, transparent 42%),
+    linear-gradient(180deg, #0B1020 0%, #0E162B 100%);
+}
+
+.ml-grid-pattern {
+  background-size: 32px 32px;
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.65) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.65) 1px, transparent 1px);
+}
+
+.dark .ml-grid-pattern {
+  background-size: 32px 32px;
+  background-image:
+    linear-gradient(to right, rgba(41, 54, 80, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(41, 54, 80, 0.22) 1px, transparent 1px);
+}
+
+/* Accessible Reduced Motion Override (WCAG 2.3.3) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

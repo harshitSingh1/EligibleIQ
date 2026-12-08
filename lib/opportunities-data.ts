@@ -1,0 +1,1071 @@
+import {
+  evaluateHardOpportunityEligibility,
+  type CanonicalEligibilityOutcome,
+  type CompositeEligibilityRuleGroup,
+  type ExplainableRequirementEvaluation,
+  type MissingPassportInformationItem,
+} from '@/lib/passport/eligibility-recommendation-engine';
+
+export type OpportunityCategory =
+  | 'Internships'
+  | 'Jobs'
+  | 'Government'
+  | 'Exam-based recruitment'
+  | 'Hackathons'
+  | 'Competitions'
+  | 'Scholarships'
+  | 'Fellowships'
+  | 'Open source'
+  | 'Student programs'
+  | 'Virtual experiences'
+  | 'Research'
+  | 'Apprenticeships';
+
+export type AcademicStage =
+  | 'First Year'
+  | 'Second Year'
+  | 'Third Year'
+  | 'Final Year'
+  | 'Recent Graduate'
+  | 'Early Career (0-3 Yrs)';
+
+export type WorkMode = 'Remote' | 'Hybrid' | 'On-site';
+
+export type DeadlineType =
+  | 'Officially announced'
+  | 'Historically estimated'
+  | 'Rolling applications'
+  | 'Extended'
+  | 'Closed';
+
+export type SourceCategory =
+  | 'Official source'
+  | 'Authorized partner source'
+  | 'Trusted third-party source'
+  | 'Community submission';
+
+export type ApplicationStage =
+  | 'Saved'
+  | 'Interested'
+  | 'Preparing'
+  | 'Applied'
+  | 'Assessment'
+  | 'Interview'
+  | 'Selected'
+  | 'Rejected'
+  | 'Withdrawn';
+
+export type ReportReason =
+  | 'Expired opportunity'
+  | 'Broken link'
+  | 'Wrong deadline'
+  | 'Incorrect eligibility'
+  | 'Incorrect compensation'
+  | 'Duplicate listing'
+  | 'Suspicious organization'
+  | 'Misleading description';
+
+export interface OpportunityRecord {
+  id: string;
+  title: string;
+  organization: string;
+  category: OpportunityCategory;
+  classification: string;
+  summary: string;
+  location: string;
+  workMode: WorkMode;
+  compensation: string;
+  compensationType: 'Stipend' | 'Salary' | 'Grant / Scholarship' | 'Prize Pool' | 'Unpaid / Academic';
+  deadline: string; // YYYY-MM-DD or 'Rolling'
+  deadlineType: DeadlineType;
+  eligibleStages: AcademicStage[];
+  eligibleDegrees: string[];
+  eligibleBatches: number[];
+  maxExperienceMonths: number;
+  requiredSkills: string[];
+  requiredExam: string; // 'None' or 'GATE', 'TCS NQT', etc.
+  officialUrl: string;
+  sourceType: SourceCategory;
+  sourceName: string;
+  lastChecked: string;
+  status: 'published' | 'pending_review' | 'expired';
+  createdBy: string;
+  // Extended UI details (derived or static metadata)
+  selectionProcess?: string;
+  requiredDocuments?: string[];
+  ppoAvailable?: boolean;
+  firstYearFriendly?: boolean;
+  discoveryDelayHours?: number;
+  // Extended Provenance, Lifecycle & Ingestion Governance Metadata (Prompt 7)
+  slug?: string;
+  canonicalUrl?: string;
+  applicationUrl?: string;
+  openingDate?: string;
+  firstDiscoveredAt?: string;
+  lastContentChangeAt?: string;
+  lastVerifiedAt?: string;
+  primarySourceId?: string;
+  verificationStatus?: 'officially_verified' | 'verified_third_party' | 'needs_review' | 'community_unverified' | 'rejected';
+  verificationMethod?: string;
+  verifiedBy?: string;
+  verificationNotes?: string;
+  lifecycleState?:
+    | 'discovered'
+    | 'extracted'
+    | 'needs_review'
+    | 'verified'
+    | 'published'
+    | 'changes_detected'
+    | 'temporarily_unavailable'
+    | 'closed'
+    | 'expired'
+    | 'rejected'
+    | 'archived';
+  alternateSources?: {
+    sourceId: string;
+    sourceName: string;
+    sourceUrl: string;
+    sourceType: SourceCategory;
+    discoveredAt: string;
+  }[];
+  materialChangePending?: {
+    summary: string;
+    detectedAt: string;
+    severity: 'Critical' | 'Important' | 'Informational';
+  } | null;
+  staleVerificationWarning?: string | null;
+  isDemoData?: boolean;
+  revisionCount?: number;
+  // Optional structured academic score threshold for eligibility engine (Prompt 11)
+  minCgpa?: number;
+  minPercentage?: number;
+  // Extended Hard Eligibility & Recommendation Engine Fields (Prompt 24)
+  eligibleBranches?: string[];
+  graduationYearRange?: {
+    minYear?: number;
+    maxYear?: number;
+  };
+  minExperienceMonths?: number;
+  preferredSkills?: string[];
+  skillsAreMandatory?: boolean;
+  scoreConversionRule?: {
+    cgpaToPercentageMultiplier: number;
+    ruleSource: string;
+  };
+  noActiveBacklogsRequired?: boolean;
+  maxAllowedBacklogs?: number;
+  minAge?: number;
+  maxAge?: number;
+  nationalityRestrictions?: string[];
+  compositeEligibilityRules?: CompositeEligibilityRuleGroup[];
+  ambiguousEligibilityNote?: string;
+}
+
+export type EducationStatusOption =
+  | 'School / Pre-university'
+  | 'Undergraduate'
+  | 'Postgraduate'
+  | 'Graduated / Alumni';
+
+export type AcademicScoreTypeOption =
+  | 'CGPA (10-point)'
+  | 'GPA (4-point)'
+  | 'Percentage (%)'
+  | 'Other'
+  | 'Not provided';
+
+export type PassportEligibilityState =
+  | 'Likely eligible'
+  | 'Potential mismatch'
+  | 'More information needed'
+  | 'Not evaluated';
+
+export interface StudentProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  academicStage: AcademicStage;
+  degree: string;
+  branch: string;
+  institution: string;
+  graduationYear: number;
+  experienceMonths: number;
+  skills: string[];
+  interests: OpportunityCategory[];
+  preferredLocations: string[];
+  preferredWorkModes: WorkMode[];
+  qualifiedExams: string[];
+  digestFrequency: 'Daily' | 'Weekly' | 'Closing Soon Only' | 'Paused';
+  quietHours: string;
+  followedPrograms: string[];
+  hiddenOpportunityIds: string[];
+  onboardingCompleted: boolean;
+  // Extended Student Onboarding & Eligibility Passport Fields (Prompt 11)
+  educationStatus?: EducationStatusOption;
+  highestQualification?: string;
+  courseName?: string;
+  currentSemester?: string;
+  academicScore?: string;
+  academicScoreType?: AcademicScoreTypeOption;
+  academicAchievements?: string;
+  nonTechnicalSkills?: string[];
+  programmingLanguages?: string[];
+  toolsAndTechnologies?: string[];
+  areasOfInterest?: string[];
+  skillsToLearn?: string[];
+  portfolioUrl?: string;
+  githubUrl?: string;
+  linkedInUrl?: string;
+  experienceSummary?: string;
+  certifications?: string[];
+  opportunityTypesOfInterest?: string[];
+  preferredIndustries?: string[];
+  preferredRoles?: string[];
+  careerGoals?: string;
+  willingToRelocate?:
+    | 'Yes, open to relocate'
+    | 'Prefer home city / remote'
+    | 'Flexible for funded roles'
+    | 'Not specified';
+  graduationTimeline?: string;
+  experienceLevel?:
+    | 'Student / No formal experience'
+    | '1+ Academic / Open-source projects'
+    | 'Prior internship completed'
+    | 'Early career (0-2 years)';
+  deadlineReminderPreferences?: string[];
+  nationalityEligibility?:
+    | 'Indian Citizen / Domestic Applicant'
+    | 'NRI / OCI'
+    | 'International Student'
+    | 'Not provided';
+  ageRangeEligibility?:
+    | 'Under 18'
+    | '18–24 years'
+    | '25–28 years'
+    | '29+ years'
+    | 'Not provided';
+  genderEligibility?:
+    | 'Not provided'
+    | 'Female / Women-in-STEM eligible'
+    | 'All / General'
+    | 'Prefer not to say';
+  incomeBracketEligibility?:
+    | 'Not provided'
+    | 'Under ₹2.5L / year'
+    | 'Under ₹5L / year'
+    | 'Under ₹8L / year'
+    | 'Above ₹8L / year';
+  lastUpdatedAt?: string;
+  onboardingDismissedAt?: string;
+  // Extended Settings, Visibility, Notification & Regional Fields (Prompt 15)
+  headline?: string;
+  homeState?: string;
+  country?: string;
+  timezone?: string;
+  dateFormat?: 'DD MMM YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY';
+  timeFormat?: '12h' | '24h';
+  quietHoursEnabled?: boolean;
+  quietHoursStart?: string; // HH:mm (24h)
+  quietHoursEnd?: string; // HH:mm (24h)
+  browserAlertsState?: 'enabled' | 'paused' | 'disabled';
+  notificationCategories?: {
+    applicationDeadlines: boolean;
+    applicationFollowUps: boolean;
+    assessmentPrep: boolean;
+    interviewPrep: boolean;
+    personalReminders: boolean;
+    opportunityUpdates: boolean;
+  };
+  profileVisibility?: 'private' | 'public_preview';
+  publicProfileFields?: {
+    showAvatar: boolean;
+    showDisplayName: boolean;
+    showHeadline: boolean;
+    showEducation: boolean;
+    showSkills: boolean;
+    showProjectsAndExperience: boolean;
+    showCertifications: boolean;
+    showAchievements: boolean;
+    showProfessionalLinks: boolean;
+    showCareerGoals: boolean;
+  };
+  // Extended Hard Eligibility Passport Fields (Prompt 24)
+  activeBacklogsCount?: number;
+  ageYears?: number;
+}
+
+export interface TrackedApplication {
+  id: string;
+  userId: string;
+  opportunityId: string;
+  opportunityTitle: string;
+  organization: string;
+  category: string;
+  deadline: string;
+  officialUrl: string;
+  stage: ApplicationStage;
+  notes: string;
+  reminderDate: string;
+  updatedAt?: string;
+  // Extended Application Tracker & Saved Opportunities Metadata (Prompt 14)
+  savedAt?: string;
+  appliedAt?: string;
+  nextFollowUpDate?: string;
+  interviewOrAssessmentDate?: string;
+  referenceId?: string;
+  isSavedBookmark?: boolean;
+  history?: {
+    id: string;
+    type:
+      | 'saved'
+      | 'stage_updated'
+      | 'submitted'
+      | 'reminder_added'
+      | 'followup_completed'
+      | 'notes_updated';
+    label: string;
+    fromStage?: ApplicationStage;
+    toStage?: ApplicationStage;
+    timestamp: string;
+  }[];
+  lastClientModifiedMs?: number;
+}
+
+export interface IssueReportRecord {
+  id: string;
+  reporterId: string;
+  opportunityId: string;
+  opportunityTitle: string;
+  reason: ReportReason;
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  resolutionNotes: string;
+  createdAt?: string;
+}
+
+export interface EligibilityAssessment {
+  status: 'Eligible' | 'Potential match / Needs confirmation' | 'Not eligible';
+  passportState?: PassportEligibilityState;
+  outcome?: CanonicalEligibilityOutcome;
+  reasons: {
+    criterion: string;
+    passed: 'yes' | 'confirm' | 'no';
+    explanation: string;
+    fieldKey?:
+      | 'academicStage'
+      | 'graduationYear'
+      | 'degree'
+      | 'branch'
+      | 'academicScore'
+      | 'skills'
+      | 'qualifiedExams'
+      | 'experienceMonths';
+  }[];
+  headlineReason: string;
+  requirementEvaluations?: ExplainableRequirementEvaluation[];
+  missingInformationItems?: MissingPassportInformationItem[];
+  profileVersionHash?: string;
+  opportunityVersionHash?: string;
+}
+
+export const OPPORTUNITY_CATEGORIES: OpportunityCategory[] = [
+  'Internships',
+  'Jobs',
+  'Government',
+  'Exam-based recruitment',
+  'Hackathons',
+  'Competitions',
+  'Scholarships',
+  'Fellowships',
+  'Open source',
+  'Student programs',
+  'Virtual experiences',
+  'Research',
+  'Apprenticeships',
+];
+
+export const ACADEMIC_STAGES: AcademicStage[] = [
+  'First Year',
+  'Second Year',
+  'Third Year',
+  'Final Year',
+  'Recent Graduate',
+  'Early Career (0-3 Yrs)',
+];
+
+export const DEGREE_OPTIONS = [
+  'B.Tech / B.E.',
+  'B.Sc / BCA',
+  'M.Tech / MCA',
+  'M.Sc / Integrated Dual Degree',
+  'B.Com / BBA / MBA',
+  'B.A. / Humanities',
+  'PhD / Doctoral',
+];
+
+export const EXAM_OPTIONS = [
+  'GATE',
+  'TCS NQT',
+  'JEE Advanced',
+  'CAT',
+  'UGC NET / CSIR NET',
+];
+
+export const APPLICATION_STAGES: ApplicationStage[] = [
+  'Saved',
+  'Interested',
+  'Preparing',
+  'Applied',
+  'Assessment',
+  'Interview',
+  'Selected',
+  'Rejected',
+  'Withdrawn',
+];
+
+export const REPORT_REASONS: ReportReason[] = [
+  'Expired opportunity',
+  'Broken link',
+  'Wrong deadline',
+  'Incorrect eligibility',
+  'Incorrect compensation',
+  'Duplicate listing',
+  'Suspicious organization',
+  'Misleading description',
+];
+
+export const DEFAULT_STUDENT_PROFILE: StudentProfile = {
+  uid: 'guest',
+  displayName: 'Aarav Sharma',
+  email: 'student@campus.ac.in',
+  academicStage: 'Third Year',
+  degree: 'B.Tech / B.E.',
+  branch: 'Computer Science & Engineering',
+  institution: 'National Institute of Technology (NIT)',
+  graduationYear: 2027,
+  experienceMonths: 0,
+  skills: ['TypeScript', 'Python', 'React', 'Data Structures', 'SQL', 'Git'],
+  interests: ['Internships', 'Open source', 'Hackathons', 'Jobs', 'Scholarships'],
+  preferredLocations: ['Bengaluru', 'Hyderabad', 'Pune', 'Remote'],
+  preferredWorkModes: ['Remote', 'Hybrid', 'On-site'],
+  qualifiedExams: [],
+  digestFrequency: 'Daily',
+  quietHours: '22:00 - 08:00 IST',
+  followedPrograms: ['cycle-gsoc', 'cycle-sih', 'cycle-reliance-ug'],
+  hiddenOpportunityIds: [],
+  onboardingCompleted: true,
+};
+
+export const INITIAL_OPPORTUNITIES: OpportunityRecord[] = [
+  {
+    id: 'opp-razorpay-winter-2027',
+    title: 'Product Engineering Winter Internship (2027 Batch)',
+    organization: 'Razorpay',
+    category: 'Internships',
+    classification: 'Internship',
+    summary:
+      'Six-month winter engineering internship working on high-throughput payment primitives, merchant checkout systems, and distributed ledger services in Bengaluru.',
+    location: 'Bengaluru, Karnataka',
+    workMode: 'Hybrid',
+    compensation: 'INR 65,000 / month + PPO Pathway',
+    compensationType: 'Stipend',
+    deadline: '2026-11-12',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['Third Year', 'Final Year'],
+    eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / MCA', 'M.Sc / Integrated Dual Degree'],
+    eligibleBatches: [2027],
+    maxExperienceMonths: 6,
+    requiredSkills: ['Data Structures', 'TypeScript', 'Go', 'SQL', 'System Design'],
+    requiredExam: 'None',
+    officialUrl: 'https://razorpay.com/jobs/',
+    sourceType: 'Official source',
+    sourceName: 'Razorpay Careers Portal',
+    lastChecked: '2026-11-01 09:40 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Online Coding Assessment -> Low-Level Design Round -> Engineering Manager Hiring Bar',
+    requiredDocuments: ['Updated 1-Page Resume', 'GitHub Profile Link', 'Latest Semester Transcript'],
+    ppoAvailable: true,
+    firstYearFriendly: false,
+    discoveryDelayHours: 1.5,
+  },
+  {
+    id: 'opp-isro-nrsc-2026',
+    title: 'ISRO NRSC Student Research & Remote Sensing Project Internship',
+    organization: 'Indian Space Research Organisation (NRSC)',
+    category: 'Government',
+    classification: 'Research program',
+    summary:
+      'Official research training and dissertation internship at National Remote Sensing Centre (NRSC), Hyderabad for undergraduate and postgraduate STEM students across India.',
+    location: 'Hyderabad, Telangana',
+    workMode: 'On-site',
+    compensation: 'Government Certificate + Campus Access (Unpaid Academic)',
+    compensationType: 'Unpaid / Academic',
+    deadline: '2026-11-15',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['Third Year', 'Final Year'],
+    eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / MCA', 'M.Sc / Integrated Dual Degree'],
+    eligibleBatches: [2026, 2027],
+    maxExperienceMonths: 12,
+    requiredSkills: ['Python', 'Machine Learning', 'Geospatial Analysis', 'C++'],
+    requiredExam: 'None',
+    officialUrl: 'https://www.nrsc.gov.in/',
+    sourceType: 'Official source',
+    sourceName: 'ISRO NRSC Student Outreach Portal',
+    lastChecked: '2026-11-01 08:15 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Academic Merit Screening (Min 65% / 6.84 CGPA) -> Head of Department Endorsement',
+    requiredDocuments: ['Bonafide NOC from College Principal/HoD', 'All Marksheets from Class 10 onwards'],
+    ppoAvailable: false,
+    firstYearFriendly: false,
+    discoveryDelayHours: 3.0,
+    minCgpa: 6.84,
+    minPercentage: 65,
+  },
+  {
+    id: 'opp-reliance-scholar-2026',
+    title: 'Reliance Foundation Undergraduate Scholarships 2026–27',
+    organization: 'Reliance Foundation',
+    category: 'Scholarships',
+    classification: 'Scholarship',
+    summary:
+      'Merit-cum-means scholarship awarding up to 5,000 first-year undergraduate students across all streams in India with financial grant support and alumni mentorship.',
+    location: 'Pan-India',
+    workMode: 'Remote',
+    compensation: 'Up to INR 2,00,000 over degree duration',
+    compensationType: 'Grant / Scholarship',
+    deadline: '2026-11-09',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['First Year'],
+    eligibleDegrees: [
+      'B.Tech / B.E.',
+      'B.Sc / BCA',
+      'B.Com / BBA / MBA',
+      'B.A. / Humanities',
+      'M.Sc / Integrated Dual Degree',
+    ],
+    eligibleBatches: [2029, 2030],
+    maxExperienceMonths: 0,
+    requiredSkills: ['Aptitude', 'Academic Merit'],
+    requiredExam: 'None',
+    officialUrl: 'https://www.scholarships.reliancefoundation.org/',
+    sourceType: 'Official source',
+    sourceName: 'Reliance Foundation Scholarship Portal',
+    lastChecked: '2026-11-01 10:05 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Online 60-minute Aptitude Test -> Socio-Economic & Academic Verification',
+    requiredDocuments: ['Class 12 Marksheet', 'College Admission Proof', 'Household Income Certificate'],
+    ppoAvailable: false,
+    firstYearFriendly: true,
+    discoveryDelayHours: 2.0,
+  },
+  {
+    id: 'opp-gsoc-2027-prep',
+    title: 'Google Summer of Code (GSoC) — Open Source Contributor Program',
+    organization: 'Google Open Source',
+    category: 'Open source',
+    classification: 'Open-source contribution',
+    summary:
+      'Global program pairing university students and beginner open-source contributors with mentoring open-source organizations on 12-week technical software projects.',
+    location: 'Remote (Global / India)',
+    workMode: 'Remote',
+    compensation: 'USD 1,500 – 3,300 (PPP Stipend)',
+    compensationType: 'Stipend',
+    deadline: '2026-12-18',
+    deadlineType: 'Historically estimated',
+    eligibleStages: ['First Year', 'Second Year', 'Third Year', 'Final Year', 'Recent Graduate'],
+    eligibleDegrees: [
+      'B.Tech / B.E.',
+      'B.Sc / BCA',
+      'M.Tech / MCA',
+      'M.Sc / Integrated Dual Degree',
+      'B.Com / BBA / MBA',
+      'B.A. / Humanities',
+      'PhD / Doctoral',
+    ],
+    eligibleBatches: [2026, 2027, 2028, 2029, 2030],
+    maxExperienceMonths: 24,
+    requiredSkills: ['Git', 'Python', 'TypeScript', 'Rust', 'C++'],
+    requiredExam: 'None',
+    officialUrl: 'https://summerofcode.withgoogle.com/',
+    sourceType: 'Official source',
+    sourceName: 'Google Open Source Blog & GSoC Portal',
+    lastChecked: '2026-11-01 07:30 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Early PR Contributions to Mentoring Orgs -> Technical Project Proposal Review',
+    requiredDocuments: ['Technical Architecture Proposal PDF', 'Public GitHub / GitLab Contribution History'],
+    ppoAvailable: false,
+    firstYearFriendly: true,
+    discoveryDelayHours: 1.0,
+  },
+  {
+    id: 'opp-tcs-nqt-prime-2027',
+    title: 'TCS National Qualifier Test (NQT) — Prime & Digital Cadre Hiring',
+    organization: 'Tata Consultancy Services (TCS)',
+    category: 'Exam-based recruitment',
+    classification: 'Employment',
+    summary:
+      'Pan-India integrated national recruitment test for engineering graduates offering Digital (7.0 LPA) and Prime (9.0–11.5 LPA) software engineering roles.',
+    location: 'Bengaluru / Mumbai / Hyderabad / Chennai / Pune',
+    workMode: 'On-site',
+    compensation: 'INR 7,00,000 – 11,50,000 / year',
+    compensationType: 'Salary',
+    deadline: '2026-11-20',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['Final Year', 'Recent Graduate'],
+    eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / MCA', 'M.Sc / Integrated Dual Degree'],
+    eligibleBatches: [2026, 2027],
+    maxExperienceMonths: 24,
+    requiredSkills: ['Data Structures', 'Java', 'Python', 'C++', 'SQL'],
+    requiredExam: 'None',
+    officialUrl: 'https://onestep.tcs.com/',
+    sourceType: 'Official source',
+    sourceName: 'TCS NextStep Portal',
+    lastChecked: '2026-11-01 09:10 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Foundation + Advanced Coding NQT Exam -> Technical + Managerial + HR Interview',
+    requiredDocuments: ['TCS NextStep Reference ID', 'Academic Transcripts (Min 60% throughout)'],
+    ppoAvailable: false,
+    firstYearFriendly: false,
+    discoveryDelayHours: 2.5,
+  },
+  {
+    id: 'opp-flipkart-grid-2026',
+    title: 'Flipkart GRiD — National Software Development & Robotics Challenge',
+    organization: 'Flipkart',
+    category: 'Hackathons',
+    classification: 'Hackathon',
+    summary:
+      'Flagship engineering campus hackathon solving real-world e-commerce scale, supply chain automation, and generative catalog challenges with direct PPIs for top teams.',
+    location: 'Remote + Bengaluru Finale',
+    workMode: 'Remote',
+    compensation: 'INR 6,00,000 Prize Pool + Pre-Placement Interviews',
+    compensationType: 'Prize Pool',
+    deadline: '2026-11-18',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['First Year', 'Second Year', 'Third Year', 'Final Year'],
+    eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / MCA', 'M.Sc / Integrated Dual Degree'],
+    eligibleBatches: [2027, 2028, 2029, 2030],
+    maxExperienceMonths: 6,
+    requiredSkills: ['React', 'Node.js', 'Python', 'Data Structures', 'Machine Learning'],
+    requiredExam: 'None',
+    officialUrl: 'https://www.flipkartcareers.com/',
+    sourceType: 'Authorized partner source',
+    sourceName: 'Flipkart Campus Relations & Unstop Official Page',
+    lastChecked: '2026-11-01 10:20 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Level 1 E-Commerce Tech Quiz -> Level 2 Prototype Submission -> National Finale Demo',
+    requiredDocuments: ['College ID Card for all 2-3 Team Members', 'GitHub Repository & Architecture Deck'],
+    ppoAvailable: true,
+    firstYearFriendly: true,
+    discoveryDelayHours: 1.8,
+  },
+  {
+    id: 'opp-drdo-jrf-2026',
+    title: 'DRDO Junior Research Fellowship (JRF) — Computer Science & Electronics',
+    organization: 'Defence Research and Development Organisation (DRDO)',
+    category: 'Fellowships',
+    classification: 'Fellowship',
+    summary:
+      'Two-year funded defence research fellowship working on autonomous systems, embedded signal processing, and secure communications with opportunity to convert to SRF.',
+    location: 'Pune, Maharashtra',
+    workMode: 'On-site',
+    compensation: 'INR 37,000 / month + 27% HRA',
+    compensationType: 'Stipend',
+    deadline: '2026-11-24',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['Final Year', 'Recent Graduate', 'Early Career (0-3 Yrs)'],
+    eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / MCA'],
+    eligibleBatches: [2024, 2025, 2026, 2027],
+    maxExperienceMonths: 36,
+    requiredSkills: ['C++', 'Python', 'Embedded Systems', 'Algorithms'],
+    requiredExam: 'GATE',
+    officialUrl: 'https://www.drdo.gov.in/drdo/whats-new',
+    sourceType: 'Official source',
+    sourceName: 'DRDO Recruitment & Assessment Centre (RAC)',
+    lastChecked: '2026-11-01 06:50 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Valid GATE Score Shortlisting -> Technical Interview Panel at DRDO Lab',
+    requiredDocuments: ['First Division Degree Certificate', 'Valid GATE Scorecard', 'Government ID'],
+    ppoAvailable: false,
+    firstYearFriendly: false,
+    discoveryDelayHours: 4.0,
+  },
+  {
+    id: 'opp-zoho-offcampus-2026',
+    title: 'Off-Campus Software Developer Drive (Fresher & 0–2 Yrs)',
+    organization: 'Zoho Corporation',
+    category: 'Jobs',
+    classification: 'Employment',
+    summary:
+      'Direct skill-based software engineering hiring with no minimum CGPA cutoff or branch restriction. Evaluates pure problem-solving and low-level system coding.',
+    location: 'Chennai / Tenkasi / Coimbatore, Tamil Nadu',
+    workMode: 'On-site',
+    compensation: 'INR 8,40,000 – 12,00,000 / year',
+    compensationType: 'Salary',
+    deadline: '2026-11-14',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['Final Year', 'Recent Graduate', 'Early Career (0-3 Yrs)'],
+    eligibleDegrees: [
+      'B.Tech / B.E.',
+      'B.Sc / BCA',
+      'M.Tech / MCA',
+      'M.Sc / Integrated Dual Degree',
+    ],
+    eligibleBatches: [2024, 2025, 2026, 2027],
+    maxExperienceMonths: 24,
+    requiredSkills: ['C++', 'Java', 'Data Structures', 'Object-Oriented Design'],
+    requiredExam: 'None',
+    officialUrl: 'https://www.zoho.com/careers/',
+    sourceType: 'Official source',
+    sourceName: 'Zoho Careers Registration Page',
+    lastChecked: '2026-11-01 09:55 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'C Aptitude & Pointers Round -> Algorithmic Coding -> Console Application Design Round',
+    requiredDocuments: ['Resume', 'Government Photo ID'],
+    ppoAvailable: false,
+    firstYearFriendly: false,
+    discoveryDelayHours: 1.2,
+  },
+  {
+    id: 'opp-iitb-fossee-2026',
+    title: 'IIT Bombay FOSSEE Semester-Long Open Source Fellowship',
+    organization: 'IIT Bombay (Ministry of Education Project)',
+    category: 'Research',
+    classification: 'Research program',
+    summary:
+      'National academic open-source fellowship led by IIT Bombay faculty for students across all Indian colleges to build scientific computing, Python, Scilab, and CFD tools.',
+    location: 'Remote (Evaluated by IIT Bombay)',
+    workMode: 'Remote',
+    compensation: 'Honorarium + Ministry of Education Certificate',
+    compensationType: 'Grant / Scholarship',
+    deadline: '2026-11-28',
+    deadlineType: 'Rolling applications',
+    eligibleStages: ['First Year', 'Second Year', 'Third Year', 'Final Year'],
+    eligibleDegrees: [
+      'B.Tech / B.E.',
+      'B.Sc / BCA',
+      'M.Tech / MCA',
+      'M.Sc / Integrated Dual Degree',
+    ],
+    eligibleBatches: [2026, 2027, 2028, 2029, 2030],
+    maxExperienceMonths: 12,
+    requiredSkills: ['Python', 'Git', 'Linux', 'Scientific Computing'],
+    requiredExam: 'None',
+    officialUrl: 'https://fossee.in/fellowship',
+    sourceType: 'Official source',
+    sourceName: 'IIT Bombay FOSSEE Portal',
+    lastChecked: '2026-11-01 08:45 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Complete Screening Task in Chosen Track -> Code Review by IIT Bombay Mentors',
+    requiredDocuments: ['Completed Screening Task Repository', 'College ID Card'],
+    ppoAvailable: false,
+    firstYearFriendly: true,
+    discoveryDelayHours: 2.2,
+  },
+  {
+    id: 'opp-github-campus-experts-2027',
+    title: 'GitHub Campus Experts — India Student Leadership Cohort',
+    organization: 'GitHub Education',
+    category: 'Student programs',
+    classification: 'Student program',
+    summary:
+      'Six-week technical community training program equipping university students with mentorship, workshop funding, swag support, and travel grants to lead campus developer communities.',
+    location: 'Remote (On-Campus Leadership)',
+    workMode: 'Remote',
+    compensation: 'Event Sponsorship Grants + Mentorship + Travel Support',
+    compensationType: 'Grant / Scholarship',
+    deadline: '2026-11-30',
+    deadlineType: 'Officially announced',
+    eligibleStages: ['First Year', 'Second Year', 'Third Year'],
+    eligibleDegrees: [
+      'B.Tech / B.E.',
+      'B.Sc / BCA',
+      'M.Sc / Integrated Dual Degree',
+      'B.Com / BBA / MBA',
+    ],
+    eligibleBatches: [2028, 2029, 2030],
+    maxExperienceMonths: 12,
+    requiredSkills: ['Git', 'Community Building', 'Technical Writing'],
+    requiredExam: 'None',
+    officialUrl: 'https://education.github.com/experts',
+    sourceType: 'Official source',
+    sourceName: 'GitHub Education Portal',
+    lastChecked: '2026-11-01 09:00 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Written Community Proposal -> 5-Minute Video Introduction -> 6-Week Module Training',
+    requiredDocuments: ['Verified GitHub Student Developer Pack', 'At least 1 year remaining before graduation'],
+    ppoAvailable: false,
+    firstYearFriendly: true,
+    discoveryDelayHours: 1.4,
+  },
+  {
+    id: 'opp-jpmorgan-virtual-sim',
+    title: 'Software Engineering Virtual Experience Simulation (Not an Employment Offer)',
+    organization: 'JPMorgan Chase & Co. (via Forage)',
+    category: 'Virtual experiences',
+    classification: 'Virtual experience',
+    summary:
+      'Self-paced 5-hour practical engineering simulation covering stock price data feeds, TypeScript React perspective graphs, and patch submissions. Clearly classified as a virtual simulation, not an internship.',
+    location: 'Remote (Self-Paced)',
+    workMode: 'Remote',
+    compensation: 'Verified Completion Certificate (Unpaid Simulation)',
+    compensationType: 'Unpaid / Academic',
+    deadline: 'Rolling',
+    deadlineType: 'Rolling applications',
+    eligibleStages: ['First Year', 'Second Year', 'Third Year', 'Final Year', 'Recent Graduate'],
+    eligibleDegrees: [
+      'B.Tech / B.E.',
+      'B.Sc / BCA',
+      'M.Tech / MCA',
+      'M.Sc / Integrated Dual Degree',
+      'B.Com / BBA / MBA',
+      'B.A. / Humanities',
+    ],
+    eligibleBatches: [2025, 2026, 2027, 2028, 2029, 2030],
+    maxExperienceMonths: 36,
+    requiredSkills: ['Python', 'TypeScript', 'React', 'Git'],
+    requiredExam: 'None',
+    officialUrl: 'https://www.theforage.com/',
+    sourceType: 'Authorized partner source',
+    sourceName: 'Forage Official Partner Directory',
+    lastChecked: '2026-11-01 07:00 IST',
+    status: 'published',
+    createdBy: 'system',
+    selectionProcess: 'Open Enrollment -> Complete 3 Engineering Tasks -> Unlock Certificate',
+    requiredDocuments: ['No resume or minimum CGPA required'],
+    ppoAvailable: false,
+    firstYearFriendly: true,
+    discoveryDelayHours: 0.8,
+  },
+];
+
+export interface RecurringProgram {
+  id: string;
+  name: string;
+  organization: string;
+  category: OpportunityCategory;
+  typicalWindow: string;
+  previousCycleSummary: string;
+  nextExpectedStatus: 'Official window open' | 'Historically expected soon' | 'Preparation window active';
+  preparationChecklist: string[];
+  targetStages: AcademicStage[];
+}
+
+export const RECURRING_PROGRAMS: RecurringProgram[] = [
+  {
+    id: 'cycle-gsoc',
+    name: 'Google Summer of Code (GSoC)',
+    organization: 'Google Open Source',
+    category: 'Open source',
+    typicalWindow: 'Org List: Feb · Contributor Proposals: Mar–Apr',
+    previousCycleSummary: '2026 Cycle: 195 mentoring organizations accepted; India led global contributor selections.',
+    nextExpectedStatus: 'Preparation window active',
+    preparationChecklist: [
+      'Filter past GSoC organizations by your primary stack (Python, TypeScript, Rust, Go)',
+      'Merge 2–3 bug-fix pull requests between November and January before orgs are announced',
+      'Draft problem statement architecture with org maintainers in February',
+    ],
+    targetStages: ['First Year', 'Second Year', 'Third Year', 'Final Year'],
+  },
+  {
+    id: 'cycle-sih',
+    name: 'Smart India Hackathon (SIH)',
+    organization: 'Ministry of Education Innovation Cell & AICTE',
+    category: 'Hackathons',
+    typicalWindow: 'Internal College Hackathons: Aug–Sep · Grand Finale: Nov–Dec',
+    previousCycleSummary: '2025 Cycle: 250+ ministerial problem statements with INR 1,00,000 prize per statement.',
+    nextExpectedStatus: 'Official window open',
+    preparationChecklist: [
+      'Form a 6-member cross-functional team including at least one female developer (mandatory rule)',
+      'Select 2 problem statements from ministries with hardware/software fit',
+      'Get SPOC endorsement from your college IIC coordinator',
+    ],
+    targetStages: ['First Year', 'Second Year', 'Third Year', 'Final Year'],
+  },
+  {
+    id: 'cycle-mitacs',
+    name: 'Mitacs Globalink Research Internship (Canada)',
+    organization: 'Mitacs & AICTE India',
+    category: 'Research',
+    typicalWindow: 'Applications: Aug–Sep for following Summer cohort',
+    previousCycleSummary: 'Fully funded 12-week summer research at Canadian universities for pre-final year undergraduates.',
+    nextExpectedStatus: 'Historically expected soon',
+    preparationChecklist: [
+      'Maintain CGPA >= 8.0 (or 80%) by end of 4th/5th semester',
+      'Secure 1–2 academic letters of recommendation from research faculty',
+      'Prepare a valid passport before July',
+    ],
+    targetStages: ['Second Year', 'Third Year'],
+  },
+  {
+    id: 'cycle-reliance-ug',
+    name: 'Reliance Foundation Undergraduate & Postgraduate Scholarships',
+    organization: 'Reliance Foundation',
+    category: 'Scholarships',
+    typicalWindow: 'Applications: Aug–Nov annually',
+    previousCycleSummary: '5,000 UG scholars (up to INR 2L) and 100 PG scholars (up to INR 6L) awarded annually.',
+    nextExpectedStatus: 'Official window open',
+    preparationChecklist: [
+      'Keep Class 12 marksheet and first-year college bonafide letter ready',
+      'Obtain valid family income certificate from state authority',
+      'Practice 60-minute verbal, numerical, and logical reasoning mock test',
+    ],
+    targetStages: ['First Year'],
+  },
+];
+
+export interface OpportunityCollection {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  targetAudience: string;
+  filterPredicate: (opp: OpportunityRecord) => boolean;
+}
+
+export const CURATED_COLLECTIONS: OpportunityCollection[] = [
+  {
+    id: 'col-first-year',
+    slug: 'first-year-friendly-launchpad',
+    title: 'Opportunities for First-Year Students',
+    subtitle: 'Verified scholarships, open-source fellowships, student programs, and beginner hackathons that explicitly welcome 1st-year undergraduates.',
+    targetAudience: '2029 & 2030 Batches · First Year',
+    filterPredicate: (opp) => opp.eligibleStages.includes('First Year') || Boolean(opp.firstYearFriendly),
+  },
+  {
+    id: 'col-2027-internships',
+    slug: 'internships-for-2027-graduates',
+    title: 'Internships & PPO Tracks for 2027 Batch',
+    subtitle: 'High-impact product engineering internships, research attachments, and national hackathons offering Pre-Placement Interviews for 2027 graduates.',
+    targetAudience: '2027 Batch · Third & Final Year',
+    filterPredicate: (opp) =>
+      opp.eligibleBatches.includes(2027) &&
+      ['Internships', 'Hackathons', 'Research', 'Open source'].includes(opp.category),
+  },
+  {
+    id: 'col-no-experience-jobs',
+    slug: 'no-experience-fresher-opportunities',
+    title: 'No-Experience Fresher Jobs & Off-Campus Drives',
+    subtitle: 'Entry-level software roles, NQT-based recruitment, and research fellowships open to candidates with zero prior industry experience.',
+    targetAudience: '2025, 2026 & 2027 Batches · 0 Months Experience',
+    filterPredicate: (opp) =>
+      ['Jobs', 'Exam-based recruitment', 'Fellowships'].includes(opp.category) &&
+      opp.maxExperienceMonths >= 0,
+  },
+  {
+    id: 'col-gov-research',
+    slug: 'government-psu-and-national-research',
+    title: 'ISRO, DRDO, IIT & Government Opportunities',
+    subtitle: 'Public-sector research internships, national laboratory fellowships, and Ministry of Education open-source initiatives with verified official portals.',
+    targetAudience: 'STEM Undergraduates & Postgraduates',
+    filterPredicate: (opp) => ['Government', 'Research', 'Fellowships'].includes(opp.category),
+  },
+  {
+    id: 'col-scholarships-grants',
+    slug: 'scholarships-and-student-grants',
+    title: 'Scholarships, Grants & Student Leadership Programs',
+    subtitle: 'Non-dilutive educational grants, merit-cum-means scholarships, and global campus developer programs.',
+    targetAudience: 'All Academic Years',
+    filterPredicate: (opp) => ['Scholarships', 'Student programs', 'Open source'].includes(opp.category),
+  },
+];
+
+/**
+ * Deterministic, transparent Eligibility Intelligence Engine (PRD Section 7.2 & Prompt 11 Section 6).
+ * Never uses arbitrary AI match percentages. Returns explicit rule-by-rule verification
+ * and maps to the 4 canonical Passport states:
+ * - 'Likely eligible'
+ * - 'Potential mismatch'
+ * - 'More information needed'
+ * - 'Not evaluated'
+ */
+export function evaluateEligibility(
+  opp: OpportunityRecord,
+  profile: StudentProfile
+): EligibilityAssessment {
+  const hardEval = evaluateHardOpportunityEligibility(opp, profile);
+  return {
+    status: hardEval.legacyStatus,
+    passportState: hardEval.passportState,
+    outcome: hardEval.outcome,
+    reasons: hardEval.legacyReasons,
+    headlineReason: hardEval.headlineReason,
+    requirementEvaluations: hardEval.requirementEvaluations,
+    missingInformationItems: hardEval.missingInformation,
+    profileVersionHash: hardEval.profileVersionHash,
+    opportunityVersionHash: hardEval.opportunityVersionHash,
+  };
+}
+
+/**
+ * Computes deadline urgency relative to anchor date 2026-11-01
+ */
+export function getDeadlineMetrics(deadline: string): {
+  daysRemaining: number | null;
+  label: string;
+  isClosingSoon: boolean;
+  isExpired: boolean;
+} {
+  if (!deadline || deadline.toLowerCase() === 'rolling') {
+    return {
+      daysRemaining: null,
+      label: 'Rolling window',
+      isClosingSoon: false,
+      isExpired: false,
+    };
+  }
+
+  const anchor = new Date('2026-11-01T00:00:00Z').getTime();
+  const target = new Date(`${deadline}T23:59:59Z`).getTime();
+  if (Number.isNaN(target)) {
+    return {
+      daysRemaining: null,
+      label: deadline,
+      isClosingSoon: false,
+      isExpired: false,
+    };
+  }
+
+  const diffDays = Math.ceil((target - anchor) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return {
+      daysRemaining: diffDays,
+      label: `Closed ${Math.abs(diffDays)}d ago`,
+      isClosingSoon: false,
+      isExpired: true,
+    };
+  }
+  if (diffDays === 0) {
+    return {
+      daysRemaining: 0,
+      label: 'Closes today',
+      isClosingSoon: true,
+      isExpired: false,
+    };
+  }
+  if (diffDays <= 14) {
+    return {
+      daysRemaining: diffDays,
+      label: `Closes in ${diffDays}d`,
+      isClosingSoon: true,
+      isExpired: false,
+    };
+  }
+  return {
+    daysRemaining: diffDays,
+    label: `Closes in ${diffDays}d`,
+    isClosingSoon: false,
+    isExpired: false,
+  };
+}

@@ -1,0 +1,1316 @@
+# Prompt 18 — Production-Ready Backend Architecture & System Design
+## MaukaLoop | API Architecture, Modules, Services, Jobs & Deployment Strategy
+
+Act as a Principal Backend Architect, Senior Full-Stack Engineer, Firebase Security Specialist, and DevOps Engineer. Your task is to evolve the existing MaukaLoop application into a secure, scalable, maintainable, production-ready backend system.
+
+**Product:** MaukaLoop  
+**Tagline:** Never find out too late.  
+**Audience:** Students, freshers, employers, universities, colleges, startups, nonprofits, and verified opportunity providers in India.
+
+This is an implementation task, not merely an architecture proposal. First audit the existing repository and infrastructure. Then design and implement the backend architecture incrementally, integrating with the current frontend, authentication, Firestore data, Admin Console, Organization Portal, Opportunity Radar, Application Tracker, and all existing workflows.
+
+Do not rebuild the product from scratch. Do not break existing functionality or introduce a second source of truth.
+
+---
+
+# PART 1 — FULL BACKEND AND INFRASTRUCTURE AUDIT
+
+Before changing code, inspect the complete existing project.
+
+Audit:
+
+- Next.js, React, TypeScript, and package versions.
+- Existing route handlers, server actions, API endpoints, middleware, and server utilities.
+- Firebase Authentication configuration.
+- Firestore collections, document structures, indexes, and security rules.
+- Current localStorage and guest-mode persistence.
+- Existing organization, membership, invitation, verification, and campaign models.
+- Opportunity CMS and moderation lifecycle.
+- Student profiles, Opportunity Passport, saved opportunities, collections, applications, reminders, and tracker.
+- Admin roles, permissions, audit logs, and authorization checks.
+- Current file upload and document storage implementation.
+- Notification, analytics, and scheduled-job infrastructure.
+- Environment variables and deployment configuration.
+- Existing tests, lint rules, build scripts, and CI/CD workflows.
+
+Read and understand the actual implementation before modifying it.
+
+## Existing architecture that must be preserved
+
+### Authentication
+- Google OAuth.
+- Email and password authentication.
+- Guest browsing and guest-to-account migration.
+- No mobile OTP login or phone OTP UI.
+- Existing Firebase Auth identity.
+
+### Student application stages
+Preserve the canonical stages:
+
+- Saved
+- Interested
+- Preparing
+- Applied
+- Assessment
+- Interview
+- Selected
+- Rejected
+- Withdrawn
+
+### Organization architecture
+Preserve the existing organization model and roles:
+
+- organization_owner
+- organization_admin
+- opportunity_manager
+- campaign_manager
+- analyst
+- viewer
+
+Preserve organization types, verification statuses, invitation behavior, campaign moderation, and existing tenant-isolation logic.
+
+### Admin architecture
+Preserve the distinction between organization roles and MaukaLoop administrative roles.
+
+Organization membership must never grant MaukaLoop Admin or Moderator privileges.
+
+### Existing design requirements
+- Light mode must remain the default.
+- Retain the separate dark-mode toggle.
+- Preserve Plus Jakarta Sans headings and Inter body text.
+- Maintain the existing polished, responsive design language.
+- Do not add a separate Home navigation item. The MaukaLoop logo returns users to `/`.
+- Do not reintroduce mobile OTP authentication.
+
+Produce an initial audit summary identifying what already exists, what is incomplete, what is unsafe, and what needs external infrastructure. Then proceed with implementation.
+
+---
+
+# PART 2 — TARGET BACKEND ARCHITECTURE
+
+Design a modular backend with clear separation of responsibilities.
+
+The preferred architecture should use the existing Next.js application and Firebase infrastructure wherever practical.
+
+Do not introduce unnecessary microservices. Start with a modular monolith and independently deployable background workers only where they provide a genuine operational benefit.
+
+Use the following conceptual structure, adapting it to the repository's existing conventions:
+
+```text
+MaukaLoop
+│
+├── Frontend
+│   ├── Public Discovery
+│   ├── Student Dashboard
+│   ├── Opportunity Passport
+│   ├── Application Tracker
+│   ├── Organization Portal
+│   ├── Admin Console
+│   └── Settings
+│
+├── API Layer
+│   ├── Authentication & Identity
+│   ├── Student Profiles
+│   ├── Opportunities
+│   ├── Applications & Collections
+│   ├── Organizations & Memberships
+│   ├── Verification
+│   ├── Campaigns
+│   ├── Analytics
+│   ├── Notifications
+│   └── Administration
+│
+├── Domain Services
+│   ├── Authorization Service
+│   ├── Opportunity Service
+│   ├── Eligibility Service
+│   ├── Organization Service
+│   ├── Moderation Service
+│   ├── Freshness Service
+│   ├── Analytics Service
+│   ├── Notification Service
+│   └── Account Lifecycle Service
+│
+├── Infrastructure
+│   ├── Firebase Authentication
+│   ├── Cloud Firestore
+│   ├── Cloud Storage
+│   ├── Cloud Functions / Cloud Run
+│   ├── Scheduled Jobs
+│   ├── Transactional Email Provider
+│   └── Logging & Monitoring
+│
+└── Shared
+    ├── Types & Schemas
+    ├── Validation
+    ├── Error Handling
+    ├── Configuration
+    └── Testing Utilities
+```
+
+Implement a clean separation between:
+
+1. Presentation layer.
+2. API/controller layer.
+3. Authentication and authorization middleware.
+4. Domain/business logic.
+5. Data-access layer.
+6. Infrastructure integrations.
+7. Background jobs and scheduled tasks.
+
+Business logic should not be duplicated across UI components and API routes.
+
+Use shared TypeScript types and runtime validation schemas where appropriate.
+
+---
+
+# PART 3 — CENTRALIZED API ARCHITECTURE
+
+Create a consistent API architecture.
+
+Audit existing API routes and consolidate duplicated logic without breaking established endpoints.
+
+Use predictable resource-oriented routes. Suggested API structure:
+
+```text
+/api/v1
+│
+├── /auth
+├── /users
+├── /users/me
+├── /users/me/export
+├── /users/me/delete
+│
+├── /opportunities
+├── /opportunities/:id
+├── /opportunities/:id/save
+├── /opportunities/:id/track
+│
+├── /applications
+├── /collections
+├── /reminders
+│
+├── /organizations
+├── /organizations/:id
+├── /organizations/:id/members
+├── /organizations/:id/invitations
+├── /organizations/:id/verification
+├── /organizations/:id/opportunities
+├── /organizations/:id/campaigns
+│
+├── /campaigns
+│
+├── /admin
+│   ├── /organizations
+│   ├── /opportunities
+│   ├── /moderation
+│   ├── /verification
+│   ├── /analytics
+│   └── /audit
+│
+├── /analytics
+│   ├── /events
+│   └── /organization
+│
+├── /notifications
+│
+└── /health
+```
+
+This is a target structure, not an instruction to create empty routes or duplicate current APIs.
+
+Requirements:
+
+- Use correct HTTP methods and status codes.
+- Validate all request bodies, query parameters, and route parameters.
+- Use consistent response and error formats.
+- Add pagination, filtering, and sorting for list endpoints.
+- Implement rate limiting for sensitive and abuse-prone endpoints.
+- Enforce request size limits.
+- Use idempotency protection for operations that may be retried.
+- Prevent duplicate submissions and duplicate event processing.
+- Avoid returning sensitive internal fields.
+- Never trust user-supplied `uid`, `role`, `organizationId`, `isAdmin`, or similar authorization claims.
+- Derive the authenticated identity and permissions from trusted server-side context.
+
+Suggested response conventions:
+
+```json
+{
+  "success": true,
+  "data": {},
+  "meta": {
+    "requestId": "..."
+  }
+}
+```
+
+For errors:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "The supplied data is invalid.",
+    "details": []
+  },
+  "meta": {
+    "requestId": "..."
+  }
+}
+```
+
+Do not expose stack traces, internal Firestore details, secrets, or sensitive data in production responses.
+
+---
+
+# PART 4 — AUTHENTICATION, RBAC AND SECURITY HARDENING
+
+This is a critical requirement.
+
+## 4.1 Centralized authentication
+
+Implement reusable server-side authentication utilities.
+
+Every protected API must:
+
+1. Validate the Firebase ID token using trusted server-side Firebase Admin SDK functionality.
+2. Identify the authenticated user.
+3. Load or verify the user's current permissions.
+4. Apply resource-level authorization.
+5. Reject unauthorized access before accessing or mutating protected data.
+
+Handle expired, invalid, revoked, and missing tokens correctly.
+
+Guest users may access public discovery but must not gain access to protected student, organization, or admin resources.
+
+## 4.2 Fix privileged Admin authorization
+
+Revisit the Super Admin authorization implementation from the earlier Admin Console work.
+
+There was a concern that a hardcoded email exception existed in Firestore rules alongside role-document authorization.
+
+Audit the actual rules and code.
+
+Implement a trusted, server-managed admin authorization model.
+
+Preferred approach:
+
+- Firebase custom claims for privileged administrative roles, assigned only through trusted server-side provisioning.
+- A secure role-management mechanism for initial Super Admin provisioning and subsequent role changes.
+- Server-side authorization checks on every administrative API.
+- Firestore rules that do not rely on client-provided role claims.
+- No hardcoded email-based authorization exceptions.
+- No self-promotion or client-side role escalation.
+
+Do not remove the existing legitimate Super Admin's access during migration.
+
+Provide a safe migration procedure:
+
+1. Identify existing authorized administrators.
+2. Provision their trusted roles through a controlled server-side process.
+3. Verify that access works with the new mechanism.
+4. Remove legacy hardcoded exceptions only after successful migration.
+5. Test that unauthorized users and organization members cannot obtain admin privileges.
+
+Never place privileged Firebase service-account credentials in frontend code or public environment variables.
+
+## 4.3 Organization-level RBAC
+
+Preserve the six organization roles.
+
+Every organization operation must verify:
+
+- Authenticated user.
+- Active membership.
+- Correct organization ID.
+- Required permission.
+- Resource ownership or tenant association.
+- Organization status, where relevant.
+
+A user belonging to Organization A must not access Organization B's records by changing a URL, request body, query parameter, or document ID.
+
+Apply tenant checks to:
+
+- Organization profile.
+- Verification records.
+- Verification documents.
+- Team members.
+- Invitations.
+- Opportunity submissions.
+- Campaigns.
+- Analytics.
+- Notifications.
+- Activity logs.
+
+## 4.4 Firestore security rules
+
+Review all existing rules and make them consistent with the new backend.
+
+Use server-side Firebase Admin operations for privileged workflows.
+
+Rules must:
+
+- Deny access by default.
+- Prevent unauthorized role changes.
+- Prevent client-side admin privilege escalation.
+- Enforce organization tenant boundaries.
+- Protect private student data.
+- Protect verification documents and metadata.
+- Protect unpublished opportunities and campaigns.
+- Prevent unauthorized modification of audit logs.
+- Prevent students from accessing other students' applications and reminders.
+- Ensure public access exposes only intentionally public records.
+
+Create emulator-based security tests where feasible.
+
+Do not claim rules are deployed unless an actual deployment has occurred and its result is known.
+
+---
+
+# PART 5 — PRODUCTION FILE STORAGE AND VERIFICATION DOCUMENTS
+
+Prompt 17 identified that verification documents currently have metadata records but no provisioned binary storage.
+
+Implement a genuine private file storage integration.
+
+Preferred infrastructure: Firebase Cloud Storage with server-controlled access.
+
+Requirements:
+
+- Private verification-document storage.
+- Server-side upload authorization.
+- Organization membership and permission checks.
+- Strict MIME-type allowlist.
+- Validate actual file content where feasible, not only the supplied extension or MIME header.
+- Maximum upload size: 5 MB unless a documented operational reason requires a different limit.
+- Allowed types: PDF, PNG, JPEG.
+- Randomized storage object names.
+- Do not use user-supplied filenames as storage paths.
+- Associate each file with its organization and verification record.
+- Never expose permanent public download URLs for confidential verification documents.
+- Use short-lived authorized access or a server-mediated download flow.
+- Validate access on every download.
+- Support document replacement and removal with audit logging.
+- Prevent cross-tenant document access.
+- Avoid storing binary file contents directly in Firestore.
+
+Create a clear storage abstraction so the provider can be changed without rewriting domain logic.
+
+If Firebase Cloud Storage is not provisioned or credentials are unavailable:
+
+- Implement the integration code and configuration requirements.
+- Do not simulate a successful upload.
+- Do not label metadata-only storage as file upload.
+- Keep the feature unavailable with a clear explanation.
+- Document the exact Firebase setup and deployment steps needed.
+
+---
+
+# PART 6 — TRANSACTIONAL EMAIL AND NOTIFICATION INFRASTRUCTURE
+
+Prompt 17 currently supports in-app notifications, but outbound email delivery is not provisioned.
+
+Implement a provider-independent notification service.
+
+## 6.1 Notification architecture
+
+Support the following channels where infrastructure is configured:
+
+- In-app notifications.
+- Browser notifications, subject to permission.
+- Transactional email.
+- Email digests.
+
+Do not claim native mobile push unless a genuine push infrastructure is implemented.
+
+## 6.2 Transactional email events
+
+Prepare email workflows for:
+
+- Organization invitation.
+- Organization verification submitted.
+- Verification requires more information.
+- Verification approved or rejected.
+- Opportunity submission received.
+- Opportunity approved or rejected.
+- Material change requiring review.
+- Campaign approved or rejected.
+- Password reset and email verification, using the appropriate Firebase Auth functionality.
+- Student deadline reminders, where configured.
+
+Use a provider abstraction, with Resend or SendGrid as a configurable provider.
+
+Do not hardcode provider credentials.
+
+Use environment variables and secure server-side configuration.
+
+## 6.3 Email reliability
+
+Implement:
+
+- Email templates.
+- Template versioning where practical.
+- Delivery attempt records.
+- Retry with bounded exponential backoff.
+- Failure handling.
+- Idempotency keys.
+- Unsubscribe and notification preferences where legally and operationally appropriate.
+- Delivery status tracking when supported by the provider.
+
+Do not send duplicate emails when jobs retry.
+
+Respect quiet hours, digest preferences, and user notification settings.
+
+## 6.4 Outbox pattern
+
+For critical notifications, implement a reliable event/outbox mechanism.
+
+The business transaction should not silently lose its notification because an email provider is temporarily unavailable.
+
+Store notification intent, process it asynchronously, and record success or failure.
+
+Do not expose provider errors or internal delivery metadata to unauthorized users.
+
+If the email provider is not configured, the application should continue working and explicitly disclose that email delivery is unavailable.
+
+---
+
+# PART 7 — ANONYMIZED ANALYTICS AND EVENT AGGREGATION
+
+Implement the analytics infrastructure identified in the Prompt 17 report.
+
+The objective is to provide useful organization and platform analytics without exposing student identities or private activity.
+
+## 7.1 Events to support
+
+Start with a controlled event taxonomy:
+
+- opportunity_impression
+- opportunity_click
+- opportunity_save
+- application_started
+- application_status_changed
+- campaign_impression
+- campaign_click
+- organization_profile_view
+
+Only collect events that have a clear product or operational purpose.
+
+Define each event's required fields and validation rules.
+
+Example conceptual event:
+
+```json
+{
+  "eventType": "opportunity_impression",
+  "opportunityId": "canonical-opportunity-id",
+  "organizationId": "verified-organization-id",
+  "sessionId": "opaque-session-id",
+  "occurredAt": "server-generated-timestamp"
+}
+```
+
+This is an illustrative schema. Final fields must be selected after a privacy and abuse review.
+
+## 7.2 Privacy requirements
+
+- Do not expose student names, email addresses, phone numbers, UID values, academic scores, Passport fields, or private application details.
+- Do not expose individual student browsing histories to organizations.
+- Avoid collecting IP addresses or device fingerprints for routine analytics.
+- Use short-lived opaque identifiers where necessary for deduplication.
+- Apply aggregation thresholds to prevent inference about individual students in low-volume reports.
+- Define event retention and deletion policies.
+- Do not treat a click as a completed application.
+- Do not claim verified application completion without a reliable signal.
+
+## 7.3 Server-side event processing
+
+Create secure event ingestion endpoints.
+
+Requirements:
+
+- Validate event types and associated canonical records.
+- Derive organization ownership from the canonical opportunity or campaign, not client input.
+- Use server-generated timestamps.
+- Apply rate limits and abuse controls.
+- Deduplicate events where appropriate.
+- Prevent event spoofing and arbitrary counter inflation.
+- Process events through an aggregation layer.
+- Keep raw events separate from aggregate analytics.
+- Use transactions or atomic increments where appropriate.
+- Support delayed and retried event processing.
+
+Avoid allowing a browser to increment arbitrary organization analytics counters directly.
+
+## 7.4 Organization analytics
+
+Expose aggregate analytics to authorized organization members only.
+
+Possible metrics:
+
+- Opportunity impressions.
+- Opportunity clicks.
+- Click-through rate.
+- Campaign impressions.
+- Campaign clicks.
+- Submission status counts.
+- Aggregated application-related metrics only when a trustworthy signal exists.
+
+Clearly distinguish:
+
+- Observed events.
+- Derived metrics.
+- Unavailable metrics.
+- Estimated metrics.
+
+Do not fabricate historical analytics.
+
+Provide date filters and a sensible aggregation interval.
+
+If the data volume is insufficient to safely display an aggregate, show "Insufficient data" instead of misleading statistics.
+
+---
+
+# PART 8 — AUTOMATED DEADLINE AND SOURCE-FRESHNESS WORKERS
+
+This is another explicit recommendation from Prompt 17.
+
+Build a reliable scheduled job system for opportunity freshness and deadline monitoring.
+
+The purpose is to prevent expired, stale, or materially changed opportunities from remaining misleadingly visible.
+
+## 8.1 Freshness model
+
+Define explicit freshness fields where appropriate:
+
+- source URL.
+- source type.
+- source last checked time.
+- last verified time.
+- next scheduled check.
+- source response status.
+- deadline verification status.
+- content change status.
+- freshness classification.
+- last successful verification.
+- next required action.
+
+Use a controlled classification system, such as:
+
+- Fresh.
+- Due for verification.
+- Stale.
+- Source unavailable.
+- Deadline needs confirmation.
+- Expired.
+- Manual review required.
+
+Do not equate a reachable webpage with a verified opportunity.
+
+## 8.2 Scheduled workers
+
+Implement scheduled workers for:
+
+1. Upcoming deadline checks.
+2. Expired opportunity detection.
+3. Source availability checks.
+4. Source content-change detection.
+5. Stale listing identification.
+6. Verification reminders for organizations.
+7. Moderation queue escalation.
+8. Cleanup of expired temporary records.
+9. Notification retries.
+10. Analytics aggregation.
+
+Use Firebase Cloud Functions scheduled triggers, Cloud Scheduler, or another compatible scheduler depending on the existing infrastructure.
+
+Choose one approach and document why it fits the project.
+
+Avoid running long-running scheduled work inside a normal user-facing API request.
+
+## 8.3 Safe opportunity updates
+
+Critical rule:
+
+**Automated workers must never silently change an opportunity's eligibility, deadline, compensation, application URL, or published status based solely on untrusted source content.**
+
+When a source appears to have changed:
+
+- Record the detected change.
+- Preserve the previously published canonical record.
+- Store evidence and timestamps.
+- Flag material changes.
+- Create a moderation task.
+- Notify authorized reviewers.
+- Require human review before publishing material corrections.
+
+Automated expiration may update an opportunity only under an explicitly defined, auditable policy using a reliable, confirmed deadline.
+
+For uncertain deadlines, mark the record for review rather than inventing an expiration.
+
+## 8.4 Recurring programs
+
+For recurring opportunities:
+
+- Preserve the distinction between confirmed dates and estimated future cycles.
+- Never turn an estimated recurrence into a confirmed deadline.
+- Track previous cycles separately from future estimates.
+- Require a source-backed confirmation before publishing a new cycle as active.
+
+## 8.5 Worker reliability
+
+Implement:
+
+- Job IDs.
+- Idempotent execution.
+- Retry policies.
+- Dead-letter or failed-job handling.
+- Execution logs.
+- Job health monitoring.
+- Concurrency limits.
+- Batch processing.
+- Checkpointing for large datasets.
+
+A failed worker must not corrupt opportunity records or duplicate notifications.
+
+---
+
+# PART 9 — OPPORTUNITY, STUDENT AND ORGANIZATION DOMAIN SERVICES
+
+Create clear service boundaries for the major business domains.
+
+## 9.1 Opportunity service
+
+Responsible for:
+
+- Canonical opportunity creation.
+- Opportunity retrieval.
+- Filtering and search.
+- Lifecycle transitions.
+- Duplicate detection.
+- Source metadata.
+- Deadline handling.
+- Publication.
+- Archival.
+- Expiration.
+- Material change detection.
+
+Preserve the existing canonical opportunity IDs.
+
+Never create duplicate opportunity records merely because an organization edits or resubmits an existing listing.
+
+## 9.2 Eligibility service
+
+Centralize eligibility evaluation.
+
+Use student Passport data and canonical opportunity requirements.
+
+Return transparent states:
+
+- Likely eligible.
+- Potential mismatch.
+- More information needed.
+- Not evaluated.
+
+Never invent eligibility requirements or silently assume missing student information.
+
+Avoid exposing private Passport data to organizations.
+
+## 9.3 Student service
+
+Responsible for:
+
+- Profile management.
+- Passport data.
+- Saved opportunities.
+- Collections.
+- Application tracker.
+- Reminders.
+- Preferences.
+- Data export.
+- Account lifecycle.
+
+Respect the existing Firestore 20-field user-profile whitelist and the extended local-only profile fields described in the previous implementation report.
+
+Do not assume that every extended Passport or preference field is cloud-synced.
+
+Preserve the current merge behavior so partial cloud snapshots do not erase richer local data.
+
+## 9.4 Organization service
+
+Responsible for:
+
+- Organization registration.
+- Organization profile.
+- Memberships.
+- Invitations.
+- Role management.
+- Verification.
+- Opportunity submissions.
+- Campaigns.
+- Analytics.
+- Activity logs.
+- Notifications.
+
+Preserve multi-organization membership support and last-owner protection.
+
+## 9.5 Moderation service
+
+Responsible for:
+
+- Opportunity review.
+- Organization verification.
+- Campaign review.
+- Reviewer decisions.
+- Required decision reasons.
+- Resubmissions.
+- Material-change review.
+- Audit logging.
+
+Keep organization submission and editorial publication separate.
+
+An organization must never publish its own opportunity directly.
+
+---
+
+# PART 10 — ACCOUNT DELETION, DATA EXPORT AND DATA LIFECYCLE
+
+Re-audit the account deletion flow introduced in Prompt 15 and extended by Prompt 17.
+
+Do not assume deleting a user document and Firebase Auth account is sufficient.
+
+Create a complete data ownership map.
+
+Review all user-associated resources, including:
+
+- `/users/{uid}`.
+- `/users/{uid}/applications/*`.
+- Any other user subcollections.
+- Organization memberships.
+- Pending invitations.
+- Personal reminders.
+- Saved opportunities.
+- Collections.
+- Private notes.
+- Local browser-only records.
+- Notification preferences.
+- User-owned uploads.
+- Analytics identifiers, where deletion is required.
+- Any additional resources discovered in the codebase.
+
+## Deletion safety
+
+- Require recent authentication where appropriate.
+- Verify ownership server-side.
+- Prevent deletion of the sole active Organization Owner unless ownership is transferred or the organization is safely archived.
+- Preserve organization-owned records where the organization remains active.
+- Remove or revoke the deleted user's memberships and access.
+- Revoke outstanding invitations where appropriate.
+- Avoid deleting another user's or organization's data.
+- Use a reliable deletion workflow with progress tracking.
+- Handle partial failures and retries.
+- Do not leave an active Firebase Auth account with inaccessible or orphaned records.
+- Clear relevant local browser state.
+- Record only the minimum necessary administrative audit information.
+
+If deletion cannot be completed immediately, mark it as pending and process it through a reliable backend job.
+
+Preserve existing data export functionality and ensure exported data belongs only to the authenticated user.
+
+Document which data is deleted, retained, anonymized, or preserved for legitimate organization records.
+
+---
+
+# PART 11 — DATA MODEL, INDEXES AND MIGRATION STRATEGY
+
+Review all current Firestore collections before changing the schema.
+
+Create a data dictionary documenting:
+
+- Collection name.
+- Document purpose.
+- Primary fields.
+- Ownership.
+- Access rules.
+- Retention policy.
+- Index requirements.
+- Whether the data is public, private, or internal.
+
+Avoid unnecessary schema migrations.
+
+Use explicit versioning for any breaking data changes.
+
+Requirements:
+
+- Backward-compatible migrations where possible.
+- Idempotent migration scripts.
+- Dry-run mode.
+- Validation before applying migrations.
+- Logging of changed document counts.
+- Rollback or recovery strategy where feasible.
+- No destructive migrations without explicit safeguards.
+
+Review and add required Firestore indexes.
+
+Do not duplicate canonical records across collections simply to simplify frontend queries.
+
+For analytics aggregation, use a separate aggregate data model with clearly defined update and retention behavior.
+
+---
+
+# PART 12 — CACHING, PERFORMANCE AND SCALABILITY
+
+Improve performance without compromising data correctness.
+
+Evaluate:
+
+- Server-side caching for public organization profiles.
+- Public opportunity discovery caching.
+- Firestore query efficiency.
+- Pagination and cursor-based loading.
+- Batch reads and writes.
+- Query indexes.
+- API response sizes.
+- Background processing for expensive work.
+- Rate limiting.
+- Search scalability.
+
+Cache only data that is safe to cache.
+
+Do not cache private student data or sensitive verification information in shared public caches.
+
+Invalidate or refresh cached public data after approved publication, archival, or material changes.
+
+Do not introduce Redis or another paid infrastructure dependency unless the existing application genuinely requires it. If a cache provider is introduced, document its operational cost and configuration.
+
+Set sensible API timeouts and payload limits.
+
+---
+
+# PART 13 — OBSERVABILITY, LOGGING AND ERROR MANAGEMENT
+
+Implement production-oriented observability.
+
+Requirements:
+
+- Structured server-side logs.
+- Request IDs and correlation IDs.
+- API error tracking.
+- Authentication failure monitoring.
+- Authorization failure monitoring.
+- Scheduled-job execution logs.
+- Email delivery failure logs.
+- Analytics ingestion monitoring.
+- Storage upload/download failure logs.
+- Admin and organization audit trails.
+
+Use a monitoring provider only if configured, and keep the integration provider-independent where practical.
+
+Never log:
+
+- Passwords.
+- Firebase ID tokens.
+- Service account credentials.
+- Full verification documents.
+- Private student Passport data.
+- Sensitive personal information.
+- Full email invitation tokens.
+
+Provide a health endpoint that checks application readiness without exposing secrets or internal infrastructure details.
+
+Distinguish between:
+
+- Application is running.
+- Backend dependencies are reachable.
+- Background workers are operational.
+- Optional integrations are configured.
+
+Do not report a dependency as healthy merely because the application server is responding.
+
+---
+
+# PART 14 — ENVIRONMENT CONFIGURATION AND SECRET MANAGEMENT
+
+Create a documented environment-variable strategy.
+
+Separate:
+
+- Local development.
+- Testing.
+- Staging.
+- Production.
+
+Use validated environment configuration and fail safely when mandatory configuration is missing.
+
+Document variables for:
+
+- Firebase client configuration.
+- Firebase Admin credentials or workload identity.
+- Cloud Storage.
+- Email provider.
+- Scheduler and worker configuration.
+- Application base URL.
+- Analytics settings.
+- Monitoring and error reporting.
+
+Use `.env.example` containing placeholders only.
+
+Never commit real secrets.
+
+Never expose server-only environment variables through `NEXT_PUBLIC_*`.
+
+Prefer workload identity or managed service credentials over downloaded service-account JSON files in production when supported by the deployment platform.
+
+Document secret rotation procedures.
+
+---
+
+# PART 15 — DEPLOYMENT AND CI/CD STRATEGY
+
+Create a practical deployment strategy that matches the current repository and hosting environment.
+
+Do not migrate the application to a new hosting platform without a clear technical reason.
+
+Document and prepare:
+
+## Environments
+
+- Local development.
+- Staging.
+- Production.
+
+## Deployment pipeline
+
+1. Install dependencies.
+2. Type-check.
+3. Run lint.
+4. Run unit tests.
+5. Run integration tests.
+6. Run Firestore security tests.
+7. Build the application.
+8. Validate environment configuration.
+9. Deploy application and backend components.
+10. Deploy Firestore rules and indexes through controlled steps.
+11. Deploy scheduled workers.
+12. Run post-deployment health checks.
+
+Use the repository's existing CI/CD platform where practical.
+
+Add a deployment checklist and rollback plan.
+
+Never claim that production infrastructure has been deployed unless the deployment was actually executed successfully.
+
+If deployment credentials or cloud configuration are missing, implement the deployable code and provide exact manual setup instructions.
+
+Document:
+
+- Firebase project setup.
+- Firestore configuration.
+- Cloud Storage setup.
+- Firebase Admin configuration.
+- Scheduled worker deployment.
+- Email provider setup.
+- Domain and callback URL configuration.
+- Required secrets.
+- CI/CD secrets.
+- Production security checklist.
+
+---
+
+# PART 16 — API DOCUMENTATION AND DEVELOPER EXPERIENCE
+
+Create maintainable backend documentation.
+
+Provide:
+
+1. Backend architecture overview.
+2. API endpoint reference.
+3. Authentication flow.
+4. Authorization and RBAC matrix.
+5. Firestore data dictionary.
+6. Security rules explanation.
+7. Background job catalogue.
+8. Notification event catalogue.
+9. Analytics event catalogue.
+10. Environment variable reference.
+11. Local development instructions.
+12. Testing instructions.
+13. Deployment instructions.
+14. Incident recovery and rollback guidance.
+
+Where practical, use OpenAPI documentation for the API.
+
+Do not document endpoints that do not exist.
+
+Clearly mark planned integrations separately from implemented ones.
+
+---
+
+# PART 17 — TESTING AND QUALITY ASSURANCE
+
+Do not stop after implementing architecture files.
+
+Create tests for real backend behavior.
+
+## Authentication and authorization tests
+
+- Missing token.
+- Invalid token.
+- Expired token.
+- Revoked token.
+- Normal student.
+- Guest.
+- Organization Owner.
+- Organization Admin.
+- Opportunity Manager.
+- Campaign Manager.
+- Analyst.
+- Viewer.
+- MaukaLoop Moderator.
+- MaukaLoop Admin.
+- Super Admin.
+
+Verify that organization roles cannot access admin-only endpoints.
+
+## Tenant isolation tests
+
+- Organization A cannot read Organization B data.
+- Organization A cannot update Organization B data.
+- Organization A cannot download Organization B verification documents.
+- Organization A cannot access Organization B analytics.
+- Organization A cannot modify another organization's campaign.
+- Revoked members immediately lose access.
+
+## Analytics tests
+
+- Valid events are accepted.
+- Invalid events are rejected.
+- Arbitrary organization IDs cannot be injected.
+- Duplicate events do not inflate counts.
+- Aggregates contain no student PII.
+- Insufficient sample sizes are not exposed.
+- Retries do not double-count events.
+
+## Worker tests
+
+- Deadline checks.
+- Expired opportunity handling.
+- Stale source detection.
+- Source unavailable handling.
+- Material change detection.
+- Duplicate job execution.
+- Retry behavior.
+- Failed job recovery.
+- Notification deduplication.
+
+## Storage tests
+
+- Unauthorized upload.
+- Invalid MIME type.
+- Oversized file.
+- Unauthorized download.
+- Cross-tenant access.
+- File replacement.
+- File deletion.
+- Missing storage configuration.
+
+## Account lifecycle tests
+
+- Normal student deletion.
+- Sole Organization Owner deletion blocked.
+- Ownership transfer.
+- Membership revocation.
+- Pending deletion recovery.
+- Partial failure retry.
+- Organization-owned records preserved.
+
+## Regression tests
+
+Ensure existing functionality remains intact:
+
+- Public landing page.
+- Opportunity Radar.
+- Opportunity detail drawer.
+- Eligibility Passport.
+- Student Dashboard.
+- Saved Opportunities.
+- Collections.
+- Application Tracker.
+- Calendar and reminders.
+- Student Profile.
+- Settings.
+- Admin Console.
+- Organization registration and onboarding.
+- Organization dashboard.
+- Opportunity submission.
+- Verification.
+- Campaign management.
+- Public organization pages.
+
+Run the complete test suite, lint, type checking, and production build.
+
+Do not remove tests or weaken assertions simply to obtain a passing result.
+
+---
+
+# PART 18 — IMPLEMENTATION PHASES AND ACCEPTANCE CRITERIA
+
+Work in a controlled sequence.
+
+### Phase A — Audit and architecture foundation
+
+- Complete repository audit.
+- Document current architecture.
+- Define target module boundaries.
+- Establish shared configuration, error handling, validation, and logging.
+- Identify existing code to reuse.
+
+### Phase B — Security and identity
+
+- Centralize server-side authentication.
+- Implement reusable authorization middleware.
+- Migrate privileged admin authorization safely.
+- Harden tenant isolation.
+- Review Firestore rules.
+
+### Phase C — Core backend services
+
+- Opportunity service.
+- Student service.
+- Organization service.
+- Moderation service.
+- Eligibility service.
+- Account lifecycle service.
+
+### Phase D — Infrastructure integrations
+
+- Private Cloud Storage.
+- Transactional email abstraction.
+- Notification outbox.
+- Reliable analytics ingestion.
+
+### Phase E — Background workers
+
+- Deadline and expiration checks.
+- Source freshness monitoring.
+- Material change detection.
+- Notification retries.
+- Analytics aggregation.
+- Account deletion jobs.
+
+### Phase F — Operations and deployment
+
+- Logging and health checks.
+- Environment validation.
+- Firestore indexes and rules.
+- CI/CD.
+- Deployment documentation.
+- Rollback and recovery plan.
+
+### Phase G — Integration and regression
+
+- Connect existing frontend workflows to the new backend services.
+- Remove duplicate business logic where safe.
+- Preserve existing data.
+- Run security, integration, and regression tests.
+- Verify responsive UI and theme behavior.
+
+Do not attempt a risky all-at-once rewrite.
+
+After each phase, ensure the project remains buildable and tests remain meaningful.
+
+---
+
+# PART 19 — IMPORTANT ENGINEERING CONSTRAINTS
+
+1. **No fake backend:** Do not use mock APIs, hardcoded analytics, fake upload success, or simulated email delivery in production flows.
+2. **No fabricated data:** Never invent organizations, opportunities, source verification, deadlines, metrics, or user activity.
+3. **No client-side privilege trust:** All privileged authorization must be enforced server-side.
+4. **No cross-tenant leakage:** Organization boundaries must be enforced at every data-access layer.
+5. **No silent data loss:** Preserve existing student, organization, and opportunity records.
+6. **No unnecessary microservices:** Prefer a modular monolith unless a separate worker is technically justified.
+7. **No unnecessary paid dependencies:** Explain costs and configuration requirements before introducing new infrastructure.
+8. **No misleading readiness claims:** Clearly distinguish implemented code, locally tested functionality, deployed infrastructure, and integrations awaiting credentials.
+9. **No broken frontend:** Existing workflows must continue working.
+10. **No OTP regression:** Do not reintroduce mobile OTP.
+11. **No theme regression:** Light mode remains default and dark mode remains available.
+12. **No insecure storage:** Verification documents must remain private.
+13. **No automated publication:** Background workers must not bypass human moderation for material opportunity changes.
+14. **No hardcoded secrets or admin identities:** Use secure configuration and trusted role provisioning.
+
+---
+
+# PART 20 — FINAL ENGINEERING REPORT
+
+At completion, provide a detailed engineering report with the following sections:
+
+### 1. Architecture implemented
+Explain the final architecture and module boundaries.
+
+### 2. Files created and modified
+List actual file paths and their purpose.
+
+### 3. API endpoints
+List implemented endpoints, methods, authentication requirements, and permissions.
+
+### 4. Authentication and authorization
+Explain the final admin and organization RBAC design, including how the legacy hardcoded Super Admin exception was handled.
+
+### 5. Data architecture
+Document collections, ownership, access rules, and migrations.
+
+### 6. Infrastructure status
+
+Use this exact status distinction:
+
+- Implemented and locally tested.
+- Implemented and deployed.
+- Configured but awaiting credentials.
+- Not implemented.
+- Requires external provisioning.
+
+Report Cloud Storage, email delivery, scheduled workers, analytics aggregation, monitoring, and deployment separately.
+
+### 7. Background jobs
+List each worker, schedule, idempotency strategy, retry strategy, and failure behavior.
+
+### 8. Security assessment
+Report tenant isolation, admin authorization, sensitive data protection, rate limiting, and Firestore rules status.
+
+### 9. Account lifecycle
+Explain exactly what happens during account deletion and which resources are retained or removed.
+
+### 10. Testing results
+Report actual test counts, failures, lint, type-checking, and production build results.
+
+### 11. Known limitations
+Be transparent about anything requiring Firebase provisioning, third-party credentials, billing, deployment permissions, or additional infrastructure.
+
+### 12. Deployment instructions
+Give exact steps to configure and deploy the backend in staging and production.
+
+### 13. Recommended next milestone
+Identify the next highest-value implementation milestone based on actual remaining gaps.
+
+---
+
+# DEFINITION OF DONE
+
+Prompt 18 is complete only when:
+
+- MaukaLoop has a documented modular backend architecture.
+- Protected APIs use centralized server-side authentication and authorization.
+- Admin access no longer depends on hardcoded email exceptions.
+- Organization tenant isolation is tested.
+- Verification document storage has a real secure integration or is explicitly marked unavailable pending provisioning.
+- Transactional email has a real provider integration or is explicitly marked unconfigured.
+- Analytics events are validated, aggregated, deduplicated, and privacy-safe.
+- Scheduled freshness and deadline workers have reliable execution and retry behavior.
+- Account deletion has been audited across all relevant user-owned and organization-related records.
+- Existing product functionality and canonical data remain intact.
+- Deployment and environment setup are documented.
+- Tests, lint, type checking, and production build pass, or any failures are clearly reported.
+
+**Final instruction:** Build the backend MaukaLoop actually needs, not an impressive-looking collection of architecture files. Prioritize security, data integrity, reliability, maintainability, and a realistic path to production. When external configuration is required, implement the integration correctly and tell me precisely what must be configured rather than pretending it is already operational.
