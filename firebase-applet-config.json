@@ -1,7 +1,7 @@
 {
   "projectId": "maukaloop",
   "appId": "1:1049868295882:web:ec64d55184f933984a9e33",
-  "apiKey": "AIzaSyDHV3r2E_Uld6kXXXLXXY8cGZCEbUnumNw",
+  "apiKey": "MY_FIREBASE_WEB_API_KEY",
   "authDomain": "maukaloop.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11",
   "storageBucket": "maukaloop.firebasestorage.app",
