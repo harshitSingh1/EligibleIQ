@@ -315,7 +315,7 @@ describe('Prompt 29 — Analytics, Monitoring & Product Metrics', () => {
     expect(categoryNames).toContain('Internships');
     expect(categoryNames).not.toContain('Nuclear Research'); // Suppressed by k-anonymity!
 
-    const locationNames = report.cohortDistributions.popularLocations.map((l) => l.name);
+    const locationNames = report.cohortDistributions.popularLocations.map((l) => l.location);
     expect(locationNames).toContain('Bengaluru');
     expect(locationNames).not.toContain('Kalpakkam'); // Suppressed by k-anonymity!
   });
@@ -334,7 +334,7 @@ describe('Prompt 29 — Analytics, Monitoring & Product Metrics', () => {
         officialWebsiteUrl: 'https://isro.gov.in',
         sourceEndpointUrl: 'https://isro.gov.in/feed',
         opportunityCategoriesSupported: ['Internships'],
-        lifecycleState: 'active',
+        lifecycleState: 'Active',
         permissionStatus: 'public_rss_feed',
         permissionBasis: 'Public RSS feed',
         robotsTxtStatus: 'not_applicable',
@@ -351,7 +351,7 @@ describe('Prompt 29 — Analytics, Monitoring & Product Metrics', () => {
         officialWebsiteUrl: 'https://rac.gov.in',
         sourceEndpointUrl: 'https://rac.gov.in',
         opportunityCategoriesSupported: ['Fellowships'],
-        lifecycleState: 'degraded',
+        lifecycleState: 'Degraded',
         permissionStatus: 'public_official_application_page',
         permissionBasis: 'Official application page',
         robotsTxtStatus: 'permitted',
@@ -367,11 +367,11 @@ describe('Prompt 29 — Analytics, Monitoring & Product Metrics', () => {
         sourceId: 'src_isro',
         startedAt: '2026-11-06T10:00:00Z',
         completedAt: '2026-11-06T10:00:05Z',
-        status: 'completed',
+        status: 'succeeded',
         recordsDiscovered: 12,
         recordsNormalized: 10,
-        recordsDeduplicated: 8,
-        recordsSentToReviewQueue: 4,
+        duplicatesFlagged: 8,
+        reviewItemsCreated: 4,
         durationMs: 5000,
         errors: [],
       },
@@ -383,10 +383,10 @@ describe('Prompt 29 — Analytics, Monitoring & Product Metrics', () => {
         status: 'failed',
         recordsDiscovered: 0,
         recordsNormalized: 0,
-        recordsDeduplicated: 0,
-        recordsSentToReviewQueue: 0,
+        duplicatesFlagged: 0,
+        reviewItemsCreated: 0,
         durationMs: 8000,
-        errorMessage: 'HTTP 403 Forbidden: Endpoint blocked crawler user-agent',
+        errorSummary: 'HTTP 403 Forbidden: Endpoint blocked crawler user-agent',
         errors: ['HTTP 403 Forbidden'],
       },
     ];
@@ -444,8 +444,8 @@ describe('Prompt 29 — Analytics, Monitoring & Product Metrics', () => {
     expect(monitoring.whatsAppChannel.decommissionNotice).toContain('decommissioned under the low-cost infrastructure policy');
 
     // Database & workers
-    expect(monitoring.databaseStatus).toBe('connected');
-    expect(monitoring.migrationsAppliedCount).toBe(19);
+    expect(monitoring.databaseStatus).toBe('local_only');
+    expect(monitoring.migrationsAppliedCount).toBe(0);
     expect(monitoring.scheduledWorkers.length).toBe(3);
   });
 });

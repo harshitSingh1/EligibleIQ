@@ -1376,9 +1376,9 @@ export default function SourceGovernancePanel({
                       <td className="py-2.5 px-3">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            diag.lifecycleState === 'active'
+                            diag.lifecycleState === 'Active'
                               ? 'bg-emerald-500/15 text-emerald-300'
-                              : diag.lifecycleState === 'degraded'
+                              : diag.lifecycleState === 'Degraded'
                                 ? 'bg-rose-500/15 text-rose-300'
                                 : 'bg-amber-500/15 text-amber-300'
                           }`}

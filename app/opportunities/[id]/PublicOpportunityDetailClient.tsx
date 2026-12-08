@@ -144,7 +144,7 @@ export function PublicOpportunityDetailClient({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Calendar className="w-4 h-4 text-[#F59E0B]" />
-                  <span>Deadline: {dl.deadlineDisplayDate}</span>
+                  <span>Deadline: {dl.istDisplayLabel}</span>
                 </div>
               </div>
             </div>
