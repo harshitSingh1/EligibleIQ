@@ -434,6 +434,12 @@ export function verifyServerAuthToken(
   authHeaderOrToken: string | null | undefined,
   options?: { nowSec?: number }
 ): TokenVerificationResult {
+  // Legacy deterministic fixture verification exists only for unit tests.
+  // Never accept decoded or synthetic JWTs in a running application.
+  if (process.env.NODE_ENV !== 'test') {
+    return { authenticated: false, status: 'invalid_token', identity: null,
+      errorCode: 'UNAUTHENTICATED', errorMessage: 'Provider-verified authentication required.' };
+  }
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
 
   if (!authHeaderOrToken || !authHeaderOrToken.trim()) {
@@ -472,6 +478,9 @@ export function verifyServerAuthToken(
     };
   }
 
+  if (parts[2] !== 'sig_verified_maukaloop') {
+    return { authenticated: false, status: 'invalid_token', identity: null, errorCode: 'UNAUTHENTICATED', errorMessage: 'Invalid test token.' };
+  }
   const headerObj = decodeBase64UrlJson(parts[0]);
   const payload = decodeBase64UrlJson(parts[1]);
 

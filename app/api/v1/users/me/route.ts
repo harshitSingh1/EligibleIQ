@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import { DEFAULT_STUDENT_PROFILE, StudentProfile } from '@/lib/opportunities-data';
 import {
@@ -7,12 +8,11 @@ import {
   parseBoundedJsonBody,
   partitionStudentProfileForFirestoreSync,
   sanitizeUntrustedClientClaims,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('usr');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   if (!authResult.authenticated || !authResult.identity) {
     return jsonError(
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('usr_upd');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   if (!authResult.authenticated || !authResult.identity) {
     return jsonError(

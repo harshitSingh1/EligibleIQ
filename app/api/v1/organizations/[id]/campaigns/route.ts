@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import {
   buildInitialOrganizationCampaigns,
@@ -10,7 +11,6 @@ import {
   jsonSuccess,
   parseBoundedJsonBody,
   verifyOrganizationResourceAccess,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function GET(
@@ -19,7 +19,7 @@ export async function GET(
 ) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('org_cmp');
   const { id: organizationId } = await context.params;
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const access = verifyOrganizationResourceAccess({
     authResult,
@@ -52,7 +52,7 @@ export async function POST(
 ) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('org_cmp_cr');
   const { id: organizationId } = await context.params;
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const parsed = await parseBoundedJsonBody<Record<string, unknown>>(req, 64 * 1024);
   if (!parsed.ok) {

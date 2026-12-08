@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import {
   generateRequestId,
@@ -5,7 +6,6 @@ import {
   jsonSuccess,
   parseBoundedJsonBody,
   requireServerAdminPermission,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 import {
   globalSourceRegistry,
@@ -23,7 +23,7 @@ import { SourceConnectorConfig } from '@/lib/ingestion/connectors/connector-regi
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_src');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const permCheck = requireServerAdminPermission(authResult, 'view_admin_dashboard');
   if (!permCheck.allowed) {
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_src_mut');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const permCheck = requireServerAdminPermission(authResult, 'manage_sources');
   if (!permCheck.allowed) {

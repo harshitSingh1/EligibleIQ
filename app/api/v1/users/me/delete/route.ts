@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import {
   INITIAL_ORGANIZATION_ACCOUNTS,
@@ -9,12 +10,11 @@ import {
   jsonError,
   jsonSuccess,
   parseBoundedJsonBody,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('del');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   if (!authResult.authenticated || !authResult.identity) {
     return jsonError(

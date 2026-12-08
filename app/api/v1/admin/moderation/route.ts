@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import { AdminRole } from '@/lib/admin/admin-engine';
 import {
@@ -8,16 +9,13 @@ import {
   jsonSuccess,
   listActiveServerAdminRoleRecords,
   listModerationEscalationTasks,
-  mutateAdminRoleRecord,
   parseBoundedJsonBody,
-  provisionOrMigrateSuperAdmin,
   requireServerAdminPermission,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_mod');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const permCheck = requireServerAdminPermission(
     authResult,
@@ -44,7 +42,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_act');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   if (!authResult.authenticated || !authResult.identity) {
     return jsonError(
@@ -68,57 +66,10 @@ export async function POST(req: NextRequest) {
     return jsonError(parsed.code, parsed.message, { requestId });
   }
 
-  // Action 1: Controlled Super Admin Bootstrap / Migration (Prompt 18 Part 4.2)
-  if (parsed.data.action === 'bootstrap_super_admin') {
-    const migration = provisionOrMigrateSuperAdmin({
-      uid: authResult.identity.uid,
-      email: authResult.identity.email,
-      displayName: authResult.identity.displayName,
-      bootstrapSecret: parsed.data.bootstrapSecret,
-    });
-    if (!migration.provisioned) {
-      return jsonError('FORBIDDEN', migration.reason, { requestId });
-    }
-    return jsonSuccess(
-      {
-        migratedFromLegacy: migration.migratedFromLegacy,
-        adminRecord: migration.record,
-        reason: migration.reason,
-      },
-      { requestId, cacheStatus: 'BYPASS' }
-    );
-  }
-
-  // Action 2: Mutate Admin Role (requires manage_admin_roles -> super_admin only)
-  if (parsed.data.action === 'mutate_admin_role') {
-    const permCheck = requireServerAdminPermission(
-      authResult,
-      'manage_admin_roles'
-    );
-    if (!permCheck.allowed) {
-      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
-    }
-
-    const res = mutateAdminRoleRecord({
-      actor: permCheck.identity,
-      targetUid: String(parsed.data.targetUid || ''),
-      targetEmail: String(parsed.data.targetEmail || ''),
-      targetDisplayName: parsed.data.targetDisplayName,
-      newRole: (parsed.data.newRole || 'viewer') as AdminRole,
-      reason: String(parsed.data.reason || ''),
-    });
-
-    if (!res.ok) {
-      return jsonError(res.errorCode, res.message, { requestId });
-    }
-
-    return jsonSuccess(
-      {
-        record: res.record,
-        audit: res.audit,
-      },
-      { requestId, cacheStatus: 'BYPASS' }
-    );
+  // Role changes must be durable; the previous in-memory bootstrap and mutation
+  // are disabled until the canonical admin registry workflow is implemented.
+  if (parsed.data.action === 'bootstrap_super_admin' || parsed.data.action === 'mutate_admin_role') {
+    return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Administrative roles must be provisioned through the trusted role registry. In-memory role changes are disabled.', { requestId });
   }
 
   // Action 3: Invalidate server-side public caches on moderation approval/publication

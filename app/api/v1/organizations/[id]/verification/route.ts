@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { INITIAL_ORGANIZATION_MEMBERSHIPS } from '@/lib/organizations/organization-engine';
 import {
@@ -10,7 +11,6 @@ import {
   listOrganizationVerificationDocuments,
   parseBoundedJsonBody,
   uploadVerificationDocumentWithFirebaseBucketSync,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function GET(
@@ -20,7 +20,7 @@ export async function GET(
   const requestId =
     req.headers.get('x-request-id') || generateRequestId('vdoc_get');
   const { id: organizationId } = await context.params;
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const sp = req.nextUrl.searchParams;
   const downloadToken = sp.get('downloadToken');
@@ -110,7 +110,7 @@ export async function POST(
   const requestId =
     req.headers.get('x-request-id') || generateRequestId('vdoc_up');
   const { id: organizationId } = await context.params;
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const parsed = await parseBoundedJsonBody<{
     originalFileName?: string;
@@ -161,7 +161,7 @@ export async function DELETE(
   const requestId =
     req.headers.get('x-request-id') || generateRequestId('vdoc_del');
   const { id: organizationId } = await context.params;
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
   const documentId = req.nextUrl.searchParams.get('documentId') || '';
 
   if (!documentId) {

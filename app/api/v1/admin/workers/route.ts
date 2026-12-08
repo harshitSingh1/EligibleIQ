@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
 import {
@@ -13,12 +14,11 @@ import {
   runScheduledWorkerJob,
   SCHEDULED_WORKER_JOB_NAMES,
   ScheduledWorkerJobName,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('wrk_ls');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const permCheck = requireServerAdminPermission(
     authResult,
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('wrk_run');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
   const cronSecretHeader = req.headers.get('x-cron-worker-secret');
   const configuredSecret = process.env.CRON_WORKER_SECRET;
 

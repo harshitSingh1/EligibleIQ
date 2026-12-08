@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import { INITIAL_ORGANIZATION_MEMBERSHIPS } from '@/lib/organizations/organization-engine';
 import {
@@ -7,12 +8,11 @@ import {
   jsonError,
   jsonSuccess,
   verifyOrganizationResourceAccess,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('anl_org');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
   const sp = req.nextUrl.searchParams;
   const organizationId = (sp.get('organizationId') || '').trim();
 

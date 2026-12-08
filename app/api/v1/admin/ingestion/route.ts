@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
 import {
@@ -7,7 +8,6 @@ import {
   jsonSuccess,
   parseBoundedJsonBody,
   requireServerAdminPermission,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 import {
   globalIngestionPipeline,
@@ -25,7 +25,7 @@ import { globalSourceRegistry } from '@/lib/ingestion/source-registry';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_ing');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   const permCheck = requireServerAdminPermission(authResult, 'view_admin_dashboard');
   if (!permCheck.allowed) {
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_ing_act');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
   const cronSecretHeader = req.headers.get('x-cron-worker-secret');
   const configuredSecret = process.env.CRON_WORKER_SECRET;
 

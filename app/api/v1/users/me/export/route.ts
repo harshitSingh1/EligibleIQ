@@ -1,3 +1,4 @@
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import { DEFAULT_STUDENT_PROFILE } from '@/lib/opportunities-data';
 import {
@@ -5,12 +6,11 @@ import {
   generateServerVerifiedDataExport,
   jsonError,
   jsonSuccess,
-  verifyServerAuthToken,
 } from '@/lib/backend';
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('exp');
-  const authResult = verifyServerAuthToken(req.headers.get('authorization'));
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   if (!authResult.authenticated || !authResult.identity) {
     return jsonError(
