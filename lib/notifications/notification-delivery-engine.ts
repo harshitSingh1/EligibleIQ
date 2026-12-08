@@ -743,13 +743,6 @@ export function evaluateStudentChannelAuthorization(params: {
     };
   }
 
-  if ((channel === 'sms' || channel === 'whatsapp') && !student.phone) {
-    return {
-      allowed: false,
-      suppressReason: `Missing verified phone number destination for ${channel.toUpperCase()}.`,
-    };
-  }
-
   return { allowed: true };
 }
 

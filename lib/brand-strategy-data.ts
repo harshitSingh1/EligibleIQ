@@ -5,7 +5,7 @@ export interface BrandCandidate {
   name: string;
   priority: number;
   namingIdea: string;
-  direction: 'Indian familiarity + Continuous discovery' | 'Continuous discovery' | 'Progress and possibility' | 'Indian familiarity';
+  direction: 'Hard-Eligibility Matching + Career Intelligence' | 'Indian familiarity + Continuous discovery' | 'Continuous discovery' | 'Progress and possibility' | 'Indian familiarity';
   recommendedTagline: string;
   meaningClarity: 'High' | 'Medium';
   distinctivenessPotential: 'High' | 'Medium-high' | 'Medium' | 'Low-medium';
@@ -47,10 +47,10 @@ export const BRAND_CANDIDATES: BrandCandidate[] = [
     namingIdea: 'Eligible (Hard criteria matching) + IQ (Intelligence & analytics)',
     direction: 'Hard-Eligibility Matching + Career Intelligence',
     recommendedTagline: 'Hard-Eligibility Matching & Opportunity Intelligence',
-    meaningClarity: 'Highest',
-    distinctivenessPotential: 'Highest',
+    meaningClarity: 'High',
+    distinctivenessPotential: 'High',
     emotionalAppeal: 'High',
-    scalability: 'Highest',
+    scalability: 'High',
     whyItFits:
       'Directly reflects the core value proposition: deterministic eligibility checks combined with intelligent opportunity tracking and deadline foresight for Indian students.',
     strengths: [

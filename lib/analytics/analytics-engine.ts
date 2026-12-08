@@ -577,8 +577,8 @@ export function computeProductAndBusinessMetrics(params: {
     cohortDistributions: {
       kAnonymityThreshold: K_ANONYMITY_THRESHOLD,
       popularCategories,
-      popularWorkModes,
-      popularLocations,
+      popularWorkModes: popularWorkModes.map(({name, ...rest}) => ({mode: name, ...rest})),
+      popularLocations: popularLocations.map(({name, ...rest}) => ({location: name, ...rest})),
     },
     passportMilestones: {
       onboardingStartedCount: onboardingStarted,
@@ -616,9 +616,9 @@ export interface SourceHealthDiagnostic {
   sourceId: string;
   sourceName: string;
   category: string;
-  lifecycleState: 'active' | 'paused' | 'degraded' | 'deprecated';
+  lifecycleState: SourceRegistryRecord['lifecycleState'];
   lastSyncAtIso?: string;
-  lastSyncStatus: 'success' | 'failed' | 'partial' | 'never_run';
+  lastSyncStatus: 'success' | 'failed' | 'partial' | 'never_run' | 'pending' | 'cancelled';
   lastErrorMessage?: string;
   failureRatePercent: number;
   averageDurationMs: number;
@@ -659,14 +659,19 @@ export function computeIngestionHealthReport(params: {
 }): IngestionHealthOperationalReport {
   const { sources, syncJobs, reviewQueue, staleOpportunitiesCount = 0 } = params;
 
+  const jobDurationMs = (job: SourceSyncJobRecord): number => {
+    if (!job.completedAt) return 0;
+    const elapsed = Date.parse(job.completedAt) - Date.parse(job.startedAt);
+    return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+  };
   let activeSources = 0;
   let pausedSources = 0;
   let degradedSources = 0;
 
   for (const s of sources) {
-    if (s.lifecycleState === 'active') activeSources++;
-    else if (s.lifecycleState === 'paused') pausedSources++;
-    else if (s.lifecycleState === 'degraded') degradedSources++;
+    if (s.lifecycleState === 'Active') activeSources++;
+    else if (s.lifecycleState === 'Paused') pausedSources++;
+    else if (s.lifecycleState === 'Degraded') degradedSources++;
   }
 
   let successJobs = 0;
@@ -692,17 +697,17 @@ export function computeIngestionHealthReport(params: {
     }
     jobsBySource[job.sourceId].push(job);
 
-    if (job.status === 'completed') successJobs++;
+    if (job.status === 'succeeded') successJobs++;
     if (job.status === 'failed') failedJobs++;
 
-    totalDurationMs += job.durationMs || 0;
+    totalDurationMs += jobDurationMs(job);
     totalDiscovered += job.recordsDiscovered || 0;
     totalNormalized += job.recordsNormalized || 0;
-    totalDeduplicated += job.recordsDeduplicated || 0;
-    totalQueued += job.recordsSentToReviewQueue || 0;
+    totalDeduplicated += job.duplicatesFlagged || 0;
+    totalQueued += job.reviewItemsCreated || 0;
 
-    if (job.errorMessage) {
-      const err = job.errorMessage.toLowerCase();
+    if (job.errorSummary) {
+      const err = job.errorSummary.toLowerCase();
       if (err.includes('403') || err.includes('404') || err.includes('500') || err.includes('http')) {
         errorCategories.http_error++;
       } else if (err.includes('timeout') || err.includes('timed out')) {
@@ -727,7 +732,7 @@ export function computeIngestionHealthReport(params: {
     const sFailed = sJobs.filter((j) => j.status === 'failed').length;
     const sFailureRate = sJobs.length > 0 ? Math.round((sFailed / sJobs.length) * 100) : 0;
     const sDuration = sJobs.length > 0
-      ? Math.round(sJobs.reduce((sum, j) => sum + (j.durationMs || 0), 0) / sJobs.length)
+      ? Math.round(sJobs.reduce((sum, j) => sum + jobDurationMs(j), 0) / sJobs.length)
       : 0;
 
     const latestJob = sJobs.slice().sort(
@@ -736,37 +741,40 @@ export function computeIngestionHealthReport(params: {
 
     const lastSyncStatus = !latestJob
       ? 'never_run'
-      : latestJob.status === 'completed'
+      : latestJob.status === 'succeeded'
         ? 'success'
+        : latestJob.status === 'partial_success' ? 'partial'
+        : latestJob.status === 'cancelled' ? 'cancelled'
+        : latestJob.status === 'queued' || latestJob.status === 'running' ? 'pending'
         : 'failed';
 
     let healthIndicator: 'healthy' | 'warning' | 'critical' = 'healthy';
-    if (source.lifecycleState === 'degraded' || sFailureRate > 50) {
+    if (source.lifecycleState === 'Degraded' || sFailureRate > 50) {
       healthIndicator = 'critical';
-    } else if (source.lifecycleState === 'paused' || sFailureRate > 10) {
+    } else if (source.lifecycleState === 'Paused' || sFailureRate > 10) {
       healthIndicator = 'warning';
     }
 
     return {
       sourceId: source.id,
-      sourceName: source.sourceName,
+      sourceName: source.name,
       category: source.sourceCategory,
       lifecycleState: source.lifecycleState,
       lastSyncAtIso: latestJob?.completedAt || latestJob?.startedAt,
       lastSyncStatus,
-      lastErrorMessage: latestJob?.errorMessage,
+      lastErrorMessage: latestJob?.errorSummary ?? undefined,
       failureRatePercent: sFailureRate,
       averageDurationMs: sDuration,
       totalRecordsDiscovered: sJobs.reduce((sum, j) => sum + (j.recordsDiscovered || 0), 0),
       totalRecordsNormalized: sJobs.reduce((sum, j) => sum + (j.recordsNormalized || 0), 0),
-      totalRecordsDeduplicated: sJobs.reduce((sum, j) => sum + (j.recordsDeduplicated || 0), 0),
-      totalRecordsQueued: sJobs.reduce((sum, j) => sum + (j.recordsSentToReviewQueue || 0), 0),
+      totalRecordsDeduplicated: sJobs.reduce((sum, j) => sum + (j.duplicatesFlagged || 0), 0),
+      totalRecordsQueued: sJobs.reduce((sum, j) => sum + (j.reviewItemsCreated || 0), 0),
       healthIndicator,
     };
   });
 
   const verificationFailures = reviewQueue.filter(
-    (q) => q.verificationState === 'Rejected' || q.linkStatus === 'broken' || q.linkStatus === 'not_found'
+    (q) => q.verificationState === 'Rejected' || ['not_found', 'invalid_url', 'suspicious_destination'].includes(q.linkVerification?.classification ?? '')
   ).length;
 
   return {
@@ -900,15 +908,15 @@ export function computeSystemMonitoringReport(params: {
 
   return {
     timestampIso: new Date(nowMs).toISOString(),
-    databaseStatus: 'connected',
-    migrationsAppliedCount: 19,
+    databaseStatus: 'local_only',
+    migrationsAppliedCount: 0,
     outboxBacklogCount: outboxBacklog,
     retryQueueCount: retryQueue,
     deadLetterCount: deadLetters,
     inAppChannel: {
       channel: 'in_app',
       status: 'active',
-      statusBadge: 'Active',
+      statusLabel: 'Active',
       activeProvider: 'In-App Timeline & Notification Center',
       queuedCount: inAppTally.queued,
       acceptedCount: inAppTally.accepted,
@@ -917,11 +925,11 @@ export function computeSystemMonitoringReport(params: {
       suppressedCount: inAppTally.suppressed,
       awaitingCredentialsCount: inAppTally.awaiting,
       isDecommissioned: false,
-    } as LowCostChannelStatus,
+    },
     emailChannel: {
       channel: 'email',
       status: emailConfigured ? 'active' : 'awaiting_credentials',
-      statusBadge: emailConfigured ? 'Provider Active' : 'Awaiting RESEND_API_KEY',
+      statusLabel: emailConfigured ? 'Configured (delivery unverified)' : 'Awaiting RESEND_API_KEY',
       activeProvider: emailProvider === 'resend' ? 'Resend API' : emailProvider === 'sendgrid' ? 'SendGrid v3' : 'Unconfigured',
       queuedCount: emailTally.queued,
       acceptedCount: emailTally.accepted,
@@ -930,11 +938,11 @@ export function computeSystemMonitoringReport(params: {
       suppressedCount: emailTally.suppressed,
       awaitingCredentialsCount: emailTally.awaiting,
       isDecommissioned: false,
-    } as LowCostChannelStatus,
+    },
     webPushChannel: {
       channel: 'push',
       status: 'opt_in_supported',
-      statusBadge: pushConfigured ? 'VAPID Configured' : 'Browser Opt-In Ready',
+      statusLabel: pushConfigured ? 'VAPID Configured' : 'Browser Opt-In Ready',
       activeProvider: 'Browser Service Worker (VAPID)',
       queuedCount: pushTally.queued,
       acceptedCount: pushTally.accepted,
@@ -943,7 +951,7 @@ export function computeSystemMonitoringReport(params: {
       suppressedCount: pushTally.suppressed,
       awaitingCredentialsCount: pushTally.awaiting,
       isDecommissioned: false,
-    } as LowCostChannelStatus,
+    },
     smsChannel: {
       channel: 'sms',
       isDecommissioned: true,
@@ -971,20 +979,17 @@ export function computeSystemMonitoringReport(params: {
       {
         name: 'Opportunity Freshness & Link Checker',
         cadence: 'Every 6 hours',
-        lastExecutedIso: new Date(nowMs - 3600000).toISOString(),
-        status: 'healthy',
+        status: 'idle',
       },
       {
         name: 'Deadline Intelligence & Digest Dispatcher',
         cadence: 'Daily at 08:00 IST',
-        lastExecutedIso: new Date(nowMs - 14400000).toISOString(),
-        status: 'healthy',
+        status: 'idle',
       },
       {
         name: 'Outbox Delivery Retry Worker',
         cadence: 'Every 5 minutes',
-        lastExecutedIso: new Date(nowMs - 120000).toISOString(),
-        status: 'healthy',
+        status: 'idle',
       },
     ],
   };

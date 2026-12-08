@@ -92,7 +92,6 @@ import {
   AdminRoleRecord,
   AdminSourceRecord,
   AdminTagRecord,
-  AnalyticsDateRangePreset,
   applySourceUrlCheckResult,
   assertAdminPermission,
   buildInitialAdminSources,
@@ -1434,9 +1433,9 @@ export function AdminDashboardWorkspace({
   // ============================================================================
 
   const [analyticsPreset, setAnalyticsPreset] =
-    useState<AnalyticsDateRangePreset>('30d');
+    useState<'7d' | '30d' | '90d' | 'all'>('30d');
   const [analyticsSubTab, setAnalyticsSubTab] = useState<
-    'overview' | 'funnel' | 'cohorts' | 'onboarding' | 'monitoring'
+    'overview' | 'search_gaps' | 'cohorts' | 'onboarding' | 'monitoring'
   >('overview');
   const [auditActorQuery, setAuditActorQuery] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState<
@@ -1451,9 +1450,9 @@ export function AdminDashboardWorkspace({
       computeProductAndBusinessMetrics({
         events: analyticsEngine.getRecentEvents(),
         timeRange: analyticsPreset,
-        totalRegisteredStudentsCount: roleRecords.length || 18,
-        totalRegisteredOrgsCount: organizations.length || 3,
-        totalVerifiedOrgsCount: organizations.filter((o) => o.reliabilityScore > 80).length || 2,
+        totalRegisteredStudentsCount: 0,
+        totalRegisteredOrgsCount: organizations.length,
+        totalVerifiedOrgsCount: organizations.filter((o) => o.verificationState === 'Verified').length,
       }),
     [analyticsPreset, roleRecords, organizations]
   );
@@ -3618,7 +3617,7 @@ export function AdminDashboardWorkspace({
                     </span>
                   </div>
                   <p className="text-xs text-[#A7B4CC] mt-1">
-                    Computed strictly from internal PostgreSQL logs and verification records. PII is stripped, k-anonymity (k &ge; 5) is enforced, and SMS/WhatsApp are decommissioned.
+                    Computed from available local analytics events and records; remote persistence has not been verified. PII is stripped, k-anonymity (k &ge; 5) is enforced, and SMS/WhatsApp are decommissioned.
                   </p>
                 </div>
 
@@ -3706,7 +3705,7 @@ export function AdminDashboardWorkspace({
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Active Unique Users</div>
                       <div className="font-display font-bold text-2xl text-[#22D3EE]">
-                        {firstPartyMetrics.userMetrics.activeUniqueUsers || 14}
+                        {firstPartyMetrics.userMetrics.activeUniqueUsers}
                       </div>
                       <div className="text-[10px] text-[#A7B4CC]">In {analyticsPreset} window</div>
                     </div>
@@ -3714,7 +3713,7 @@ export function AdminDashboardWorkspace({
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Guest vs Auth Ratio</div>
                       <div className="font-display font-bold text-2xl text-purple-300">
-                        {firstPartyMetrics.userMetrics.guestToAuthRatio || 0.65}
+                        {firstPartyMetrics.userMetrics.guestToAuthRatio}
                       </div>
                       <div className="text-[10px] text-[#A7B4CC]">Guest discovery index</div>
                     </div>
@@ -3745,7 +3744,7 @@ export function AdminDashboardWorkspace({
                       <div className="p-4 rounded-xl bg-[#0B1020] border border-[#293650] space-y-1">
                         <div className="text-xs text-[#A7B4CC]">1. Catalog &amp; Drawer Views</div>
                         <div className="font-display font-bold text-2xl text-[#F8FAFC]">
-                          {firstPartyMetrics.funnelMetrics.viewsCount || opportunities.length * 4}
+                          {firstPartyMetrics.funnelMetrics.viewsCount}
                         </div>
                         <div className="text-[10px] text-[#A7B4CC]">100% Top of Funnel</div>
                       </div>
@@ -3753,20 +3752,20 @@ export function AdminDashboardWorkspace({
                       <div className="p-4 rounded-xl bg-[#0B1020] border border-[#293650] space-y-1">
                         <div className="text-xs text-[#A7B4CC]">2. Bookmarked &amp; Saved</div>
                         <div className="font-display font-bold text-2xl text-purple-300">
-                          {firstPartyMetrics.funnelMetrics.savesCount || Math.round(opportunities.length * 1.2)}
+                          {firstPartyMetrics.funnelMetrics.savesCount}
                         </div>
                         <div className="text-[10px] text-emerald-400">
-                          {firstPartyMetrics.funnelMetrics.viewToSaveConversionRatePercent || 28.5}% view-to-save
+                          {firstPartyMetrics.funnelMetrics.viewToSaveConversionRatePercent}% view-to-save
                         </div>
                       </div>
 
                       <div className="p-4 rounded-xl bg-[#0B1020] border border-[#293650] space-y-1">
                         <div className="text-xs text-[#A7B4CC]">3. Applications Initiated</div>
                         <div className="font-display font-bold text-2xl text-emerald-400">
-                          {firstPartyMetrics.funnelMetrics.applicationsStartedCount || Math.round(opportunities.length * 0.6)}
+                          {firstPartyMetrics.funnelMetrics.applicationsStartedCount}
                         </div>
                         <div className="text-[10px] text-[#22D3EE]">
-                          {firstPartyMetrics.funnelMetrics.saveToApplyConversionRatePercent || 46.2}% save-to-apply
+                          {firstPartyMetrics.funnelMetrics.saveToApplyConversionRatePercent}% save-to-apply
                         </div>
                       </div>
                     </div>
@@ -3781,7 +3780,7 @@ export function AdminDashboardWorkspace({
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Total Searches Executed</div>
                       <div className="font-display font-bold text-2xl text-[#F8FAFC]">
-                        {firstPartyMetrics.discoveryMetrics.totalSearchesPerformed || 42}
+                        {firstPartyMetrics.discoveryMetrics.totalSearchesPerformed}
                       </div>
                       <div className="text-[10px] text-[#A7B4CC]">Public &amp; authenticated discovery</div>
                     </div>
@@ -3789,7 +3788,7 @@ export function AdminDashboardWorkspace({
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Zero-Result Searches</div>
                       <div className="font-display font-bold text-2xl text-amber-400">
-                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchesCount || 3}
+                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchesCount}
                       </div>
                       <div className="text-[10px] text-[#A7B4CC]">Queries yielding 0 matches</div>
                     </div>
@@ -3797,10 +3796,10 @@ export function AdminDashboardWorkspace({
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Zero-Result Search Rate</div>
                       <div className="font-display font-bold text-2xl text-[#22D3EE]">
-                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent || 7.1}%
+                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent}%
                       </div>
                       <div className="text-[10px] text-emerald-400">
-                        {(firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent || 7.1) < 15 ? 'Healthy Discovery Quality' : 'Catalog Gap Alert'}
+                        {(firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent) < 15 ? 'Healthy Discovery Quality' : 'Catalog Gap Alert'}
                       </div>
                     </div>
                   </div>
@@ -3894,28 +3893,28 @@ export function AdminDashboardWorkspace({
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Onboarding Started</div>
                       <div className="font-display font-bold text-2xl text-[#F8FAFC]">
-                        {firstPartyMetrics.passportMilestones.onboardingStartedCount || 18}
+                        {firstPartyMetrics.passportMilestones.onboardingStartedCount}
                       </div>
                     </div>
 
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Onboarding Completed</div>
                       <div className="font-display font-bold text-2xl text-emerald-400">
-                        {firstPartyMetrics.passportMilestones.onboardingCompletedCount || 15}
+                        {firstPartyMetrics.passportMilestones.onboardingCompletedCount}
                       </div>
                     </div>
 
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Verified Organizations</div>
                       <div className="font-display font-bold text-2xl text-[#22D3EE]">
-                        {firstPartyMetrics.organizationMetrics.verifiedOrganizationsCount || 2}
+                        {firstPartyMetrics.organizationMetrics.verifiedOrganizationsCount}
                       </div>
                     </div>
 
                     <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
                       <div className="text-[11px] text-[#A7B4CC]">Org Submitted Listings</div>
                       <div className="font-display font-bold text-2xl text-purple-300">
-                        {firstPartyMetrics.organizationMetrics.submittedOpportunitiesCount || 3}
+                        {firstPartyMetrics.organizationMetrics.submittedOpportunitiesCount}
                       </div>
                     </div>
                   </div>

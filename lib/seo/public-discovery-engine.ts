@@ -568,15 +568,9 @@ export function buildOrganizationJsonLd(
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: org.displayName,
-    legalName: org.legalName,
     url: org.officialWebsite,
     description: org.description,
-    address: {
-      '@type': 'PostalAddress',
-      addressLocality: org.city,
-      addressRegion: org.stateRegion,
-      addressCountry: org.country,
-    },
+    ...(org.publicLocation ? { address: org.publicLocation } : {}),
     sameAs: org.officialWebsite ? [org.officialWebsite] : [],
     mainEntityOfPage: `${baseUrl}/organizations/${encodeURIComponent(org.slug)}`,
   };

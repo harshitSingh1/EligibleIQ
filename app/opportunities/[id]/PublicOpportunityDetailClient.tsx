@@ -5,11 +5,9 @@ import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
 import {
   OpportunityRecord,
-  DEFAULT_STUDENT_PROFILE,
-  TrackedApplication,
 } from '@/lib/opportunities-data';
 import { PublicOrganizationProfileView } from '@/lib/organizations/organization-engine';
-import OpportunityDetailDrawer from '@/components/OpportunityDetailDrawer';
+import type { CanonicalDeadlineIntelligence } from '@/lib/tracker/deadline-notification-engine';
 import {
   ShieldCheck,
   Calendar,
@@ -41,7 +39,6 @@ export function PublicOpportunityDetailClient({
   organizationProfile,
 }: PublicOpportunityDetailClientProps) {
   const [copiedLink, setCopiedLink] = useState(false);
-  const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
 
   const handleCopyLink = () => {
     if (typeof window !== 'undefined') {
@@ -253,10 +250,10 @@ export function PublicOpportunityDetailClient({
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setIsDetailDrawerOpen(true)}
+                onClick={() => { window.location.href = '/?tab=passport'; }}
                 className="whitespace-nowrap"
               >
-                <span>Open Full Analysis</span>
+                <span>Complete your Passport</span>
                 <ChevronRight className="w-4 h-4 ml-1" />
               </Button>
             </div>
@@ -332,29 +329,6 @@ export function PublicOpportunityDetailClient({
         </div>
       </main>
 
-      {/* Interactive OpportunityDetailDrawer */}
-      {isDetailDrawerOpen && (
-        <OpportunityDetailDrawer
-          opportunityId={opportunity.id}
-          opportunities={[opportunity, ...relatedOpportunities]}
-          profile={DEFAULT_STUDENT_PROFILE}
-          applications={[]}
-          onClose={() => setIsDetailDrawerOpen(false)}
-          onEditPassport={() => {
-            if (typeof window !== 'undefined') {
-              window.location.href = '/?tab=passport';
-            }
-          }}
-          getAppStage={() => undefined}
-          onUpdateStage={() => {
-            if (typeof window !== 'undefined') {
-              window.location.href = '/?tab=discover';
-            }
-          }}
-          onOpenSubmitModal={() => {}}
-          onReportIssue={() => {}}
-        />
-      )}
     </div>
   );
 }

@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     if (!body || typeof body !== 'object') {
-      return jsonError('BAD_REQUEST', 'Request body must be a JSON object.', { requestId });
+      return jsonError('VALIDATION_ERROR', 'Request body must be a JSON object.', { requestId });
     }
 
     const {
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     } = body;
 
     if (!eventName || !VALID_EVENT_TYPES.has(eventName)) {
-      return jsonError('INVALID_EVENT_NAME', `Unrecognized analytics event: ${String(eventName)}`, {
+      return jsonError('VALIDATION_ERROR', `Unrecognized analytics event: ${String(eventName)}`, {
         requestId,
       });
     }

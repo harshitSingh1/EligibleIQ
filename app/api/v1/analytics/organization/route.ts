@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     resource: 'analytics',
     action: 'view',
     memberships: INITIAL_ORGANIZATION_MEMBERSHIPS,
-    allowEligibleIQAdminRead: true,
+    allowMaukaLoopAdminRead: true,
   });
 
   if (!access.allowed) {
