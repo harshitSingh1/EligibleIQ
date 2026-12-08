@@ -21,6 +21,7 @@ import {
   AUTH_COOKIE_NAMES,
   handleSupabaseAuthCallbackServer,
   resolveCanonicalAuthAppOrigin,
+  validateSafeRedirectDestination,
 } from '@/lib/auth/supabase-auth-server';
 
 export async function GET(req: NextRequest) {
@@ -68,7 +69,12 @@ export async function GET(req: NextRequest) {
     ipKey,
   });
 
-  // If opened inside an OAuth popup window (AI Studio iframe environment), send postMessage and close
+  const canonicalOrigin = new URL(resolveCanonicalAuthAppOrigin(req.nextUrl.origin)).origin;
+  const safePath = validateSafeRedirectDestination(result.redirectTo, '/').sanitizedPath;
+  const targetUrl = new URL(safePath, canonicalOrigin);
+  // Defensive origin check even after validation (URL parsers normalize backslashes).
+  const safeTargetUrl = targetUrl.origin === canonicalOrigin ? targetUrl : new URL('/', canonicalOrigin);
+  // The opener receives only a completion signal; the server-managed cookies establish the session.
   if (isPopup) {
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -79,12 +85,11 @@ export async function GET(req: NextRequest) {
         var payload = ${JSON.stringify({
           type: result.success ? 'OAUTH_AUTH_SUCCESS' : 'OAUTH_AUTH_ERROR',
           code: result.code,
-          message: result.message,
-          redirectTo: result.redirectTo,
-          session: result.session ?? null,
-        })};
+          redirectTo: safeTargetUrl.pathname + safeTargetUrl.search,
+        }).replace(/</g, '\\u003c')};
+        var trustedOrigin = ${JSON.stringify(canonicalOrigin).replace(/</g, '\\u003c')};
         if (window.opener) {
-          window.opener.postMessage(payload, '*');
+          window.opener.postMessage(payload, trustedOrigin);
           window.close();
         } else {
           window.location.replace(payload.redirectTo || '/');
@@ -97,7 +102,12 @@ export async function GET(req: NextRequest) {
 
     const response = new NextResponse(html, {
       status: result.success ? 200 : result.status,
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+      },
     });
     if (result.setCookieHeaders) {
       for (const cookieHeader of result.setCookieHeaders) {
@@ -108,28 +118,25 @@ export async function GET(req: NextRequest) {
   }
 
   // Standard full-page redirect back to validated destination on canonical origin (never Supabase dashboard)
-  const canonicalOrigin = resolveCanonicalAuthAppOrigin(req.nextUrl.origin);
-  const targetUrl = new URL(result.redirectTo || '/', canonicalOrigin);
 
   if (result.success) {
-    targetUrl.searchParams.set('auth_status', 'verified');
-    targetUrl.searchParams.set('auth_code', result.code);
+    safeTargetUrl.searchParams.set('auth_status', 'verified');
+    safeTargetUrl.searchParams.set('auth_code', result.code);
   } else {
     const isExpiredOrUsed =
       result.code === 'AUTH_EMAIL_LINK_EXPIRED' ||
       result.code === 'AUTH_EMAIL_LINK_ALREADY_USED' ||
       result.code === 'AUTH_OTP_EXPIRED';
-    targetUrl.searchParams.set(
+    safeTargetUrl.searchParams.set(
       'auth_status',
       isExpiredOrUsed ? 'expired' : 'error'
     );
-    targetUrl.searchParams.set('auth_error', result.code);
-    if (email) {
-      targetUrl.searchParams.set('auth_email', email);
-    }
+    safeTargetUrl.searchParams.set('auth_error', result.code);
   }
 
-  const response = NextResponse.redirect(targetUrl);
+  const response = NextResponse.redirect(safeTargetUrl);
+  response.headers.set('Cache-Control', 'no-store');
+  response.headers.set('Referrer-Policy', 'no-referrer');
   if (result.setCookieHeaders) {
     for (const cookieHeader of result.setCookieHeaders) {
       response.headers.append('Set-Cookie', cookieHeader);

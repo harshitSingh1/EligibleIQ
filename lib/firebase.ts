@@ -20,10 +20,9 @@ function cleanClientEnv(val: string | undefined, fallback: string): string {
 }
 
 export const resolvedFirebaseClientConfig = {
-  apiKey: cleanClientEnv(
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-    firebaseConfig.apiKey
-  ),
+  // This is a browser-visible Firebase Web key, not an Admin credential.
+  // Never use a committed credential as a fallback.
+  apiKey: cleanClientEnv(process.env.NEXT_PUBLIC_FIREBASE_API_KEY, ''),
   authDomain: cleanClientEnv(
     process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
     firebaseConfig.authDomain || 'maukaloop.firebaseapp.com'
@@ -94,25 +93,11 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  void error;
+  void path;
+  // Do not emit account emails, provider identities, or document paths into logs.
+  console.error('Firestore operation failed:', operationType);
+  throw new Error(`Firestore ${operationType} operation failed.`);
 }
 
 let connectionTested = false;

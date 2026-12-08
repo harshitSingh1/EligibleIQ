@@ -27,7 +27,8 @@ export type InfrastructureReadinessStatus =
   | 'Implemented and deployed'
   | 'Configured but awaiting credentials'
   | 'Not implemented'
-  | 'Requires external provisioning';
+  | 'Requires external provisioning'
+  | 'Configured but not verified';
 
 export type StorageProviderType =
   | 'firebase'
@@ -246,8 +247,8 @@ export function loadBackendEnvConfig(
   const appId =
     (isNonPlaceholderSecret(env.NEXT_PUBLIC_FIREBASE_APP_ID) &&
       env.NEXT_PUBLIC_FIREBASE_APP_ID) ||
-    MAUKALOOP_FIREBASE_DEFAULTS.appId ||
-    firebaseAppletConfig.appId;
+    firebaseAppletConfig.appId ||
+    MAUKALOOP_FIREBASE_DEFAULTS.appId;
 
   const rawServerDbId = isNonPlaceholderSecret(env.FIRESTORE_DATABASE_ID)
     ? env.FIRESTORE_DATABASE_ID!.trim()
@@ -451,11 +452,22 @@ export function loadBackendEnvConfig(
   const supabaseServiceRoleKeyConfigured = isNonPlaceholderSecret(
     env.SUPABASE_SERVICE_ROLE_KEY
   );
-  const supabaseDbUrlConfigured = isNonPlaceholderSecret(env.SUPABASE_DB_URL);
+  let supabaseDbUrlConfigured = false;
+  if (isNonPlaceholderSecret(env.SUPABASE_DB_URL)) {
+    try {
+      const parsed = new URL(env.SUPABASE_DB_URL!.trim());
+      supabaseDbUrlConfigured = ['postgres:', 'postgresql:'].includes(parsed.protocol) && Boolean(parsed.hostname && parsed.username && parsed.pathname.length > 1);
+    } catch {
+      // Never include a connection string or password in a warning.
+    }
+    if (!supabaseDbUrlConfigured) {
+      warnings.push({ variable: 'SUPABASE_DB_URL', severity: 'warning', message: 'Invalid PostgreSQL connection URL format.', impact: 'Copy the appropriate connection string from the Supabase dashboard and encode special password characters.' });
+    }
+  }
 
   const supabaseReadiness: InfrastructureReadinessStatus =
     supabaseUrl && (supabaseServiceRoleKeyConfigured || supabaseDbUrlConfigured)
-      ? 'Implemented and deployed'
+      ? 'Configured but not verified'
       : 'Configured but awaiting credentials';
 
   if (supabaseReadiness === 'Configured but awaiting credentials') {
@@ -464,7 +476,7 @@ export function loadBackendEnvConfig(
         'SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_DB_URL',
       severity: 'info',
       message:
-        'Supabase PostgreSQL schema (38 tables, 10 migrations, RLS policies, and repositories) is implemented and verified against embedded PostgreSQL (PGlite); remote Supabase credentials are not yet configured.',
+        'Remote Supabase credentials are missing or invalid. Local migrations do not establish remote availability.',
       impact:
         'Remote Supabase PostgreSQL connection is safely disabled and reported as "Configured but awaiting credentials" until SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY / SUPABASE_DB_URL are provided.',
     });

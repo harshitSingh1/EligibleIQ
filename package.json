@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "bun test",
-    "clean": "next clean"
+    "clean": "next clean",
+    "typecheck": "tsc --noEmit",
+    "verify": "bun run typecheck && bun run lint && bun test && bun run build"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",

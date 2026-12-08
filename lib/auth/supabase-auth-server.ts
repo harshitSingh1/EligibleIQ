@@ -340,19 +340,7 @@ export function isAllowedRuntimeOrigin(origin: string | null | undefined): boole
   ) {
     return true;
   }
-  // Allow current AI Studio Cloud Run preview/shared HTTPS origins for this applet
-  try {
-    const parsed = new URL(trimmed);
-    if (
-      parsed.protocol === 'https:' &&
-      parsed.hostname.endsWith('.run.app') &&
-      parsed.hostname.includes('ocivh62xmxlvqmap2au2uk')
-    ) {
-      return true;
-    }
-  } catch {
-    return false;
-  }
+  // Runtime origins must be exact deployment origins, never a hostname substring match.
   return false;
 }
 
@@ -463,6 +451,9 @@ export function validateSafeRedirectDestination(
         };
       }
       const pathWithQuery = `${parsed.pathname}${parsed.search}`;
+      if (pathWithQuery.startsWith('//') || pathWithQuery.includes('\\')) {
+        return { valid: false, sanitizedPath: fallbackPath, rejectedReason: 'INVALID_RELATIVE_PATH' };
+      }
       return {
         valid: true,
         sanitizedPath: pathWithQuery.startsWith('/') ? pathWithQuery : fallbackPath,
@@ -476,8 +467,8 @@ export function validateSafeRedirectDestination(
     }
   }
 
-  // Relative path must start with single '/' and not contain control chars or CRLF
-  if (!trimmed.startsWith('/') || /[\r\n\0]/.test(trimmed)) {
+  // Reject backslashes and control characters before URL normalization.
+  if (!trimmed.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(trimmed)) {
     return {
       valid: false,
       sanitizedPath: fallbackPath,

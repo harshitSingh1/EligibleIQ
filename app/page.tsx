@@ -1,10 +1,6 @@
-import { FirebaseProvider } from '@/components/FirebaseProvider';
 import OpportunityRadarApp from '@/components/OpportunityRadarApp';
 
 export default function HomePage() {
-  return (
-    <FirebaseProvider>
-      <OpportunityRadarApp />
-    </FirebaseProvider>
-  );
+  // Root layout already owns the Firebase provider; avoid duplicate subscriptions.
+  return <OpportunityRadarApp />;
 }
