@@ -44,7 +44,6 @@ import {
 import {
   OPPORTUNITY_CATEGORIES,
   CURATED_COLLECTIONS,
-  INITIAL_OPPORTUNITIES,
   DEFAULT_STUDENT_PROFILE,
   OpportunityRecord,
   StudentProfile,
@@ -156,6 +155,9 @@ export default function OpportunityRadarApp({
     authenticatedUserSummary,
     providerCapabilities,
     migrationReport,
+    opportunities,
+    submitOpportunity,
+    submitIssueReport,
   } = useFirebase();
 
   // Navigation & Primary View State — Defaults to 'home' (Homepage at `/`)
@@ -228,8 +230,6 @@ export default function OpportunityRadarApp({
   }, []);
 
   // Application Data State
-  const [opportunities, setOpportunities] =
-    useState<OpportunityRecord[]>(INITIAL_OPPORTUNITIES);
   const [profile, setProfile] = useState<StudentProfile>(
     DEFAULT_STUDENT_PROFILE
   );
@@ -290,25 +290,6 @@ export default function OpportunityRadarApp({
     if (typeof window === 'undefined') return;
     queueMicrotask(() => {
       try {
-        const savedOpps = localStorage.getItem(
-          LOCAL_STORAGE_KEYS.OPPORTUNITIES
-        );
-        if (savedOpps) {
-          const parsedOpps = JSON.parse(savedOpps) as OpportunityRecord[];
-          if (Array.isArray(parsedOpps) && parsedOpps.length > 0) {
-            const deduped = new Map<string, OpportunityRecord>();
-            parsedOpps.forEach((o, i) => {
-              if (o && o.title) {
-                const key = o.id || o.slug || `opp-hydrated-${i}`;
-                deduped.set(key, { ...o, id: key });
-              }
-            });
-            if (deduped.size > 0) {
-              setOpportunities(Array.from(deduped.values()));
-            }
-          }
-        }
-
         const savedProfile = localStorage.getItem(LOCAL_STORAGE_KEYS.PROFILE);
         if (savedProfile) {
           setProfile(JSON.parse(savedProfile) as StudentProfile);
@@ -582,10 +563,6 @@ export default function OpportunityRadarApp({
         JSON.stringify(notificationReadState)
       );
       localStorage.setItem(
-        LOCAL_STORAGE_KEYS.OPPORTUNITIES,
-        JSON.stringify(opportunities)
-      );
-      localStorage.setItem(
         LOCAL_STORAGE_KEYS.REPORTS,
         JSON.stringify(reports)
       );
@@ -607,39 +584,6 @@ export default function OpportunityRadarApp({
   // Firestore Real-Time Listeners
   useEffect(() => {
     if (!isAuthReady || !db) return;
-
-    const unsubOpps = onSnapshot(
-      collection(db, FirestorePaths.opportunities()),
-      (snapshot) => {
-        if (!snapshot.empty) {
-          const remoteOpps: OpportunityRecord[] = [];
-          snapshot.forEach((docSnap) => {
-            const raw = docSnap.data() as OpportunityRecord;
-            if (raw && raw.title) {
-              remoteOpps.push({
-                ...raw,
-                id: raw.id || docSnap.id,
-              });
-            }
-          });
-          setOpportunities((prev) => {
-            const map = new Map<string, OpportunityRecord>();
-            prev.forEach((o, i) => {
-              const key = o.id || o.slug || `opp-local-${i}`;
-              map.set(key, { ...o, id: key });
-            });
-            remoteOpps.forEach((o, i) => {
-              const key = o.id || o.slug || `opp-remote-${i}`;
-              map.set(key, { ...o, id: key });
-            });
-            return Array.from(map.values());
-          });
-        }
-      },
-      (error) => {
-        console.warn('Firestore opportunities listener warning:', error);
-      }
-    );
 
     let unsubProfile: (() => void) | undefined;
     let unsubApps: (() => void) | undefined;
@@ -705,7 +649,6 @@ export default function OpportunityRadarApp({
     }
 
     return () => {
-      unsubOpps();
       if (unsubProfile) unsubProfile();
       if (unsubApps) unsubApps();
     };
@@ -1292,35 +1235,21 @@ export default function OpportunityRadarApp({
       return;
     }
 
-    const reportSub: IssueReportRecord = {
-      id: `report-${Date.now()}`,
-      reporterId: user?.uid || 'guest-reporter',
-      opportunityId: reportingOpp.id,
-      opportunityTitle: reportingOpp.title,
-      reason: reportIssueReason,
-      details: reportDescription.trim(),
-      status: 'open',
-      resolutionNotes: '',
-      createdAt: new Date().toISOString().split('T')[0],
-    };
-
-    setReports((prev) => [reportSub, ...prev]);
-
-    setOpportunities((prev) =>
-      prev.map((o) =>
-        o.id === reportingOpp.id
-          ? {
-              ...o,
-              verificationStatus: 'needs_review',
-            }
-          : o
-      )
-    );
+    if (!user?.emailVerified || auth.currentUser?.uid !== user.uid) {
+      showToast('Sign in with a verified Firebase account to submit a report.');
+      return;
+    }
+    try {
+      await submitIssueReport(reportingOpp, reportIssueReason, reportDescription.trim());
+    } catch {
+      showToast('Report could not be saved. Please try again.');
+      return;
+    }
 
     setReportingOpp(null);
     setReportDescription('');
     setReportErrors({});
-    showToast('Issue logged. Listing queued for verification review.');
+    showToast('Report submitted for review.');
   };
 
   // Submit New Opportunity to Verification Queue
@@ -1342,10 +1271,11 @@ export default function OpportunityRadarApp({
       return;
     }
 
-    const today = new Date().toISOString().split('T')[0];
-
-    const createdOpp: OpportunityRecord = {
-      id: `opp-custom-${Date.now()}`,
+    if (!user?.emailVerified || auth.currentUser?.uid !== user.uid) {
+      showToast('Sign in with a verified Firebase account to submit an opportunity.');
+      return;
+    }
+    const createdOpp: Parameters<typeof submitOpportunity>[0] = {
       title: newOppForm.title.trim(),
       organization: newOppForm.organization.trim(),
       category: newOppForm.category,
@@ -1369,20 +1299,17 @@ export default function OpportunityRadarApp({
       officialUrl: newOppForm.officialUrl.trim(),
       sourceType: newOppForm.sourceType,
       sourceName: newOppForm.sourceName.trim() || newOppForm.organization.trim(),
-      lastChecked: `${today} 10:00 IST`,
-      status: isAdmin ? 'published' : 'pending_review',
-      createdBy: user?.uid || 'guest',
-      verificationStatus: isAdmin ? 'officially_verified' : 'needs_review',
     };
 
-    setOpportunities((prev) => [createdOpp, ...prev]);
+    try {
+      await submitOpportunity(createdOpp, false);
+    } catch {
+      showToast('Opportunity could not be saved. Please try again.');
+      return;
+    }
     setShowSubmitModal(false);
     setSubmitFormErrors({});
-    showToast(
-      isAdmin
-        ? 'Opportunity published to live verified feed.'
-        : 'Submitted to Verification Queue. Admins can approve in Verification Studio.'
-    );
+    showToast('Opportunity submitted for review.');
   };
 
   const getAppStage = useCallback(

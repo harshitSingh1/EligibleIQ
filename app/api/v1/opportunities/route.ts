@@ -1,3 +1,4 @@
+import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
 import { NextRequest } from 'next/server';
 import {
   AcademicStage,
@@ -69,6 +70,11 @@ export async function GET(req: NextRequest) {
     cacheKey
   );
 
+  let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>> = [];
+  if (!cached) {
+    try { catalogue = await loadPublishedOpportunityCatalogue(); }
+    catch { return jsonError('UPSTREAM_UNAVAILABLE', 'Opportunity catalogue is temporarily unavailable.', { requestId }); }
+  }
   const result =
     cached ||
     queryPublicOpportunities({
@@ -88,7 +94,7 @@ export async function GET(req: NextRequest) {
       sortOrder: paginationParams.sortOrder,
       page: paginationParams.page,
       pageSize: paginationParams.pageSize,
-    });
+    }, catalogue);
 
   if (!cached) {
     setCachedValue('public_opportunities', cacheKey, result, 30_000);

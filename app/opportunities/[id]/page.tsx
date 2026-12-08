@@ -1,11 +1,7 @@
 import { Metadata } from 'next';
+import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import { cache } from 'react';
 import {
-  INITIAL_OPPORTUNITIES,
-  OpportunityCategory,
-  OPPORTUNITY_CATEGORIES,
-} from '@/lib/opportunities-data';
-import {
-  searchPublicOpportunities,
   resolvePublicOpportunity,
   buildOpportunityJsonLd,
   getAppBaseUrl,
@@ -13,13 +9,16 @@ import {
 import { PublicOpportunityDetailClient } from './PublicOpportunityDetailClient';
 import { notFound } from 'next/navigation';
 
+export const dynamic = 'force-dynamic';
+const loadCatalogue = cache(loadPublishedOpportunityCatalogue);
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const resolved = resolvePublicOpportunity(id);
+  const resolved = resolvePublicOpportunity(id, await loadCatalogue());
 
   if (!resolved) {
     return {
@@ -36,7 +35,7 @@ export async function generateMetadata({
   const baseUrl = getAppBaseUrl();
   const canonicalUrl = `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
   const title = `${opp.title} at ${opp.organization} — EligibleIQ`;
-  const description = `${opp.summary.slice(0, 150)}... Deadline: ${opp.deadline}. Verified by EligibleIQ.`;
+  const description = `${opp.summary.slice(0, 150)}... Deadline: ${opp.deadline}.`;
 
   return {
     title,
@@ -71,7 +70,7 @@ export default async function PublicOpportunityPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const resolved = resolvePublicOpportunity(id);
+  const resolved = resolvePublicOpportunity(id, await loadCatalogue());
 
   if (!resolved) {
     notFound();
@@ -83,13 +82,13 @@ export default async function PublicOpportunityPage({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <PublicOpportunityDetailClient
         opportunity={resolved.opp}
         deadlineIntelligence={resolved.deadlineIntelligence}
         relatedOpportunities={resolved.relatedOpportunities}
-        organizationProfile={resolved.organizationProfile}
+        organizationProfile={null}
       />
     </>
   );

@@ -26,6 +26,7 @@ import {
 import {
   auth,
   db,
+  resolvedFirebaseClientConfig,
   OperationType,
   handleFirestoreError,
   testFirestoreConnection,
@@ -33,6 +34,7 @@ import {
   sanitizeId,
   sanitizeStringArray,
 } from '@/lib/firebase';
+import { readCatalogueRecord, isLivePublicRecord } from '@/lib/catalogue/records';
 import firebaseConfig from '@/firebase-applet-config.json';
 import {
   OpportunityRecord,
@@ -42,7 +44,6 @@ import {
   ApplicationStage,
   ReportReason,
   DEFAULT_STUDENT_PROFILE,
-  INITIAL_OPPORTUNITIES,
 } from '@/lib/opportunities-data';
 import {
   AuthenticatedUserSummary,
@@ -196,7 +197,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [profile, setProfile] = useState<StudentProfile>(DEFAULT_STUDENT_PROFILE);
   const [opportunities, setOpportunities] =
-    useState<OpportunityRecord[]>(INITIAL_OPPORTUNITIES);
+    useState<OpportunityRecord[]>([]);
   const [applications, setApplications] = useState<TrackedApplication[]>([]);
   const [reports, setReports] = useState<IssueReportRecord[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -211,7 +212,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   );
 
   const providerCapabilities = useMemo(
-    () => inspectProviderCapabilities(firebaseConfig),
+    () => inspectProviderCapabilities({ ...firebaseConfig, ...resolvedFirebaseClientConfig }),
     []
   );
 
@@ -321,65 +322,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (currentUser && currentUser.emailVerified) {
-        // Ensure baseline opportunities exist in Firestore so foreign key exists() checks pass
-        for (const baseOpp of INITIAL_OPPORTUNITIES) {
-          try {
-            const oppRef = doc(db, 'opportunities', baseOpp.id);
-            const snap = await getDoc(oppRef);
-            if (!snap.exists()) {
-              await setDoc(oppRef, {
-                title: sanitizeString(baseOpp.title, 160, 'Opportunity'),
-                organization: sanitizeString(baseOpp.organization, 120, 'Organization'),
-                category: baseOpp.category,
-                classification: sanitizeString(
-                  baseOpp.classification,
-                  40,
-                  'Opportunity'
-                ),
-                summary: sanitizeString(
-                  baseOpp.summary,
-                  600,
-                  'Opportunity description'
-                ),
-                location: sanitizeString(baseOpp.location, 80, 'India'),
-                workMode: baseOpp.workMode,
-                compensation: sanitizeString(
-                  baseOpp.compensation,
-                  100,
-                  'Specified on portal'
-                ),
-                compensationType: baseOpp.compensationType,
-                deadline: sanitizeString(baseOpp.deadline, 40, 'Rolling'),
-                deadlineType: baseOpp.deadlineType,
-                eligibleStages: sanitizeStringArray(baseOpp.eligibleStages, 10, 40),
-                eligibleDegrees: sanitizeStringArray(baseOpp.eligibleDegrees, 10, 60),
-                eligibleBatches: baseOpp.eligibleBatches.slice(0, 10),
-                maxExperienceMonths: Math.min(
-                  Math.max(0, baseOpp.maxExperienceMonths),
-                  120
-                ),
-                requiredSkills: sanitizeStringArray(baseOpp.requiredSkills, 15, 50),
-                requiredExam: sanitizeString(baseOpp.requiredExam, 40, 'None'),
-                officialUrl: sanitizeString(
-                  baseOpp.officialUrl,
-                  300,
-                  'https://india.gov.in'
-                ),
-                sourceType: baseOpp.sourceType,
-                sourceName: sanitizeString(baseOpp.sourceName, 100, 'Official Portal'),
-                lastChecked: sanitizeString(baseOpp.lastChecked, 40, '2026-11-01 IST'),
-                status: baseOpp.status,
-                createdBy: currentUser.uid,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-            }
-          } catch {
-            // Ignore if already seeded or non-critical during initial seed check
-          }
-        }
-      }
+      // Sign-in must not insert catalogue fixtures into Firestore.
     });
 
     return () => {
@@ -408,76 +351,17 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     const unsubscribeOpps = onSnapshot(
       oppsQuery,
       (snapshot) => {
-        const remoteMap = new Map<string, OpportunityRecord>();
+        const remote: OpportunityRecord[] = [];
         snapshot.forEach((docSnap) => {
-          const data = docSnap.data();
-          const staticMatch = INITIAL_OPPORTUNITIES.find((o) => o.id === docSnap.id);
-          remoteMap.set(docSnap.id, {
-            ...(staticMatch || {}),
-            id: docSnap.id,
-            title: data.title,
-            organization: data.organization,
-            category: data.category,
-            classification: data.classification,
-            summary: data.summary,
-            location: data.location,
-            workMode: data.workMode,
-            compensation: data.compensation,
-            compensationType: data.compensationType,
-            deadline: data.deadline,
-            deadlineType: data.deadlineType,
-            eligibleStages: data.eligibleStages || [],
-            eligibleDegrees: data.eligibleDegrees || [],
-            eligibleBatches: data.eligibleBatches || [],
-            maxExperienceMonths: data.maxExperienceMonths ?? 12,
-            requiredSkills: data.requiredSkills || [],
-            requiredExam: data.requiredExam || 'None',
-            officialUrl: data.officialUrl,
-            sourceType: data.sourceType,
-            sourceName: data.sourceName,
-            lastChecked: data.lastChecked,
-            status: data.status,
-            createdBy: data.createdBy,
-          });
+          const record = readCatalogueRecord(docSnap.id, docSnap.data());
+          if (record && (canQueryAllAsAdmin || isLivePublicRecord(record))) remote.push(record);
         });
-
-        // Merge baseline with Firestore records so public browsing is always rich and immediate
-        const merged: OpportunityRecord[] = [...INITIAL_OPPORTUNITIES].map(
-          (base) => remoteMap.get(base.id) || base
-        );
-        remoteMap.forEach((val, key) => {
-          if (!INITIAL_OPPORTUNITIES.some((b) => b.id === key)) {
-            merged.unshift(val);
-          }
-        });
-        setOpportunities((prev) => {
-          // Preserve any active Demo Data or in-session governance provenance metadata
-          const demoItems = prev.filter(
-            (p) => p.isDemoData && !merged.some((m) => m.id === p.id)
-          );
-          const enriched = merged.map((m) => {
-            const localMatch = prev.find((p) => p.id === m.id);
-            if (!localMatch) return m;
-            return {
-              ...m,
-              alternateSources: localMatch.alternateSources ?? m.alternateSources,
-              materialChangePending:
-                localMatch.materialChangePending ?? m.materialChangePending,
-              staleVerificationWarning:
-                localMatch.staleVerificationWarning ?? m.staleVerificationWarning,
-              verificationStatus: localMatch.verificationStatus ?? m.verificationStatus,
-              verificationNotes: localMatch.verificationNotes ?? m.verificationNotes,
-              verifiedBy: localMatch.verifiedBy ?? m.verifiedBy,
-              lastVerifiedAt: localMatch.lastVerifiedAt ?? m.lastVerifiedAt,
-              lifecycleState: localMatch.lifecycleState ?? m.lifecycleState,
-              revisionCount: localMatch.revisionCount ?? m.revisionCount,
-            };
-          });
-          return [...demoItems, ...enriched];
-        });
+        setOpportunities((prev) => canQueryAllAsAdmin ? [...prev.filter(o => o.isDemoData), ...remote] : remote);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'opportunities');
+        setOpportunities([]);
+        console.warn('Opportunity catalogue unavailable:', error.code);
+        showToast('Unable to load opportunities. Please retry later.');
       }
     );
 

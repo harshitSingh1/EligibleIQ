@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
+import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
 import {
   evaluateDetailedStudentEligibility,
    evaluateOpportunityFreshness,
@@ -16,7 +16,10 @@ export async function GET(
   const requestId = req.headers.get('x-request-id') || generateRequestId('opp_dtl');
   const { id } = await context.params;
 
-  const found = INITIAL_OPPORTUNITIES.find((o) => o.id === id);
+  let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>;
+  try { catalogue = await loadPublishedOpportunityCatalogue(); }
+  catch { return jsonError('UPSTREAM_UNAVAILABLE', 'Opportunity catalogue is temporarily unavailable.', { requestId }); }
+  const found = catalogue.find((o) => o.id === id || o.slug === id);
   if (!found || found.status !== 'published') {
     return jsonError(
       'NOT_FOUND',
@@ -29,7 +32,7 @@ export async function GET(
     found as typeof found & Record<string, unknown>
   );
   const freshness = evaluateOpportunityFreshness({ opportunity: sanitized });
-  const related = INITIAL_OPPORTUNITIES.filter(
+  const related = catalogue.filter(
     (o) =>
       o.id !== sanitized.id &&
       o.status === 'published' &&
