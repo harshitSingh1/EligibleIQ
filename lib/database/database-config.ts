@@ -43,7 +43,8 @@ export interface DatabaseConnectionStatus {
   readinessStatus:
     | 'Implemented and locally tested'
     | 'Implemented and deployed'
-    | 'Configured but awaiting credentials';
+    | 'Configured but awaiting credentials'
+    | 'Configured but not verified';
 }
 
 export function getDatabaseConnectionStatus(
@@ -65,6 +66,6 @@ export function getDatabaseConnectionStatus(
     firestoreDatabaseId: firebase.firestoreDatabaseId,
     firebaseProjectId: firebase.projectId,
     storageBucket: storage.bucketName,
-    readinessStatus: supabase.readinessStatus as DatabaseConnectionStatus['readinessStatus'],
+    readinessStatus: supabase.readinessStatus === 'Configured but not verified' ? 'Configured but not verified' : 'Configured but awaiting credentials',
   };
 }

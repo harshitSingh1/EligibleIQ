@@ -317,6 +317,11 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     expect(isAllowedRuntimeOrigin('http://localhost:3000')).toBe(true);
     expect(isAllowedRuntimeOrigin('https://supabase.com')).toBe(false);
     expect(isAllowedRuntimeOrigin('https://evil.example.com')).toBe(false);
+    expect(isAllowedRuntimeOrigin('https://evil-ocivh62xmxlvqmap2au2uk.run.app', {})).toBe(false);
+    expect(isAllowedRuntimeOrigin('https://app.example.org', { APP_URL: 'https://app.example.org' })).toBe(true);
+    expect(validateSafeRedirectDestination('/' + String.fromCharCode(92) + 'evil.example.org').valid).toBe(false);
+    expect(validateSafeRedirectDestination('/a/..//evil.example.org').valid).toBe(false);
+    expect(validateSafeRedirectDestination('/?tab=tracker').valid).toBe(true);
 
     expect(
       resolveCanonicalAuthAppOrigin('https://supabase.com/dashboard', {})

@@ -88,8 +88,6 @@ export const ALLOWED_RUNTIME_ORIGINS = [
   'http://127.0.0.1:3000',
   ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl,
   ELIGIBLEIQ_DEPLOYMENT_URLS.productionSharedUrl,
-  'https://maukaloop.in',
-  'https://www.maukaloop.in',
 ] as const;
 
 export const PUBLIC_OPEN_ROUTE_PREFIXES = [
@@ -327,7 +325,10 @@ export function assertSupportedAuthMethod(
  * Checks whether a given origin string is an approved EligibleIQ runtime origin.
  * Never allows `supabase.com` or untrusted origins.
  */
-export function isAllowedRuntimeOrigin(origin: string | null | undefined): boolean {
+export function isAllowedRuntimeOrigin(
+  origin: string | null | undefined,
+  customEnv?: Record<string, string | undefined>
+): boolean {
   if (!origin || typeof origin !== 'string') return false;
   const trimmed = origin.trim().replace(/\/+$/, '');
   if (!trimmed || isForbiddenSupabaseDashboardUrl(trimmed)) {
@@ -340,8 +341,23 @@ export function isAllowedRuntimeOrigin(origin: string | null | undefined): boole
   ) {
     return true;
   }
-  // Runtime origins must be exact deployment origins, never a hostname substring match.
-  return false;
+  // Explicit owner-configured HTTPS origins are allowed, never a hostname substring match.
+  const env = customEnv ?? process.env;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.origin !== trimmed || parsed.username || parsed.password) return false;
+    return [env.APP_URL, env.NEXT_PUBLIC_APP_URL].some((candidate) => {
+      if (!candidate || isForbiddenSupabaseDashboardUrl(candidate)) return false;
+      try {
+        const configured = new URL(candidate.trim());
+        return configured.protocol === 'https:' && !configured.username && !configured.password && configured.pathname === '/' && !configured.search && !configured.hash && configured.origin === parsed.origin;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -363,7 +379,7 @@ export function resolveCanonicalAuthAppOrigin(
   for (const candidate of candidates) {
     if (!candidate || typeof candidate !== 'string') continue;
     const cleaned = candidate.trim().replace(/\/+$/, '');
-    if (isAllowedRuntimeOrigin(cleaned)) {
+    if (isAllowedRuntimeOrigin(cleaned, env)) {
       return cleaned;
     }
   }
@@ -476,6 +492,10 @@ export function validateSafeRedirectDestination(
     };
   }
 
+  const normalized = new URL(trimmed, 'https://eligibleiq.invalid');
+  if (normalized.origin !== 'https://eligibleiq.invalid' || normalized.pathname.startsWith('//')) {
+    return { valid: false, sanitizedPath: fallbackPath, rejectedReason: 'INVALID_RELATIVE_PATH' };
+  }
   return { valid: true, sanitizedPath: trimmed };
 }
 

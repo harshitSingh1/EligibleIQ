@@ -113,7 +113,10 @@ describe('Prompt 32 — Production Deployment, DevOps & Launch Readiness', () =>
 
       const json = await res.json();
       expect(json.success).toBe(true);
-      expect(json.data.service).toContain('MaukaLoop');
+      expect(json.data.service).toContain('EligibleIQ');
+      expect(json.data.readiness).toBe('not_verified');
+      expect(json.data.subsystems.supabasePostgresDatabase.remoteSchemaVerified).toBe(false);
+      expect(json.data.subsystems.firestoreAndSecurityRules.status).toBe('not_verified');
       expect(json.data.subsystems.applicationRuntime.status).toBe('up');
       expect(json.data.subsystems.supabasePostgresDatabase.migrationsCount).toBe(20);
       expect(json.data.subsystems.supabasePostgresDatabase.tableCount).toBe(47);

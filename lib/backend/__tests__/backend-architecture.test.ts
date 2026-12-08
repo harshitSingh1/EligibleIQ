@@ -1029,7 +1029,7 @@ describe('Prompt 18 — Production Backend Architecture & System Design Suite', 
       });
       expect(resendOnly.config.email.provider).toBe('resend');
       expect(resendOnly.config.email.readinessStatus).toBe(
-        'Implemented and deployed'
+        'Configured but not verified'
       );
 
       const sendgridOnly = loadBackendEnvConfig({
@@ -1037,7 +1037,7 @@ describe('Prompt 18 — Production Backend Architecture & System Design Suite', 
       });
       expect(sendgridOnly.config.email.provider).toBe('sendgrid');
       expect(sendgridOnly.config.email.readinessStatus).toBe(
-        'Implemented and deployed'
+        'Configured but not verified'
       );
 
       // 4. Exposing Admin Service Account or private key in NEXT_PUBLIC_* fails validation with critical error

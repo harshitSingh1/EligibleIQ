@@ -408,7 +408,7 @@ export function loadBackendEnvConfig(
 
   const emailReadiness: InfrastructureReadinessStatus =
     emailProvider !== 'unconfigured'
-      ? 'Implemented and deployed'
+      ? 'Configured but not verified'
       : 'Configured but awaiting credentials';
 
   if (emailProvider === 'unconfigured') {

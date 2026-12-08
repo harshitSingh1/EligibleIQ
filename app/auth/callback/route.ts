@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
         var payload = ${JSON.stringify({
           type: result.success ? 'OAUTH_AUTH_SUCCESS' : 'OAUTH_AUTH_ERROR',
           code: result.code,
-          redirectTo: safeTargetUrl.pathname + safeTargetUrl.search,
+          redirectTo: safeTargetUrl.href,
         }).replace(/</g, '\\u003c')};
         var trustedOrigin = ${JSON.stringify(canonicalOrigin).replace(/</g, '\\u003c')};
         if (window.opener) {
