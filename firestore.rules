@@ -388,46 +388,14 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 2. /users/{userId} (PII Isolated to Owner or Admin)
+    // 2. Student profiles: API-owned mutations (01B.04/05).
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || canManagePlatform());
-      allow list: if false;
-      allow create: if isVerifiedUser() &&
-        isValidId(userId) &&
-        request.auth.uid == userId &&
-        isValidUserProfile(incoming()) &&
-        incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidUserProfile(incoming()) &&
-        isValidId(userId) &&
-        request.auth.uid == userId &&
-        incoming().uid == existing().uid &&
-        incoming().email == existing().email &&
-        incoming().updatedAt == request.time &&
-        (
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName',
-            'academicStage',
-            'degree',
-            'branch',
-            'institution',
-            'graduationYear',
-            'experienceMonths',
-            'skills',
-            'interests',
-            'preferredLocations',
-            'preferredWorkModes',
-            'qualifiedExams',
-            'digestFrequency',
-            'quietHours',
-            'followedPrograms',
-            'hiddenOpportunityIds',
-            'onboardingCompleted',
-            'updatedAt'
-          ]) ||
-          isAdmin()
-        );
-      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+      // Legacy nested tracker data is read by trusted server reconciliation only.
+      match /applications/{applicationId} {
+        allow read, write: if false;
+      }
     }
 
     // 3. /opportunities/{opportunityId}
@@ -495,31 +463,10 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 4. /applications/{applicationId}
+    // 4. Applications: server owns canonical IDs, reconciliation and tombstones.
     match /applications/{applicationId} {
-      allow get: if isVerifiedUser() && isValidId(applicationId) && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
-      allow create: if isVerifiedUser() &&
-        isValidId(applicationId) &&
-        isValidApplicationRecord(incoming()) &&
-        incoming().userId == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/opportunities/$(incoming().opportunityId));
-      allow update: if isVerifiedUser() &&
-        isValidApplicationRecord(incoming()) &&
-        isValidId(applicationId) &&
-        existing().userId == request.auth.uid &&
-        incoming().userId == existing().userId &&
-        incoming().opportunityId == existing().opportunityId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          // Action 1: Stage & Notes Update
-          incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'notes', 'reminderDate', 'updatedAt']) ||
-          isAdmin()
-        );
-      allow delete: if isVerifiedUser() && isValidId(applicationId) && existing().userId == request.auth.uid;
+      allow get, list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create, update, delete: if false;
     }
 
     // 5. /reports/{reportId}
@@ -690,25 +637,10 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 13. /analyticsEvents/{eventId} (Anonymized Raw Events — Zero Student PII; Admin/Server Read Only)
+    // 13. Raw analytics: trusted ingestion only; no anonymous event injection.
     match /analyticsEvents/{eventId} {
       allow get, list: if isAdmin();
-      allow create: if isValidId(eventId) &&
-        incoming().eventType in [
-          'opportunity_impression',
-          'opportunity_click',
-          'opportunity_save',
-          'application_started',
-          'application_status_changed',
-          'campaign_impression',
-          'campaign_click',
-          'organization_profile_view'
-        ] &&
-        incoming().canonicalOrganizationId is string &&
-        !('uid' in incoming()) &&
-        !('email' in incoming()) &&
-        !('phoneNumber' in incoming());
-      allow update, delete: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
 
     // 14. /analyticsAggregates/{aggregateId} (Privacy-Safe k-Anonymized Organization Rollups)
@@ -723,27 +655,26 @@ service cloud.firestore {
         ]) ||
         isAdmin()
       );
-      allow create, update, delete: if canManagePlatform();
+      allow create, update, delete: if false;
     }
 
     // 15. /notificationOutbox/{outboxId} (Transactional Notification Outbox — Admin/System Only)
     match /notificationOutbox/{outboxId} {
       allow get, list: if isAdmin() || (isVerifiedUser() && existing().recipientUid == request.auth.uid);
-      allow create, update, delete: if canManagePlatform();
+      allow create, update, delete: if false;
     }
 
     // 16. /workerRuns/{jobExecutionId} (Scheduled Freshness Worker Execution Logs)
     match /workerRuns/{jobExecutionId} {
       allow get, list: if isAdmin();
-      allow create, update, delete: if canManagePlatform();
+      allow create, update, delete: if false;
     }
 
     // 17. /accountDeletionJobs/{deletionJobId} (Account Lifecycle Deletion Progress & Retry Records)
     match /accountDeletionJobs/{deletionJobId} {
       allow get: if isVerifiedUser() && (existing().targetUid == request.auth.uid || isSuperAdmin());
       allow list: if isSuperAdmin();
-      allow create: if isVerifiedUser() && incoming().targetUid == request.auth.uid;
-      allow update, delete: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
   }
 }
