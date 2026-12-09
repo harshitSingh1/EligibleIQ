@@ -834,6 +834,19 @@ describe('Prompt 01B.04 Student Persistence Integration Verification', () => {
     expect(stalePostBody.data.application).toBeNull();
     expect(db.read('applications', `${uid}_opp-deleted`)).toBeUndefined();
 
+    // Client-controlled future timestamps must not defeat a server tombstone.
+    const futureReplay = await usersAppsPost(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'POST', uid, {
+        opportunityId: 'opp-deleted',
+        stage: 'Saved',
+        fromGuestMigration: true,
+        clientUpdatedAtMs: tombstoneMs + 60_000,
+      })
+    );
+    expect(futureReplay.status).toBe(200);
+    expect((await futureReplay.json()).data.skippedDeleted).toBe(true);
+    expect(db.read('applications', `${uid}_opp-deleted`)).toBeUndefined();
+
     // Client-side guest migration engine + local cache eviction also respects deletion tombstones
     const staleLocalApp: TrackedApplication = {
       id: `${uid}_opp-deleted`,
