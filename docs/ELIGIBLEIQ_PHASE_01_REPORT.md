@@ -149,3 +149,15 @@ No live migration, cloud provisioning, remote rule deployment or existing user d
 - Live Supabase `0021` RPC execution against PostgreSQL and live Supabase `HttpOnly` cookie session bridging in real browsers.
 - `01B.05`+ scope items intentionally excluded from this pass (organization verification document binary storage, organization analytics backend aggregation, full account export/deletion workflows, and moderator publication integration).
 
+
+
+## 01B.05 Firestore rules, RLS and migrations — partial checkpoint
+
+Repository-only changes:
+- c37cad8ee3642f50a78b54b3d54c194bbac565ad: deny browser student profile/application writes, legacy nested tracker access and analytics/outbox/worker/deletion-job mutations. Owner-scoped student reads remain; organization membership and published catalogue rules retained.
+- 6e7abb7f15d50a6c2bce80487deb4644ca42fd41: named database mapping and loopback emulator configuration in firebase.json.
+- 33668fa97388250cce784f0bc150d24d1f7bf56e: additive migration 0022 enabling RLS and revoking browser table/column privileges on the auth session ledger.
+
+**Not verified or deployed:** No rules compilation, emulator execution, SQL execution, typecheck, lint, production build or live integration tests were performed for these changes. Do not deploy candidate rules before auditing remaining direct client calls, particularly admin dashboards, analytics, notifications, workers and account deletion, and replacing or explicitly disabling unsupported operations. Legacy opportunity/report/source moderation paths remain for compatibility pending API integration; these are not claimed secure end-to-end. Review every historical SQL migration and actual database grants/policies, including functions and views, in an isolated PostgreSQL environment before applying 0021/0022. Confirm named database emulator rule loading and negative tests. Preserve legacy data; no destructive migration or cloud change was made.
+
+Phase 01B.05 remains incomplete. Required gates: positive/negative emulator tests; tenant-role and ownership parity; complete SQL RLS/grant audit and migration replay; read-only inventory and rollback/reconciliation plan; regression verification; owner-authorized live deployment only after validation.
