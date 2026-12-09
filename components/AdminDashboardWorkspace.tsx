@@ -705,42 +705,21 @@ export function AdminDashboardWorkspace({
     []
   );
 
-  const appendAuditEvent = useCallback(
-    async (event: AdminAuditEvent) => {
-      setAuditLogs((prev) => {
-        const next = [event, ...prev];
-        try {
-          localStorage.setItem(
-            ADMIN_STORAGE_KEYS.AUDIT_LOGS,
-            JSON.stringify(next)
-          );
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-      if (db && user && isAdmin && actor.role !== 'none' && actor.role !== 'viewer') {
-        try {
-          await setDoc(doc(db, 'adminAuditLogs', event.id), {
-            actorUid: event.actorUid,
-            actorEmail: event.actorEmail,
-            actorRole: event.actorRole,
-            action: event.action,
-            targetEntityType: event.targetEntityType,
-            targetEntityId: event.targetEntityId,
-            targetLabel: event.targetLabel,
-            previousState: event.previousState || '',
-            newState: event.newState || '',
-            reason: event.reason || '',
-            timestamp: event.timestamp,
-          });
-        } catch {
-          // Local audit trail already updated
-        }
+  const appendAuditEvent = useCallback(async (event: AdminAuditEvent) => {
+    // Authoritative audit events are persisted server-side; keep UI local log state only.
+    setAuditLogs((prev) => {
+      const next = [event, ...prev];
+      try {
+        localStorage.setItem(
+          ADMIN_STORAGE_KEYS.AUDIT_LOGS,
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore
       }
-    },
-    [db, user, isAdmin, actor.role]
-  );
+      return next;
+    });
+  }, []);
 
   const persistOpportunities = useCallback(
     async (
@@ -758,7 +737,14 @@ export function AdminDashboardWorkspace({
         // ignore
       }
 
-      if (changedOpp && db && user && isAdmin && actor.role !== 'none') {
+      if (
+        changedOpp &&
+        db &&
+        user &&
+        isAdmin &&
+        actor.role !== 'none' &&
+        actor.role !== 'viewer'
+      ) {
         try {
           const payload = {
             title: changedOpp.title.slice(0, 160),
@@ -786,8 +772,12 @@ export function AdminDashboardWorkspace({
             sourceName: changedOpp.sourceName.slice(0, 100),
             lastChecked: changedOpp.lastChecked.slice(0, 40),
             status: changedOpp.status,
-            createdBy: changedOpp.createdBy || user.uid,
-            ...(isNew ? { createdAt: serverTimestamp() } : {}),
+            ...(isNew
+              ? {
+                  createdBy: changedOpp.createdBy || user.uid,
+                  createdAt: serverTimestamp(),
+                }
+              : {}),
             updatedAt: serverTimestamp(),
           };
           if (isNew) {

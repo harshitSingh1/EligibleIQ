@@ -41,15 +41,7 @@ import {
   sendEmailVerification,
   deleteUser,
 } from 'firebase/auth';
-import {
-  doc,
-  deleteDoc,
-  collection,
-  getDocs,
-  query,
-  where,
-  Firestore,
-} from 'firebase/firestore';
+import type { Firestore } from 'firebase/firestore';
 import { auth, googleProvider } from '@/lib/firebase';
 import {
   StudentProfile,
@@ -175,7 +167,7 @@ const SECTION_ICONS: Record<SettingsSectionId, React.ReactNode> = {
 
 export function SettingsWorkspace({
   user,
-  db,
+  db: _db,
   authenticatedUserSummary,
   profile,
   applications,
@@ -709,42 +701,39 @@ export function SettingsWorkspace({
         await reauthenticateWithCredential(user, cred);
       }
 
-      // 2. Delete all user-owned Firestore records (/applications where userId == uid, /users/{uid}/applications/*, and /users/{uid})
-      if (db) {
-        try {
-          const topLevelAppsQuery = query(
-            collection(db, 'applications'),
-            where('userId', '==', user.uid)
-          );
-          const topLevelSnap = await getDocs(topLevelAppsQuery);
-          for (const appDoc of topLevelSnap.docs) {
-            await deleteDoc(doc(db, 'applications', appDoc.id));
-          }
-        } catch {
-          // Continue if collection is empty or inaccessible
-        }
-
-        try {
-          const subAppsSnap = await getDocs(
-            collection(db, 'users', user.uid, 'applications')
-          );
-          for (const subDoc of subAppsSnap.docs) {
-            await deleteDoc(
-              doc(db, 'users', user.uid, 'applications', subDoc.id)
+      // 2. Delete user-owned Firestore records via authoritative server API
+      void _db;
+      try {
+        const idToken = await user.getIdToken();
+        const delResp = await fetch('/api/v1/users/me/delete', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            confirmationText: deletePhraseInput,
+            targetUid: user.uid,
+          }),
+        });
+        if (!delResp.ok) {
+          const payload = (await delResp.json().catch(() => null)) as {
+            error?: { code?: string; message?: string };
+          } | null;
+          if (delResp.status === 409 || delResp.status === 403) {
+            setDeleteError(
+              payload?.error?.message ||
+                'Account deletion was blocked by server ownership checks.'
             );
+            setIsDeletingAccount(false);
+            return;
           }
-        } catch {
-          // Continue if subcollection is empty
         }
-
-        try {
-          await deleteDoc(doc(db, 'users', user.uid));
-        } catch (firestoreErr) {
-          console.warn(
-            'Firestore user document delete warning (continuing account removal):',
-            firestoreErr
-          );
-        }
+      } catch (serverDelErr) {
+        console.warn(
+          'Server student data purge warning (continuing account removal):',
+          serverDelErr
+        );
       }
 
       // 3. Delete Firebase Auth user record

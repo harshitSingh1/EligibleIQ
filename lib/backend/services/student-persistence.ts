@@ -1306,3 +1306,69 @@ export async function removeStudentApplication(
   });
   return { opportunityId: oppId, deletedAtMs };
 }
+
+/**
+ * Deletes the authenticated user's own student-scoped Firestore documents
+ * server-side via Admin SDK during account deletion, replacing conflicting
+ * direct client Firestore deletes on locked-down student collections.
+ */
+export async function purgeStudentFirestoreRecordsOnDeletion(
+  user: VerifiedServerIdentity,
+  firestoreOverride?: ReturnType<typeof getFirebaseAdminFirestore>
+): Promise<{ executed: boolean; deletedDocsCount: number }> {
+  if (!user.emailVerified || !isTenantId(user.uid)) {
+    throw new StudentPersistenceError(
+      'FORBIDDEN',
+      'Verified identity required to purge student records.'
+    );
+  }
+  const db =
+    firestoreOverride !== undefined
+      ? firestoreOverride
+      : getFirebaseAdminFirestore();
+  if (!db) {
+    return { executed: false, deletedDocsCount: 0 };
+  }
+
+  const uid = user.uid;
+  const [appsSnap, detailsSnap, legacyAppsSnap] = await Promise.all([
+    db.collection('applications').where('userId', '==', uid).limit(500).get(),
+    db
+      .collection('studentApplicationDetails')
+      .where('userId', '==', uid)
+      .limit(500)
+      .get(),
+    db.collection('users').doc(uid).collection('applications').limit(500).get(),
+  ]);
+
+  const refsToDelete = [
+    ...appsSnap.docs
+      .filter((d) => d.data()?.userId === uid)
+      .map((d) => d.ref),
+    ...detailsSnap.docs
+      .filter((d) => d.data()?.userId === uid)
+      .map((d) => d.ref),
+    ...legacyAppsSnap.docs
+      .filter(
+        (d) =>
+          d.data()?.userId === undefined || d.data()?.userId === uid
+      )
+      .map((d) => d.ref),
+    db.collection('studentPrivateState').doc(uid),
+    db.collection('users').doc(uid),
+  ];
+
+  // Firestore batches hold up to 500 operations.
+  let deletedDocsCount = 0;
+  for (let i = 0; i < refsToDelete.length; i += 450) {
+    const chunk = refsToDelete.slice(i, i + 450);
+    const batch = db.batch();
+    for (const ref of chunk) {
+      batch.delete(ref);
+      deletedDocsCount += 1;
+    }
+    await batch.commit();
+  }
+
+  return { executed: true, deletedDocsCount };
+}

@@ -4,6 +4,7 @@ import {
   INITIAL_ORGANIZATION_ACCOUNTS,
   INITIAL_ORGANIZATION_MEMBERSHIPS,
 } from '@/lib/organizations/organization-engine';
+import { purgeStudentFirestoreRecordsOnDeletion } from '@/lib/backend/services/student-persistence';
 import {
   executeServerVerifiedAccountDeletion,
   generateRequestId,
@@ -49,10 +50,20 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  let firestorePurge = { executed: false, deletedDocsCount: 0 };
+  try {
+    firestorePurge = await purgeStudentFirestoreRecordsOnDeletion(
+      authResult.identity
+    );
+  } catch (err) {
+    console.warn('Server account deletion Firestore purge warning:', err);
+  }
+
   return jsonSuccess(
     {
       deletionJob: result.job,
       preservedOrganizationsCount: result.preservedOrganizations.length,
+      firestorePurge,
     },
     { requestId, cacheStatus: 'BYPASS' }
   );
