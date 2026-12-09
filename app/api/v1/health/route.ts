@@ -32,10 +32,13 @@ export async function GET(req: NextRequest) {
       supabasePostgresDatabase: {
         status: supabaseConfigured ? 'not_verified' : 'not_configured',
         readinessClassification: supabase.readinessStatus,
-        // Manifest counts, not measurements of the remote database.
+        // Repository manifest counts, explicitly distinguished from unverified remote schema state.
         migrationsCount: supabase.migrationsCount,
         tableCount: supabase.tableCount,
-        remoteSchemaVerified: false,
+        expectedRepositoryMigrationsCount:
+          supabase.expectedRepositoryMigrationsCount,
+        expectedRepositoryTableCount: supabase.expectedRepositoryTableCount,
+        remoteSchemaVerified: supabase.remoteSchemaVerified,
       },
       authenticationAndRbac: {
         status: authConfigured ? 'not_verified' : 'not_configured',

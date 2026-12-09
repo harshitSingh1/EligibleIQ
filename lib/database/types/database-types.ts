@@ -28,7 +28,38 @@ export interface RLSExecutionContext {
   actorLabel?: RLSActorRole;
 }
 
-export const ALL_38_POSTGRES_TABLES = [
+export const ORDERED_SQL_MIGRATION_FILES = [
+  '0001_initial_schema.sql',
+  '0002_identity_and_profiles.sql',
+  '0003_organizations.sql',
+  '0004_opportunities.sql',
+  '0005_student_applications.sql',
+  '0006_campaigns_and_submissions.sql',
+  '0007_admin_and_moderation.sql',
+  '0008_analytics_and_notifications.sql',
+  '0009_rls_policies.sql',
+  '0010_indexes_and_constraints.sql',
+  '0011_supabase_auth_identity_bridge.sql',
+  '0012_source_registry_and_ingestion.sql',
+  '0013_extraction_intelligence_and_entity_resolution.sql',
+  '0014_verification_and_data_quality_engine.sql',
+  '0015_eligibility_matching_and_recommendations.sql',
+  '0016_deadline_intelligence_and_notifications.sql',
+  '0017_search_filtering_seo_and_public_discovery.sql',
+  '0018_notification_delivery_infrastructure.sql',
+  '0019_first_party_analytics_and_monitoring.sql',
+  '0020_monetization_plans_and_entitlements.sql',
+  '0021_durable_auth_persistence.sql',
+  '0022_protect_auth_session_ledger.sql',
+  '0023_identity_and_admin_security.sql',
+  '0024_ownership_and_tenant_security.sql',
+  '0025_exposure_and_audit_security.sql',
+  '0026_nonmember_exposure_and_concurrency_security.sql',
+] as const;
+
+export type SqlMigrationFileName = (typeof ORDERED_SQL_MIGRATION_FILES)[number];
+
+export const ALL_67_DOMAIN_POSTGRES_TABLES = [
   // 0002_identity_and_profiles.sql (5 tables)
   'profiles',
   'user_preferences',
@@ -114,10 +145,22 @@ export const ALL_38_POSTGRES_TABLES = [
   'pricing_experiments',
 ] as const;
 
-export type PostgresTableName = (typeof ALL_47_POSTGRES_TABLES)[number];
-export const ALL_47_POSTGRES_TABLES = ALL_38_POSTGRES_TABLES;
-export const ALL_43_POSTGRES_TABLES = ALL_38_POSTGRES_TABLES;
-export const ALL_41_POSTGRES_TABLES = ALL_38_POSTGRES_TABLES;
+export const ALL_68_POSTGRES_TABLES = [
+  // 0001_initial_schema.sql (1 table)
+  'schema_migrations',
+  ...ALL_67_DOMAIN_POSTGRES_TABLES,
+] as const;
+
+export const EXPECTED_REPOSITORY_MIGRATIONS_COUNT =
+  ORDERED_SQL_MIGRATION_FILES.length;
+export const EXPECTED_REPOSITORY_TABLE_COUNT = ALL_68_POSTGRES_TABLES.length;
+
+// Backward-compatible exports for existing suites and modules
+export const ALL_38_POSTGRES_TABLES = ALL_67_DOMAIN_POSTGRES_TABLES;
+export const ALL_47_POSTGRES_TABLES = ALL_68_POSTGRES_TABLES;
+export const ALL_43_POSTGRES_TABLES = ALL_67_DOMAIN_POSTGRES_TABLES;
+export const ALL_41_POSTGRES_TABLES = ALL_67_DOMAIN_POSTGRES_TABLES;
+export type PostgresTableName = (typeof ALL_68_POSTGRES_TABLES)[number];
 
 export interface ProfileRow {
   firebase_uid: string;
@@ -545,6 +588,6 @@ export const MAUKALOOP_DB_OPERATIONS_STRATEGY = {
     rlsContextIsolation: 'All user-scoped queries execute inside an explicit BEGIN ... COMMIT transaction using SET LOCAL ROLE and set_config(..., true) so pooled connections never leak identity across requests.',
   },
   rollbackProcedure: {
-    ddlMigrations: 'Forward-only versioned migrations (0001-0010) with pre-migration snapshot and non-destructive dual-read fallback to Firestore ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11.',
+    ddlMigrations: 'Forward-only versioned migrations (0001-0026) with pre-migration snapshot and non-destructive dual-read fallback to Firestore ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11.',
   },
 } as const;

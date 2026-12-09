@@ -1,9 +1,11 @@
 /**
- * MaukaLoop — SQL Migration Runner & Non-Destructive Firestore-to-PostgreSQL Migration Engine (Prompt 19)
+ * MaukaLoop — SQL Migration Runner & Non-Destructive Firestore-to-PostgreSQL Migration Engine (Prompt 19 & 01B.05D)
  *
  * Provides:
- * 1. Idempotent execution of `/supabase/migrations/0001_initial_schema.sql` through `0010_indexes_and_constraints.sql`
- *    with SHA-256 checksum verification recorded in `public.schema_migrations`.
+ * 1. Idempotent, deterministic execution of `/supabase/migrations/0001_initial_schema.sql` through
+ *    `0026_nonmember_exposure_and_concurrency_security.sql` with SHA-256 checksum verification,
+ *    manifest parity checks, out-of-order gap detection, and transactional per-migration rollback
+ *    recorded in `public.schema_migrations`.
  * 2. Non-destructive Firestore-to-PostgreSQL data migration & reconciliation tool supporting:
  *    - `dry_run` mode (validates and counts records without mutating PostgreSQL)
  *    - `batch_migrate` mode (idempotently upserts records in batches inside transactions)
@@ -28,6 +30,7 @@ export interface AppliedSqlMigrationRecord {
   name: SqlMigrationFileName;
   checksum: string;
   applied_at: string;
+  execution_ms: number;
   skippedIdempotent: boolean;
 }
 
@@ -38,17 +41,152 @@ export interface SqlMigrationRunReport {
   migrations: AppliedSqlMigrationRecord[];
 }
 
-function computeSha256(content: string): string {
+export interface MigrationManifestValidationReport {
+  valid: boolean;
+  manifestCount: number;
+  directorySqlCount: number;
+  missingFromDirectory: string[];
+  unlistedInDirectory: string[];
+  duplicateManifestEntries: string[];
+  nonSequentialEntries: string[];
+}
+
+export interface SqlMigrationExecutor {
+  exec(sql: string): Promise<unknown>;
+  query<T = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<{ rows: T[] }>;
+}
+
+export function computeMigrationSha256(content: string): string {
   return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
-export function loadMigrationSqlFiles(): Array<{
+/**
+ * Strips outer top-level `BEGIN;` and `COMMIT;` wrappers when the migration runner
+ * wraps execution and `public.schema_migrations` ledger recording inside a single
+ * atomic `BEGIN ... COMMIT` block. The SHA-256 checksum is always computed on the
+ * unmodified raw file bytes.
+ */
+export function stripOuterTransactionStatements(sql: string): string {
+  const withoutBegin = sql.replace(
+    /^(\s*(?:--[^\n]*\n|\s)*)BEGIN\s*;\s*/i,
+    '$1'
+  );
+  return withoutBegin.replace(
+    /\s*COMMIT\s*;(\s*(?:--[^\n]*\n|\s)*)$/i,
+    '$1'
+  );
+}
+
+/**
+ * Verifies that `ORDERED_SQL_MIGRATION_FILES` matches `supabase/migrations/*.sql`
+ * with zero missing files, zero unlisted files, zero duplicates, and strictly
+ * sequential 4-digit version prefixes (`0001` through `0026`).
+ */
+export function validateMigrationManifest(
+  customMigrationsDir?: string,
+  customManifest: readonly string[] = ORDERED_SQL_MIGRATION_FILES
+): MigrationManifestValidationReport {
+  const migrationsDir =
+    customMigrationsDir ?? path.join(process.cwd(), 'supabase', 'migrations');
+  const directorySqlFiles = fs
+    .readdirSync(migrationsDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+
+  const seen = new Set<string>();
+  const duplicateManifestEntries: string[] = [];
+  const missingFromDirectory: string[] = [];
+  const nonSequentialEntries: string[] = [];
+
+  customManifest.forEach((fileName, idx) => {
+    if (seen.has(fileName)) {
+      duplicateManifestEntries.push(fileName);
+    }
+    seen.add(fileName);
+
+    const expectedPrefix = String(idx + 1).padStart(4, '0');
+    const actualPrefix = fileName.split('_')[0];
+    if (
+      actualPrefix !== expectedPrefix ||
+      !/^\d{4}_[a-z0-9_]+\.sql$/.test(fileName)
+    ) {
+      nonSequentialEntries.push(
+        `${fileName} (expected prefix ${expectedPrefix}_)`
+      );
+    }
+
+    const fullPath = path.join(migrationsDir, fileName);
+    if (!fs.existsSync(fullPath)) {
+      missingFromDirectory.push(fileName);
+    } else {
+      const stat = fs.statSync(fullPath);
+      if (!stat.isFile() || stat.size === 0) {
+        missingFromDirectory.push(fileName);
+      }
+    }
+  });
+
+  const unlistedInDirectory = directorySqlFiles.filter(
+    (fileName) => !seen.has(fileName)
+  );
+
+  const valid =
+    duplicateManifestEntries.length === 0 &&
+    missingFromDirectory.length === 0 &&
+    unlistedInDirectory.length === 0 &&
+    nonSequentialEntries.length === 0 &&
+    customManifest.length === directorySqlFiles.length;
+
+  return {
+    valid,
+    manifestCount: customManifest.length,
+    directorySqlCount: directorySqlFiles.length,
+    missingFromDirectory,
+    unlistedInDirectory,
+    duplicateManifestEntries,
+    nonSequentialEntries,
+  };
+}
+
+export function loadMigrationSqlFiles(customMigrationsDir?: string): Array<{
   version: string;
   fileName: SqlMigrationFileName;
   sql: string;
   checksum: string;
 }> {
-  const migrationsDir = path.join(process.cwd(), 'supabase', 'migrations');
+  const validation = validateMigrationManifest(customMigrationsDir);
+  if (!validation.valid) {
+    const reasons: string[] = [];
+    if (validation.duplicateManifestEntries.length > 0) {
+      reasons.push(
+        `duplicate entries: ${validation.duplicateManifestEntries.join(', ')}`
+      );
+    }
+    if (validation.nonSequentialEntries.length > 0) {
+      reasons.push(
+        `non-sequential versions: ${validation.nonSequentialEntries.join(', ')}`
+      );
+    }
+    if (validation.missingFromDirectory.length > 0) {
+      reasons.push(
+        `missing SQL files: ${validation.missingFromDirectory.join(', ')}`
+      );
+    }
+    if (validation.unlistedInDirectory.length > 0) {
+      reasons.push(
+        `unlisted SQL files in supabase/migrations: ${validation.unlistedInDirectory.join(', ')}`
+      );
+    }
+    throw new Error(
+      `SQL migration manifest validation failed (${ reasons.join('; ') })`
+    );
+  }
+
+  const migrationsDir =
+    customMigrationsDir ?? path.join(process.cwd(), 'supabase', 'migrations');
   return ORDERED_SQL_MIGRATION_FILES.map((fileName) => {
     const fullPath = path.join(migrationsDir, fileName);
     const sql = fs.readFileSync(fullPath, 'utf8');
@@ -57,80 +195,169 @@ export function loadMigrationSqlFiles(): Array<{
       version,
       fileName,
       sql,
-      checksum: computeSha256(sql),
+      checksum: computeMigrationSha256(sql),
     };
   });
 }
 
 /**
- * Applies all 10 SQL migration files idempotently to the target PostgreSQL instance.
- * If a migration version is already recorded in `public.schema_migrations` with a matching checksum,
- * it is skipped cleanly without error.
+ * Applies all 26 SQL migration files (`0001`–`0026`) idempotently and deterministically
+ * to the target PostgreSQL instance.
+ *
+ * Security & Integrity Guarantees:
+ * - Blocked outside `NODE_ENV === 'test'` unless an explicit test executor is provided in test mode,
+ *   preventing accidental runtime DDL execution during normal application request handling.
+ * - Verifies the repository manifest against `supabase/migrations/*.sql` before running.
+ * - Ensures `public.schema_migrations` includes `execution_ms` (matching `0001` and `0025`).
+ * - Detects unknown applied versions, out-of-order migration gaps, filename drift, and SHA-256
+ *   checksum mismatches, failing closed before applying further migrations.
+ * - Wraps each migration's DDL and `public.schema_migrations` insert in an atomic transaction
+ *   with explicit `ROLLBACK` on failure so failed migrations never record partial success.
  */
 export async function applyAllSqlMigrations(
-  customDb?: PGlite
+  customDb?: PGlite | SqlMigrationExecutor
 ): Promise<SqlMigrationRunReport> {
-  const db = customDb ?? (await getOrCreateEmbeddedPostgres());
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error(
+      'Automatic SQL migration execution is restricted to test environments (NODE_ENV=test). Use the operator migration runbook for staging/production deployments.'
+    );
+  }
+
+  const db: SqlMigrationExecutor =
+    customDb ?? (await getOrCreateEmbeddedPostgres());
   const migrationFiles = loadMigrationSqlFiles();
   const appliedRecords: AppliedSqlMigrationRecord[] = [];
   let newlyAppliedCount = 0;
   let skippedIdempotentCount = 0;
 
-  // Ensure schema_migrations exists first
+  // Reset session role so FORCE ROW LEVEL SECURITY on public.schema_migrations (0025)
+  // never blocks the migration runner if a previous test left a non-owner role active.
+  await db.exec('RESET ROLE;');
+
+  // Ensure schema_migrations exists with all 5 canonical columns (matching 0001_initial_schema.sql and 0025_exposure_and_audit_security.sql)
   await db.exec(`
     CREATE TABLE IF NOT EXISTS public.schema_migrations (
       version TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       checksum TEXT NOT NULL,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      execution_ms INTEGER NOT NULL DEFAULT 0 CHECK (execution_ms >= 0)
     );
+    ALTER TABLE public.schema_migrations
+      ADD COLUMN IF NOT EXISTS execution_ms INTEGER NOT NULL DEFAULT 0 CHECK (execution_ms >= 0);
   `);
 
-  for (const mig of migrationFiles) {
-    const existing = await db.query<{
+  // Inspect existing applied ledger to detect unknown versions or out-of-order gaps
+  const existingLedger = await db.query<{
+    version: string;
+    name: string;
+    checksum: string;
+    applied_at: string;
+    execution_ms: number;
+  }>(
+    `SELECT version, name, checksum, applied_at::text, COALESCE(execution_ms, 0)::int AS execution_ms
+     FROM public.schema_migrations
+     ORDER BY version ASC`
+  );
+
+  const expectedByVersion = new Map(
+    migrationFiles.map((mig, index) => [mig.version, { ...mig, index }])
+  );
+  const existingByVersion = new Map<
+    string,
+    {
       version: string;
       name: string;
       checksum: string;
       applied_at: string;
-    }>(
-      `SELECT version, name, checksum, applied_at::text FROM public.schema_migrations WHERE version = $1`,
-      [mig.version]
-    );
+      execution_ms: number;
+    }
+  >();
 
-    if (existing.rows.length > 0) {
-      const row = existing.rows[0];
-      if (row.checksum !== mig.checksum) {
-        throw new Error(
-          `Migration checksum mismatch for ${mig.fileName}: expected ${row.checksum}, found ${mig.checksum}`
-        );
-      }
+  for (const row of existingLedger.rows) {
+    const expected = expectedByVersion.get(row.version);
+    if (!expected) {
+      throw new Error(
+        `Unknown migration version ${row.version} (${row.name}) found in public.schema_migrations`
+      );
+    }
+    if (row.name !== expected.fileName) {
+      throw new Error(
+        `Migration name mismatch for version ${row.version}: ledger recorded "${row.name}", manifest expects "${expected.fileName}"`
+      );
+    }
+    if (row.checksum !== expected.checksum) {
+      throw new Error(
+        `Migration checksum mismatch for ${expected.fileName}: expected ${row.checksum}, found ${expected.checksum}`
+      );
+    }
+    existingByVersion.set(row.version, row);
+  }
+
+  // Enforce prefix continuity: if version N is applied, versions 0001..N-1 must also be applied
+  let sawUnapplied = false;
+  for (const mig of migrationFiles) {
+    const isApplied = existingByVersion.has(mig.version);
+    if (!isApplied) {
+      sawUnapplied = true;
+    } else if (sawUnapplied) {
+      throw new Error(
+        `Out-of-order migration state detected in public.schema_migrations: migration ${mig.fileName} is marked applied while an earlier migration is unapplied`
+      );
+    }
+  }
+
+  for (const mig of migrationFiles) {
+    const existing = existingByVersion.get(mig.version);
+    if (existing) {
       skippedIdempotentCount += 1;
       appliedRecords.push({
-        version: row.version,
+        version: existing.version,
         name: mig.fileName,
-        checksum: row.checksum,
-        applied_at: row.applied_at,
+        checksum: existing.checksum,
+        applied_at: existing.applied_at,
+        execution_ms: existing.execution_ms,
         skippedIdempotent: true,
       });
       continue;
     }
 
-    await db.exec(mig.sql);
-    const inserted = await db.query<{ applied_at: string }>(
-      `INSERT INTO public.schema_migrations (version, name, checksum)
-       VALUES ($1, $2, $3)
-       RETURNING applied_at::text`,
-      [mig.version, mig.fileName, mig.checksum]
-    );
+    const startTimeMs = Date.now();
+    const executableSql = stripOuterTransactionStatements(mig.sql);
 
-    newlyAppliedCount += 1;
-    appliedRecords.push({
-      version: mig.version,
-      name: mig.fileName,
-      checksum: mig.checksum,
-      applied_at: inserted.rows[0]?.applied_at ?? new Date().toISOString(),
-      skippedIdempotent: false,
-    });
+    await db.exec('BEGIN;');
+    try {
+      await db.exec(executableSql);
+      await db.exec('RESET ROLE;');
+      const executionMs = Math.max(0, Date.now() - startTimeMs);
+      const inserted = await db.query<{
+        applied_at: string;
+        execution_ms: number;
+      }>(
+        `INSERT INTO public.schema_migrations (version, name, checksum, execution_ms)
+         VALUES ($1, $2, $3, $4)
+         RETURNING applied_at::text, execution_ms`,
+        [mig.version, mig.fileName, mig.checksum, executionMs]
+      );
+      await db.exec('COMMIT;');
+
+      newlyAppliedCount += 1;
+      appliedRecords.push({
+        version: mig.version,
+        name: mig.fileName,
+        checksum: mig.checksum,
+        applied_at: inserted.rows[0]?.applied_at ?? new Date().toISOString(),
+        execution_ms: inserted.rows[0]?.execution_ms ?? executionMs,
+        skippedIdempotent: false,
+      });
+    } catch (error) {
+      try {
+        await db.exec('ROLLBACK;');
+      } catch {
+        // Ignore rollback error if transaction was already aborted by engine
+      }
+      throw error;
+    }
   }
 
   if (!customDb) {

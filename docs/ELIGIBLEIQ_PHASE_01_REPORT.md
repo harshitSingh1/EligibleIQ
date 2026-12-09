@@ -258,3 +258,82 @@ Implemented additive migration `supabase/migrations/0024_ownership_and_tenant_se
 Migration `0025_exposure_and_audit_security.sql` (commit a8fb4aa0036a3a653058d995c782d1d3c4429b1e) implements repository-level remediation for SB-HIGH-02, SB-HIGH-04, anonymous portion of SB-HIGH-05, SB-MED-01, remaining identified legacy trigger portion of SB-MED-02, SB-MED-03 monitoring/subscription grants, SB-LOW-01 and SB-LOW-02. Raw telemetry, audit/event creation, deletion jobs, monitoring and commercial writes are server-owned; anonymous internal metadata reads are revoked and organization/sponsorship reads have explicit column allowlists. Audit anonymization compares the entire row except actor_uid. Historical migrations and live data are untouched.
 
 Added `tests/sql/security-smoke.sql` (9df1c625e5d8040fa7c78df61542d230b296c703) and `.github/workflows/postgres-security.yml` (bc6aa5e6439341b9279bb5dc75a54b1ba974c1b0) for actual migration replay and initial privilege assertions on disposable PostgreSQL 16, without hosted credentials. These checks have not been confirmed passing. They are not a full RLS matrix. Remaining 01B.05C.02D scope: review authenticated nonmember exposure on public-row tables, all SQL repository callers affected by narrowed grants, trigger/RPC and provider claim compatibility, legacy audit anonymization and last-owner concurrency. Reconcile manifest/counts in 01B.05D. Expand runtime tests with seeded positive and negative identities, tenant checks, sponsored windows and audit mutation. No hosted migrations or rules deployment authorized by this checkpoint.
+
+---
+
+## 01B.05C.02D & 01B.05C.03 Non-member exposure, repository compatibility, concurrency locking, and expanded PostgreSQL runtime smoke suite
+
+### Implementation Summary
+- **Added Forward-Only Transactional Migration (`supabase/migrations/0026_nonmember_exposure_and_concurrency_security.sql`):**
+  - **Authenticated Non-Member Exposure (`SB-HIGH-05` complete):** Extended column-level `SELECT` allowlists on `public.organizations` (excluding `contact_email, legal_name, created_by_uid, verified_by_uid, search_tsv`) and `public.sponsored_placements` (excluding `campaign_id, disclosure_notes, impressions_count, clicks_count`) to both `anon` and `authenticated` roles (keeping restricted columns on `service_role`). Replaced `SELECT` RLS policies on `public.opportunity_freshness`, `public.opportunity_provenance`, and `public.opportunity_cross_source_links` so reads are restricted to active platform admins or active members of the owning organization.
+  - **Provider Claim & Identity Link Compatibility (`SB-MED-02`):** Updated `app_current_supabase_user_id()`, `app_current_user_email()`, and `app_current_firebase_uid()` (`SECURITY DEFINER`, `SET search_path = pg_catalog, public`) so Supabase GoTrue JWTs in `request.jwt.claims` that omit top-level `email_verified` resolve when the UUID `sub` is linked and verified (`p.email_verified = TRUE AND p.account_status = 'active'`) in `public.user_identity_links` + `public.profiles`, while rejecting explicit `email_verified = 'false'`, unlinked UUIDs, and unverified non-UUID claims.
+  - **Legacy Audit Anonymization (`SB-LOW-01`, `SB-MED-02`):** Hardened `trigger_prevent_audit_mutation()` and `trigger_prevent_source_audit_mutation()` as `SECURITY DEFINER` (`SET search_path = pg_catalog, public`) so `NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.firebase_uid = OLD.actor_uid)` is never masked by caller RLS during `ON DELETE SET NULL` cascades across `admin_audit_events`, `organization_audit_events`, and `source_audit_history`, while enforcing `(to_jsonb(NEW) - 'actor_uid' - 'actor_email') = (to_jsonb(OLD) - 'actor_uid' - 'actor_email')`.
+  - **Last-Owner & Last-Super-Admin Concurrency Locking:** Added `SECURITY DEFINER` helper `public.assert_org_has_another_active_owner(TEXT, TEXT)` that acquires `FOR UPDATE` locks on `public.organizations` and `owner` rows in `public.organization_memberships` before validating remaining active owners (while keeping `trigger_protect_org_memberships_authority()` as `SECURITY INVOKER` so `current_user IN ('anon', 'authenticated')` accurately detects client writes), and updated `trigger_protect_last_super_admin()` (`SECURITY DEFINER`) to lock active `super_admin` rows in `public.platform_admins` with `FOR UPDATE`.
+- **Aligned SQL Repository Callers & Tests:**
+  - Updated `OrganizationsRepository.getById` (`lib/database/repositories/index.ts`) so non-`service_role` callers select only allowlisted public columns (`NULL::text AS legal_name`, `''::text AS contact_email`, `NULL::text AS verified_by_uid`, `NULL::text AS created_by_uid`) while `service_role` selects all columns.
+  - Updated `lib/database/__tests__/supabase-postgres.test.ts` to assert that direct `authenticated` client `INSERT` into `public.admin_audit_events` is rejected (`SB-HIGH-04`) and `service_role` `INSERT` succeeds.
+- **Expanded PostgreSQL 16 Runtime Smoke Suite (`tests/sql/security-smoke.sql`, `01B.05C.03`):**
+  - Expanded `tests/sql/security-smoke.sql` with seeded positive and negative identities (guest `anon`, unverified student, verified student A via Firebase claim, verified student B via Supabase UUID claim without top-level `email_verified`, unlinked Supabase UUID, org A owner/admin, org B owner, active `super_admin`, and revoked admin with `primary_role = 'super_admin'`), student ownership & public collection `DELETE` protection, authenticated non-member column/metadata checks, sponsored placement time windows, invitation & tenant checks, last-owner / last-super-admin concurrency guards, and `ON DELETE SET NULL` audit anonymization + mutation blocking across all 3 audit tables.
+
+### Verification Results (`01B.05C.02D` & `01B.05C.03`, Static SQL & Mocked Runtime Only)
+1. `lib/backend/__tests__/exposure-audit-security-01b05c02cd.test.ts` — 5 pass, 0 fail (95 assertions)
+2. `lib/backend/__tests__/ownership-tenant-security-01b05c02b.test.ts` — 8 pass, 0 fail (225 assertions)
+3. `lib/backend/__tests__/identity-admin-security-01b05c02a.test.ts` — 8 pass, 0 fail (142 assertions)
+4. `lib/backend/__tests__/rbac-org-integration-01b03.test.ts` — 9 pass, 0 fail (94 assertions)
+- **Scoped ESLint (`lib/database/repositories/index.ts`, `lib/database/__tests__/supabase-postgres.test.ts`, `lib/backend/__tests__/exposure-audit-security-01b05c02cd.test.ts`):** Passed (0 errors, 0 warnings).
+- **TypeScript (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+- **Important Execution Boundary:** Local PostgreSQL (`psql`) is unavailable in the AI Studio container and embedded PGlite WASM tests were not run locally to preserve container stability. Live PostgreSQL 16 replay of migrations `0001`–`0026` and execution of `tests/sql/security-smoke.sql` run in GitHub Actions via `.github/workflows/postgres-security.yml`.
+- **Deferred to `01B.05D`:** Reconciling `ORDERED_SQL_MIGRATION_FILES` (`lib/database/database-config.ts`) and `lib/backend/config/env.ts` (`migrationsCount` / `tableCount`) to include migrations `0022`–`0026`, and verifying green CI execution of `.github/workflows/postgres-security.yml` and `.github/workflows/firestore-rules.yml`.
+
+---
+
+## 01B.05D SQL Migration Integrity, Manifest Reconciliation, and Execution Readiness
+
+### Implementation Summary
+
+1. **Migration Manifest Reconciliation (`lib/database/types/database-types.ts` & `lib/database/database-config.ts`):**
+   - Updated `ORDERED_SQL_MIGRATION_FILES` from 21 entries (`0001`–`0021`) to all **26** chronological migrations (`0001_initial_schema.sql` through `0026_nonmember_exposure_and_concurrency_security.sql`), including:
+     - `0022_protect_auth_session_ledger.sql`
+     - `0023_identity_and_admin_security.sql`
+     - `0024_ownership_and_tenant_security.sql`
+     - `0025_exposure_and_audit_security.sql`
+     - `0026_nonmember_exposure_and_concurrency_security.sql`
+   - Verified zero missing migrations, zero duplicates, exact filename parity with `supabase/migrations/*.sql`, and zero modifications to historical SQL migration files (`0001`–`0026`).
+2. **Database Configuration Metadata & Shared Source of Truth (`lib/database/types/database-types.ts`, `lib/database/database-config.ts`, `lib/backend/config/env.ts`, `app/api/v1/health/route.ts`):**
+   - Established shared canonical constants `ALL_67_DOMAIN_POSTGRES_TABLES` (67 domain tables across `0002`–`0020`), `ALL_68_POSTGRES_TABLES` (`['schema_migrations', ...ALL_67_DOMAIN_POSTGRES_TABLES]`), `EXPECTED_REPOSITORY_MIGRATIONS_COUNT = 26`, and `EXPECTED_REPOSITORY_TABLE_COUNT = 68` in `lib/database/types/database-types.ts`.
+   - Reconciled `loadBackendEnvConfig()`, `getDatabaseConnectionStatus()`, and `GET /api/v1/health` from stale `21` migrations / `47` tables to `migrationsCount: 26`, `tableCount: 68`, `expectedRepositoryMigrationsCount: 26`, `expectedRepositoryTableCount: 68`, and `remoteSchemaVerified: false` (explicitly distinguishing repository schema inventory from unverified hosted Supabase state).
+3. **Migration Runner Execution Integrity (`lib/database/migrations/migration-runner.ts`):**
+   - Added `validateMigrationManifest()` to verify directory parity, sequential 4-digit version prefixes (`0001`–`0026`), no duplicates, and non-empty SQL files prior to execution.
+   - Reconciled `public.schema_migrations` bootstrap in `applyAllSqlMigrations()` to include `execution_ms INTEGER NOT NULL DEFAULT 0 CHECK (execution_ms >= 0)` (and `ALTER TABLE ... ADD COLUMN IF NOT EXISTS execution_ms`), fixing a column mismatch with `0001_initial_schema.sql` and `0025_exposure_and_audit_security.sql` line 56 (`REVOKE ALL (version,name,checksum,applied_at,execution_ms) ON public.schema_migrations`).
+   - Enforced `RESET ROLE;` before querying/writing `public.schema_migrations` so `0025`'s `FORCE ROW LEVEL SECURITY` on `public.schema_migrations` never blocks the runner after role-switching tests.
+   - Added fail-closed checks for unknown applied migration versions, out-of-order migration gaps, filename drift, and SHA-256 checksum mismatches.
+   - Wrapped each migration's DDL (stripping outer `BEGIN;` / `COMMIT;` only for execution while computing SHA-256 checksums on raw file bytes) and its `INSERT INTO public.schema_migrations` inside an atomic `BEGIN ... COMMIT` transaction with explicit `ROLLBACK` on error.
+   - Blocked automatic SQL migration execution outside `NODE_ENV === 'test'`.
+4. **PostgreSQL 16 CI Workflow & Runtime Smoke Suite (`.github/workflows/postgres-security.yml` & `tests/sql/security-smoke.sql`):**
+   - Updated `.github/workflows/postgres-security.yml` to verify manifest parity between `lib/database/types/database-types.ts` and `supabase/migrations/*.sql` (`26` files), replay all 26 migrations in order while recording version, filename, and SHA-256 checksum in `public.schema_migrations`, assert `26` applied migrations and `68` public tables, and execute `tests/sql/security-smoke.sql`.
+   - Updated `tests/sql/security-smoke.sql` to assert `68` public tables with `relrowsecurity AND relforcerowsecurity` and aligned 3 seeded fixture `INSERT` column lists (`public.user_identity_links`, `public.campaign_opportunities`, and `public.ingestion_health_logs`) with their table definitions in migrations `0006`, `0011`, and `0019`.
+5. **Safe Operator Migration Runbook (`docs/ELIGIBLEIQ_DATABASE_MIGRATION_RUNBOOK.md`):**
+   - Authored `docs/ELIGIBLEIQ_DATABASE_MIGRATION_RUNBOOK.md` covering owner approval gates, pre-deployment PITR and `pg_dump` snapshot precautions, applied ledger inspection and SHA-256 checksum comparison, isolated PostgreSQL 16 verification, required direct-connection (`port 5432`) Supabase configuration, ordered `0001`–`0026` execution, post-migration security verification queries, and rollback / recovery procedures.
+
+### Verification Results (`01B.05D`)
+
+1. `lib/backend/__tests__/migration-integrity-01b05d.test.ts` — **7 pass, 0 fail (160 assertions)**
+2. `lib/backend/__tests__/exposure-audit-security-01b05c02cd.test.ts` — **5 pass, 0 fail (95 assertions)**
+3. `lib/backend/__tests__/ownership-tenant-security-01b05c02b.test.ts` — **8 pass, 0 fail (225 assertions)**
+4. `lib/backend/__tests__/identity-admin-security-01b05c02a.test.ts` — **8 pass, 0 fail (142 assertions)**
+- **Total focused verification:** **4 suites, 28 passed, 0 failed, 622 assertions**.
+- **Scoped ESLint (`lib/database/types/database-types.ts`, `lib/database/database-config.ts`, `lib/database/migrations/migration-runner.ts`, `lib/backend/config/env.ts`, `app/api/v1/health/route.ts`, `lib/backend/__tests__/migration-integrity-01b05d.test.ts`, `lib/backend/__tests__/prompt32-production-deployment-devops.test.ts`, `lib/database/__tests__/supabase-postgres.test.ts`):** Passed (0 errors, 0 warnings).
+- **Memory-Limited TypeScript Typecheck (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+
+### Unresolved Blockers & Remaining External Verification Requirements
+
+1. **Confirmed Historical Schema Mismatch in `0024_ownership_and_tenant_security.sql` Line 294 (Requires Forward-Only Fix Before Live PostgreSQL Replay):**
+   - Static column audit during `01B.05D` confirmed that `supabase/migrations/0024_ownership_and_tenant_security.sql` line 294 (`CREATE POLICY user_data_exports_insert_policy ON public.user_data_exports`) references `storage_object_path IS NULL` and `status = 'queued'`.
+   - In `0002_identity_and_profiles.sql` (lines 87–100), `public.user_data_exports` defines `file_storage_path` (not `storage_object_path`) and constrains `status` to `('requested', 'processing', 'completed', 'failed', 'expired')`.
+   - Because `01B.05D` strictly preserves historical migrations `0001`–`0026` unchanged, live PostgreSQL 16 execution of `0024` will fail on `column "storage_object_path" does not exist` until an owner-approved compatibility shim or corrective migration is applied.
+2. **Live External CI & Hosted Database Verification Pending:**
+   - Live PostgreSQL 16 replay of `0001`–`0026` and execution of `tests/sql/security-smoke.sql` via `.github/workflows/postgres-security.yml` have not yet been executed in GitHub Actions.
+   - Live Firestore Emulator execution via `.github/workflows/firestore-rules.yml` remains an external GitHub Actions gate (JDK 21+ is unavailable in AI Studio).
+   - Remote hosted Supabase schema state remains `remoteSchemaVerified: false`; no remote SQL migrations or Firestore rules deployments have been executed.
+
+

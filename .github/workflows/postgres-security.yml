@@ -2,10 +2,22 @@ name: PostgreSQL security verification
 on:
   push:
     branches: [main]
-    paths: ['supabase/migrations/**', 'tests/sql/**', '.github/workflows/postgres-security.yml']
+    paths:
+      - 'supabase/migrations/**'
+      - 'tests/sql/**'
+      - 'lib/database/types/database-types.ts'
+      - 'lib/database/database-config.ts'
+      - 'lib/database/migrations/migration-runner.ts'
+      - '.github/workflows/postgres-security.yml'
   pull_request:
     branches: [main]
-    paths: ['supabase/migrations/**', 'tests/sql/**', '.github/workflows/postgres-security.yml']
+    paths:
+      - 'supabase/migrations/**'
+      - 'tests/sql/**'
+      - 'lib/database/types/database-types.ts'
+      - 'lib/database/database-config.ts'
+      - 'lib/database/migrations/migration-runner.ts'
+      - '.github/workflows/postgres-security.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,16 +46,38 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Replay migrations in order
+      - name: Verify migration manifest parity (0001-0026)
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
           files=(supabase/migrations/[0-9][0-9][0-9][0-9]_*.sql)
-          test "${#files[@]}" -ge 25
+          test "${#files[@]}" -eq 26
+          manifest_files=$(grep -oE "'[0-9]{4}_[a-z0-9_]+\.sql'" lib/database/types/database-types.ts | tr -d "'")
+          actual_files=$(printf "%s\n" "${files[@]##*/}")
+          diff -u <(echo "$manifest_files") <(echo "$actual_files")
+      - name: Replay migrations in order (0001-0026)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/[0-9][0-9][0-9][0-9]_*.sql)
+          test "${#files[@]}" -eq 26
           for file in "${files[@]}"; do
-            echo "Applying $file"
+            base_name="${file##*/}"
+            version="${base_name%%_*}"
+            checksum=$(sha256sum "$file" | awk '{print $1}')
+            echo "Applying $base_name (version=$version, sha256=$checksum)"
             psql -X -v ON_ERROR_STOP=1 -f "$file"
+            psql -X -v ON_ERROR_STOP=1 \
+              -v mig_version="$version" \
+              -v mig_name="$base_name" \
+              -v mig_checksum="$checksum" \
+              -c "INSERT INTO public.schema_migrations (version, name, checksum, execution_ms) VALUES (:'mig_version', :'mig_name', :'mig_checksum', 0) ON CONFLICT (version) DO UPDATE SET name = EXCLUDED.name, checksum = EXCLUDED.checksum;"
           done
+          applied_count=$(psql -X -t -A -c "SELECT count(*) FROM public.schema_migrations;")
+          table_count=$(psql -X -t -A -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r';")
+          test "$applied_count" -eq 26
+          test "$table_count" -eq 68
       - name: Verify database security
         run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/security-smoke.sql

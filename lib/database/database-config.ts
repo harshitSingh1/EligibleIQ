@@ -3,32 +3,19 @@
  */
 
 import { loadBackendEnvConfig } from '@/lib/backend/config/env';
+import {
+  EXPECTED_REPOSITORY_MIGRATIONS_COUNT,
+  EXPECTED_REPOSITORY_TABLE_COUNT,
+  ORDERED_SQL_MIGRATION_FILES,
+  type SqlMigrationFileName,
+} from './types/database-types';
 
-export const ORDERED_SQL_MIGRATION_FILES = [
-  '0001_initial_schema.sql',
-  '0002_identity_and_profiles.sql',
-  '0003_organizations.sql',
-  '0004_opportunities.sql',
-  '0005_student_applications.sql',
-  '0006_campaigns_and_submissions.sql',
-  '0007_admin_and_moderation.sql',
-  '0008_analytics_and_notifications.sql',
-  '0009_rls_policies.sql',
-  '0010_indexes_and_constraints.sql',
-  '0011_supabase_auth_identity_bridge.sql',
-  '0012_source_registry_and_ingestion.sql',
-  '0013_extraction_intelligence_and_entity_resolution.sql',
-  '0014_verification_and_data_quality_engine.sql',
-  '0015_eligibility_matching_and_recommendations.sql',
-  '0016_deadline_intelligence_and_notifications.sql',
-  '0017_search_filtering_seo_and_public_discovery.sql',
-  '0018_notification_delivery_infrastructure.sql',
-  '0019_first_party_analytics_and_monitoring.sql',
-  '0020_monetization_plans_and_entitlements.sql',
-  '0021_durable_auth_persistence.sql',
-] as const;
-
-export type SqlMigrationFileName = (typeof ORDERED_SQL_MIGRATION_FILES)[number];
+export {
+  EXPECTED_REPOSITORY_MIGRATIONS_COUNT,
+  EXPECTED_REPOSITORY_TABLE_COUNT,
+  ORDERED_SQL_MIGRATION_FILES,
+  type SqlMigrationFileName,
+};
 
 export interface DatabaseConnectionStatus {
   supabaseRemoteConfigured: boolean;
@@ -38,6 +25,11 @@ export interface DatabaseConnectionStatus {
   serviceRoleKeyConfigured: boolean;
   dbUrlConfigured: boolean;
   embeddedPostgresAvailable: boolean;
+  migrationsCount: number;
+  tableCount: number;
+  expectedRepositoryMigrationsCount: number;
+  expectedRepositoryTableCount: number;
+  remoteSchemaVerified: boolean;
   firestoreDatabaseId: string;
   firebaseProjectId: string;
   storageBucket: string;
@@ -64,9 +56,18 @@ export function getDatabaseConnectionStatus(
     serviceRoleKeyConfigured: supabase.serviceRoleKeyConfigured,
     dbUrlConfigured: supabase.dbUrlConfigured,
     embeddedPostgresAvailable: true,
+    migrationsCount: supabase.migrationsCount,
+    tableCount: supabase.tableCount,
+    expectedRepositoryMigrationsCount:
+      supabase.expectedRepositoryMigrationsCount,
+    expectedRepositoryTableCount: supabase.expectedRepositoryTableCount,
+    remoteSchemaVerified: supabase.remoteSchemaVerified,
     firestoreDatabaseId: firebase.firestoreDatabaseId,
     firebaseProjectId: firebase.projectId,
     storageBucket: storage.bucketName,
-    readinessStatus: supabase.readinessStatus === 'Configured but not verified' ? 'Configured but not verified' : 'Configured but awaiting credentials',
+    readinessStatus:
+      supabase.readinessStatus === 'Configured but not verified'
+        ? 'Configured but not verified'
+        : 'Configured but awaiting credentials',
   };
 }

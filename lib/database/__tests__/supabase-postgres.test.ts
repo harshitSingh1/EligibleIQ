@@ -25,19 +25,19 @@ describe('Prompt 19 — Complete Database Schema, Supabase PostgreSQL Migrations
     db = await createIsolatedPostgresInstance();
   });
 
-  it('applies all 21 SQL migration files (0001-0021) cleanly and enforces idempotency with SHA-256 checksums', async () => {
-    expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(21);
+  it('applies all 26 SQL migration files (0001-0026) cleanly and enforces idempotency with SHA-256 checksums', async () => {
+    expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(26);
 
     const firstRun = await applyAllSqlMigrations(db);
-    expect(firstRun.totalFiles).toBe(21);
-    expect(firstRun.newlyAppliedCount).toBe(21);
+    expect(firstRun.totalFiles).toBe(26);
+    expect(firstRun.newlyAppliedCount).toBe(26);
     expect(firstRun.skippedIdempotentCount).toBe(0);
 
     // Second run must be 100% idempotent no-op
     const secondRun = await applyAllSqlMigrations(db);
-    expect(secondRun.totalFiles).toBe(21);
+    expect(secondRun.totalFiles).toBe(26);
     expect(secondRun.newlyAppliedCount).toBe(0);
-    expect(secondRun.skippedIdempotentCount).toBe(21);
+    expect(secondRun.skippedIdempotentCount).toBe(26);
   });
 
   it('links verified identities durably and rotates hashed session records atomically', async () => {
@@ -605,6 +605,19 @@ describe('Prompt 19 — Complete Database Schema, Supabase PostgreSQL Migrations
       const admins = await q(`SELECT id FROM public.platform_admins`);
       expect(admins.rows.length).toBe(3);
 
+      let directClientAuditInsertBlocked = false;
+      try {
+        await q(
+          `INSERT INTO public.admin_audit_events (id, actor_uid, actor_email, actor_role, action, target_type, target_id)
+           VALUES ('aud-super-client-blocked', 'uid-super-admin', 'sharshitsingh007@gmail.com', 'super_admin', 'VERIFY_ORG', 'organization', 'org-beta')`
+        );
+      } catch {
+        directClientAuditInsertBlocked = true;
+      }
+      expect(directClientAuditInsertBlocked).toBe(true);
+    });
+
+    await executeWithRLSContext(db, { role: 'service_role' }, async (q) => {
       await q(
         `INSERT INTO public.admin_audit_events (id, actor_uid, actor_email, actor_role, action, target_type, target_id)
          VALUES ('aud-super-1', 'uid-super-admin', 'sharshitsingh007@gmail.com', 'super_admin', 'VERIFY_ORG', 'organization', 'org-beta')`

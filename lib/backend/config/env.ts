@@ -19,6 +19,10 @@
  */
 
 import firebaseAppletConfig from '@/firebase-applet-config.json';
+import {
+  EXPECTED_REPOSITORY_MIGRATIONS_COUNT,
+  EXPECTED_REPOSITORY_TABLE_COUNT,
+} from '@/lib/database/types/database-types';
 
 export type AppEnvironment = 'development' | 'test' | 'staging' | 'production';
 
@@ -136,6 +140,9 @@ export interface BackendEnvConfig {
     rlsEnabledOnAllTables: boolean;
     migrationsCount: number;
     tableCount: number;
+    expectedRepositoryMigrationsCount: number;
+    expectedRepositoryTableCount: number;
+    remoteSchemaVerified: boolean;
     readinessStatus: InfrastructureReadinessStatus;
   };
 }
@@ -677,8 +684,11 @@ export function loadBackendEnvConfig(
       serviceRoleKeyConfigured: supabaseServiceRoleKeyConfigured,
       dbUrlConfigured: supabaseDbUrlConfigured,
       rlsEnabledOnAllTables: true,
-      migrationsCount: 21,
-      tableCount: 47,
+      migrationsCount: EXPECTED_REPOSITORY_MIGRATIONS_COUNT,
+      tableCount: EXPECTED_REPOSITORY_TABLE_COUNT,
+      expectedRepositoryMigrationsCount: EXPECTED_REPOSITORY_MIGRATIONS_COUNT,
+      expectedRepositoryTableCount: EXPECTED_REPOSITORY_TABLE_COUNT,
+      remoteSchemaVerified: false,
       readinessStatus: supabaseReadiness,
     },
   };

@@ -213,12 +213,20 @@ export class OrganizationsRepository {
     organizationId: string
   ): Promise<OrganizationRow | null> {
     return executeWithRLSContext(this.db, ctx, async (q) => {
+      const projection =
+        ctx.role === 'service_role'
+          ? `id, slug, name, legal_name, org_type, website_url,
+             official_email_domain, contact_email, description,
+             verification_status, verified_at::text, verified_by_uid,
+             status, created_by_uid, created_at::text, updated_at::text`
+          : `id, slug, name, NULL::text AS legal_name, org_type, website_url,
+             official_email_domain, ''::text AS contact_email, description,
+             verification_status, verified_at::text, NULL::text AS verified_by_uid,
+             status, NULL::text AS created_by_uid, created_at::text, updated_at::text`;
+
       const res = await q<OrganizationRow>(
         `SELECT
-          id, slug, name, legal_name, org_type, website_url,
-          official_email_domain, contact_email, description,
-          verification_status, verified_at::text, verified_by_uid,
-          status, created_by_uid, created_at::text, updated_at::text
+          ${projection}
          FROM public.organizations
          WHERE id = $1
          LIMIT 1`,
