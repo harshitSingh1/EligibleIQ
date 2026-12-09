@@ -327,13 +327,71 @@ Added `tests/sql/security-smoke.sql` (9df1c625e5d8040fa7c78df61542d230b296c703) 
 
 ### Unresolved Blockers & Remaining External Verification Requirements
 
-1. **Confirmed Historical Schema Mismatch in `0024_ownership_and_tenant_security.sql` Line 294 (Requires Forward-Only Fix Before Live PostgreSQL Replay):**
-   - Static column audit during `01B.05D` confirmed that `supabase/migrations/0024_ownership_and_tenant_security.sql` line 294 (`CREATE POLICY user_data_exports_insert_policy ON public.user_data_exports`) references `storage_object_path IS NULL` and `status = 'queued'`.
-   - In `0002_identity_and_profiles.sql` (lines 87–100), `public.user_data_exports` defines `file_storage_path` (not `storage_object_path`) and constrains `status` to `('requested', 'processing', 'completed', 'failed', 'expired')`.
-   - Because `01B.05D` strictly preserves historical migrations `0001`–`0026` unchanged, live PostgreSQL 16 execution of `0024` will fail on `column "storage_object_path" does not exist` until an owner-approved compatibility shim or corrective migration is applied.
+1. **Confirmed Historical Schema Mismatch in `0024_ownership_and_tenant_security.sql` Line 294 (Corrected in `01B.05D.01` below):**
+   - Static column audit during `01B.05D` identified that `supabase/migrations/0024_ownership_and_tenant_security.sql` line 294 (`CREATE POLICY user_data_exports_insert_policy ON public.user_data_exports`) referenced `storage_object_path IS NULL` and `status = 'queued'`.
+   - *(Correction in `01B.05D.01`: `01B.05D` inaccurately stated that `0002_identity_and_profiles.sql` defined `file_storage_path` on `public.user_data_exports`. In fact, `0002` defines **neither** `storage_object_path` **nor** `file_storage_path` on `public.user_data_exports`; its columns are `id, firebase_uid, export_format, schema_version, status, record_count, payload_checksum, requested_at, completed_at, expires_at`.)*
 2. **Live External CI & Hosted Database Verification Pending:**
    - Live PostgreSQL 16 replay of `0001`–`0026` and execution of `tests/sql/security-smoke.sql` via `.github/workflows/postgres-security.yml` have not yet been executed in GitHub Actions.
    - Live Firestore Emulator execution via `.github/workflows/firestore-rules.yml` remains an external GitHub Actions gate (JDK 21+ is unavailable in AI Studio).
    - Remote hosted Supabase schema state remains `remoteSchemaVerified: false`; no remote SQL migrations or Firestore rules deployments have been executed.
+
+---
+
+## 01B.05D.01 Migration Replay Blocker Resolution
+
+### 1. Comprehensive Static Schema Compatibility Audit (`0023`–`0026` and `tests/sql/security-smoke.sql`)
+
+Audited every `CREATE POLICY`, column-level `GRANT`/`REVOKE`, `ALTER FUNCTION`, `CREATE TRIGGER ... EXECUTE FUNCTION`, trigger `NEW.`/`OLD.` reference, `CHECK (... IN (...))` value literal, and `INSERT` statement across migrations `0023`–`0026` and `tests/sql/security-smoke.sql` against the cumulative 68-table schema from `0001`–`0026`.
+
+#### Confirmed Replay & Schema Blockers
+1. **`supabase/migrations/0024_ownership_and_tenant_security.sql` (`user_data_exports_insert_policy`, lines 288–296) — Hard Replay Blocker + CHECK Mismatch:**
+   - `0002_identity_and_profiles.sql` (lines 87–100) defines `public.user_data_exports` with columns `id, firebase_uid, export_format, schema_version, status, record_count, payload_checksum, requested_at, completed_at, expires_at` (containing **neither** `storage_object_path` **nor** `file_storage_path`) and `CHECK (status IN ('requested', 'processing', 'completed', 'failed', 'expired'))`.
+   - `0024` referenced nonexistent column `storage_object_path IS NULL` (causing PostgreSQL 16 to abort fresh replay at `CREATE POLICY` with `ERROR: column "storage_object_path" does not exist`) and `status = 'queued'` (violating `0002`'s `CHECK` constraint).
+2. **`supabase/migrations/0024_ownership_and_tenant_security.sql` (`account_deletion_jobs_insert_policy`, lines 308–317) — CHECK Mismatch:**
+   - `0002_identity_and_profiles.sql` (lines 103–117) constrains `public.account_deletion_jobs.status` to `('pending', 'blocked_sole_organization_owner', 'pending_retry', 'completed', 'failed')`.
+   - `0024` referenced `status = 'queued'`. Although `0025_exposure_and_audit_security.sql` subsequently drops `account_deletion_jobs_insert_policy` and revokes client `INSERT`, correcting `'queued'` to `'pending'` removes all schema-incompatible status predicates in `0024`.
+3. **`tests/sql/security-smoke.sql` (`INSERT INTO public.user_identity_links`, lines 110–121) — Smoke Fixture Type & CHECK Mismatches:**
+   - `0011_supabase_auth_identity_bridge.sql` defines `auth_providers` as `TEXT[]` (not `JSONB`) and constrains `link_method` to `('supabase_native', 'dual_verified_bridge', 'server_verified_email_match', 'legacy_firebase')`.
+   - The smoke test previously passed `'["email_otp"]'::jsonb` and `'supabase_primary'`, which would fail live PostgreSQL 16 execution.
+4. **Remaining Objects in `0023`–`0026` Verified Clean (Static Audit):**
+   - Zero other nonexistent columns, invalid `CHECK (... IN (...))` literals, missing table references, or unknown function signatures were found across `0023`, `0024`, `0025`, and `0026`.
+
+### 2. Safe Migration Repair Strategy & Transparent Checksum Record
+
+- **Why a Later Migration (`0027`) Cannot Fix This Blocker:** Fresh PostgreSQL 16 replay executes `0001`–`0026` sequentially with `ON_ERROR_STOP=1`. Because `0024` fails at `CREATE POLICY user_data_exports_insert_policy` on nonexistent `storage_object_path`, execution aborts at `0024` before any `0027` migration can ever run.
+- **Exact Minimal Correction Applied to `supabase/migrations/0024_ownership_and_tenant_security.sql`:**
+  - `user_data_exports_insert_policy`: changed `status = 'queued'` to `status = 'requested'` and `storage_object_path IS NULL` to `payload_checksum IS NULL` (retaining `completed_at IS NULL`).
+  - `account_deletion_jobs_insert_policy`: changed `status = 'queued'` to `status = 'pending'`.
+- **Transparent SHA-256 Checksum Disclosure & Hosted Precondition:**
+  - Pre-repair SHA-256 of `0024`: `2302d78771d5f9351ea7145ee2fd655eaa2a4c787a3cac2011ff9745a70c341c`
+  - Post-repair SHA-256 of `0024`: `8ad8ca786319d67b903a5f6e43d3c37721b31af56efd1aa8c3899ecda9818b3d`
+  - Applying this repaired `0024` to any hosted Supabase database requires explicit operator confirmation via `SELECT version, checksum FROM public.schema_migrations WHERE version = '0024';` that `0024` has **never** been applied (it could not have succeeded cleanly on PostgreSQL 16 prior to this repair because `storage_object_path` does not exist on `public.user_data_exports`).
+- **Smoke Test & Runbook Updates:**
+  - Updated `tests/sql/security-smoke.sql` to pass `ARRAY['email_otp']::text[]` and `'supabase_native'` for `public.user_identity_links`, and added positive (`status = 'requested'`, `payload_checksum IS NULL`, `completed_at IS NULL`) and negative (`status = 'completed'`, forged `payload_checksum`) live checks for `user_data_exports_insert_policy`.
+  - Corrected `docs/ELIGIBLEIQ_DATABASE_MIGRATION_RUNBOOK.md` (Section 2 item 4) to remove the inaccurate `file_storage_path` statement and document the exact `0024` repair, checksum transition, and hosted pre-apply confirmation gate.
+  - Added static cumulative schema compatibility regression test #8 to `lib/backend/__tests__/migration-integrity-01b05d.test.ts`.
+
+### 3. GitHub Actions Workflow Inspection (`.github/workflows/postgres-security.yml`)
+
+- Inspected `.github/workflows/postgres-security.yml`: confirmed `postgres:16` service container, 26-file manifest diff against `lib/database/types/database-types.ts`, sequential `psql -X -v ON_ERROR_STOP=1` replay (`0001`–`0026`) with `public.schema_migrations` ledger writes, `26` applied migration & `68` public table assertions, and `tests/sql/security-smoke.sql` execution.
+- **Workflow Execution Results Status:** Live GitHub Actions run logs are not accessible from the AI Studio workspace (no `.git` remote or GitHub API credentials are mounted). Actual PostgreSQL 16 CI execution of this repaired commit has **not yet been observed green** and remains an external GitHub Actions verification step.
+
+### 4. Verification Results (`01B.05D.01` — Static & Mocked Runtime Validation Only; Not Live PostgreSQL 16 Execution)
+
+1. `lib/backend/__tests__/migration-integrity-01b05d.test.ts` — **8 pass, 0 fail (733 assertions)**
+2. `lib/backend/__tests__/exposure-audit-security-01b05c02cd.test.ts` — **5 pass, 0 fail (95 assertions)**
+3. `lib/backend/__tests__/ownership-tenant-security-01b05c02b.test.ts` — **8 pass, 0 fail (225 assertions)**
+4. `lib/backend/__tests__/identity-admin-security-01b05c02a.test.ts` — **8 pass, 0 fail (142 assertions)**
+- **Total focused static/mocked verification:** **4 suites, 29 passed, 0 failed, 1,195 assertions**.
+- **Scoped ESLint (`lib/backend/__tests__/migration-integrity-01b05d.test.ts`):** Passed (0 errors, 0 warnings).
+- **Memory-Limited TypeScript Typecheck (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+- **Development Server Health (`http://127.0.0.1:3000` & `/api/v1/health`):** HTTP `200` / `200`.
+
+### 5. Remaining External Verification Status
+
+- **Actual PostgreSQL 16 Replay & Smoke Execution:** Unverified locally (PostgreSQL is not installed in AI Studio and PGlite is not executed locally). Must be verified by running `.github/workflows/postgres-security.yml` on this commit in GitHub Actions.
+- **Actual Firestore Rules Emulator Execution:** Remains an external GitHub Actions gate via `.github/workflows/firestore-rules.yml` (JDK 21+ is unavailable in AI Studio).
+- **Remote Hosted Supabase State:** Remains `remoteSchemaVerified: false`; no hosted migrations were executed and Firestore remains the authoritative runtime store.
+
 
 

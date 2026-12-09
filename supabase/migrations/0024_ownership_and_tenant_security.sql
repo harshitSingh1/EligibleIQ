@@ -290,8 +290,8 @@ CREATE POLICY user_data_exports_insert_policy ON public.user_data_exports
   WITH CHECK (
     firebase_uid = public.app_current_firebase_uid()
     AND public.is_active_student_account()
-    AND status = 'queued'
-    AND storage_object_path IS NULL
+    AND status = 'requested'
+    AND payload_checksum IS NULL
     AND completed_at IS NULL
   );
 
@@ -310,7 +310,7 @@ CREATE POLICY account_deletion_jobs_insert_policy ON public.account_deletion_job
   WITH CHECK (
     firebase_uid = public.app_current_firebase_uid()
     AND public.is_active_student_account()
-    AND status = 'queued'
+    AND status = 'pending'
     AND completed_at IS NULL
     AND public.app_current_user_email() IS NOT NULL
     AND lower(trim(user_email)) = public.app_current_user_email()

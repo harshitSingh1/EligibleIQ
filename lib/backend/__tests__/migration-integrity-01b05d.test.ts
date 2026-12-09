@@ -460,6 +460,11 @@ describe('Prompt 01B.05D — SQL Migration Integrity and Execution Readiness', (
     expect(smokeSql).toContain(
       'id, supabase_user_id, firebase_uid, verified_email, email_verified, auth_providers, link_method, last_sign_in_method'
     );
+    expect(smokeSql).toContain("ARRAY['email_otp']::text[]");
+    expect(smokeSql).toContain("'supabase_native'");
+    expect(smokeSql).not.toContain('\'["email_otp"]\'::jsonb');
+    expect(smokeSql).not.toContain("'supabase_primary'");
+    expect(smokeSql).toContain('ude-student-a-1');
     expect(smokeSql).toContain('id, campaign_id, opportunity_id');
     expect(smokeSql).toContain(
       'id, source_id, status, duration_ms, error_category'
@@ -480,6 +485,255 @@ describe('Prompt 01B.05D — SQL Migration Integrity and Execution Readiness', (
     expect(runbook).toContain('Pre-Deployment Backup and Snapshot Precautions');
     expect(runbook).toContain('Failure Recovery and Rollback Considerations');
     expect(runbook).toContain('Owner Approval & Change Control Requirements');
-    expect(runbook).toContain('storage_object_path');
+    expect(runbook).toContain('neither `storage_object_path` nor `file_storage_path`');
+    expect(runbook).toContain(
+      '2302d78771d5f9351ea7145ee2fd655eaa2a4c787a3cac2011ff9745a70c341c'
+    );
+    expect(runbook).toContain(
+      '8ad8ca786319d67b903a5f6e43d3c37721b31af56efd1aa8c3899ecda9818b3d'
+    );
+  });
+
+  it('8. verifies cumulative schema compatibility across migrations 0023-0026 and tests/sql/security-smoke.sql (01B.05D.01)', () => {
+    const loaded = loadMigrationSqlFiles();
+
+    // Parse cumulative table columns, CHECK (... IN (...)) value sets, and public function names across 0001-0026
+    const tableColumns = new Map<string, Set<string>>();
+    const tableChecks = new Map<string, Map<string, Set<string>>>();
+    const publicFunctions = new Set<string>();
+
+    const stripComments = (sql: string): string =>
+      sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+
+    for (const mig of loaded) {
+      const clean = stripComments(mig.sql);
+
+      // Parse CREATE TABLE public.<table> ( ... )
+      const ctRegex =
+        /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?public\.([a-z0-9_]+)\s*\(/gi;
+      let ctMatch: RegExpExecArray | null;
+      while ((ctMatch = ctRegex.exec(clean)) !== null) {
+        const tableName = ctMatch[1];
+        if (!tableColumns.has(tableName)) {
+          tableColumns.set(tableName, new Set());
+        }
+        if (!tableChecks.has(tableName)) {
+          tableChecks.set(tableName, new Map());
+        }
+        let depth = 1;
+        let idx = ctMatch.index + ctMatch[0].length;
+        const start = idx;
+        while (idx < clean.length && depth > 0) {
+          if (clean[idx] === '(') depth += 1;
+          else if (clean[idx] === ')') depth -= 1;
+          idx += 1;
+        }
+        const body = clean.slice(start, idx - 1);
+
+        // Split top-level column/constraint entries by comma at depth 0
+        const entries: string[] = [];
+        let cur = '';
+        let entryDepth = 0;
+        let inStr = false;
+        for (let i = 0; i < body.length; i += 1) {
+          const ch = body[i];
+          if (ch === "'") inStr = !inStr;
+          if (!inStr) {
+            if (ch === '(') entryDepth += 1;
+            else if (ch === ')') entryDepth -= 1;
+            else if (ch === ',' && entryDepth === 0) {
+              entries.push(cur.trim());
+              cur = '';
+              continue;
+            }
+          }
+          cur += ch;
+        }
+        if (cur.trim()) entries.push(cur.trim());
+
+        for (const entry of entries) {
+          if (
+            /^(CONSTRAINT|PRIMARY\s+KEY|UNIQUE|FOREIGN\s+KEY|CHECK)\b/i.test(
+              entry
+            )
+          ) {
+            continue;
+          }
+          const colMatch = entry.match(/^([a-z_][a-z0-9_]*)\s+/i);
+          if (colMatch) {
+            tableColumns.get(tableName)!.add(colMatch[1]);
+          }
+          const checkInMatch = entry.match(
+            /CHECK\s*\(\s*([a-z_][a-z0-9_]*)\s+IN\s*\(([^)]+)\)/i
+          );
+          if (checkInMatch) {
+            const colName = checkInMatch[1];
+            const vals = new Set(
+              Array.from(checkInMatch[2].matchAll(/'([^']+)'/g)).map(
+                (m) => m[1]
+              )
+            );
+            tableChecks.get(tableName)!.set(colName, vals);
+          }
+        }
+      }
+
+      // Parse ALTER TABLE public.<table> ADD COLUMN ...
+      const alterRegex =
+        /ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?public\.([a-z0-9_]+)([^;]+);/gi;
+      let altMatch: RegExpExecArray | null;
+      while ((altMatch = alterRegex.exec(clean)) !== null) {
+        const tableName = altMatch[1];
+        const stmt = altMatch[2];
+        const addColRegex =
+          /ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gi;
+        let acMatch: RegExpExecArray | null;
+        while ((acMatch = addColRegex.exec(stmt)) !== null) {
+          if (!tableColumns.has(tableName)) {
+            tableColumns.set(tableName, new Set());
+          }
+          tableColumns.get(tableName)!.add(acMatch[1]);
+        }
+      }
+
+      // Parse CREATE [OR REPLACE] FUNCTION public.<fn>(...)
+      const fnRegex =
+        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)\s*\(/gi;
+      let fnMatch: RegExpExecArray | null;
+      while ((fnMatch = fnRegex.exec(clean)) !== null) {
+        publicFunctions.add(fnMatch[1]);
+      }
+    }
+
+    // 8a. Confirm exact 0002 user_data_exports schema has neither storage_object_path nor file_storage_path
+    const udeCols = tableColumns.get('user_data_exports')!;
+    expect(udeCols.has('storage_object_path')).toBe(false);
+    expect(udeCols.has('file_storage_path')).toBe(false);
+    expect(udeCols.has('payload_checksum')).toBe(true);
+    expect(udeCols.has('completed_at')).toBe(true);
+    expect(tableChecks.get('user_data_exports')!.get('status')).toEqual(
+      new Set(['requested', 'processing', 'completed', 'failed', 'expired'])
+    );
+    expect(tableChecks.get('account_deletion_jobs')!.get('status')).toEqual(
+      new Set([
+        'pending',
+        'blocked_sole_organization_owner',
+        'pending_retry',
+        'completed',
+        'failed',
+      ])
+    );
+
+    // 8b. Verify migration 0024 repaired policies and post-repair SHA-256 checksum
+    const mig0024 = loaded.find((m) => m.version === '0024')!;
+    expect(mig0024.checksum).toBe(
+      '8ad8ca786319d67b903a5f6e43d3c37721b31af56efd1aa8c3899ecda9818b3d'
+    );
+    expect(mig0024.sql).not.toContain('storage_object_path');
+    expect(mig0024.sql).not.toContain('file_storage_path');
+    expect(mig0024.sql).not.toContain("status = 'queued'");
+
+    const udeInsertPolicy = mig0024.sql.match(
+      /CREATE POLICY user_data_exports_insert_policy ON public\.user_data_exports[\s\S]*?WITH CHECK \(([\s\S]*?)\);/
+    );
+    expect(udeInsertPolicy).not.toBeNull();
+    expect(udeInsertPolicy![1]).toContain("status = 'requested'");
+    expect(udeInsertPolicy![1]).toContain('payload_checksum IS NULL');
+    expect(udeInsertPolicy![1]).toContain('completed_at IS NULL');
+
+    const adjInsertPolicy = mig0024.sql.match(
+      /CREATE POLICY account_deletion_jobs_insert_policy ON public\.account_deletion_jobs[\s\S]*?WITH CHECK \(([\s\S]*?)\);/
+    );
+    expect(adjInsertPolicy).not.toBeNull();
+    expect(adjInsertPolicy![1]).toContain("status = 'pending'");
+
+    // 8c. Audit all 0023-0026 CREATE POLICY CHECK value literals, column-level GRANT/REVOKE lists,
+    //     and public function references (GRANT/REVOKE/ALTER FUNCTION/EXECUTE FUNCTION)
+    const securityMigrations = loaded.filter((m) =>
+      ['0023', '0024', '0025', '0026'].includes(m.version)
+    );
+    for (const mig of securityMigrations) {
+      const clean = stripComments(mig.sql);
+
+      // Column-level GRANT/REVOKE column existence check
+      const colGrantRegex =
+        /(?:GRANT|REVOKE)\s+(?:ALL|SELECT|INSERT|UPDATE)\s*\(([^)]+)\)\s+ON\s+(?:TABLE\s+)?public\.([a-z0-9_]+)/gi;
+      let cgMatch: RegExpExecArray | null;
+      while ((cgMatch = colGrantRegex.exec(clean)) !== null) {
+        const cols = cgMatch[1]
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        const tbl = cgMatch[2];
+        const definedCols = tableColumns.get(tbl);
+        expect(definedCols).toBeDefined();
+        for (const col of cols) {
+          expect(definedCols!.has(col)).toBe(true);
+        }
+      }
+
+      // Policy table existence & direct `col = 'val'` CHECK compatibility on the policy target table
+      const policyRegex =
+        /CREATE\s+POLICY\s+([a-z0-9_]+)\s+ON\s+public\.([a-z0-9_]+)([\s\S]*?);/gi;
+      let polMatch: RegExpExecArray | null;
+      while ((polMatch = policyRegex.exec(clean)) !== null) {
+        const tbl = polMatch[2];
+        const body = polMatch[3];
+        const definedCols = tableColumns.get(tbl);
+        expect(definedCols).toBeDefined();
+
+        // Check unqualified `col = 'literal'` comparisons against the table's CHECK (... IN (...)) constraints
+        // Strip subqueries first so subquery table columns aren't checked against the outer table
+        const outerBody = body.replace(
+          /EXISTS\s*\([\s\S]*?\)\s*(?=(?:AND|OR|\)|$))/gi,
+          ' '
+        );
+        const eqRegex = /\b(?<!\.)([a-z_][a-z0-9_]*)\s*=\s*'([^']+)'/g;
+        let eqMatch: RegExpExecArray | null;
+        while ((eqMatch = eqRegex.exec(outerBody)) !== null) {
+          const col = eqMatch[1];
+          const val = eqMatch[2];
+          const allowed = tableChecks.get(tbl)?.get(col);
+          if (allowed) {
+            expect(allowed.has(val)).toBe(true);
+          }
+        }
+      }
+
+      // Function references in GRANT/REVOKE/ALTER FUNCTION/EXECUTE FUNCTION
+      const fnRefRegex =
+        /(?:ON\s+FUNCTION|ALTER\s+FUNCTION|EXECUTE\s+FUNCTION)\s+public\.([a-z0-9_]+)\s*\(/gi;
+      let fnRefMatch: RegExpExecArray | null;
+      while ((fnRefMatch = fnRefRegex.exec(clean)) !== null) {
+        expect(publicFunctions.has(fnRefMatch[1])).toBe(true);
+      }
+    }
+
+    // 8d. Audit every INSERT INTO public.<table> (...) in tests/sql/security-smoke.sql
+    const smokeSql = stripComments(
+      fs.readFileSync(
+        path.join(process.cwd(), 'tests', 'sql', 'security-smoke.sql'),
+        'utf8'
+      )
+    );
+    const insRegex =
+      /INSERT\s+INTO\s+public\.([a-z0-9_]+)\s*\(([^)]+)\)\s*VALUES/gi;
+    let insMatch: RegExpExecArray | null;
+    let smokeInsertCount = 0;
+    while ((insMatch = insRegex.exec(smokeSql)) !== null) {
+      smokeInsertCount += 1;
+      const tbl = insMatch[1];
+      const cols = insMatch[2]
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const definedCols = tableColumns.get(tbl);
+      expect(definedCols).toBeDefined();
+      for (const col of cols) {
+        expect(definedCols!.has(col)).toBe(true);
+      }
+    }
+    expect(smokeInsertCount).toBeGreaterThanOrEqual(20);
   });
 });
+

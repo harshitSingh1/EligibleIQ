@@ -115,8 +115,8 @@ INSERT INTO public.user_identity_links (
   'supa_11111111222233334444555566667777',
   'bridged@iitb.ac.in',
   TRUE,
-  '["email_otp"]'::jsonb,
-  'supabase_primary',
+  ARRAY['email_otp']::text[],
+  'supabase_native',
   'email_otp'
 );
 
@@ -464,6 +464,18 @@ BEGIN
   BEGIN
     UPDATE public.profiles SET primary_role = 'admin' WHERE firebase_uid = 'uid-student-a';
     RAISE EXCEPTION 'Student A primary_role self-escalation unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- Student A can request a personal data export with status='requested' and NULL server fields,
+  -- but cannot forge status='completed' or pre-populate payload_checksum (01B.05D.01)
+  INSERT INTO public.user_data_exports (id, firebase_uid, export_format, status, payload_checksum, completed_at)
+  VALUES ('ude-student-a-1', 'uid-student-a', 'json', 'requested', NULL, NULL);
+
+  BEGIN
+    INSERT INTO public.user_data_exports (id, firebase_uid, export_format, status, payload_checksum, completed_at)
+    VALUES ('ude-student-a-forged', 'uid-student-a', 'json', 'completed', 'sha256:forged', NOW());
+    RAISE EXCEPTION 'Forged completed user_data_exports insert unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
