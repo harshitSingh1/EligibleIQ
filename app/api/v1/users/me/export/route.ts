@@ -1,43 +1,36 @@
-import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
-import { DEFAULT_STUDENT_PROFILE } from '@/lib/opportunities-data';
-import {
-  generateRequestId,
-  generateServerVerifiedDataExport,
-  jsonError,
-  jsonSuccess,
-} from '@/lib/backend';
+import { verifyStudentRequest } from '@/lib/backend/auth/student-request-auth';
+import { readStudentProfile, listStudentApplicationsWithTombstones, StudentPersistenceError } from '@/lib/backend/services/student-persistence';
+import { generateRequestId, jsonError, jsonSuccess } from '@/lib/backend/core/api-utils';
 
 export async function POST(req: NextRequest) {
-  const requestId = req.headers.get('x-request-id') || generateRequestId('exp');
-  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
-
-  if (!authResult.authenticated || !authResult.identity) {
-    return jsonError(
-      authResult.errorCode || 'UNAUTHENTICATED',
-      authResult.errorMessage || 'Authentication is required to export personal data.',
-      { requestId }
-    );
+  const requestId = generateRequestId('exp');
+  const auth = await verifyStudentRequest(req);
+  if (!auth.authenticated || !auth.identity) {
+    return jsonError(auth.errorCode || 'UNAUTHENTICATED', 'Authentication required.', { requestId });
   }
-
-  const exportRes = generateServerVerifiedDataExport({
-    authResult,
-    requestedForUid: authResult.identity.uid,
-    profile: {
-      ...DEFAULT_STUDENT_PROFILE,
-      displayName: authResult.identity.displayName || DEFAULT_STUDENT_PROFILE.displayName,
-    },
-    allApplications: [],
-    allReminders: [],
-    allMemberships: [],
-  });
-
-  if (!exportRes.ok) {
-    return jsonError(exportRes.errorCode, exportRes.message, { requestId });
+  const identity = auth.identity;
+  if (!identity.emailVerified) return jsonError('FORBIDDEN', 'Verified identity required.', { requestId });
+  try {
+    const [student, tracker] = await Promise.all([
+      readStudentProfile(identity),
+      listStudentApplicationsWithTombstones(identity),
+    ]);
+    return jsonSuccess({
+      schemaVersion: 'eligibleiq_student_export_v1',
+      exportedAt: new Date().toISOString(),
+      scope: 'student_workspace',
+      completeAccountExport: false,
+      excludedDomains: ['organization_memberships', 'authentication_provider_records', 'delivery_history', 'audit_records'],
+      uid: identity.uid,
+      profile: student.profile,
+      applications: tracker.applications,
+      workspace: student.workspace,
+      deletedApplicationTombstones: tracker.deletedApplicationTombstones,
+    }, { requestId, cacheStatus: 'BYPASS' });
+  } catch (error) {
+    return error instanceof StudentPersistenceError
+      ? jsonError(error.code, error.message, { requestId })
+      : jsonError('UPSTREAM_UNAVAILABLE', 'Student export unavailable.', { requestId });
   }
-
-  return jsonSuccess(exportRes.exportArchive, {
-    requestId,
-    cacheStatus: 'BYPASS',
-  });
 }
