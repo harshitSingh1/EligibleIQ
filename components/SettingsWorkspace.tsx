@@ -720,20 +720,17 @@ export function SettingsWorkspace({
           const payload = (await delResp.json().catch(() => null)) as {
             error?: { code?: string; message?: string };
           } | null;
-          if (delResp.status === 409 || delResp.status === 403) {
-            setDeleteError(
-              payload?.error?.message ||
-                'Account deletion was blocked by server ownership checks.'
-            );
-            setIsDeletingAccount(false);
-            return;
-          }
+          setDeleteError(payload?.error?.message || 'Account deletion is unavailable. No further account removal was attempted.');
+          return;
         }
-      } catch (serverDelErr) {
-        console.warn(
-          'Server student data purge warning (continuing account removal):',
-          serverDelErr
-        );
+        const result = await delResp.json().catch(() => null);
+        if (result?.data?.deletionJob?.status !== 'completed' || result?.data?.firestorePurge?.executed !== true) {
+          setDeleteError('Account deletion has not been confirmed by the server.');
+          return;
+        }
+      } catch {
+        setDeleteError('Account deletion could not be confirmed. No further account removal was attempted.');
+        return;
       }
 
       // 3. Delete Firebase Auth user record
