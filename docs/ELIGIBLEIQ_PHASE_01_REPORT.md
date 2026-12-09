@@ -666,3 +666,8 @@ Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verificat
 
 
 
+
+
+## 01B.08 initial GitHub account/API safety checkpoint
+
+Commits c16c8a3 and c180cc32 temporarily fail closed on incomplete account deletion and stop Settings from deleting the Firebase identity after a failed/unconfirmed server cleanup. Commit d74cc41 replaces synthetic data export with an explicitly partial, verified student workspace archive. Commit db85b70 blocks arbitrary client transactional notifications and reads owner-scoped Firestore delivery metadata. Commit 8eabbca bounds streamed JSON bodies; e3ff700 adds focused regression coverage. No test execution, live data operations, external delivery or deployment performed in this checkpoint. Remaining: durable server-owned deletion with recent authentication, ownership and provider recovery; complete export and UI contract; trusted notification outbox writes/worker delivery and preference enforcement; account/session/API integration, tests and CI. 01B.06B–D and 01B.07D/E evidence must be checked separately; 01B.05 release gates remain mandatory.
