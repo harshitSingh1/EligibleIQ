@@ -463,10 +463,14 @@ describe('Prompt 01B.05B — Live Firebase Firestore Security Rules Emulator Sui
     const { host, port } = parseHostPort();
 
     // Verify isolated demo project + repository rules + named database config alignment
+    const firestoreConfig = Array.isArray(FIREBASE_JSON.firestore)
+      ? FIREBASE_JSON.firestore[0]
+      : FIREBASE_JSON.firestore;
     assert.ok(DEMO_PROJECT_ID.startsWith('demo-'));
     assert.notEqual(DEMO_PROJECT_ID, APPLET_CONFIG.projectId);
-    assert.equal(FIREBASE_JSON.firestore?.rules, 'firestore.rules');
-    assert.equal(FIREBASE_JSON.firestore?.database, APPLET_CONFIG.firestoreDatabaseId);
+    assert.equal(firestoreConfig?.rules, 'firestore.rules');
+    assert.equal(firestoreConfig?.indexes, 'firestore.indexes.json');
+    assert.equal(firestoreConfig?.database, APPLET_CONFIG.firestoreDatabaseId);
     assert.equal(APPLET_CONFIG.firestoreDatabaseId, 'ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11');
     assert.ok(RULES_TEXT.includes('match /databases/{database}/documents'));
 

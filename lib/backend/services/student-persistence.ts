@@ -1126,12 +1126,24 @@ export async function saveStudentApplication(
       .doc(uid)
       .collection('applications')
       .doc('app-' + oppId);
-    const [existing, detail, source, legacy] = await Promise.all([
+    const userDetailsQuery = db
+      .collection('studentApplicationDetails')
+      .where('userId', '==', uid)
+      .limit(501);
+    const [existing, detail, source, legacy, userDetails] = await Promise.all([
       tx.get(ref),
       tx.get(side),
       tx.get(opp),
       tx.get(oldLegacy),
+      tx.get(userDetailsQuery),
     ]);
+
+    if (userDetails.size > 500) {
+      throw new StudentPersistenceError(
+        'UPSTREAM_UNAVAILABLE',
+        'Application pagination required.'
+      );
+    }
 
     if (
       existing.exists &&
@@ -1149,9 +1161,26 @@ export async function saveStudentApplication(
       );
     }
 
-    // Never allow stale guest/local migration caches to resurrect an application
-    // that was deleted on the server more recently (or with an active deletion tombstone).
-    if (fromGuestMigration && detail.exists && detail.data()?.deleted === true) {
+    const ownedNoncanonicalTombstones = userDetails.docs.filter((docSnap) => {
+      if (docSnap.id === id) return false;
+      const d = docSnap.data();
+      if (d?.userId !== uid || d?.deleted !== true) return false;
+      const docOppId =
+        typeof d.opportunityId === 'string' && isTenantId(d.opportunityId)
+          ? d.opportunityId
+          : docSnap.id.startsWith(`${uid}_`)
+            ? docSnap.id.slice(uid.length + 1)
+            : '';
+      return docOppId === oppId;
+    });
+
+    const hasCanonicalTombstone = detail.exists && detail.data()?.deleted === true;
+    const hasAnyTombstone =
+      hasCanonicalTombstone || ownedNoncanonicalTombstones.length > 0;
+
+    // Never allow stale or future-dated guest/local migration caches to resurrect
+    // an application with an active canonical OR noncanonical server deletion tombstone.
+    if (fromGuestMigration && hasAnyTombstone) {
       // Guest timestamps are client-controlled; only explicit interactive saves
       // may clear a server deletion tombstone.
       return null;
@@ -1257,6 +1286,19 @@ export async function saveStudentApplication(
     };
     tx.set(ref, data);
     tx.set(side, sideData, { merge: true });
+    // Explicit interactive re-bookmarking clears owned noncanonical legacy tombstones
+    // transactionally (preserving records with merge: true; never deleting documents).
+    for (const legacyTombstone of ownedNoncanonicalTombstones) {
+      tx.set(
+        db.collection('studentApplicationDetails').doc(legacyTombstone.id),
+        {
+          deleted: false,
+          supersededByCanonicalId: id,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
     return normalizeOwnedApplication(id, { ...data, updatedAt: now }, uid, sideData);
   });
 }

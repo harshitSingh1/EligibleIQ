@@ -48,88 +48,35 @@ service cloud.firestore {
     function canModerate() {
       return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'moderator'];
     }
+
     function canManagePlatform() {
       return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin'];
     }
 
-    // Entity Validation Blueprints (Pillar 2)
-
-    function isValidUserProfile(data) {
-      return data.keys().hasAll([
-        'uid',
-        'displayName',
-        'email',
-        'academicStage',
-        'degree',
-        'branch',
-        'institution',
-        'graduationYear',
-        'experienceMonths',
-        'skills',
-        'interests',
-        'preferredLocations',
-        'preferredWorkModes',
-        'qualifiedExams',
-        'digestFrequency',
-        'quietHours',
-        'followedPrograms',
-        'hiddenOpportunityIds',
-        'onboardingCompleted',
-        'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'uid',
-        'displayName',
-        'email',
-        'academicStage',
-        'degree',
-        'branch',
-        'institution',
-        'graduationYear',
-        'experienceMonths',
-        'skills',
-        'interests',
-        'preferredLocations',
-        'preferredWorkModes',
-        'qualifiedExams',
-        'digestFrequency',
-        'quietHours',
-        'followedPrograms',
-        'hiddenOpportunityIds',
-        'onboardingCompleted',
-        'updatedAt'
-      ]) &&
-      data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
-      data.uid == request.auth.uid &&
-      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
-      data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
-      data.academicStage is string && data.academicStage.size() <= 40 &&
-      data.academicStage in [
-        'First Year',
-        'Second Year',
-        'Third Year',
-        'Final Year',
-        'Recent Graduate',
-        'Early Career (0-3 Yrs)'
-      ] &&
-      data.degree is string && data.degree.size() >= 1 && data.degree.size() <= 60 &&
-      data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 80 &&
-      data.institution is string && data.institution.size() <= 140 &&
-      data.graduationYear is number && data.graduationYear >= 2015 && data.graduationYear <= 2032 &&
-      data.experienceMonths is number && data.experienceMonths >= 0 && data.experienceMonths <= 120 &&
-      data.skills is list && data.skills.size() <= 20 && (data.skills.size() == 0 || (data.skills[0] is string && data.skills[0].size() <= 50)) &&
-      data.interests is list && data.interests.size() <= 15 && (data.interests.size() == 0 || (data.interests[0] is string && data.interests[0].size() <= 50)) &&
-      data.preferredLocations is list && data.preferredLocations.size() <= 10 && (data.preferredLocations.size() == 0 || (data.preferredLocations[0] is string && data.preferredLocations[0].size() <= 50)) &&
-      data.preferredWorkModes is list && data.preferredWorkModes.size() <= 5 && (data.preferredWorkModes.size() == 0 || (data.preferredWorkModes[0] is string && data.preferredWorkModes[0].size() <= 20)) &&
-      data.qualifiedExams is list && data.qualifiedExams.size() <= 10 && (data.qualifiedExams.size() == 0 || (data.qualifiedExams[0] is string && data.qualifiedExams[0].size() <= 40)) &&
-      data.digestFrequency is string && data.digestFrequency.size() <= 30 &&
-      data.digestFrequency in ['Daily', 'Weekly', 'Closing Soon Only', 'Paused'] &&
-      data.quietHours is string && data.quietHours.size() <= 40 &&
-      data.followedPrograms is list && data.followedPrograms.size() <= 20 && (data.followedPrograms.size() == 0 || (data.followedPrograms[0] is string && data.followedPrograms[0].size() <= 80)) &&
-      data.hiddenOpportunityIds is list && data.hiddenOpportunityIds.size() <= 50 && (data.hiddenOpportunityIds.size() == 0 || (data.hiddenOpportunityIds[0] is string && data.hiddenOpportunityIds[0].size() <= 128)) &&
-      data.onboardingCompleted is bool &&
-      data.updatedAt is timestamp;
+    function isCanonicalOrgMembershipData(data, orgId) {
+      return data.organizationId == orgId &&
+        data.get('uid', data.get('userId', '')) == request.auth.uid &&
+        data.get('userId', request.auth.uid) == request.auth.uid &&
+        data.get('id', orgId + '_' + request.auth.uid) == orgId + '_' + request.auth.uid &&
+        data.status in ['active', 'Active'];
     }
+
+    function isActiveOrgMember(orgId) {
+      let orgPath = /databases/$(database)/documents/organizations/$(orgId);
+      let memberPath = /databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid);
+      return isVerifiedUser() &&
+        isValidId(orgId) &&
+        exists(orgPath) &&
+        exists(memberPath) &&
+        isCanonicalOrgMembershipData(get(memberPath).data, orgId);
+    }
+
+    function hasOrgRoleIn(orgId, allowedRoles) {
+      return isActiveOrgMember(orgId) &&
+        get(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)).data.role in allowedRoles;
+    }
+
+    // Entity Validation Blueprints (Pillar 2 — Only Actively Used Write Helpers)
 
     function isValidOpportunity(data) {
       return data.keys().hasAll([
@@ -242,61 +189,6 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
-    function isValidApplicationRecord(data) {
-      return data.keys().hasAll([
-        'userId',
-        'opportunityId',
-        'opportunityTitle',
-        'organization',
-        'category',
-        'deadline',
-        'officialUrl',
-        'stage',
-        'notes',
-        'reminderDate',
-        'createdAt',
-        'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'userId',
-        'opportunityId',
-        'opportunityTitle',
-        'organization',
-        'category',
-        'deadline',
-        'officialUrl',
-        'stage',
-        'notes',
-        'reminderDate',
-        'createdAt',
-        'updatedAt'
-      ]) &&
-      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
-      data.userId == request.auth.uid &&
-      data.opportunityId is string && data.opportunityId.size() >= 1 && data.opportunityId.size() <= 128 && data.opportunityId.matches('^[a-zA-Z0-9_\\-]+$') &&
-      data.opportunityTitle is string && data.opportunityTitle.size() >= 1 && data.opportunityTitle.size() <= 160 &&
-      data.organization is string && data.organization.size() >= 1 && data.organization.size() <= 120 &&
-      data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
-      data.deadline is string && data.deadline.size() <= 40 &&
-      data.officialUrl is string && data.officialUrl.size() <= 300 &&
-      data.stage is string && data.stage.size() <= 30 &&
-      data.stage in [
-        'Saved',
-        'Interested',
-        'Preparing',
-        'Applied',
-        'Assessment',
-        'Interview',
-        'Selected',
-        'Rejected',
-        'Withdrawn'
-      ] &&
-      data.notes is string && data.notes.size() <= 1000 &&
-      data.reminderDate is string && data.reminderDate.size() <= 40 &&
-      data.createdAt is timestamp &&
-      data.updatedAt is timestamp;
-    }
-
     function isValidIssueReport(data) {
       return data.keys().hasAll([
         'reporterId',
@@ -342,49 +234,14 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
-    function isValidAdminRoleRecord(data) {
-      return data.keys().hasAll([
-        'uid',
-        'email',
-        'displayName',
-        'role',
-        'assignedByUid',
-        'assignedByEmail',
-        'status',
-        'updatedAt'
-      ]) &&
-      data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
-      data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
-      data.displayName is string && data.displayName.size() <= 100 &&
-      data.role in ['super_admin', 'admin', 'moderator', 'viewer'] &&
-      data.status in ['active', 'revoked'] &&
-      data.assignedByUid == request.auth.uid;
-    }
-
-    function isValidAuditLogEntry(data) {
-      return data.keys().hasAll([
-        'actorUid',
-        'actorEmail',
-        'actorRole',
-        'action',
-        'targetEntityType',
-        'targetEntityId',
-        'targetLabel',
-        'timestamp'
-      ]) &&
-      data.actorUid == request.auth.uid &&
-      data.actorEmail is string && data.actorEmail.size() <= 150 &&
-      data.actorRole in ['super_admin', 'admin', 'moderator'] &&
-      data.action is string && data.action.size() <= 60 &&
-      data.targetEntityType in ['opportunity', 'source', 'category', 'organization', 'tag', 'role', 'flag'] &&
-      data.targetEntityId is string && data.targetEntityId.size() <= 128 &&
-      data.targetLabel is string && data.targetLabel.size() <= 160 &&
-      data.timestamp is string && data.timestamp.size() <= 40;
-    }
-
-    // 1. /admins/{adminId} (Protected RBAC Registry — Only Super Admins can assign/revoke; controlled bootstrap allowed)
+    // 1. /admins/{adminId} (Authoritative UID-based RBAC Registry — Server-Write-Only)
     match /admins/{adminId} {
-      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || canManagePlatform());
+      allow get: if isVerifiedUser() &&
+        isValidId(adminId) &&
+        (
+          (request.auth.uid == adminId && existing().get('uid', request.auth.uid) == request.auth.uid) ||
+          canManagePlatform()
+        );
       allow list: if canManagePlatform();
       // Privilege mutations are server transactions with immutable audit events.
       allow create, update, delete: if false;
@@ -392,17 +249,35 @@ service cloud.firestore {
 
     // 2. Student profiles: API-owned mutations (01B.04/05).
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
       allow list, create, update, delete: if false;
-      // Legacy nested tracker data is read by trusted server reconciliation only.
-      match /applications/{applicationId} {
-        allow read, write: if false;
+
+      // Legacy nested tracker data: read-only owner-verified compatibility, zero client writes.
+      match /applications/{legacyAppId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(legacyAppId) &&
+          request.auth.uid == userId &&
+          (!('userId' in existing()) || existing().userId == request.auth.uid);
+        allow list: if isVerifiedUser() &&
+          isValidId(userId) &&
+          request.auth.uid == userId &&
+          (!('userId' in existing()) || existing().userId == request.auth.uid);
+        allow create, update, delete: if false;
       }
     }
 
     // 3. /opportunities/{opportunityId}
     match /opportunities/{opportunityId} {
-      allow get: if isValidId(opportunityId) && (existing().status == 'published' || isAdmin() || (isVerifiedUser() && existing().createdBy == request.auth.uid));
+      allow get: if isValidId(opportunityId) && (
+        (
+          existing().status == 'published' &&
+          existing().get('isDemoData', false) != true &&
+          existing().get('verificationStatus', '') != 'rejected'
+        ) ||
+        isAdmin() ||
+        (isVerifiedUser() && existing().createdBy == request.auth.uid)
+      );
       allow list: if existing().status == 'published' || isAdmin();
       allow create: if isVerifiedUser() &&
         isValidId(opportunityId) &&
@@ -457,17 +332,20 @@ service cloud.firestore {
 
     // Extended Passport and tracker metadata: server-owned, no direct client mutation.
     match /studentPrivateState/{uid} {
-      allow get: if isVerifiedUser() && request.auth.uid == uid;
+      allow get: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid;
       allow list, create, update, delete: if false;
     }
+
     match /studentApplicationDetails/{detailId} {
-      allow get, list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow get: if isVerifiedUser() && isValidId(detailId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
       allow create, update, delete: if false;
     }
 
     // 4. Applications: server owns canonical IDs, reconciliation and tombstones.
     match /applications/{applicationId} {
-      allow get, list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow get: if isVerifiedUser() && isValidId(applicationId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
       allow create, update, delete: if false;
     }
 
@@ -502,105 +380,49 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(reportId) && canManagePlatform();
     }
 
-    // 6. /adminAuditLogs/{eventId} (Immutable Administrative Audit Log — Never Updatable or Deletable)
+    // 6. /adminAuditLogs/{eventId} (Immutable Administrative Audit Log — Server-Write-Only)
     match /adminAuditLogs/{eventId} {
-      allow get, list: if isAdmin();
-      // Authoritative audit events are written only by trusted server code.
-      allow create: if false;
-      allow update, delete: if false;
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
-    // 7. /sources/{sourceId} (Administrative Source Directory)
+    // 7. /sources/{sourceId} (Administrative Source Directory — Server-Write-Only)
     match /sources/{sourceId} {
-      allow get, list: if isAdmin();
-      allow create, update, delete: if canManagePlatform() && isValidId(sourceId);
+      allow get: if isAdmin() && isValidId(sourceId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     // =========================================================================
-    // Phase 13.2: Multi-Tenant Organization & Partner Portal Rules (Prompt 17)
+    // Multi-Tenant Organization & Partner Portal Rules
     // =========================================================================
 
-    function isActiveOrgMember(orgId) {
-      let path = /databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid);
-      return isVerifiedUser() && exists(path) &&
-        get(path).data.organizationId == orgId &&
-        get(path).data.get('uid', get(path).data.get('userId', '')) == request.auth.uid &&
-        get(path).data.get('userId', request.auth.uid) == request.auth.uid &&
-        get(path).data.get('id', orgId + '_' + request.auth.uid) == orgId + '_' + request.auth.uid &&
-        get(path).data.status in ['active', 'Active'];
-    }
-
-    function hasOrgRoleIn(orgId, allowedRoles) {
-      return isActiveOrgMember(orgId) &&
-        get(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)).data.role in allowedRoles;
-    }
-
-    function isValidOrganizationRecord(data) {
-      return data.keys().hasAll([
-        'id',
-        'name',
-        'legalName',
-        'slug',
-        'organizationType',
-        'officialWebsite',
-        'officialEmailDomain',
-        'officialContactEmail',
-        'status',
-        'verificationStatus',
-        'createdByUid',
-        'createdAt',
-        'updatedAt'
-      ]) &&
-      data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
-      data.legalName is string && data.legalName.size() >= 2 && data.legalName.size() <= 160 &&
-      data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
-      data.organizationType in [
-        'Company',
-        'Startup',
-        'University',
-        'Research Institute',
-        'Government Body',
-        'Non-Profit / Foundation',
-        'Student Organization'
-      ] &&
-      data.officialWebsite is string && data.officialWebsite.size() >= 8 && data.officialWebsite.size() <= 300 &&
-      data.officialContactEmail is string && data.officialContactEmail.size() >= 5 && data.officialContactEmail.size() <= 150 &&
-      data.status in [
-        'Draft',
-        'Pending Verification',
-        'Verified',
-        'Verification Needs Attention',
-        'Rejected',
-        'Suspended',
-        'Archived'
-      ] &&
-      data.verificationStatus in [
-        'Not Submitted',
-        'Pending Verification',
-        'Under Review',
-        'Needs More Information',
-        'Verified',
-        'Rejected',
-        'Suspended'
-      ];
-    }
-
-    // Organization records include private representative and verification data.
-    // Public listings must use a separate, allowlisted public projection.
     match /organizations/{orgId} {
       allow get: if isValidId(orgId) && (isActiveOrgMember(orgId) || canModerate());
       allow list: if canModerate();
-      // Registration, membership changes and verification are server transactions.
       allow create, update, delete: if false;
     }
 
     match /organizationPublicProfiles/{orgId} {
-      allow get, list: if existing().status == 'Verified' && existing().verificationStatus == 'Verified';
+      allow get: if isValidId(orgId) &&
+        existing().get('organizationStatus', existing().get('status', '')) == 'Verified' &&
+        existing().verificationStatus == 'Verified';
+      allow list: if existing().status == 'Verified' && existing().verificationStatus == 'Verified';
       allow create, update, delete: if false;
     }
 
     match /organizationMemberships/{membershipId} {
-      allow get, list: if isVerifiedUser() && (
+      allow get: if isVerifiedUser() &&
+        isValidId(membershipId) &&
+        membershipId == existing().organizationId + '_' + existing().get('uid', existing().get('userId', '')) &&
+        exists(/databases/$(database)/documents/organizations/$(existing().organizationId)) &&
+        (
+          existing().get('uid', existing().get('userId', '')) == request.auth.uid ||
+          hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+          canModerate()
+        );
+      allow list: if isVerifiedUser() && (
         existing().get('uid', existing().get('userId', '')) == request.auth.uid ||
         hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
         canModerate()
@@ -609,8 +431,23 @@ service cloud.firestore {
     }
 
     match /organizationInvitations/{inviteId} {
-      allow get, list: if isVerifiedUser() && (
-        existing().invitedEmail == request.auth.token.email ||
+      allow get: if isVerifiedUser() && isValidId(inviteId) && (
+        (
+          request.auth.token.email is string &&
+          existing().invitedEmail is string &&
+          existing().invitedEmail.lower() == request.auth.token.email.lower() &&
+          existing().status != 'revoked'
+        ) ||
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        canModerate()
+      );
+      allow list: if isVerifiedUser() && (
+        (
+          request.auth.token.email is string &&
+          existing().invitedEmail is string &&
+          existing().invitedEmail.lower() == request.auth.token.email.lower() &&
+          existing().status != 'revoked'
+        ) ||
         hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
         canModerate()
       );
@@ -618,7 +455,11 @@ service cloud.firestore {
     }
 
     match /organizationVerificationDocs/{docId} {
-      allow get, list: if isVerifiedUser() && (
+      allow get: if isVerifiedUser() && isValidId(docId) && (
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        canModerate()
+      );
+      allow list: if isVerifiedUser() && (
         hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
         canModerate()
       );
@@ -626,29 +467,46 @@ service cloud.firestore {
     }
 
     match /campaigns/{campaignId} {
-      allow get, list: if isActiveOrgMember(existing().organizationId) || canModerate();
+      allow get: if isValidId(campaignId) && (isActiveOrgMember(existing().organizationId) || canModerate());
+      allow list: if isActiveOrgMember(existing().organizationId) || canModerate();
       allow create, update, delete: if false;
     }
 
     match /organizationOpportunitySubmissions/{submissionId} {
-      allow get, list: if isActiveOrgMember(existing().organizationId) || canModerate();
+      allow get: if isValidId(submissionId) && (isActiveOrgMember(existing().organizationId) || canModerate());
+      allow list: if isActiveOrgMember(existing().organizationId) || canModerate();
       allow create, update, delete: if false;
     }
 
     match /organizationAuditEvents/{eventId} {
-      allow get, list: if hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) || canModerate();
+      allow get: if isValidId(eventId) && (
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        canModerate()
+      );
+      allow list: if hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) || canModerate();
       allow create, update, delete: if false;
     }
 
     // 13. Raw analytics: trusted ingestion only; no anonymous event injection.
     match /analyticsEvents/{eventId} {
-      allow get, list: if isAdmin();
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
       allow create, update, delete: if false;
     }
 
     // 14. /analyticsAggregates/{aggregateId} (Privacy-Safe k-Anonymized Organization Rollups)
     match /analyticsAggregates/{aggregateId} {
-      allow get, list: if isVerifiedUser() && (
+      allow get: if isVerifiedUser() && isValidId(aggregateId) && (
+        hasOrgRoleIn(existing().organizationId, [
+          'organization_owner',
+          'organization_admin',
+          'opportunity_manager',
+          'campaign_manager',
+          'analyst'
+        ]) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
         hasOrgRoleIn(existing().organizationId, [
           'organization_owner',
           'organization_admin',
@@ -663,19 +521,21 @@ service cloud.firestore {
 
     // 15. /notificationOutbox/{outboxId} (Transactional Notification Outbox — Admin/System Only)
     match /notificationOutbox/{outboxId} {
-      allow get, list: if isAdmin() || (isVerifiedUser() && existing().recipientUid == request.auth.uid);
+      allow get: if isAdmin() && isValidId(outboxId);
+      allow list: if isAdmin();
       allow create, update, delete: if false;
     }
 
     // 16. /workerRuns/{jobExecutionId} (Scheduled Freshness Worker Execution Logs)
     match /workerRuns/{jobExecutionId} {
-      allow get, list: if isAdmin();
+      allow get: if isAdmin() && isValidId(jobExecutionId);
+      allow list: if isAdmin();
       allow create, update, delete: if false;
     }
 
     // 17. /accountDeletionJobs/{deletionJobId} (Account Lifecycle Deletion Progress & Retry Records)
     match /accountDeletionJobs/{deletionJobId} {
-      allow get: if isVerifiedUser() && (existing().targetUid == request.auth.uid || isSuperAdmin());
+      allow get: if isVerifiedUser() && isValidId(deletionJobId) && (existing().targetUid == request.auth.uid || isSuperAdmin());
       allow list: if isSuperAdmin();
       allow create, update, delete: if false;
     }

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - firestore.rules
+      - firestore.indexes.json
       - firebase.json
       - firebase-applet-config.json
       - firebase-blueprint.json
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - firestore.rules
+      - firestore.indexes.json
       - firebase.json
       - firebase-applet-config.json
       - firebase-blueprint.json

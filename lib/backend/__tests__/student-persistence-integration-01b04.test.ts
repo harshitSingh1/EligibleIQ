@@ -1333,4 +1333,127 @@ describe('Prompt 01B.04 Student Persistence Integration Verification', () => {
     expect(appSrc).toContain('evictDeletedApplicationFromLocalCaches');
     expect(appSrc).toContain('persistWorkspaceToCloud');
   });
+
+  it('blocks future-dated guest resurrection against noncanonical legacy tombstones while allowing transactional explicit interactive re-bookmarking and rejecting ownership/catalogue conflicts (01B.05E/F)', async () => {
+    const db = new MockFirestore();
+    seedLiveOpportunity(db, 'opp-legacy-tomb', 'DAAD WISE Scholarship');
+    seedLiveOpportunity(db, 'opp-conflict', 'Fulbright Nehru Fellowship');
+
+    const uid = 'uid-tombstone-edge';
+    configureProviders(db, {
+      firebaseUsers: [
+        { uid, email: 'edge@example.edu', emailVerified: true, displayName: 'Riya' },
+      ],
+    });
+
+    const deletedAtMs = 1_760_050_000_000;
+    // Seed a noncanonical legacy tombstone (doc ID != `${uid}_${oppId}`) + legacy nested app
+    db.seed('studentApplicationDetails', 'legacy-sidecar-opp-legacy-tomb', {
+      userId: uid,
+      opportunityId: 'opp-legacy-tomb',
+      deleted: true,
+      deletedAtMs,
+      notes: 'Historical note prior to deletion',
+    });
+    db.seed(`users/${uid}/applications`, 'app-opp-legacy-tomb', {
+      userId: uid,
+      opportunityId: 'opp-legacy-tomb',
+      opportunityTitle: 'DAAD WISE Scholarship',
+      organization: 'DAAD',
+      category: 'Scholarships',
+      deadline: '2026-12-10',
+      officialUrl: 'https://example.org/daad',
+      stage: 'Saved',
+      notes: 'Legacy nested bookmark',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    });
+
+    // Seed cross-account ownership conflict at canonical root ID
+    db.seed('applications', `${uid}_opp-conflict`, {
+      userId: 'other-student-uid',
+      opportunityId: 'opp-conflict',
+      stage: 'Saved',
+    });
+
+    // 1. Reconciled GET suppresses opp-legacy-tomb due to noncanonical tombstone
+    const initialGet = await usersAppsGet(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'GET', uid)
+    );
+    expect(initialGet.status).toBe(200);
+    const initialBody = await initialGet.json();
+    expect(initialBody.data.applications).toEqual([]);
+    expect(initialBody.data.deletedOpportunityIds).toContain('opp-legacy-tomb');
+
+    // 2. Future-dated guest migration MUST NOT resurrect an app suppressed by a noncanonical tombstone
+    const guestFuturePost = await usersAppsPost(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'POST', uid, {
+        opportunityId: 'opp-legacy-tomb',
+        stage: 'Applied',
+        notes: 'Future guest cache',
+        fromGuestMigration: true,
+        clientUpdatedAtMs: deletedAtMs + 86_400_000,
+      })
+    );
+    expect(guestFuturePost.status).toBe(200);
+    const guestFutureBody = await guestFuturePost.json();
+    expect(guestFutureBody.data.skippedDeleted).toBe(true);
+    expect(guestFutureBody.data.application).toBeNull();
+    expect(db.read('applications', `${uid}_opp-legacy-tomb`)).toBeUndefined();
+
+    // 3. Explicit interactive re-bookmarking clears the owned noncanonical tombstone transactionally
+    //    without deleting the legacy doc, and subsequent GET returns the restored application
+    const rebookmarkPost = await usersAppsPost(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'POST', uid, {
+        opportunityId: 'opp-legacy-tomb',
+        stage: 'Saved',
+        notes: 'Explicitly re-bookmarked by student',
+        isSavedBookmark: true,
+      })
+    );
+    expect(rebookmarkPost.status).toBe(200);
+    const rebookmarkBody = await rebookmarkPost.json();
+    expect(rebookmarkBody.data.skippedDeleted).toBe(false);
+    expect(rebookmarkBody.data.application.opportunityId).toBe('opp-legacy-tomb');
+
+    const preservedLegacyTombstone = db.read(
+      'studentApplicationDetails',
+      'legacy-sidecar-opp-legacy-tomb'
+    );
+    expect(preservedLegacyTombstone).toBeDefined();
+    expect(preservedLegacyTombstone?.deleted).toBe(false);
+    expect(preservedLegacyTombstone?.notes).toBe('Historical note prior to deletion');
+
+    const afterRebookmarkGet = await usersAppsGet(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'GET', uid)
+    );
+    expect(afterRebookmarkGet.status).toBe(200);
+    const afterRebookmarkBody = await afterRebookmarkGet.json();
+    expect(
+      (afterRebookmarkBody.data.applications as TrackedApplication[]).some(
+        (a) => a.opportunityId === 'opp-legacy-tomb'
+      )
+    ).toBe(true);
+    expect(afterRebookmarkBody.data.deletedOpportunityIds).not.toContain(
+      'opp-legacy-tomb'
+    );
+
+    // 4. Cross-account ownership conflict at target doc returns 403
+    const conflictRes = await usersAppsPost(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'POST', uid, {
+        opportunityId: 'opp-conflict',
+        stage: 'Saved',
+      })
+    );
+    expect(conflictRes.status).toBe(403);
+
+    // 5. Missing/unpublished catalogue opportunity returns 404
+    const missingOppRes = await usersAppsPost(
+      makeFirebaseReq('http://localhost:3000/api/v1/users/me/applications', 'POST', uid, {
+        opportunityId: 'opp-not-in-catalogue',
+        stage: 'Saved',
+      })
+    );
+    expect(missingOppRes.status).toBe(404);
+  });
 });
+

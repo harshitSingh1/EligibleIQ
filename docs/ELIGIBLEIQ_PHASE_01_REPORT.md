@@ -402,3 +402,87 @@ Audited every `CREATE POLICY`, column-level `GRANT`/`REVOKE`, `ALTER FUNCTION`, 
 Committed student reconciliation safeguards (60e812e), future-dated guest replay regression (54ae0dd), initial index manifest and named database binding (57d6166, d54832f), bounded read-only inventory core and tests (cabbc6e, de8a06a), PostgreSQL CI psql ledger substitution correction (c75e1a9), and Firestore migration/release runbook (fffdc30). The repaired 0024 export policy was confirmed present on main; no historical SQL was modified in this checkpoint.
 
 Remaining: full query inventory and deployed index comparison (empty manifest MUST NOT be deployed), operator read-only inventory adapter with duplicate/timestamp diagnostics, noncanonical tombstone interactive-save compatibility and additional mocked regressions, strict build/typecheck/lint and actual Firestore and PostgreSQL CI results. Verify hosted 0024 pre-repair checksum was never applied before any hosted DDL. No live operations, test execution or production readiness claim in this checkpoint.
+
+---
+
+## 01B.05F Final Integration Audit, Deployment Readiness & Consolidated 01B.05 Completion Matrix
+
+### 1. Final Integration Audit (`01B.05A`–`01B.05E`) & Confirmed Defects Repaired
+
+Completed an end-to-end integration audit across Firestore security rules, Firestore index configuration, Supabase RLS/grants, SQL migrations `0001`–`0026`, migration manifest/checksum safeguards, identity & tenant isolation, student reconciliation & deletion tombstones, Firestore inventory utilities, GitHub Actions workflows, and operational runbooks.
+
+#### Confirmed Integration Defects Fixed in `01B.05F`
+1. **`firestore.rules` Regression Restored (`01B.05A` Alignment):**
+   - Detected that workspace `firestore.rules` had reverted to an earlier ruleset (failing 5/9 tests in `firestore-rules-audit-01b05a.test.ts`).
+   - Restored all `01B.05A` hardenings: removed 5 unused helper functions, enforced parent `/organizations/$(orgId)` existence and canonical `membershipId` (`${orgId}_${uid}`) checks, enforced case-insensitive `.lower()` email matching and `status != 'revoked'` on `/organizationInvitations`, added `isDemoData != true && verificationStatus != 'rejected'` on `/opportunities` `allow get` (preserving `allow list` compatibility with `where('status', '==', 'published')`), added `organizationStatus` fallback on `/organizationPublicProfiles` `allow get`, denied client writes on `/sources`, restricted `/notificationOutbox` reads to admins only (removing `recipientUid`), locked `/users/{userId}/applications/{legacyAppId}` to owner-verified read-only, verified UID self-match on `/admins/{adminId}`, and enforced `isValidId()` on single-doc reads.
+   - Validated with `@firebase/eslint-plugin-security-rules` (0 errors, 0 warnings) and `firestore-rules-audit-01b05a.test.ts` (9/9 passed).
+2. **`tests/rules/firestore.rules.emulator.mjs` Array Config Bug Fixed (`firebase.json` Compatibility):**
+   - `01B.05E` updated `firebase.json` so `"firestore"` is an array (`[{ database, rules, indexes }]`) for named-database binding. `tests/rules/firestore.rules.emulator.mjs` still dereferenced `FIREBASE_JSON.firestore?.rules` and `?.database`, which would evaluate to `undefined` and fail emulator runs.
+   - Normalized `const firestoreConfig = Array.isArray(FIREBASE_JSON.firestore) ? FIREBASE_JSON.firestore[0] : FIREBASE_JSON.firestore;` and asserted `firestoreConfig?.indexes === 'firestore.indexes.json'`. Verified syntax with `node --check` and ESLint.
+3. **Noncanonical Legacy Tombstone Interactive Re-Bookmarking Fixed (`lib/backend/services/student-persistence.ts`):**
+   - Inside `saveStudentApplication`'s Firestore transaction (`db.runTransaction`), added a single-field equality query (`studentApplicationDetails.where('userId', '==', uid).limit(501)`) via `tx.get(...)` (zero composite indexes required).
+   - Guest migrations (`fromGuestMigration === true`), including future-dated guest timestamps, are now blocked when either a canonical or owned noncanonical tombstone (`deleted === true`) exists for `(uid, opportunityId)`.
+   - Explicit interactive re-bookmarking (`fromGuestMigration !== true`) now transactionally sets `deleted: false` and `supersededByCanonicalId: id` (`{ merge: true }`) on matching owned noncanonical tombstone records without deleting legacy documents, keeping subsequent reconciled reads consistent.
+4. **Repository-Wide Firestore Query Audit & Read-Only Operator Inventory Adapter (`lib/backend/services/firestore-inventory.ts`):**
+   - Audited all 50 `collection(` references across `app/`, `lib/`, and `components/`: every query is a direct `.doc(id).get()`, unfiltered collection read, or single-field equality `.where(...)` query—zero composite or `collectionGroup` indexes are required by current repository code.
+   - Extended `inspectFirestoreInventory` with aggregate-only, zero-PII diagnostics (`duplicateApplications`, `invalidTimestamps`, `inconsistentOpportunityIds`, `malformedMemberships`, `legacySchemaDifferences`, `crossDomainDuplicateApplications`).
+   - Added strictly read-only operator adapter (`validateInventoryTargetConfig`, `createReadOnlyFirestoreInventoryReader`, `runReadOnlyOperatorInventory`) enforcing explicit `projectId` (`maukaloop`) / `databaseId` (`ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11`) verification, default zero-read `dryRun: true`, bounded cursor pagination, and zero write methods.
+5. **CI Path Coverage (`.github/workflows/firestore-rules.yml`):**
+   - Added `firestore.indexes.json` to `push.paths` and `pull_request.paths`.
+
+### 2. GitHub Actions Workflow Verification
+
+| Workflow | Static Configuration Audit | Live Execution Evidence in This Workspace |
+| --- | --- | --- |
+| `.github/workflows/foundation-check.yml` | Validated: Ubuntu runner, Bun setup + `bun install --frozen-lockfile`, `typecheck`, `lint`, `bun test`, `build`, `timeout-minutes: 20`, `persist-credentials: false`, `permissions: contents: read`. | **Not yet observed green** (no `.git` remote or GitHub API credentials mounted in AI Studio). |
+| `.github/workflows/firestore-rules.yml` | Validated: Ubuntu runner, Node 20, JDK 21 (`temurin`), Bun + `--frozen-lockfile`, Firebase emulator binary cache, isolated demo project (`demo-eligibleiq-rules-test`), `bun run test:rules`, `timeout-minutes: 15`, triggers on `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `tests/rules/**`. | **Not yet observed green** (JDK 21+ unavailable in AI Studio; must run in GitHub Actions). |
+| `.github/workflows/postgres-security.yml` | Validated: Preserves ChatGPT's heredoc `psql` ledger substitution fix (`-f - <<'SQL'`), isolated `postgres:16` service container, 26-file manifest diff against `lib/database/types/database-types.ts`, sequential `0001`–`0026` replay with `ON_ERROR_STOP=1`, `26` migration & `68` public table assertions, `tests/sql/security-smoke.sql`, `timeout-minutes: 15`. | **Not yet observed green** (live PostgreSQL 16 CI must execute on the finalized commit in GitHub Actions). |
+
+### 3. Deployment Readiness & Health Endpoint Verification
+
+- **Live Dev Server Probe (`http://127.0.0.1:3000` & `/api/v1/health`):**
+  - Root returned HTTP `200`; `/api/v1/health` returned HTTP `200`.
+  - Confirmed truthful separation between liveness (`liveness: "up"`), configuration (`configurationValid: true`, `transactionalEmailOutbox: "not_configured"`), and unverified infrastructure (`status: "not_verified"`, `readiness: "not_verified"`, `firestoreAndSecurityRules.status: "not_verified"`, `supabasePostgresDatabase.status: "not_verified"`, `migrationsCount: 26`, `tableCount: 68`, `remoteSchemaVerified: false`), with zero remote probes on public requests.
+- **Deployment Readiness Verdict:** **NOT READY FOR DEPLOYMENT** until all external release gates in `docs/ELIGIBLEIQ_FIRESTORE_MIGRATION_RUNBOOK.md` pass with recorded evidence and explicit owner sign-off.
+- **Phase 01 Overall Verdict:** **`01B.05` code implementation is complete**; **Phase 01 overall is NOT complete** (`01B.06` and subsequent stages remain).
+
+### 4. Focused Sequential Verification Results (`01B.05F` — Static, Mocked & Embedded Only; Not Live Emulator / Not Live PostgreSQL 16 CI)
+
+All 14 focused regression suites executed sequentially with `NODE_ENV=test` and bounded timeouts:
+1. `lib/backend/__tests__/firestore-rules-audit-01b05a.test.ts` — **9 pass, 0 fail (109 assertions)**
+2. `lib/backend/__tests__/firestore-inventory-01b05e.test.ts` — **5 pass, 0 fail (46 assertions)**
+3. `lib/backend/__tests__/student-persistence-integration-01b04.test.ts` — **6 pass, 0 fail (110 assertions)**
+4. `lib/backend/__tests__/student-persistence.test.ts` — **4 pass, 0 fail (12 assertions)**
+5. `lib/backend/__tests__/request-auth-verification.test.ts` — **6 pass, 0 fail (73 assertions)**
+6. `lib/backend/__tests__/admin-role-registry.test.ts` — **6 pass, 0 fail (58 assertions)**
+7. `lib/backend/__tests__/rbac-org-integration-01b03.test.ts` — **9 pass, 0 fail (94 assertions)**
+8. `lib/backend/__tests__/organization-access.test.ts` — **2 pass, 0 fail (10 assertions)**
+9. `lib/backend/__tests__/identity-admin-security-01b05c02a.test.ts` — **8 pass, 0 fail (142 assertions)**
+10. `lib/backend/__tests__/ownership-tenant-security-01b05c02b.test.ts` — **8 pass, 0 fail (225 assertions)**
+11. `lib/backend/__tests__/exposure-audit-security-01b05c02cd.test.ts` — **5 pass, 0 fail (95 assertions)**
+12. `lib/backend/__tests__/migration-integrity-01b05d.test.ts` — **8 pass, 0 fail (733 assertions)**
+13. `lib/backend/__tests__/prompt32-production-deployment-devops.test.ts` — **9 pass, 0 fail (46 assertions)** *(uses embedded PGlite for 26-migration replay; does not replace live PostgreSQL 16 CI)*
+14. `lib/backend/__tests__/phase01-production-boundaries.test.ts` — **3 pass, 0 fail (8 assertions)**
+- **Totals:** **14 suites, 88 passed, 0 failed, 1,761 assertions**.
+- **Syntax Check (`node --check tests/rules/firestore.rules.emulator.mjs`):** Passed (0 errors).
+- **Scoped ESLint (`firestore.rules`, `tests/rules/firestore.rules.emulator.mjs`, `lib/backend/services/student-persistence.ts`, `lib/backend/services/firestore-inventory.ts`, `lib/backend/__tests__/firestore-inventory-01b05e.test.ts`, `lib/backend/__tests__/student-persistence-integration-01b04.test.ts`):** Passed (0 errors, 0 warnings).
+- **Memory-Limited TypeScript Typecheck (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+
+### 5. Consolidated `01B.05` Completion Matrix
+
+| Checkpoint | Scope | Code Implementation Status | Verification Evidence (Local Static/Mocked vs External Live) | Unresolved Blockers / Release Gates | Owner Action Required |
+| --- | --- | --- | --- | --- | --- |
+| **01B.05A** | Firestore security rules audit & authorization hardening (`firestore.rules`, client write removal, deletion purge) | **Complete** (regression restored in `01B.05F`) | **Local:** `firestore-rules-audit-01b05a.test.ts` (9/9, 109 assertions) + ESLint security-rules plugin (0 errors). **External Live:** Not yet verified in Emulator. | Rules not yet executed in live Firestore Emulator or deployed to `maukaloop`. | Run `.github/workflows/firestore-rules.yml`; review diff before any separate rules deployment approval. |
+| **01B.05B** | Firestore Rules Emulator test harness (`tests/rules/firestore.rules.emulator.mjs`) | **Complete** (array `firebase.json` bug fixed in `01B.05F`) | **Local:** `node --check` + ESLint clean. **External Live:** Not executed locally (no JDK 21+). | Emulator test execution pending in GitHub Actions. | Confirm `.github/workflows/firestore-rules.yml` passes on finalized commit. |
+| **01B.05B.02** | Dedicated GitHub Actions Firestore Rules workflow (`.github/workflows/firestore-rules.yml`) | **Complete** (`firestore.indexes.json` path trigger added in `01B.05F`) | **Local:** Workflow YAML audited & asserted in `firestore-inventory-01b05e.test.ts`. **External Live:** Run URL not yet recorded. | Must observe green CI run with JDK 21 and named-database emulator scope. | Trigger/verify GitHub Actions run and archive run URL. |
+| **01B.05C.01** | Supabase database security inventory & RLS audit (`docs/ELIGIBLEIQ_SUPABASE_SECURITY_AUDIT.md`) | **Complete** | **Local:** Full 68-table / function / policy / grant inventory documented. **External Live:** Hosted Supabase schema unverified (`remoteSchemaVerified: false`). | Hosted Supabase schema parity not yet verified. | Inspect hosted Supabase schema before any relational migration planning. |
+| **01B.05C.02A** | Identity, profile & admin authorization SQL remediation (`0023_identity_and_admin_security.sql`, auth/session endpoints) | **Complete** | **Local:** `identity-admin-security-01b05c02a.test.ts` (8/8, 142 assertions) + embedded PGlite replay. **External Live:** PostgreSQL 16 CI pending. | Live PostgreSQL 16 execution & RLS enforcement check pending. | Confirm `.github/workflows/postgres-security.yml` passes on PostgreSQL 16. |
+| **01B.05C.02B** | Student ownership, org tenant isolation & unsafe `DELETE` remediation (`0024_ownership_and_tenant_security.sql`) | **Complete** (repaired in `01B.05D.01`) | **Local:** `ownership-tenant-security-01b05c02b.test.ts` (8/8, 225 assertions) + embedded PGlite replay. **External Live:** PostgreSQL 16 CI pending. | Hosted DB must be confirmed never to have applied pre-repair `0024` checksum (`2302d787...`). | Query `public.schema_migrations` on hosted DB before any hosted migration; confirm CI passes. |
+| **01B.05C.02C** | Public/authenticated exposure, audit immutability & server-owned tables (`0025_exposure_and_audit_security.sql`) | **Complete** | **Local:** `exposure-audit-security-01b05c02cd.test.ts` (5/5, 95 assertions) + embedded PGlite replay. **External Live:** PostgreSQL 16 CI pending. | Live PostgreSQL 16 seeded RLS checks pending. | Confirm `.github/workflows/postgres-security.yml` passes `tests/sql/security-smoke.sql`. |
+| **01B.05C.02D** | Concurrency locking (`FOR UPDATE`), provider claim compatibility & audit anonymization (`0026_rls_exposure_and_concurrency_hardening.sql`) | **Complete** | **Local:** `exposure-audit-security-01b05c02cd.test.ts` (5/5) + embedded PGlite replay. **External Live:** PostgreSQL 16 CI pending. | Live PostgreSQL 16 execution pending. | Confirm `.github/workflows/postgres-security.yml` passes cleanly. |
+| **01B.05C.03** | Disposable PostgreSQL 16 CI security workflow & seeded smoke suite (`.github/workflows/postgres-security.yml`, `tests/sql/security-smoke.sql`) | **Complete** (heredoc ledger fix preserved) | **Local:** Static parity & workflow invariants verified in `migration-integrity-01b05d.test.ts` & `exposure-audit-security-01b05c02cd.test.ts`. **External Live:** Run URL not yet recorded. | Must observe green PostgreSQL 16 CI run on finalized commit. | Run/verify `.github/workflows/postgres-security.yml` in GitHub Actions and record run URL. |
+| **01B.05D** | SQL migration manifest (`0001`–`0026`), `env.ts` metadata (`26` migrations / `68` tables), checksum runner safeguards & SQL runbook | **Complete** | **Local:** `migration-integrity-01b05d.test.ts` (8/8, 733 assertions) + `prompt32-production-deployment-devops.test.ts` (9/9, 46 assertions). **External Live:** Hosted DB untouched (`remoteSchemaVerified: false`). | Hosted migration history & backups must be verified prior to any hosted DDL. | Verify hosted `schema_migrations`, take/verify backup + restore drill prior to any staged apply. |
+| **01B.05D.01** | Migration `0024` replay blocker resolution (`user_data_exports_insert_policy`, `account_deletion_jobs_insert_policy`, `security-smoke.sql` parity) | **Complete** | **Local:** `migration-integrity-01b05d.test.ts` test #8 + embedded PGlite full `0001`–`0026` replay pass. **External Live:** Live PostgreSQL 16 CI pending. | Pre-repair `0024` checksum (`2302d787...`) vs repaired (`8ad8ca78...`) confirmation gate on hosted DB. | Confirm `0024` was never applied remotely before staging migrations. |
+| **01B.05E** | Firestore read-only inventory core & operator adapter, student reconciliation & noncanonical tombstone protection, repo query audit, named-DB index manifest & runbook | **Complete** | **Local:** `firestore-inventory-01b05e.test.ts` (5/5, 46 assertions) + `student-persistence-integration-01b04.test.ts` (6/6, 110 assertions). **External Live:** No live Firestore scan or index deployment executed. | Empty `firestore.indexes.json` **must not** be deployed before comparing with actual deployed indexes in `maukaloop`. | Export deployed indexes from `maukaloop`, run read-only inventory with dedicated read-only IAM principal in dry-run then bounded live scan, verify backup/restore. |
+| **01B.05F** | Final integration audit, workflow verification, `/api/v1/health` readiness honesty, focused regression suite & consolidated `01B.05` completion matrix | **Complete** | **Local:** 14 suites, 88/88 tests (1,761 assertions), ESLint (0 errors), `tsc --noEmit` (0 errors), `/api/v1/health` HTTP 200 (`status: "not_verified"`). **External Live:** All 3 CI workflows, hosted DB/Firestore checks, and browser flows pending. | **Deployment Readiness = NOT READY** until all 7 release gates in `docs/ELIGIBLEIQ_FIRESTORE_MIGRATION_RUNBOOK.md` have recorded evidence; **Phase 01 overall NOT complete** (`01B.06`+ remain). | Push/verify all 3 GitHub Actions workflows, complete staging & browser E2E checks, verify backups/indexes/checksums, and grant explicit owner sign-off before any deployment. |
+
