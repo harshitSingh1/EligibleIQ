@@ -526,13 +526,13 @@ All 14 focused regression suites executed sequentially with `NODE_ENV=test` and 
 ### 2. Focused Sequential Verification Results (`01B.06A`)
 
 1. `lib/backend/__tests__/catalogue-publication-boundary-01b06a.test.ts` — **9 pass, 0 fail (177 assertions)**
-2. `lib/backend/__tests__/phase01-production-boundaries.test.ts` — **3 pass, 0 fail (8 assertions)**
+2. `lib/backend/__tests__/phase01-production-boundaries.test.ts` — **4 pass, 0 fail (14 assertions)**
 3. `lib/backend/__tests__/firestore-rules-audit-01b05a.test.ts` — **9 pass, 0 fail (120 assertions)**
 4. `lib/backend/__tests__/student-persistence-integration-01b04.test.ts` — **6 pass, 0 fail (110 assertions)**
 5. `lib/backend/__tests__/rbac-org-integration-01b03.test.ts` — **9 pass, 0 fail (94 assertions)**
 6. `lib/backend/__tests__/firestore-inventory-01b05e.test.ts` — **5 pass, 0 fail (46 assertions)**
 7. `lib/backend/__tests__/backend-architecture.test.ts` — **23 pass, 0 fail (221 assertions)**
-- **Test Totals:** **7 suites, 64 passed, 0 failed, 776 assertions**.
+- **Test Totals:** **7 suites, 65 passed, 0 failed, 782 assertions**.
 - **Emulator Suite Syntax Check (`node --check tests/rules/firestore.rules.emulator.mjs`):** Passed (0 errors).
 - **Scoped ESLint (15 modified/new files including `firestore.rules`):** Passed (0 errors, 0 warnings).
 - **Memory-Limited TypeScript Typecheck (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).

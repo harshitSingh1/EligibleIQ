@@ -13,7 +13,6 @@ import { User, onIdTokenChanged } from 'firebase/auth';
 import {
   collection,
   doc,
-  getDoc,
   setDoc,
   updateDoc,
   onSnapshot,
@@ -32,7 +31,11 @@ import {
   sanitizeId,
   sanitizeStringArray,
 } from '@/lib/firebase';
-import { readCatalogueRecord, isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
+import {
+  isLivePublicRecord,
+  isSafePublicHttpUrl,
+  publicCatalogueRecord,
+} from '@/lib/catalogue/records';
 import firebaseConfig from '@/firebase-applet-config.json';
 import {
   OpportunityRecord,
@@ -562,43 +565,102 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authController, teardownPrivateListeners]);
 
-  // 2. Listen to public published opportunities (or all opportunities if verified Firebase Admin)
+  // 2. Load authoritative opportunities via server catalogue APIs (public sanitized vs verified admin)
   useEffect(() => {
     if (!authReady) return;
 
-    const canQueryAllAsAdmin = canPerformAdminFirestoreWrite(
-      canonicalIdentity,
-      auth.currentUser?.uid ?? null
-    );
-    if (!canQueryAllAsAdmin) {
+    const runEpoch = authEpochRef.current;
+    const expectedUid = canonicalIdentity.canonicalUid;
+    const canReadAdminCatalogue =
+      Boolean(firebaseUser) &&
+      canPerformAdminFirestoreWrite(
+        canonicalIdentity,
+        auth.currentUser?.uid ?? null
+      );
+
+    if (!canReadAdminCatalogue) {
       queueMicrotask(() => {
         setOpportunities((prev) => prev.filter(isLivePublicRecord).map(publicCatalogueRecord));
       });
     }
 
-    const oppsQuery = canQueryAllAsAdmin
-      ? query(collection(db, 'opportunities'))
-      : query(collection(db, 'opportunities'), where('status', '==', 'published'));
+    const controller = new AbortController();
+    let cancelled = false;
 
-    const unsubscribeOpps = onSnapshot(
-      oppsQuery,
-      (snapshot) => {
-        const remote: OpportunityRecord[] = [];
-        snapshot.forEach((docSnap) => {
-          const record = readCatalogueRecord(docSnap.id, docSnap.data());
-          if (record && (canQueryAllAsAdmin || isLivePublicRecord(record))) remote.push(canQueryAllAsAdmin ? record : publicCatalogueRecord(record));
+    const isStale = () =>
+      cancelled ||
+      controller.signal.aborted ||
+      authEpochRef.current !== runEpoch ||
+      liveIdentityRef.current.canonicalUid !== expectedUid;
+
+    const loadCatalogue = async () => {
+      try {
+        if (canReadAdminCatalogue && firebaseUser) {
+          const token = await firebaseUser.getIdToken(false);
+          if (isStale()) return;
+
+          const res = await fetch('/api/v1/admin/opportunities', {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: controller.signal,
+          });
+          if (isStale()) return;
+          if (res.ok) {
+            const payload = (await res.json()) as {
+              success?: boolean;
+              data?: { opportunities?: OpportunityRecord[] };
+            };
+            if (isStale()) return;
+            if (payload?.success && Array.isArray(payload.data?.opportunities)) {
+              setOpportunities(payload.data.opportunities.filter((o) => !o.isDemoData));
+              return;
+            }
+          }
+          // If admin access was downgraded or revoked server-side, fall through to strict public endpoint
+          if (res.status !== 401 && res.status !== 403) {
+            throw new Error('Admin catalogue unavailable');
+          }
+        }
+
+        const publicRes = await fetch('/api/v1/opportunities?page=1&pageSize=200', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
         });
-        setOpportunities((prev) => canQueryAllAsAdmin ? [...prev.filter(o => o.isDemoData), ...remote] : remote);
-      },
-      (error) => {
+        if (isStale()) return;
+        if (!publicRes.ok) {
+          throw new Error(`Public catalogue HTTP ${publicRes.status}`);
+        }
+        const publicPayload = (await publicRes.json()) as {
+          success?: boolean;
+          data?: { opportunities?: OpportunityRecord[] };
+        };
+        if (isStale()) return;
+        const liveItems = Array.isArray(publicPayload?.data?.opportunities)
+          ? publicPayload.data.opportunities
+              .filter(isLivePublicRecord)
+              .map(publicCatalogueRecord)
+          : [];
+        setOpportunities(liveItems);
+      } catch (err) {
+        if (isStale()) return;
         setOpportunities([]);
-        console.warn('Opportunity catalogue unavailable:', error.code);
+        console.warn('Opportunity catalogue unavailable:', err);
         showToast('Unable to load opportunities. Please retry later.');
       }
-    );
+    };
 
-    return () => unsubscribeOpps();
-  }, [authReady, canonicalIdentity, showToast]);
+    void loadCatalogue();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [authReady, canonicalIdentity, firebaseUser, showToast]);
 
   // 3. Authoritative Student API Synchronization & Safe Guest-to-Account Migration (01B.04)
   useEffect(() => {
@@ -1496,54 +1558,98 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const oppId = sanitizeId(`opp-${Date.now()}`);
+      if (!isSafePublicHttpUrl(input.officialUrl)) {
+        const msg = 'Please provide a valid public http(s) official URL.';
+        showToast(msg);
+        throw new Error(msg);
+      }
+
       const canPublishAsAdmin = canPerformAdminFirestoreWrite(
         canonicalIdentity,
         auth.currentUser?.uid ?? null
       );
-      const status = canPublishAsAdmin && publishDirectly ? 'published' : 'pending_review';
-      const nowLabel = '2026-11-01 IST';
-
-      const payload = {
-        title: sanitizeString(input.title, 160, 'Untitled Opportunity'),
-        organization: sanitizeString(input.organization, 120, 'Organization'),
-        category: input.category,
-        classification: sanitizeString(input.classification, 40, input.category),
-        summary: sanitizeString(input.summary, 600, 'Structured opportunity summary.'),
-        location: sanitizeString(input.location, 80, 'Remote / Pan-India'),
-        workMode: input.workMode,
-        compensation: sanitizeString(input.compensation, 100, 'Refer to official notice'),
-        compensationType: input.compensationType,
-        deadline: sanitizeString(input.deadline, 40, 'Rolling'),
-        deadlineType: input.deadlineType,
-        eligibleStages: sanitizeStringArray(input.eligibleStages, 10, 40),
-        eligibleDegrees: sanitizeStringArray(input.eligibleDegrees, 10, 60),
-        eligibleBatches: input.eligibleBatches.slice(0, 10),
-        maxExperienceMonths: Math.min(120, Math.max(0, Number(input.maxExperienceMonths) || 0)),
-        requiredSkills: sanitizeStringArray(input.requiredSkills, 15, 50),
-        requiredExam: sanitizeString(input.requiredExam, 40, 'None'),
-        officialUrl: sanitizeString(input.officialUrl, 300, 'https://india.gov.in'),
-        sourceType: input.sourceType,
-        sourceName: sanitizeString(input.sourceName, 100, 'Official Portal'),
-        lastChecked: nowLabel,
-        status,
-        createdBy: firebaseUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
+      const wantsAdminPublish = canPublishAsAdmin && publishDirectly;
 
       const writeEpoch = authEpochRef.current;
       try {
-        await setDoc(doc(db, 'opportunities', oppId), payload);
+        const token = await firebaseUser.getIdToken(false);
+        const endpoint = wantsAdminPublish
+          ? '/api/v1/admin/opportunities'
+          : '/api/v1/opportunities';
+        const bodyPayload: Record<string, unknown> = {
+          title: sanitizeString(input.title, 160, ''),
+          organization: sanitizeString(input.organization, 120, ''),
+          category: input.category,
+          classification: sanitizeString(input.classification, 40, input.category),
+          summary: sanitizeString(input.summary, 600, ''),
+          location: sanitizeString(input.location, 80, ''),
+          workMode: input.workMode,
+          compensation: sanitizeString(input.compensation, 100, ''),
+          compensationType: input.compensationType,
+          deadline: sanitizeString(input.deadline, 40, ''),
+          deadlineType: input.deadlineType,
+          eligibleStages: sanitizeStringArray(input.eligibleStages, 10, 40),
+          eligibleDegrees: sanitizeStringArray(input.eligibleDegrees, 10, 60),
+          eligibleBatches: input.eligibleBatches.slice(0, 10),
+          maxExperienceMonths: Math.min(120, Math.max(0, Number(input.maxExperienceMonths) || 0)),
+          requiredSkills: sanitizeStringArray(input.requiredSkills, 15, 50),
+          requiredExam: sanitizeString(input.requiredExam, 40, 'None'),
+          officialUrl: input.officialUrl.trim(),
+          sourceType: input.sourceType,
+          sourceName: sanitizeString(input.sourceName, 100, ''),
+        };
+        if (wantsAdminPublish) {
+          bodyPayload.targetStatus = 'published';
+          bodyPayload.verificationStatus =
+            input.sourceType === 'Official source' ||
+            input.sourceType === 'Authorized partner source'
+              ? 'officially_verified'
+              : 'verified_third_party';
+          bodyPayload.verificationMethod = 'admin_direct_submission';
+        }
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(bodyPayload),
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          data?: { opportunity?: OpportunityRecord };
+          error?: { message?: string };
+        } | null;
+
         if (authEpochRef.current !== writeEpoch) return;
+        if (!res.ok || !payload?.success || !payload.data?.opportunity) {
+          const msg =
+            payload?.error?.message ||
+            'Unable to persist opportunity submission. Please check the fields and retry.';
+          showToast(msg);
+          throw new Error(msg);
+        }
+
+        const persisted = payload.data.opportunity;
+        if (canPublishAsAdmin || isLivePublicRecord(persisted)) {
+          const safeRecord = canPublishAsAdmin ? persisted : publicCatalogueRecord(persisted);
+          setOpportunities((prev) => [
+            safeRecord,
+            ...prev.filter((item) => item.id !== safeRecord.id),
+          ]);
+        }
         showToast(
-          status === 'published'
-            ? `Published "${payload.title}" to public Opportunity Radar.`
-            : `Submitted "${payload.title}" to the verification queue.`
+          persisted.status === 'published'
+            ? `Published "${persisted.title}" to public Opportunity Radar.`
+            : `Submitted "${persisted.title}" to the verification queue.`
         );
       } catch (err) {
         if (authEpochRef.current !== writeEpoch) return;
-        handleFirestoreError(err, OperationType.CREATE, `opportunities/${oppId}`);
+        if (err instanceof Error) throw err;
+        throw new Error('Unable to submit opportunity.');
       }
     },
     [firebaseUser, canonicalIdentity, openAuthModal, showToast]
@@ -1552,6 +1658,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const moderateOpportunity = useCallback(
     async (oppId: string, newStatus: 'published' | 'pending_review' | 'expired') => {
       if (
+        !firebaseUser ||
         !canPerformAdminFirestoreWrite(
           canonicalIdentity,
           auth.currentUser?.uid ?? null
@@ -1563,19 +1670,53 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
       const writeEpoch = authEpochRef.current;
       try {
-        await updateDoc(doc(db, 'opportunities', oppId), {
-          status: newStatus,
-          lastChecked: '2026-11-01 Verified',
-          updatedAt: serverTimestamp(),
+        const token = await firebaseUser.getIdToken(false);
+        const bodyPayload: Record<string, unknown> = {
+          opportunityId: oppId,
+          targetStatus: newStatus,
+        };
+        if (newStatus === 'published') {
+          bodyPayload.verificationStatus = 'officially_verified';
+          bodyPayload.verificationMethod = 'admin_moderation_approval';
+        }
+        const res = await fetch('/api/v1/admin/opportunities', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(bodyPayload),
+          cache: 'no-store',
+          credentials: 'same-origin',
         });
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          data?: { opportunity?: OpportunityRecord };
+          error?: { message?: string };
+        } | null;
+
         if (authEpochRef.current !== writeEpoch) return;
-        showToast(`Opportunity status updated to ${newStatus}.`);
+        if (!res.ok || !payload?.success || !payload.data?.opportunity) {
+          const msg =
+            payload?.error?.message ||
+            'Unable to update opportunity status. Please check permissions and verification evidence.';
+          showToast(msg);
+          throw new Error(msg);
+        }
+
+        const updated = payload.data.opportunity;
+        setOpportunities((prev) => [
+          updated,
+          ...prev.filter((item) => item.id !== updated.id),
+        ]);
+        showToast(`Opportunity status updated to ${updated.status}.`);
       } catch (err) {
         if (authEpochRef.current !== writeEpoch) return;
-        handleFirestoreError(err, OperationType.UPDATE, `opportunities/${oppId}`);
+        if (err instanceof Error) throw err;
+        throw new Error('Unable to moderate opportunity.');
       }
     },
-    [canonicalIdentity, showToast]
+    [firebaseUser, canonicalIdentity, showToast]
   );
 
   const submitIssueReport = useCallback(
@@ -1658,20 +1799,10 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
   const upsertOpportunityFromGovernance = useCallback(
     async (opp: OpportunityRecord, persistToFirestore = false) => {
-      setOpportunities((prev) => {
-        const idx = prev.findIndex((item) => item.id === opp.id);
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = opp;
-          return next;
-        }
-        return [opp, ...prev];
-      });
-
-      // Never write synthetic Demo Data fixtures to production Firestore
+      // Strictly isolate synthetic Demo Data from production discovery and Firestore
       if (opp.isDemoData) {
         showToast(
-          `[Demo Data] "${opp.title}" synced to in-session Opportunity Radar.`
+          `[Demo Data Isolated] "${opp.title}" cannot be published to the live Opportunity Radar.`
         );
         return;
       }
@@ -1685,80 +1816,106 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         );
 
       if (!canPersistAsAdmin || !firebaseUser) {
-        showToast(`Updated "${opp.title}" in workspace state.`);
-        return;
+        const msg =
+          'Durable administrative server persistence is required before publishing to Opportunity Radar.';
+        showToast(msg);
+        throw new Error(msg);
       }
 
-      const oppId = sanitizeId(opp.id);
-      const oppRef = doc(db, 'opportunities', oppId);
-      try {
-        const snap = await getDoc(oppRef);
-        if (snap.exists()) {
-          await updateDoc(oppRef, {
-            title: sanitizeString(opp.title, 160, 'Opportunity'),
-            organization: sanitizeString(opp.organization, 120, 'Organization'),
-            category: opp.category,
-            classification: sanitizeString(opp.classification, 40, opp.category),
-            summary: sanitizeString(opp.summary, 600, 'Opportunity summary'),
-            location: sanitizeString(opp.location, 80, 'India'),
-            workMode: opp.workMode,
-            compensation: sanitizeString(opp.compensation, 100, 'Refer to notice'),
-            compensationType: opp.compensationType,
-            deadline: sanitizeString(opp.deadline, 40, 'Rolling'),
-            deadlineType: opp.deadlineType,
-            eligibleStages: sanitizeStringArray(opp.eligibleStages, 10, 40),
-            eligibleDegrees: sanitizeStringArray(opp.eligibleDegrees, 10, 60),
-            eligibleBatches: opp.eligibleBatches.slice(0, 10),
-            maxExperienceMonths: Math.min(120, Math.max(0, opp.maxExperienceMonths)),
-            requiredSkills: sanitizeStringArray(opp.requiredSkills, 15, 50),
-            requiredExam: sanitizeString(opp.requiredExam, 40, 'None'),
-            officialUrl: sanitizeString(opp.officialUrl, 300, 'https://india.gov.in'),
-            sourceType: opp.sourceType,
-            sourceName: sanitizeString(opp.sourceName, 100, 'Official Portal'),
-            lastChecked: sanitizeString(opp.lastChecked, 40, '2026-11-01 Verified'),
-            status: opp.status,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(oppRef, {
-            title: sanitizeString(opp.title, 160, 'Opportunity'),
-            organization: sanitizeString(opp.organization, 120, 'Organization'),
-            category: opp.category,
-            classification: sanitizeString(opp.classification, 40, opp.category),
-            summary: sanitizeString(opp.summary, 600, 'Opportunity summary'),
-            location: sanitizeString(opp.location, 80, 'India'),
-            workMode: opp.workMode,
-            compensation: sanitizeString(opp.compensation, 100, 'Refer to notice'),
-            compensationType: opp.compensationType,
-            deadline: sanitizeString(opp.deadline, 40, 'Rolling'),
-            deadlineType: opp.deadlineType,
-            eligibleStages: sanitizeStringArray(opp.eligibleStages, 10, 40),
-            eligibleDegrees: sanitizeStringArray(opp.eligibleDegrees, 10, 60),
-            eligibleBatches: opp.eligibleBatches.slice(0, 10),
-            maxExperienceMonths: Math.min(120, Math.max(0, opp.maxExperienceMonths)),
-            requiredSkills: sanitizeStringArray(opp.requiredSkills, 15, 50),
-            requiredExam: sanitizeString(opp.requiredExam, 40, 'None'),
-            officialUrl: sanitizeString(opp.officialUrl, 300, 'https://india.gov.in'),
-            sourceType: opp.sourceType,
-            sourceName: sanitizeString(opp.sourceName, 100, 'Official Portal'),
-            lastChecked: sanitizeString(opp.lastChecked, 40, '2026-11-01 Verified'),
-            status: opp.status,
-            createdBy: firebaseUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        showToast(`Verified and published "${opp.title}" to Firestore & Opportunity Radar.`);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `opportunities/${oppId}`);
+      if (!isSafePublicHttpUrl(opp.officialUrl)) {
+        const msg = 'Invalid officialUrl: a public http(s) URL is required.';
+        showToast(msg);
+        throw new Error(msg);
       }
+
+      const targetStatus =
+        opp.lifecycleState === 'rejected'
+          ? 'rejected'
+          : opp.lifecycleState === 'archived'
+            ? 'archived'
+            : opp.status === 'published'
+              ? 'published'
+              : opp.status === 'expired'
+                ? 'expired'
+                : 'pending_review';
+
+      const writeEpoch = authEpochRef.current;
+      const token = await firebaseUser.getIdToken(false);
+      const res = await fetch('/api/v1/admin/opportunities', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id: sanitizeId(opp.id),
+          title: opp.title,
+          organization: opp.organization,
+          category: opp.category,
+          classification: opp.classification,
+          summary: opp.summary,
+          location: opp.location,
+          workMode: opp.workMode,
+          compensation: opp.compensation,
+          compensationType: opp.compensationType,
+          deadline: opp.deadline,
+          deadlineType: opp.deadlineType,
+          eligibleStages: opp.eligibleStages,
+          eligibleDegrees: opp.eligibleDegrees,
+          eligibleBatches: opp.eligibleBatches,
+          maxExperienceMonths: opp.maxExperienceMonths,
+          requiredSkills: opp.requiredSkills,
+          requiredExam: opp.requiredExam,
+          officialUrl: opp.officialUrl,
+          applicationUrl: opp.applicationUrl,
+          canonicalUrl: opp.canonicalUrl,
+          sourceType: opp.sourceType,
+          sourceName: opp.sourceName,
+          primarySourceId: opp.primarySourceId,
+          selectionProcess: opp.selectionProcess,
+          requiredDocuments: opp.requiredDocuments,
+          openingDate: opp.openingDate,
+          verificationStatus: opp.verificationStatus,
+          verificationMethod: opp.verificationMethod,
+          verificationNotes: opp.verificationNotes,
+          targetStatus,
+        }),
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const body = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        data?: { opportunity?: OpportunityRecord };
+        error?: { message?: string };
+      } | null;
+
+      if (authEpochRef.current !== writeEpoch) return;
+
+      if (!res.ok || !body?.success || !body.data?.opportunity) {
+        const msg =
+          body?.error?.message ||
+          `Failed to persist "${opp.title}". No changes were published.`;
+        showToast(msg);
+        throw new Error(msg);
+      }
+
+      const persisted = body.data.opportunity;
+      setOpportunities((prev) => [
+        persisted,
+        ...prev.filter((item) => item.id !== persisted.id),
+      ]);
+      showToast(
+        persisted.status === 'published'
+          ? `Verified and published "${persisted.title}" to the live catalogue.`
+          : `Saved "${persisted.title}" (${persisted.status}) to Firestore.`
+      );
     },
     [firebaseUser, canonicalIdentity, showToast]
   );
 
   const removeDemoOpportunitiesFromRadar = useCallback(() => {
     setOpportunities((prev) => prev.filter((o) => !o.isDemoData));
-    showToast('Reset Demo Workflow: Removed synthetic Demo Data listings from Opportunity Radar.');
+    showToast('Removed any synthetic Demo Data listings from local state.');
   }, [showToast]);
 
   return (
