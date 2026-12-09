@@ -398,31 +398,30 @@ export async function runDurableWorkerJob<TItem extends { id: string }>(
     leaseTtlMs
   );
 
-  if (leaseAttempt.state === 'completed') {
-    const existingSnap = await runRef(db, params.jobName, windowKey).get();
-    const existing = existingSnap.data() as Partial<DurableWorkerRunDocument> | undefined;
-    return {
-      ok: true,
-      state: 'already_completed',
-      runDocId,
-      leaseToken: null,
-      recoveredExpiredLease: false,
-      resumedFromCheckpoint: existing?.checkpointCursor ?? null,
-      attemptCount: existing?.attemptCount ?? 1,
-      batchProcessedCount: 0,
-      batchSucceededCount: 0,
-      batchFailedCount: 0,
-      batchDeadLetteredCount: 0,
-      batchSkippedDuplicateCount: 0,
-      checkpointCursor: null,
-      hasMoreItems: false,
-      retryDelaysMs: [],
-      deadLetterIds: [],
-      moderationTaskIds: [],
-    };
-  }
-
-  if (leaseAttempt.state === 'busy') {
+  if (leaseAttempt.state !== 'acquired') {
+    if (leaseAttempt.state === 'completed') {
+      const existingSnap = await runRef(db, params.jobName, windowKey).get();
+      const existing = existingSnap.data() as Partial<DurableWorkerRunDocument> | undefined;
+      return {
+        ok: true,
+        state: 'already_completed',
+        runDocId,
+        leaseToken: null,
+        recoveredExpiredLease: false,
+        resumedFromCheckpoint: existing?.checkpointCursor ?? null,
+        attemptCount: existing?.attemptCount ?? 1,
+        batchProcessedCount: 0,
+        batchSucceededCount: 0,
+        batchFailedCount: 0,
+        batchDeadLetteredCount: 0,
+        batchSkippedDuplicateCount: 0,
+        checkpointCursor: null,
+        hasMoreItems: false,
+        retryDelaysMs: [],
+        deadLetterIds: [],
+        moderationTaskIds: [],
+      };
+    }
     return {
       ok: false,
       state: 'busy',
@@ -877,7 +876,7 @@ export async function listDurableWorkerRunsFromFirestore(options: {
   return snap.docs
     .map((d) => d.data() as Partial<DurableWorkerRunDocument>)
     .filter((doc): doc is DurableWorkerRunDocument => {
-      if (!doc || doc.kind === 'lease' || !doc.windowKey) return false;
+      if (!doc || !doc.windowKey) return false;
       if (options.jobName && doc.job !== options.jobName) return false;
       return true;
     });

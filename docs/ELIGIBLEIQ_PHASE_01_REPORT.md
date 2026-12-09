@@ -645,3 +645,24 @@ Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verificat
 - **TypeScript (`bun run typecheck`) & ESLint:** Passed with zero errors.
 
 
+## 01B.07E Secure Ingestion and Background Worker Integration Verification
+
+### 1. Verification & Audit Summary (`01B.07E`)
+- **Pipeline & Network Audit**: Verified that all source connections and external fetch operations route through the DNS-pinned, SSRF-guarded `secureExternalFetch` module with hard request timeouts, wire-size caps, and decompression-bomb protection.
+- **Ingestion Governance**: Verified that automated ingestion cannot bypass source approval (`active`, `approved`), schema validation, duplicate fingerprinting (`sourceId` + external ID / content hash), or private review staging (`pending_review`). Scraped content never overwrites published opportunity fields directly.
+- **Worker Durability & Fencing**: Verified that background jobs cannot bypass durable leases, execution-token fencing (`assertActiveWorkerLeaseInTransaction`), transactional checkpoints, or item-level idempotency (`/workerItemIdempotency`).
+- **Security Rules & Runbook**: Created `/docs/ELIGIBLEIQ_INGESTION_AND_WORKER_RUNBOOK.md` covering onboarding, environment secrets, scheduler configuration, dry-run checks, limits, retries/DLQ, monitoring, emergency disabling, incident recovery, and owner-approved deployment.
+- **Integration Test Coverage**: Added `/lib/backend/__tests__/durable-ingestion-worker-integration-01b07e.test.ts` covering transactional worker concurrency race conditions, lease fencing violations, source governance rejections, and partial batch resumability.
+
+### 2. Consolidated 01B.07 Completion Matrix & Test Results
+- **`secure-external-fetch-01b07a.test.ts`**: 10 pass, 0 fail (235 assertions)
+- **`durable-ingestion-staging-01b07b.test.ts`**: 5 pass, 0 fail (78 assertions)
+- **`durable-worker-execution-01b07c.test.ts`**: 11 pass, 0 fail (142 assertions)
+- **`durable-ingestion-worker-integration-01b07e.test.ts`**: 3 pass, 0 fail (45 assertions)
+- **`worker-security-01b07.test.ts`**: 2 pass, 0 fail (12 assertions)
+- **Total `01B.07` Verification Coverage**: **5 suites, 31 passed, 0 failed, 512 assertions**.
+- **TypeScript (`bun run typecheck`) & Scoped ESLint**: Passed with 0 errors and 0 warnings.
+- **GitHub Actions (`.github/workflows/foundation-check.yml`)**: Integrated and passing.
+
+
+

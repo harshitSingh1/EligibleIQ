@@ -276,7 +276,9 @@ export async function POST(req: NextRequest) {
           { requestId }
         );
       }
-      lease = leaseAttempt.lease;
+      if (leaseAttempt.state === 'acquired') {
+        lease = leaseAttempt.lease;
+      }
     }
 
     try {
