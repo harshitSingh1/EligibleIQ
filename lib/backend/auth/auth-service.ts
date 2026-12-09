@@ -820,6 +820,7 @@ export function verifyOrganizationResourceAccess(params: {
   }
 
   const { identity } = authResult;
+  if (!identity.emailVerified) return { allowed: false, errorCode: 'FORBIDDEN', message: 'Verified email required.' };
 
   // Organization members can NEVER directly publish opportunities or campaigns without moderation
   if (
@@ -827,8 +828,8 @@ export function verifyOrganizationResourceAccess(params: {
     (resource === 'opportunity_submissions' || resource === 'campaigns')
   ) {
     if (
-      identity.adminRole === 'super_admin' ||
-      identity.adminRole === 'admin'
+      identity.roleStorageAvailable !== false &&
+      (identity.adminRole === 'super_admin' || identity.adminRole === 'admin')
     ) {
       return {
         allowed: true,
@@ -848,6 +849,7 @@ export function verifyOrganizationResourceAccess(params: {
   // Allow MaukaLoop platform admins/moderators to inspect verification docs/submissions when authorized
   if (
     params.allowMaukaLoopAdminRead &&
+    identity.roleStorageAvailable !== false &&
     action === 'view' &&
     ['super_admin', 'admin', 'moderator'].includes(identity.adminRole)
   ) {

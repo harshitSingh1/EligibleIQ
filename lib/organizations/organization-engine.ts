@@ -447,12 +447,11 @@ export function assertOrganizationTenantAccess(params: {
     };
   }
 
-  const normalizedEmail = user.email.trim().toLowerCase();
   const member = memberships.find(
     (m) =>
       m.organizationId === targetOrganizationId &&
       m.status === 'active' &&
-      (m.uid === user.uid || m.email.trim().toLowerCase() === normalizedEmail)
+      m.uid === user.uid
   );
 
   if (!member) {

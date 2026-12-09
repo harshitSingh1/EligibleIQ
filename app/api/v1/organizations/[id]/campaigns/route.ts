@@ -1,97 +1,38 @@
-import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
-import {
-  buildInitialOrganizationCampaigns,
-  filterRecordsByTenant,
-  INITIAL_ORGANIZATION_MEMBERSHIPS,
-} from '@/lib/organizations/organization-engine';
-import {
-  generateRequestId,
-  jsonError,
-  jsonSuccess,
-  parseBoundedJsonBody,
-  verifyOrganizationResourceAccess,
-} from '@/lib/backend';
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
+import { authorizeDurableOrganizationAccess } from '@/lib/backend/auth/organization-access';
+import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import { generateRequestId, jsonError, jsonSuccess } from '@/lib/backend/core/api-utils';
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const requestId = req.headers.get('x-request-id') || generateRequestId('org_cmp');
+export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const requestId = req.headers.get('x-request-id') || generateRequestId('org_campaigns');
   const { id: organizationId } = await context.params;
   const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
-
-  const access = verifyOrganizationResourceAccess({
-    authResult,
-    targetOrganizationId: organizationId,
-    resource: 'campaigns',
-    action: 'view',
-    memberships: INITIAL_ORGANIZATION_MEMBERSHIPS,
-    allowMaukaLoopAdminRead: true,
-  });
-
-  if (!access.allowed) {
-    return jsonError(access.errorCode, access.message, { requestId });
+  const access = await authorizeDurableOrganizationAccess({ authResult, targetOrganizationId: organizationId, resource: 'campaigns', action: 'view', allowMaukaLoopAdminRead: true });
+  if (!access.allowed) return jsonError(access.errorCode, access.message, { requestId });
+  try {
+    const db = getFirebaseAdminFirestore();
+    if (!db) return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Organization storage unavailable.', { requestId });
+    const snapshot = await db.collection('campaigns').where('organizationId', '==', organizationId).limit(201).get();
+    if (snapshot.size > 200) return jsonError('UPSTREAM_UNAVAILABLE', 'Organization data requires pagination.', { requestId });
+    const records = snapshot.docs.filter(doc => doc.data().organizationId === organizationId).map(doc => {
+      const data = doc.data();
+      const { internalReviewerNotes: _privateNotes, ...visible } = data;
+      void _privateNotes;
+      return { ...visible, id: doc.id };
+    });
+    return jsonSuccess({ organizationId, campaigns: records }, { requestId, cacheStatus: 'BYPASS' });
+  } catch {
+    return jsonError('UPSTREAM_UNAVAILABLE', 'Organization records unavailable.', { requestId });
   }
-
-  const allCampaigns = buildInitialOrganizationCampaigns();
-  const tenantScoped = filterRecordsByTenant(allCampaigns, organizationId);
-
-  return jsonSuccess(
-    {
-      organizationId,
-      campaigns: tenantScoped,
-    },
-    { requestId, cacheStatus: 'BYPASS' }
-  );
 }
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const requestId = req.headers.get('x-request-id') || generateRequestId('org_cmp_cr');
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const requestId = req.headers.get('x-request-id') || generateRequestId('org_campaigns_write');
   const { id: organizationId } = await context.params;
   const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
-
-  const parsed = await parseBoundedJsonBody<Record<string, unknown>>(req, 64 * 1024);
-  if (!parsed.ok) {
-    return jsonError(parsed.code, parsed.message, { requestId });
-  }
-
-  const requestedAction = parsed.data.action === 'publish' ? 'publish' : 'create';
-  const access = verifyOrganizationResourceAccess({
-    authResult,
-    targetOrganizationId: organizationId,
-    resource: 'campaigns',
-    action: requestedAction,
-    memberships: INITIAL_ORGANIZATION_MEMBERSHIPS,
-  });
-
-  if (!access.allowed) {
-    return jsonError(access.errorCode, access.message, { requestId });
-  }
-
-  const title = String(parsed.data.title || '').trim();
-  if (title.length < 5) {
-    return jsonError(
-      'VALIDATION_ERROR',
-      'Campaign title must be at least 5 characters.',
-      { requestId }
-    );
-  }
-
-  return jsonSuccess(
-    {
-      campaign: {
-        id: `camp_${Date.now()}`,
-        organizationId,
-        title,
-        status: 'Pending Review',
-        createdByUid: access.identity.uid,
-        createdAt: new Date().toISOString(),
-      },
-    },
-    { status: 201, requestId, cacheStatus: 'BYPASS' }
-  );
+  const access = await authorizeDurableOrganizationAccess({ authResult, targetOrganizationId: organizationId, resource: 'campaigns', action: 'create' });
+  if (!access.allowed) return jsonError(access.errorCode, access.message, { requestId });
+  // Never acknowledge a fictional record while the full domain repository is pending.
+  return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Durable campaigns submission is not yet available.', { requestId });
 }
