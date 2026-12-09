@@ -1,0 +1,49 @@
+name: PostgreSQL security verification
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/migrations/**', 'tests/sql/**', '.github/workflows/postgres-security.yml']
+  pull_request:
+    branches: [main]
+    paths: ['supabase/migrations/**', 'tests/sql/**', '.github/workflows/postgres-security.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: eligibleiq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d eligibleiq_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci-only
+      PGDATABASE: eligibleiq_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay migrations in order
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/[0-9][0-9][0-9][0-9]_*.sql)
+          test "${#files[@]}" -ge 25
+          for file in "${files[@]}"; do
+            echo "Applying $file"
+            psql -X -v ON_ERROR_STOP=1 -f "$file"
+          done
+      - name: Verify database security
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/security-smoke.sql
