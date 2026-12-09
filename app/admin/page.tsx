@@ -1,4 +1,3 @@
-import { FirebaseProvider } from '@/components/FirebaseProvider';
 import { AdminDashboardWorkspace } from '@/components/AdminDashboardWorkspace';
 import { Metadata } from 'next';
 
@@ -10,8 +9,6 @@ export const metadata: Metadata = {
 
 export default function AdminRootPage() {
   return (
-    <FirebaseProvider>
-      <AdminDashboardWorkspace initialSection="overview" />
-    </FirebaseProvider>
+    <AdminDashboardWorkspace initialSection="overview" />
   );
 }

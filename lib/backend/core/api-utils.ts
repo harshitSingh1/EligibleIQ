@@ -155,6 +155,7 @@ export function jsonSuccess<T>(
     status: options?.status ?? 200,
     headers: {
       'X-Request-Id': reqId,
+      'Cache-Control': 'private, no-store',
       ...(options?.headers || {}),
     },
   });
@@ -177,6 +178,7 @@ export function jsonError(
     status,
     headers: {
       'X-Request-Id': reqId,
+      'Cache-Control': 'private, no-store',
       ...(options?.headers || {}),
     },
   });

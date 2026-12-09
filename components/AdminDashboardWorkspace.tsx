@@ -114,7 +114,6 @@ import {
   OPPORTUNITY_LIFECYCLE_LABELS,
   OpportunityCmsInput,
   OpportunityLifecycleStatus,
-  resolveAdminRole,
   SourceReliabilityState,
   upsertOpportunityFromCms,
   validateLifecycleTransition,
@@ -259,6 +258,7 @@ export function AdminDashboardWorkspace({
   const [reviews, setReviews] = useState<ModerationReviewRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditEvent[]>([]);
   const [roleRecords, setRoleRecords] = useState<AdminRoleRecord[]>([]);
+  const [selfRole, setSelfRole] = useState<{ uid: string; role: AdminRole } | null>(null);
   const [roleRegistryLoading, setRoleRegistryLoading] = useState<boolean>(false);
   const [roleRegistryError, setRoleRegistryError] = useState<string | null>(null);
   const [categories, setCategories] = useState<AdminCategoryRecord[]>(
@@ -495,15 +495,12 @@ export function AdminDashboardWorkspace({
         role: 'none' as AdminRole,
       };
     }
-    return resolveAdminRole({
-      user,
-      roleRecords,
-    });
-  }, [user, isAdmin, roleRecords, overrideRoleForTest]);
+    return { uid: user.uid, email: user.email || '', displayName: user.displayName || 'Admin', emailVerified: user.emailVerified, role: selfRole?.uid === user.uid ? selfRole.role : 'none' as AdminRole };
+  }, [user, isAdmin, selfRole, overrideRoleForTest]);
 
   // Fetch authoritative admin role records from the server role registry API (fails closed if unavailable)
   useEffect(() => {
-    if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) return;
+    if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) { setSelfRole(null); return; }
     let cancelled = false;
     (async () => {
       await Promise.resolve();
@@ -512,6 +509,17 @@ export function AdminDashboardWorkspace({
       setRoleRegistryError(null);
       try {
         const token = await user.getIdToken(false);
+        const selfResponse = await fetch('/api/v1/admin/roles?self=1', {
+          headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'same-origin'
+        });
+        const selfPayload = await selfResponse.json();
+        if (cancelled) return;
+        const role = selfPayload.data?.role as AdminRole;
+        if (!selfResponse.ok || !selfPayload.success || selfPayload.data?.uid !== user.uid || !hasAdminPermission(role, 'view_admin_dashboard')) {
+          setSelfRole(null); setRoleRecords([]); setRoleRegistryError('Administrative authorization unavailable.'); return;
+        }
+        setSelfRole({ uid: user.uid, role });
+        if (!hasAdminPermission(role, 'view_users_and_roles')) { setRoleRecords([]); return; }
         const res = await fetch('/api/v1/admin/roles', {
           method: 'GET',
           headers: {
@@ -539,6 +547,7 @@ export function AdminDashboardWorkspace({
         setRoleRecords(payload.data.roles);
       } catch {
         if (!cancelled) {
+          setSelfRole(null);
           setRoleRecords([]);
           setRoleRegistryError(
             'Failed to reach authoritative administrative role registry. Failing closed.'

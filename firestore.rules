@@ -43,6 +43,13 @@ service cloud.firestore {
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'moderator', 'viewer'];
     }
 
+    function canModerate() {
+      return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'moderator'];
+    }
+    function canManagePlatform() {
+      return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin'];
+    }
+
     // Entity Validation Blueprints (Pillar 2)
 
     function isValidUserProfile(data) {
@@ -375,24 +382,15 @@ service cloud.firestore {
 
     // 1. /admins/{adminId} (Protected RBAC Registry — Only Super Admins can assign/revoke; controlled bootstrap allowed)
     match /admins/{adminId} {
-      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isSuperAdmin() &&
-        isValidId(adminId) &&
-        incoming().uid == adminId &&
-        isValidAdminRoleRecord(incoming()) &&
-        (
-          adminId != request.auth.uid ||
-          (incoming().role == 'super_admin' && incoming().status == 'active')
-        );
-      allow delete: if isSuperAdmin() &&
-        isValidId(adminId) &&
-        adminId != request.auth.uid;
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || canManagePlatform());
+      allow list: if canManagePlatform();
+      // Privilege mutations are server transactions with immutable audit events.
+      allow create, update, delete: if false;
     }
 
     // 2. /users/{userId} (PII Isolated to Owner or Admin)
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || canManagePlatform());
       allow list: if false;
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -443,7 +441,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
+          canManagePlatform() ||
           incoming().status == 'pending_review'
         );
       allow update: if isVerifiedUser() &&
@@ -452,7 +450,8 @@ service cloud.firestore {
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isAdmin() &&
+        canModerate() &&
+        (canManagePlatform() || incoming().status != 'published') &&
         (
           // Action 1: Admin Status / Moderation Transition
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastChecked', 'updatedAt']) ||
@@ -483,7 +482,7 @@ service cloud.firestore {
             'updatedAt'
           ])
         );
-      allow delete: if isVerifiedUser() && isValidId(opportunityId) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(opportunityId) && canManagePlatform();
     }
 
     // 4. /applications/{applicationId}
@@ -493,6 +492,7 @@ service cloud.firestore {
       allow create: if isVerifiedUser() &&
         isValidId(applicationId) &&
         isValidApplicationRecord(incoming()) &&
+        incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/opportunities/$(incoming().opportunityId));
@@ -536,26 +536,25 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         // Terminal State Lock + Admin Resolution Action
-        isAdmin() &&
+        canModerate() &&
         existing().status == 'open' &&
         incoming().status in ['resolved', 'dismissed'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNotes', 'updatedAt']);
-      allow delete: if isVerifiedUser() && isValidId(reportId) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(reportId) && canManagePlatform();
     }
 
     // 6. /adminAuditLogs/{eventId} (Immutable Administrative Audit Log — Never Updatable or Deletable)
     match /adminAuditLogs/{eventId} {
       allow get, list: if isAdmin();
-      allow create: if isAdmin() &&
-        isValidId(eventId) &&
-        isValidAuditLogEntry(incoming());
+      // Authoritative audit events are written only by trusted server code.
+      allow create: if false;
       allow update, delete: if false;
     }
 
     // 7. /sources/{sourceId} (Administrative Source Directory)
     match /sources/{sourceId} {
       allow get, list: if isAdmin();
-      allow create, update, delete: if isAdmin() && isValidId(sourceId);
+      allow create, update, delete: if canManagePlatform() && isValidId(sourceId);
     }
 
     // =========================================================================
@@ -563,9 +562,12 @@ service cloud.firestore {
     // =========================================================================
 
     function isActiveOrgMember(orgId) {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)) &&
-        get(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)).data.status == 'Active';
+      let path = /databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid);
+      return isVerifiedUser() && exists(path) &&
+        get(path).data.organizationId == orgId &&
+        get(path).data.get('uid', get(path).data.get('userId', '')) == request.auth.uid &&
+        get(path).data.get('userId', request.auth.uid) == request.auth.uid &&
+        get(path).data.status in ['active', 'Active'];
     }
 
     function hasOrgRoleIn(orgId, allowedRoles) {
@@ -623,153 +625,59 @@ service cloud.firestore {
       ];
     }
 
-    // 8. /organizations/{orgId}
+    // Organization records include private representative and verification data.
+    // Public listings must use a separate, allowlisted public projection.
     match /organizations/{orgId} {
-      // Public can read Verified organizations; members and admins can read their own
-      allow get: if isValidId(orgId) && (
-        existing().status == 'Verified' ||
-        isActiveOrgMember(orgId) ||
-        (isVerifiedUser() && existing().createdByUid == request.auth.uid) ||
-        isAdmin()
-      );
-      allow list: if existing().status == 'Verified' || isAdmin() || isActiveOrgMember(orgId);
-
-      // Organization creation: Never allowed to self-verify on registration
-      allow create: if isVerifiedUser() &&
-        isValidId(orgId) &&
-        isValidOrganizationRecord(incoming()) &&
-        incoming().createdByUid == request.auth.uid &&
-        incoming().status in ['Draft', 'Pending Verification'] &&
-        incoming().verificationStatus in ['Not Submitted', 'Pending Verification'];
-
-      // Organization update: Admins can change verification status; Org Owners/Admins can edit profile but CANNOT self-verify
-      allow update: if isVerifiedUser() &&
-        isValidId(orgId) &&
-        isValidOrganizationRecord(incoming()) &&
-        incoming().createdByUid == existing().createdByUid &&
-        (
-          isAdmin() ||
-          (
-            hasOrgRoleIn(orgId, ['organization_owner', 'organization_admin']) &&
-            (
-              // Cannot elevate status to Verified unless it was already Verified and legal identity did not change
-              incoming().verificationStatus in ['Not Submitted', 'Pending Verification'] ||
-              (
-                existing().verificationStatus == 'Verified' &&
-                incoming().verificationStatus == 'Verified' &&
-                incoming().legalName == existing().legalName &&
-                incoming().officialWebsite == existing().officialWebsite &&
-                incoming().organizationType == existing().organizationType
-              )
-            )
-          )
-        );
-
-      allow delete: if isSuperAdmin() && isValidId(orgId);
+      allow get: if isValidId(orgId) && (isActiveOrgMember(orgId) || canModerate());
+      allow list: if canModerate();
+      // Registration, membership changes and verification are server transactions.
+      allow create, update, delete: if false;
     }
 
-    // 9. /organizationMemberships/{membershipId}
+    match /organizationPublicProfiles/{orgId} {
+      allow get, list: if existing().status == 'Verified' && existing().verificationStatus == 'Verified';
+      allow create, update, delete: if false;
+    }
+
     match /organizationMemberships/{membershipId} {
       allow get, list: if isVerifiedUser() && (
-        existing().userId == request.auth.uid ||
-        isActiveOrgMember(existing().organizationId) ||
-        isAdmin()
+        existing().get('uid', existing().get('userId', '')) == request.auth.uid ||
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        canModerate()
       );
-      allow create, update: if isVerifiedUser() &&
-        isValidId(membershipId) &&
-        incoming().organizationId is string &&
-        incoming().userId is string &&
-        incoming().role in [
-          'organization_owner',
-          'organization_admin',
-          'opportunity_manager',
-          'campaign_manager',
-          'analyst',
-          'viewer'
-        ] &&
-        incoming().status in ['Invited', 'Active', 'Suspended', 'Revoked', 'Expired'] &&
-        (
-          isAdmin() ||
-          hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin']) ||
-          // Creator bootstrapping initial owner membership for their newly created organization
-          (
-            incoming().userId == request.auth.uid &&
-            incoming().role == 'organization_owner' &&
-            exists(/databases/$(database)/documents/organizations/$(incoming().organizationId)) &&
-            get(/databases/$(database)/documents/organizations/$(incoming().organizationId)).data.createdByUid == request.auth.uid
-          )
-        );
-      allow delete: if isAdmin();
+      allow create, update, delete: if false;
     }
 
-    // 10. /organizationInvitations/{inviteId}
     match /organizationInvitations/{inviteId} {
       allow get, list: if isVerifiedUser() && (
         existing().invitedEmail == request.auth.token.email ||
-        isActiveOrgMember(existing().organizationId) ||
-        isAdmin()
+        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
+        canModerate()
       );
-      allow create, update: if isVerifiedUser() &&
-        isValidId(inviteId) &&
-        incoming().organizationId is string &&
-        (
-          isAdmin() ||
-          hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin']) ||
-          (existing() != null && existing().invitedEmail == request.auth.token.email && incoming().status == 'Active')
-        );
-      allow delete: if isAdmin();
+      allow create, update, delete: if false;
     }
 
-    // 11. /organizationVerificationDocs/{docId} (Private Verification Document Metadata — Restricted to Org Owner/Admin & Moderators)
     match /organizationVerificationDocs/{docId} {
       allow get, list: if isVerifiedUser() && (
         hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
-        isAdmin()
+        canModerate()
       );
-      allow create: if isVerifiedUser() &&
-        isValidId(docId) &&
-        incoming().organizationId is string &&
-        incoming().uploadedByUid == request.auth.uid &&
-        incoming().mimeType in ['application/pdf', 'image/png', 'image/jpeg'] &&
-        incoming().sizeBytes is number &&
-        incoming().sizeBytes > 0 &&
-        incoming().sizeBytes <= 5242880 &&
-        (
-          hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin']) ||
-          isAdmin()
-        );
-      allow update, delete: if isVerifiedUser() && (
-        hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) ||
-        isAdmin()
-      );
+      allow create, update, delete: if false;
     }
 
-    // 12. /campaigns/{campaignId}
     match /campaigns/{campaignId} {
-      allow get, list: if existing().status == 'Published' ||
-        isActiveOrgMember(existing().organizationId) ||
-        isAdmin();
-      allow create, update: if isVerifiedUser() &&
-        isValidId(campaignId) &&
-        incoming().organizationId is string &&
-        incoming().status in [
-          'Draft',
-          'Pending Review',
-          'Approved',
-          'Published',
-          'Paused',
-          'Ended',
-          'Archived'
-        ] &&
-        (
-          isAdmin() ||
-          (
-            hasOrgRoleIn(incoming().organizationId, ['organization_owner', 'organization_admin', 'campaign_manager']) &&
-            // Organization members can never self-approve or self-publish campaigns
-            incoming().status in ['Draft', 'Pending Review', 'Paused', 'Archived']
-          )
-        );
-      allow delete: if isAdmin();
+      allow get, list: if isActiveOrgMember(existing().organizationId) || canModerate();
+      allow create, update, delete: if false;
+    }
+
+    match /organizationOpportunitySubmissions/{submissionId} {
+      allow get, list: if isActiveOrgMember(existing().organizationId) || canModerate();
+      allow create, update, delete: if false;
+    }
+
+    match /organizationAuditEvents/{eventId} {
+      allow get, list: if hasOrgRoleIn(existing().organizationId, ['organization_owner', 'organization_admin']) || canModerate();
+      allow create, update, delete: if false;
     }
 
     // 13. /analyticsEvents/{eventId} (Anonymized Raw Events — Zero Student PII; Admin/Server Read Only)
@@ -805,19 +713,19 @@ service cloud.firestore {
         ]) ||
         isAdmin()
       );
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if canManagePlatform();
     }
 
     // 15. /notificationOutbox/{outboxId} (Transactional Notification Outbox — Admin/System Only)
     match /notificationOutbox/{outboxId} {
       allow get, list: if isAdmin() || (isVerifiedUser() && existing().recipientUid == request.auth.uid);
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if canManagePlatform();
     }
 
     // 16. /workerRuns/{jobExecutionId} (Scheduled Freshness Worker Execution Logs)
     match /workerRuns/{jobExecutionId} {
       allow get, list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if canManagePlatform();
     }
 
     // 17. /accountDeletionJobs/{deletionJobId} (Account Lifecycle Deletion Progress & Retry Records)

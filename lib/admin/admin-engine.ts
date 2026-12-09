@@ -210,30 +210,13 @@ export function resolveAdminRole(params: {
     };
   }
 
-  // Fallback by verified email only if no UID record exists and no revoked email record blocks it
-  const emailRecord = roleRecords.find(
-    (r) => r.email.trim().toLowerCase() === normalizedEmail
-  );
-  if (
-    !emailRecord ||
-    emailRecord.status !== 'active' ||
-    (emailRecord.role as AdminRole) === 'none'
-  ) {
-    return {
-      uid: user.uid,
-      email: normalizedEmail,
-      displayName: user.displayName || 'Student',
-      emailVerified: true,
-      role: 'none',
-    };
-  }
-
+  // A verified email is not a substitute for the authoritative UID assignment.
   return {
     uid: user.uid,
     email: normalizedEmail,
-    displayName: user.displayName || emailRecord.displayName || 'Admin User',
+    displayName: user.displayName || 'Student',
     emailVerified: true,
-    role: emailRecord.role,
+    role: 'none',
   };
 }
 
