@@ -395,3 +395,10 @@ Audited every `CREATE POLICY`, column-level `GRANT`/`REVOKE`, `ALTER FUNCTION`, 
 
 
 
+
+
+## 01B.05E/F GitHub implementation checkpoint
+
+Committed student reconciliation safeguards (60e812e), future-dated guest replay regression (54ae0dd), initial index manifest and named database binding (57d6166, d54832f), bounded read-only inventory core and tests (cabbc6e, de8a06a), PostgreSQL CI psql ledger substitution correction (c75e1a9), and Firestore migration/release runbook (fffdc30). The repaired 0024 export policy was confirmed present on main; no historical SQL was modified in this checkpoint.
+
+Remaining: full query inventory and deployed index comparison (empty manifest MUST NOT be deployed), operator read-only inventory adapter with duplicate/timestamp diagnostics, noncanonical tombstone interactive-save compatibility and additional mocked regressions, strict build/typecheck/lint and actual Firestore and PostgreSQL CI results. Verify hosted 0024 pre-repair checksum was never applied before any hosted DDL. No live operations, test execution or production readiness claim in this checkpoint.
