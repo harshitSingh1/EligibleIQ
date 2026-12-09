@@ -46,9 +46,10 @@ export function partitionStudentPatch(body:Record<string,unknown>){
  if(core.digestFrequency!==undefined&&!['Daily','Weekly','Closing Soon Only','Paused'].includes(String(core.digestFrequency)))reject('Invalid digest frequency');
  if(Array.isArray(core.interests)&&core.interests.some(x=>!OPPORTUNITY_CATEGORIES.includes(x)))reject('Invalid category');
  if(Array.isArray(core.preferredWorkModes)&&core.preferredWorkModes.some(x=>!['Remote','Hybrid','On-site'].includes(x)))reject('Invalid preferred work mode');
- for(const [key,min,max] of [['graduationYear',2015,2040],['experienceMonths',0,600]] as const)if(body[key]!==undefined)core[key]=boundedInt(body[key],key,min,max);
+ for(const [key,min,max] of [['graduationYear',2015,2032],['experienceMonths',0,120]] as const)if(body[key]!==undefined)core[key]=boundedInt(body[key],key,min,max);
  if(body.onboardingCompleted!==undefined){if(typeof body.onboardingCompleted!=='boolean')reject('Invalid onboarding state');core.onboardingCompleted=body.onboardingCompleted;}
  for(const field of extendedStrings)if(body[field]!==undefined)extended[field]=boundedString(body[field],field,field.endsWith('Url')?500:2000);
+ for(const field of ['portfolioUrl','githubUrl','linkedInUrl'])if(extended[field]){try{const u=new URL(String(extended[field]));if(!['http:','https:'].includes(u.protocol)||u.username||u.password)reject('Invalid professional URL');}catch{reject('Invalid professional URL');}}
  for(const field of extendedArrays)if(body[field]!==undefined)extended[field]=boundedArray(body[field],field,100,200);
  for(const [key,min,max] of [['activeBacklogsCount',0,100],['ageYears',13,120]] as const)if(body[key]!==undefined)extended[key]=boundedInt(body[key],key,min,max);
  if(body.quietHoursEnabled!==undefined){if(typeof body.quietHoursEnabled!=='boolean')reject('Invalid quiet hours');extended.quietHoursEnabled=body.quietHoursEnabled;}

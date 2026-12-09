@@ -7,7 +7,7 @@ async function handle(req:NextRequest){
  const auth=await verifyStudentRequest(req);
  if(!auth.authenticated||!auth.identity)return jsonError(auth.errorCode||'UNAUTHENTICATED','Authentication required.',{requestId});
  try{
-  if(req.method==='GET')return jsonSuccess({applications:await listStudentApplications(auth.identity)},{requestId});
+  if(req.method==='GET')return jsonSuccess({uid:auth.identity.uid,applications:await listStudentApplications(auth.identity)},{requestId});
   if(req.method==='DELETE'){await removeStudentApplication(auth.identity,req.nextUrl.searchParams.get('opportunityId')||'');return jsonSuccess({removed:true},{requestId});}
   const parsed=await parseBoundedJsonBody<Record<string,unknown>>(req,32*1024);if(!parsed.ok)return jsonError(parsed.code,parsed.message,{requestId});
   return jsonSuccess({application:await saveStudentApplication(auth.identity,parsed.data)},{requestId});

@@ -485,6 +485,16 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(opportunityId) && canManagePlatform();
     }
 
+    // Extended Passport and tracker metadata: server-owned, no direct client mutation.
+    match /studentPrivateState/{uid} {
+      allow get: if isVerifiedUser() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+    match /studentApplicationDetails/{detailId} {
+      allow get, list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
     // 4. /applications/{applicationId}
     match /applications/{applicationId} {
       allow get: if isVerifiedUser() && isValidId(applicationId) && existing().userId == request.auth.uid;

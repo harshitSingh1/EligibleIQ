@@ -324,7 +324,8 @@ function isNetworkOrUpstreamError(error: unknown): boolean {
     code === 'etimedout' ||
     code === 'enotfound' ||
     code === 'eai_again' ||
-    code === 'fetch_error'
+    code === 'fetch_error' ||
+    code === 'auth_persistence_unavailable'
   ) {
     return true;
   }
