@@ -32,6 +32,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isVerifiedUser() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('uid', request.auth.uid) == request.auth.uid &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin' &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active';
     }
@@ -39,6 +40,7 @@ service cloud.firestore {
     function isAdmin() {
       return isVerifiedUser() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('uid', request.auth.uid) == request.auth.uid &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active' &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'moderator', 'viewer'];
     }
@@ -524,6 +526,7 @@ service cloud.firestore {
         get(path).data.organizationId == orgId &&
         get(path).data.get('uid', get(path).data.get('userId', '')) == request.auth.uid &&
         get(path).data.get('userId', request.auth.uid) == request.auth.uid &&
+        get(path).data.get('id', orgId + '_' + request.auth.uid) == orgId + '_' + request.auth.uid &&
         get(path).data.status in ['active', 'Active'];
     }
 
