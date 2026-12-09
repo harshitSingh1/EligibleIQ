@@ -32,7 +32,7 @@ import {
   sanitizeId,
   sanitizeStringArray,
 } from '@/lib/firebase';
-import { readCatalogueRecord, isLivePublicRecord } from '@/lib/catalogue/records';
+import { readCatalogueRecord, isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
 import firebaseConfig from '@/firebase-applet-config.json';
 import {
   OpportunityRecord,
@@ -442,7 +442,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         setDeletedAppTombstones([]);
         setStudentSyncStatus({ syncedUid: null, syncing: false, error: null });
         setReports([]);
-        setOpportunities((prev) => prev.filter(isLivePublicRecord));
+        setOpportunities((prev) => prev.filter(isLivePublicRecord).map(publicCatalogueRecord));
         guestStorageLoadedForEmptySession = false;
       }
 
@@ -572,7 +572,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     );
     if (!canQueryAllAsAdmin) {
       queueMicrotask(() => {
-        setOpportunities((prev) => prev.filter(isLivePublicRecord));
+        setOpportunities((prev) => prev.filter(isLivePublicRecord).map(publicCatalogueRecord));
       });
     }
 
@@ -586,7 +586,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         const remote: OpportunityRecord[] = [];
         snapshot.forEach((docSnap) => {
           const record = readCatalogueRecord(docSnap.id, docSnap.data());
-          if (record && (canQueryAllAsAdmin || isLivePublicRecord(record))) remote.push(record);
+          if (record && (canQueryAllAsAdmin || isLivePublicRecord(record))) remote.push(canQueryAllAsAdmin ? record : publicCatalogueRecord(record));
         });
         setOpportunities((prev) => canQueryAllAsAdmin ? [...prev.filter(o => o.isDemoData), ...remote] : remote);
       },
@@ -1102,7 +1102,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     setProfile(loadGuestProfileFromStorage());
     setApplications(loadGuestApplicationsFromStorage());
     setReports([]);
-    setOpportunities((prev) => prev.filter(isLivePublicRecord));
+    setOpportunities((prev) => prev.filter(isLivePublicRecord).map(publicCatalogueRecord));
 
     // 2. Terminate remote provider & server sessions; never report full logout if remote fails
     const ok = await authController.signOut();
