@@ -72,3 +72,13 @@ Sequential test suite runs (`NODE_ENV=test timeout -k 2 20 bun test <file>`):
 - **Live integration & PostgreSQL RLS runtime tests**: Live Supabase Google OAuth / Email OTP delivery, live Firebase Auth ID token issuance, live PostgreSQL SQL migration + RLS query execution (replacing mocked persistence), production `next build`, and browser end-to-end smoke tests remain pending with real credentials.
 
 Phase 02 readiness: **NOT READY for production** until live provider/database verification, persistent RBAC, and remaining Phase 01 domain/infrastructure gates pass.
+
+## Prompt 01B.03 repository checkpoint
+
+Implemented: authoritative UID-based admin and organization authorization; Firestore role changes and audit records committed atomically; target identity verification; operator-only dry-run/apply provisioning command; permission-scoped admin role listing; candidate Firestore rules denying browser role mutations; verified tenant membership lookups; transactional organization registration, invitations, acceptance, revocation and membership role changes; tenant workspace loading from server APIs rather than local membership fixtures; private API no-store responses. 
+
+Not remotely verified: real Firestore transactions, live administrator provisioning, security rules emulator tests/deployment, live organization browser workflows, Supabase-only workspace access. No cloud changes executed. The candidate rules intentionally require server writes for sensitive resources; do not deploy them until server workflows and emulator rules tests are verified.
+
+Temporarily unavailable instead of simulated success: organization opportunity/campaign writes, profile and verification submission updates, private document operations and organization analytics API. These require the durable repositories/storage integration in 01B.04/05/08. Existing public profile/campaign UI and admin CMS demo/local domain data still require 01B.06/04 cleanup. Audit records for role and team changes are persisted server-side; other administrative event writers and UI integration require follow-up. Legacy public data and guest data have not been deleted. 
+
+Verification: GitHub Actions is the independent code check; do not infer cloud readiness from a passing build.

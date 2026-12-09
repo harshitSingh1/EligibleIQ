@@ -33,13 +33,7 @@ import {
   Award,
   Sparkles,
 } from 'lucide-react';
-import {
-  collection,
-  doc,
-  setDoc,
-  onSnapshot,
-  serverTimestamp,
-} from 'firebase/firestore';
+import { auth } from '@/lib/firebase';
 import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
 import AuthenticationModal from './AuthenticationModal';
@@ -53,8 +47,6 @@ import {
   WorkMode,
 } from '@/lib/opportunities-data';
 import {
-  assertOrganizationTenantAccess,
-  acceptOrganizationInvitation,
   buildInitialOrganizationCampaigns,
   buildInitialOrganizationSubmissions,
   buildPublicCampaignPageView,
@@ -63,13 +55,11 @@ import {
   CampaignType,
   computeOrganizationAnalytics,
   computeOrganizationDashboardMetrics,
-  createOrganizationInvitation,
   createOrUpdateOrganizationCampaign,
   filterRecordsByTenant,
   getVerificationRequirementsForOrgType,
   hasOrganizationPermission,
   INITIAL_ORGANIZATION_ACCOUNTS,
-  INITIAL_ORGANIZATION_MEMBERSHIPS,
   inspectVerificationStorageCapability,
   ORG_SUBMISSION_STATE_LABELS,
   ORGANIZATION_ROLE_DESCRIPTIONS,
@@ -91,7 +81,6 @@ import {
   saveOrSubmitOrganizationOpportunity,
   submitOrRespondOrganizationVerification,
   updateOrganizationProfileByMember,
-  updateOrRevokeOrganizationMember,
   validateVerificationDocumentUpload,
   VERIFICATION_STATUS_EXPLANATIONS,
 } from '@/lib/organizations/organization-engine';
@@ -157,7 +146,6 @@ export function OrganizationPortalWorkspace({
 }: OrganizationPortalWorkspaceProps) {
   const {
     user,
-    db,
     isAuthReady,
     isAdmin,
     opportunities: contextOpportunities,
@@ -180,197 +168,87 @@ export function OrganizationPortalWorkspace({
     text: string;
   } | null>(null);
 
+  const privateMode = mode === 'dashboard' || mode === 'register';
+  const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   // Canonical state stores
   const [organizations, setOrganizations] = useState<OrganizationAccount[]>(
-    INITIAL_ORGANIZATION_ACCOUNTS
+    privateMode ? [] : INITIAL_ORGANIZATION_ACCOUNTS
   );
-  const [memberships, setMemberships] = useState<OrganizationMemberRecord[]>(
-    INITIAL_ORGANIZATION_MEMBERSHIPS
-  );
+  const [memberships, setMemberships] = useState<OrganizationMemberRecord[]>([]);
   const [invitations, setInvitations] = useState<
     OrganizationInvitationRecord[]
   >([]);
   const [submissions, setSubmissions] = useState<
     OrganizationOpportunitySubmission[]
-  >(() => buildInitialOrganizationSubmissions());
+  >(() => privateMode ? [] : buildInitialOrganizationSubmissions());
   const [campaigns, setCampaigns] = useState<OrganizationCampaignRecord[]>(() =>
-    buildInitialOrganizationCampaigns()
+    privateMode ? [] : buildInitialOrganizationCampaigns()
   );
   const [verificationDocs, setVerificationDocs] = useState<
     OrganizationVerificationDocument[]
   >([]);
-  const [notifications, setNotifications] = useState<
-    OrganizationNotificationRecord[]
-  >([
-    {
-      id: 'seed-notif-isro-1',
-      organizationId: 'org-isro-nrsc',
-      type: 'organization_verification_approved',
-      title: 'Organization Verified by MaukaLoop',
-      message:
-        'ISRO — National Remote Sensing Centre (NRSC) is verified as an official Government Body partner.',
-      deepLinkTab: 'verification',
-      read: false,
-      createdAt: '2026-10-28 09:30 IST',
-    },
-  ]);
-  const [activities, setActivities] = useState<OrganizationActivityEvent[]>([
-    {
-      id: 'seed-act-isro-1',
-      organizationId: 'org-isro-nrsc',
-      actorUid: 'seed-owner-isro',
-      actorEmail: 'sharshitsingh007@gmail.com',
-      actorRole: 'organization_owner',
-      eventType: 'opportunity_published',
-      title: 'Opportunity Verified & Published',
-      details: 'ISRO NRSC Research Training Program published after moderation.',
-      timestamp: '2026-10-28 09:30 IST',
-    },
-  ]);
+  const [notifications, setNotifications] = useState<OrganizationNotificationRecord[]>([]);
+  const [activities, setActivities] = useState<OrganizationActivityEvent[]>([]);
   const [allOpportunities, setAllOpportunities] =
-    useState<OpportunityRecord[]>(INITIAL_OPPORTUNITIES);
+    useState<OpportunityRecord[]>(privateMode ? [] : INITIAL_OPPORTUNITIES);
   const [activeOrgId, setActiveOrgId] = useState<string>('');
 
-  // Load persisted data ONLY for an authenticated user; clear tenant-private state & caches on sign-out or account switch
-  useEffect(() => {
-    if (typeof window === 'undefined' || !isAuthReady) return;
-    if (!user) {
-      queueMicrotask(() => {
-        setOrganizations(INITIAL_ORGANIZATION_ACCOUNTS);
-        setMemberships(INITIAL_ORGANIZATION_MEMBERSHIPS);
-        setInvitations([]);
-        setSubmissions(buildInitialOrganizationSubmissions());
-        setCampaigns(buildInitialOrganizationCampaigns());
-        setVerificationDocs([]);
-        setNotifications([]);
-        setActivities([]);
-        setActiveOrgId('');
-        setBanner(null);
-        try {
-          for (const key of Object.values(ORG_STORAGE_KEYS)) {
-            if (key !== ORG_STORAGE_KEYS.OPPORTUNITIES) {
-              localStorage.removeItem(key);
-            }
-          }
-        } catch {
-          // Ignore storage errors
-        }
-      });
-      return;
+  // Private workspace state is obtained only from authenticated, tenant-scoped APIs.
+  const reloadWorkspace = useCallback(async (signal?: AbortSignal) => {
+    if (!privateMode || !isAuthReady || !user || !user.emailVerified) return false;
+    const uid = user.uid;
+    const isCurrent = () => !signal?.aborted && auth.currentUser?.uid === uid;
+    setWorkspaceOwnerUid(null);
+    setWorkspaceError(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/v1/organizations/workspace', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal });
+      const payload = await res.json();
+      if (!isCurrent()) return false;
+      if (!res.ok || !payload.success) throw new Error(payload.error?.message || 'Organization workspace unavailable.');
+      const data = payload.data;
+      if (!['organizations','memberships','invitations','submissions','campaigns'].every(key => Array.isArray(data[key]))) throw new Error('Invalid workspace response.');
+      setOrganizations(data.organizations);
+      setMemberships(data.memberships);
+      setInvitations(data.invitations);
+      setSubmissions(data.submissions);
+      setCampaigns(data.campaigns);
+      setVerificationDocs([]);
+      setNotifications([]);
+      setActivities([]);
+      setWorkspaceOwnerUid(uid);
+      return true;
+    } catch (error) {
+      if (!isCurrent()) return false;
+      setOrganizations([]); setMemberships([]); setInvitations([]); setSubmissions([]); setCampaigns([]);
+      setWorkspaceError(error instanceof Error ? error.message : 'Organization workspace unavailable.');
+      return false;
     }
+  }, [privateMode, isAuthReady, user]);
 
+  useEffect(() => {
+    if (!privateMode || !isAuthReady) return;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      try {
-        const rawOrgs = localStorage.getItem(ORG_STORAGE_KEYS.ORGANIZATIONS);
-        if (rawOrgs) {
-          const parsed = JSON.parse(rawOrgs);
-          if (Array.isArray(parsed) && parsed.length > 0)
-            setOrganizations(parsed);
-        }
-        const rawMems = localStorage.getItem(ORG_STORAGE_KEYS.MEMBERSHIPS);
-        if (rawMems) {
-          const parsed = JSON.parse(rawMems);
-          if (Array.isArray(parsed) && parsed.length > 0) setMemberships(parsed);
-        }
-        const rawInvs = localStorage.getItem(ORG_STORAGE_KEYS.INVITATIONS);
-        if (rawInvs) {
-          const parsed = JSON.parse(rawInvs);
-          if (Array.isArray(parsed)) setInvitations(parsed);
-        }
-        const rawSubs = localStorage.getItem(ORG_STORAGE_KEYS.SUBMISSIONS);
-        if (rawSubs) {
-          const parsed = JSON.parse(rawSubs);
-          if (Array.isArray(parsed) && parsed.length > 0) setSubmissions(parsed);
-        }
-        const rawCamps = localStorage.getItem(ORG_STORAGE_KEYS.CAMPAIGNS);
-        if (rawCamps) {
-          const parsed = JSON.parse(rawCamps);
-          if (Array.isArray(parsed) && parsed.length > 0) setCampaigns(parsed);
-        }
-        const rawDocs = localStorage.getItem(ORG_STORAGE_KEYS.DOCUMENTS);
-        if (rawDocs) {
-          const parsed = JSON.parse(rawDocs);
-          if (Array.isArray(parsed)) setVerificationDocs(parsed);
-        }
-        const rawNotifs = localStorage.getItem(ORG_STORAGE_KEYS.NOTIFICATIONS);
-        if (rawNotifs) {
-          const parsed = JSON.parse(rawNotifs);
-          if (Array.isArray(parsed)) setNotifications(parsed);
-        }
-        const rawActs = localStorage.getItem(ORG_STORAGE_KEYS.ACTIVITIES);
-        if (rawActs) {
-          const parsed = JSON.parse(rawActs);
-          if (Array.isArray(parsed)) setActivities(parsed);
-        }
-        const rawOpps = localStorage.getItem(ORG_STORAGE_KEYS.OPPORTUNITIES);
-        if (rawOpps) {
-          const parsed = JSON.parse(rawOpps);
-          if (Array.isArray(parsed) && parsed.length > 0)
-            setAllOpportunities(parsed);
-        }
-        const savedOrgId = localStorage.getItem(ORG_STORAGE_KEYS.ACTIVE_ORG_ID);
-        if (savedOrgId) setActiveOrgId(savedOrgId);
-      } catch {
-        // Fallback to seed state
-      }
+      if (controller.signal.aborted) return;
+      setWorkspaceOwnerUid(null);
+      setOrganizations([]); setMemberships([]); setInvitations([]); setSubmissions([]); setCampaigns([]);
+      setVerificationDocs([]); setNotifications([]); setActivities([]); setActiveOrgId(''); setBanner(null);
+      if (user?.emailVerified) void reloadWorkspace(controller.signal);
     });
-  }, [isAuthReady, user]);
+    return () => controller.abort();
+  }, [privateMode, isAuthReady, user, reloadWorkspace]);
 
   useEffect(() => {
-    if (contextOpportunities && contextOpportunities.length > 0) {
-      queueMicrotask(() => {
-        setAllOpportunities((prev) => {
-          const map = new Map<string, OpportunityRecord>();
-          for (const o of prev) map.set(o.id, o);
-          for (const o of contextOpportunities) {
-            if (!map.has(o.id)) map.set(o.id, o);
-          }
-          return Array.from(map.values());
-        });
-      });
-    }
-  }, [contextOpportunities]);
-
-  // Real-time Firestore listener for organizations when signed in
-  useEffect(() => {
-    if (!db || !isAuthReady || !user) return;
-    let cancelled = false;
-    const unsubOrgs = onSnapshot(
-      collection(db, 'organizations'),
-      (snap) => {
-        if (cancelled) return;
-        if (!snap.empty) {
-          const cloudOrgs = snap.docs.map(
-            (d) => ({ ...d.data(), id: d.id }) as OrganizationAccount
-          );
-          setOrganizations((prev) => {
-            const map = new Map<string, OrganizationAccount>();
-            for (const o of prev) map.set(o.id, o);
-            for (const o of cloudOrgs) map.set(o.id, o);
-            return Array.from(map.values());
-          });
-        }
-      },
-      () => {
-        // Fallback to local state if rules restrict listing
-      }
-    );
-    return () => {
-      cancelled = true;
-      unsubOrgs();
-    };
-  }, [db, isAuthReady, user]);
+    if (privateMode) queueMicrotask(() => setAllOpportunities(contextOpportunities || []));
+  }, [privateMode, contextOpportunities]);
 
   // Determine the authenticated user's active organization memberships
   const userMemberships = useMemo(() => {
-    if (!user || !user.uid || !user.email) return [];
-    const normEmail = user.email.trim().toLowerCase();
-    return memberships.filter(
-      (m) =>
-        m.status === 'active' &&
-        (m.uid === user.uid || m.email.trim().toLowerCase() === normEmail)
-    );
-  }, [user, memberships]);
+    if (!user?.emailVerified || workspaceOwnerUid !== user.uid) return [];
+    return memberships.filter(m => m.status === 'active' && m.uid === user.uid);
+  }, [user, memberships, workspaceOwnerUid]);
 
   const userOrganizations = useMemo(() => {
     const orgIds = new Set(userMemberships.map((m) => m.organizationId));
@@ -404,98 +282,27 @@ export function OrganizationPortalWorkspace({
 
   // Pending invitations for the current user's email
   const myPendingInvitations = useMemo(() => {
-    if (!user?.email) return [];
+    if (!user?.emailVerified || !user.email || workspaceOwnerUid !== user.uid) return [];
     const normEmail = user.email.trim().toLowerCase();
     return invitations.filter(
       (inv) =>
         inv.status === 'pending' &&
         inv.invitedEmail.trim().toLowerCase() === normEmail
     );
-  }, [user, invitations]);
+  }, [user, invitations, workspaceOwnerUid]);
 
-  // Helper to persist state
-  const savePortalState = useCallback(
-    (updates: {
-      orgs?: OrganizationAccount[];
-      mems?: OrganizationMemberRecord[];
-      invs?: OrganizationInvitationRecord[];
-      subs?: OrganizationOpportunitySubmission[];
-      camps?: OrganizationCampaignRecord[];
-      docs?: OrganizationVerificationDocument[];
-      notifs?: OrganizationNotificationRecord[];
-      acts?: OrganizationActivityEvent[];
-      opps?: OpportunityRecord[];
-    }) => {
-      try {
-        if (updates.orgs) {
-          setOrganizations(updates.orgs);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.ORGANIZATIONS,
-            JSON.stringify(updates.orgs)
-          );
-        }
-        if (updates.mems) {
-          setMemberships(updates.mems);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.MEMBERSHIPS,
-            JSON.stringify(updates.mems)
-          );
-        }
-        if (updates.invs) {
-          setInvitations(updates.invs);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.INVITATIONS,
-            JSON.stringify(updates.invs)
-          );
-        }
-        if (updates.subs) {
-          setSubmissions(updates.subs);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.SUBMISSIONS,
-            JSON.stringify(updates.subs)
-          );
-        }
-        if (updates.camps) {
-          setCampaigns(updates.camps);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.CAMPAIGNS,
-            JSON.stringify(updates.camps)
-          );
-        }
-        if (updates.docs) {
-          setVerificationDocs(updates.docs);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.DOCUMENTS,
-            JSON.stringify(updates.docs)
-          );
-        }
-        if (updates.notifs) {
-          setNotifications(updates.notifs);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.NOTIFICATIONS,
-            JSON.stringify(updates.notifs)
-          );
-        }
-        if (updates.acts) {
-          setActivities(updates.acts);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.ACTIVITIES,
-            JSON.stringify(updates.acts)
-          );
-        }
-        if (updates.opps) {
-          setAllOpportunities(updates.opps);
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.OPPORTUNITIES,
-            JSON.stringify(updates.opps)
-          );
-        }
-      } catch {
-        // Ignore storage quota errors
-      }
-    },
-    []
-  );
+  const mutateWorkspace = useCallback(async (path: string, body: unknown) => {
+    if (!user?.emailVerified) throw new Error('Verified Firebase sign-in required.');
+    const uid = user.uid;
+    const token = await user.getIdToken();
+    const response = await fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+    const payload = await response.json();
+    if (auth.currentUser?.uid !== uid) throw new Error('Account changed before operation completed.');
+    if (!response.ok || !payload.success) throw new Error(payload.error?.message || 'Operation could not be persisted.');
+    await reloadWorkspace();
+    if (auth.currentUser?.uid !== uid) throw new Error('Account changed.');
+    return payload.data;
+  }, [user, reloadWorkspace]);
 
   const showBanner = useCallback((type: 'success' | 'error', text: string) => {
     setBanner({ type, text });
@@ -751,67 +558,20 @@ export function OrganizationPortalWorkspace({
     }
   };
 
-  const handleRegisterOrganization = async (
-    e: React.FormEvent,
-    submitImmediately: boolean
-  ) => {
+  const handleRegisterOrganization = async (e: React.FormEvent, submitImmediately: boolean) => {
     e.preventDefault();
     setRegErrors({});
-    if (!user || !user.uid || !user.email) {
-      openAuthModal({ mode: 'login' });
-      return;
+    if (!user?.emailVerified) { openAuthModal({ mode: 'login' }); return; }
+    const validation = registerOrganizationAccount({ input: { ...regForm, submitForVerificationImmediately: submitImmediately }, creatorUser: { uid: user.uid, email: user.email || '', displayName: user.displayName }, existingOrganizations: [] });
+    if (!validation.success) { setRegErrors(validation.errors || { form: 'Invalid registration.' }); return; }
+    try {
+      const result = await mutateWorkspace('/api/v1/organizations', { ...regForm, submitForVerificationImmediately: submitImmediately });
+      setActiveOrgId(result.organizationId);
+      showBanner('success', 'Organization and owner membership saved.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Registration failed.';
+      setRegErrors({ form: message }); showBanner('error', message);
     }
-
-    const result = registerOrganizationAccount({
-      input: {
-        ...regForm,
-        submitForVerificationImmediately: submitImmediately,
-      },
-      creatorUser: {
-        uid: user.uid,
-        email: user.email,
-        displayName: user.displayName,
-      },
-      existingOrganizations: organizations,
-    });
-
-    if (!result.success || !result.organization || !result.ownerMembership) {
-      setRegErrors(
-        result.errors || { form: 'Please fix the highlighted errors.' }
-      );
-      return;
-    }
-
-    const nextOrgs = [result.organization, ...organizations];
-    const nextMems = [result.ownerMembership, ...memberships];
-    const nextActs = result.activityEvent
-      ? [result.activityEvent, ...activities]
-      : activities;
-
-    savePortalState({
-      orgs: nextOrgs,
-      mems: nextMems,
-      acts: nextActs,
-    });
-    handleSwitchOrganization(result.organization.id);
-
-    if (db) {
-      try {
-        await setDoc(doc(db, 'organizations', result.organization.id), {
-          ...result.organization,
-          updatedAtServer: serverTimestamp(),
-        });
-      } catch {
-        // Local persistence remains authoritative if offline
-      }
-    }
-
-    showBanner(
-      'success',
-      submitImmediately
-        ? `${result.organization.displayName} registered and submitted to the MaukaLoop Verification Queue.`
-        : `${result.organization.displayName} saved as a Draft organization profile.`
-    );
   };
 
   const handleLoadSubmissionForEdit = (
@@ -939,71 +699,7 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    const nextSubs = existingSub
-      ? submissions.map((s) =>
-          s.id === result.submission!.id ? result.submission! : s
-        )
-      : [result.submission, ...submissions];
-
-    const nextOpps = allOpportunities.some(
-      (o) => o.id === result.canonicalOpportunity!.id
-    )
-      ? allOpportunities.map((o) =>
-          o.id === result.canonicalOpportunity!.id
-            ? result.canonicalOpportunity!
-            : o
-        )
-      : [result.canonicalOpportunity, ...allOpportunities];
-
-    const newAct: OrganizationActivityEvent = {
-      id: `org-act-${Date.now()}`,
-      organizationId: activeOrganization.id,
-      actorUid: user.uid,
-      actorEmail: user.email,
-      actorRole: activeMembership?.role || 'opportunity_manager',
-      eventType:
-        targetAction === 'submit_for_review'
-          ? 'opportunity_submitted'
-          : 'opportunity_draft_saved',
-      title:
-        targetAction === 'submit_for_review'
-          ? `Submitted for Moderation: ${result.submission.title}`
-          : `Saved Opportunity Draft: ${result.submission.title}`,
-      details: `Canonical ID: ${result.submission.id} · Status: ${ORG_SUBMISSION_STATE_LABELS[result.submission.workflowState]}`,
-      timestamp: '2026-11-03 14:00 IST',
-    };
-
-    const newNotif: OrganizationNotificationRecord = {
-      id: `org-notif-${Date.now()}`,
-      organizationId: activeOrganization.id,
-      type: 'opportunity_submitted',
-      title:
-        targetAction === 'submit_for_review'
-          ? `Opportunity Queued for Review: ${result.submission.title}`
-          : `Draft Saved: ${result.submission.title}`,
-      message:
-        targetAction === 'submit_for_review'
-          ? 'Your listing has entered the MaukaLoop Moderation Queue. It will appear publicly once verified by a moderator.'
-          : 'Your draft has been saved to your organization workspace.',
-      deepLinkTab: 'submissions',
-      read: false,
-      createdAt: '2026-11-03 14:00 IST',
-    };
-
-    savePortalState({
-      subs: nextSubs,
-      opps: nextOpps,
-      acts: [newAct, ...activities],
-      notifs: [newNotif, ...notifications],
-    });
-
-    showBanner(
-      'success',
-      targetAction === 'submit_for_review'
-        ? `"${result.submission.title}" submitted to the MaukaLoop Moderation Queue (Pending Review).`
-        : `Draft "${result.submission.title}" saved.`
-    );
-    setActiveTab('submissions');
+    showBanner('error', 'Organization opportunity persistence is not yet available. Your form remains open; no submission has been made.');
   };
 
   const handleSaveProfileChanges = (e: React.FormEvent) => {
@@ -1022,17 +718,7 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    const nextOrgs = organizations.map((o) =>
-      o.id === res.updatedOrganization!.id ? res.updatedOrganization! : o
-    );
-    savePortalState({ orgs: nextOrgs });
-
-    showBanner(
-      'success',
-      res.triggeredReverification
-        ? 'Organization profile updated. Because core legal identity or website changed, verification has been queued for moderator re-review.'
-        : 'Organization profile updated.'
-    );
+    showBanner('error', 'Organization profile persistence is not yet available. Changes have not been submitted.');
   };
 
   const handleCreateCampaign = (
@@ -1057,101 +743,34 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    const nextCamps = [res.campaign, ...campaigns];
-    savePortalState({ camps: nextCamps });
-    showBanner(
-      'success',
-      targetAction === 'submit_for_review'
-        ? `Campaign "${res.campaign.title}" submitted for MaukaLoop moderator approval.`
-        : `Campaign draft "${res.campaign.title}" saved.`
-    );
-    setCampaignForm((prev) => ({
-      ...prev,
-      title: '',
-      description: '',
-      associatedOpportunityIds: [],
-    }));
+    showBanner('error', 'Campaign persistence is not yet available. Your form remains open; no campaign has been submitted.');
   };
 
-  const handleSendTeamInvite = (e: React.FormEvent) => {
+  const handleSendTeamInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeOrganization || !user?.uid || !user?.email) return;
-
-    const res = createOrganizationInvitation({
-      organization: activeOrganization,
-      actorUser: { uid: user.uid, email: user.email },
-      memberships,
-      existingInvitations: invitations,
-      invitedEmail: inviteEmail,
-      assignedRole: inviteRole,
-    });
-
-    if (!res.success || !res.invitation) {
-      showBanner('error', res.error || 'Could not create team invitation.');
-      return;
-    }
-
-    savePortalState({ invs: [res.invitation, ...invitations] });
-    setInviteEmail('');
-    showBanner(
-      'success',
-      `Invitation sent to ${res.invitation.invitedEmail} as ${ORGANIZATION_ROLE_LABELS[res.invitation.assignedRole]}.`
-    );
+    if (!activeOrganization || !user?.emailVerified) return;
+    try {
+      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'invite', invitedEmail: inviteEmail, assignedRole: inviteRole });
+      setInviteEmail('');
+      showBanner('success', 'Invitation created. It will appear for the invited verified email when they sign in. No external email has been sent.');
+    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation failed.'); }
   };
 
-  const handleAcceptInvitation = (inv: OrganizationInvitationRecord) => {
-    if (!user?.uid || !user?.email) return;
-    const res = acceptOrganizationInvitation({
-      invitation: inv,
-      authenticatedUser: {
-        uid: user.uid,
-        email: user.email,
-        displayName: user.displayName,
-      },
-    });
-    if (!res.success || !res.updatedInvitation || !res.newMembership) {
-      showBanner('error', res.error || 'Could not accept invitation.');
-      return;
-    }
-
-    const nextInvs = invitations.map((i) =>
-      i.id === res.updatedInvitation!.id ? res.updatedInvitation! : i
-    );
-    const nextMems = [res.newMembership, ...memberships];
-    savePortalState({ invs: nextInvs, mems: nextMems });
-    handleSwitchOrganization(res.newMembership.organizationId);
-    showBanner(
-      'success',
-      `Joined ${inv.organizationName} as ${ORGANIZATION_ROLE_LABELS[res.newMembership.role]}.`
-    );
+  const handleAcceptInvitation = async (inv: OrganizationInvitationRecord) => {
+    if (!user?.emailVerified) return;
+    try {
+      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(inv.organizationId) + '/memberships', { action: 'accept', invitationId: inv.id });
+      setActiveOrgId(inv.organizationId);
+      showBanner('success', 'Organization membership confirmed.');
+    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation acceptance failed.'); }
   };
 
-  const handleMemberRoleUpdate = (
-    memberId: string,
-    newRoleOrRevoke: OrganizationMemberRole | 'revoke'
-  ) => {
-    if (!activeOrganization || !user?.uid || !user?.email) return;
-    const res = updateOrRevokeOrganizationMember({
-      organizationId: activeOrganization.id,
-      actorUser: { uid: user.uid, email: user.email },
-      targetMemberId: memberId,
-      newRoleOrRevoke,
-      memberships,
-    });
-    if (!res.success || !res.updatedMembership) {
-      showBanner('error', res.error || 'Role update blocked.');
-      return;
-    }
-    const nextMems = memberships.map((m) =>
-      m.id === res.updatedMembership!.id ? res.updatedMembership! : m
-    );
-    savePortalState({ mems: nextMems });
-    showBanner(
-      'success',
-      newRoleOrRevoke === 'revoke'
-        ? `Revoked organization membership for ${res.updatedMembership.email}.`
-        : `Updated role for ${res.updatedMembership.email} to ${ORGANIZATION_ROLE_LABELS[res.updatedMembership.role]}.`
-    );
+  const handleMemberRoleUpdate = async (memberId: string, newRoleOrRevoke: OrganizationMemberRole | 'revoke') => {
+    if (!activeOrganization || !user?.emailVerified) return;
+    try {
+      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'update', memberId, newRole: newRoleOrRevoke });
+      showBanner('success', 'Membership change saved.');
+    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Role change failed.'); }
   };
 
   const handleAddVerificationDoc = (e: React.FormEvent) => {
@@ -1171,12 +790,7 @@ export function OrganizationPortalWorkspace({
       showBanner('error', res.error || 'Invalid document metadata.');
       return;
     }
-    savePortalState({ docs: [res.documentRecord, ...verificationDocs] });
-    setDocForm((prev) => ({ ...prev, referenceCodeOrSummary: '' }));
-    showBanner(
-      'success',
-      `Recorded private verification document "${res.documentRecord.fileName}" (accessible only to organization owners and MaukaLoop reviewers).`
-    );
+    showBanner('error', 'Private document persistence is not yet available. No document has been uploaded.');
   };
 
   const handleSubmitVerificationResponse = (e: React.FormEvent) => {
@@ -1193,18 +807,7 @@ export function OrganizationPortalWorkspace({
       showBanner('error', res.error || 'Could not submit verification update.');
       return;
     }
-    const nextOrgs = organizations.map((o) =>
-      o.id === res.updatedOrganization!.id ? res.updatedOrganization! : o
-    );
-    const nextNotifs = res.notification
-      ? [res.notification, ...notifications]
-      : notifications;
-    savePortalState({ orgs: nextOrgs, notifs: nextNotifs });
-    setVerifResponseText('');
-    showBanner(
-      'success',
-      'Verification details submitted to the MaukaLoop Admin Verification Queue.'
-    );
+    showBanner('error', 'Verification submission persistence is not yet available. Your changes have not been submitted.');
   };
 
   // ============================================================================
@@ -2336,7 +1939,10 @@ export function OrganizationPortalWorkspace({
   // VIEW 5: MULTI-TENANT ORGANIZATION DASHBOARD (`/organization`) (PHASES 5–11)
   // ============================================================================
 
-  if (!isAuthReady) {
+  if (user?.emailVerified && workspaceOwnerUid !== user.uid && workspaceError) {
+    return <div className="min-h-screen flex items-center justify-center p-6"><div className="max-w-md space-y-4"><h1 className="font-bold text-xl">Organization workspace unavailable</h1><p>{workspaceError}</p><Button onClick={() => void reloadWorkspace()}>Retry</Button></div></div>;
+  }
+  if (!isAuthReady || (user?.emailVerified && workspaceOwnerUid !== user.uid)) {
     return (
       <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] flex items-center justify-center p-6">
         <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center space-y-3 max-w-md w-full">
@@ -4625,7 +4231,7 @@ export function OrganizationPortalWorkspace({
                           ? { ...n, read: true }
                           : n
                       );
-                      savePortalState({ notifs: next });
+                      setNotifications(next);
                     }}
                   >
                     Mark All Read
