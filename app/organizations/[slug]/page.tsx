@@ -3,7 +3,7 @@ import {
   INITIAL_ORGANIZATION_ACCOUNTS,
   buildPublicOrganizationProfileView,
 } from '@/lib/organizations/organization-engine';
-import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
+import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
 import {
   buildOrganizationJsonLd,
   getAppBaseUrl,
@@ -76,9 +76,10 @@ export default async function PublicOrganizationProfilePage({
     notFound();
   }
 
+  const liveCatalogue = await loadPublishedOpportunityCatalogue().catch(() => []);
   const publicView = buildPublicOrganizationProfileView({
     organization: org,
-    allOpportunities: INITIAL_OPPORTUNITIES,
+    allOpportunities: liveCatalogue,
   });
 
   const jsonLd = publicView ? buildOrganizationJsonLd(publicView) : null;

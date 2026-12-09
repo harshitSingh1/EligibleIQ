@@ -135,6 +135,8 @@ export interface OpportunityRecord {
   } | null;
   staleVerificationWarning?: string | null;
   isDemoData?: boolean;
+  quarantinedForReview?: boolean;
+  quarantineReason?: string;
   revisionCount?: number;
   // Optional structured academic score threshold for eligibility engine (Prompt 11)
   minCgpa?: number;

@@ -486,3 +486,65 @@ All 14 focused regression suites executed sequentially with `NODE_ENV=test` and 
 | **01B.05E** | Firestore read-only inventory core & operator adapter, student reconciliation & noncanonical tombstone protection, repo query audit, named-DB index manifest & runbook | **Complete** | **Local:** `firestore-inventory-01b05e.test.ts` (5/5, 46 assertions) + `student-persistence-integration-01b04.test.ts` (6/6, 110 assertions). **External Live:** No live Firestore scan or index deployment executed. | Empty `firestore.indexes.json` **must not** be deployed before comparing with actual deployed indexes in `maukaloop`. | Export deployed indexes from `maukaloop`, run read-only inventory with dedicated read-only IAM principal in dry-run then bounded live scan, verify backup/restore. |
 | **01B.05F** | Final integration audit, workflow verification, `/api/v1/health` readiness honesty, focused regression suite & consolidated `01B.05` completion matrix | **Complete** | **Local:** 14 suites, 88/88 tests (1,761 assertions), ESLint (0 errors), `tsc --noEmit` (0 errors), `/api/v1/health` HTTP 200 (`status: "not_verified"`). **External Live:** All 3 CI workflows, hosted DB/Firestore checks, and browser flows pending. | **Deployment Readiness = NOT READY** until all 7 release gates in `docs/ELIGIBLEIQ_FIRESTORE_MIGRATION_RUNBOOK.md` have recorded evidence; **Phase 01 overall NOT complete** (`01B.06`+ remain). | Push/verify all 3 GitHub Actions workflows, complete staging & browser E2E checks, verify backups/indexes/checksums, and grant explicit owner sign-off before any deployment. |
 
+---
+
+## 01B.06A Authoritative Live Opportunity Catalogue and Secure Publication Boundary
+
+**Status:** Code implementation complete (local static, mocked, and dev-server verified; live Firestore rules deployment, Emulator CI re-run, and live catalogue reconciliation intentionally not executed).
+
+### 1. Summary of Implemented Architecture & Security Changes
+
+1. **Authoritative Catalogue & Strict Validation (`lib/catalogue/records.ts`, `lib/opportunities-data.ts`, `lib/backend/services/domain-services.ts`, `lib/admin/admin-engine.ts`, `app/organizations/[slug]/page.tsx`)**
+   - Preserved Firestore (`maukaloop` / `ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11`) as the single authoritative opportunity catalogue (no dual database ownership).
+   - Hardened `isSafePublicHttpUrl` to block unsafe schemes (`javascript:`, `data:`, `file:`), embedded credentials, control/whitespace characters, `localhost`, `.local`/`.internal` hostnames, loopback, RFC 1918 private networks, link-local/cloud metadata IPs (`169.254.169.254`), and IPv6 loopback/private ranges across `officialUrl`, `applicationUrl`, and `canonicalUrl`.
+   - Enforced strict allowlist projection (`PUBLIC_CATALOGUE_ALLOWLIST_FIELDS`) in `publicCatalogueRecord`, stripping `createdBy` (`''`), `verifiedBy`, `verificationNotes`, `verificationMethod`, `primarySourceId`, `alternateSources`, `privateReviewerNotes`, `submittedByMemberUid`, `submittedByMemberEmail`, `organizationId`, `quarantinedForReview`, `quarantineReason`, and `isDemoData` from all public views and projections.
+   - Hardened `isLivePublicRecord` to reject non-published, `isDemoData`, `quarantinedForReview`, `rejected`/`needs_review`/`community_unverified`, invalid lifecycle states, unsafe URLs, unverified `Community submission` records, and legacy fixture IDs without recorded verification evidence.
+   - Removed production fallbacks to `INITIAL_OPPORTUNITIES` in `queryPublicOpportunities` (now defaults to `[]`), `app/organizations/[slug]/page.tsx` (now reads `loadPublishedOpportunityCatalogue()`), `components/AdminDashboardWorkspace.tsx`, and `components/OrganizationPortalWorkspace.tsx`.
+
+2. **Authoritative Server Catalogue & Publication Workflow (`lib/catalogue/server.ts`, `app/api/v1/opportunities/route.ts`, `app/api/v1/admin/opportunities/route.ts`)**
+   - `loadPublishedOpportunityCatalogue`: bounded scan of published Firestore `/opportunities`, validated via `readCatalogueRecord` + `isLivePublicRecord`, projected via `publicCatalogueRecord`; returns HTTP `503` (`EXTERNAL_PROVIDER_UNCONFIGURED`) on storage unavailability instead of substituting synthetic fixtures.
+   - `loadAdminOpportunityCatalogue` (`GET /api/v1/admin/opportunities`): requires verified email + `view_opportunities_cms` RBAC; returns full catalogue records plus the read-only `legacyReconciliationPlan`.
+   - `submitOpportunityForReviewServer` (`POST /api/v1/opportunities`): requires verified user identity; rejects `isDemoData` and unsafe URLs; always writes private `status: 'pending_review'`, `lifecycleState: 'needs_review'`, `verificationStatus: 'community_unverified'` and records an immutable `/adminAuditLogs/{eventId}` entry inside a Firestore transaction (never publishes directly).
+   - `upsertAdminOpportunityServer` (`POST /api/v1/admin/opportunities`) & `moderateOpportunityServer` (`PATCH /api/v1/admin/opportunities`): enforce per-transition RBAC (`publish_opportunity` restricted to `admin`/`super_admin`; viewers and moderators blocked from publishing), require explicit `verificationStatus` (`officially_verified` or `verified_third_party`) and recorded verification evidence (`verificationMethod` or `verificationNotes`) on publication, enforce self-approval prevention on `pending_review` submissions, support non-destructive `quarantined` transitions, atomically maintain `/opportunities/{id}`, allowlisted `/publicOpportunities/{id}` (deleted on any non-published transition), and `/adminAuditLogs/{eventId}` in a single Firestore transaction, and invalidate the `public_opportunities` cache post-commit.
+
+3. **Client Migration Off Direct Firestore `/opportunities` Queries & Writes (`components/FirebaseProvider.tsx`, `components/AdminDashboardWorkspace.tsx`, `components/OrganizationPortalWorkspace.tsx`)**
+   - Migrated `FirebaseProvider` off direct client `onSnapshot(collection(db, 'opportunities'))` onto server APIs (`GET /api/v1/admin/opportunities` for verified admins with `401`/`403` fallback to `GET /api/v1/opportunities?page=1&pageSize=200`), guarded by `AbortController`, `authEpochRef`, and `liveIdentityRef`.
+   - On sign-out, account switch, or admin downgrade, immediately strips non-public records and private fields (`prev.filter(isLivePublicRecord).map(publicCatalogueRecord)`).
+   - Migrated `submitOpportunity`, `moderateOpportunity`, `upsertOpportunityFromGovernance`, and `AdminDashboardWorkspace.persistOpportunities` off direct Firestore client SDK writes onto `/api/v1/opportunities` and `/api/v1/admin/opportunities`, eliminating fabricated fallback dates/URLs (`2026-11-01`, `https://india.gov.in`) and pre-persistence optimistic publication.
+
+4. **Tightened Firestore Security Rules & Emulator Suite (`firestore.rules`, `tests/rules/firestore.rules.emulator.mjs`, `lib/backend/__tests__/firestore-rules-audit-01b05a.test.ts`)**
+   - Tightened `/opportunities/{opportunityId}` to admin-read-only (`allow get: if isValidId(opportunityId) && isAdmin(); allow list: if isAdmin();`) and server-write-only (`allow create, update, delete: if false;`), removing the now-unused `isValidOpportunity` helper (zero unused helpers preserved).
+   - Added `/publicOpportunities/{opportunityId}` as a server-write-only allowlisted public projection (`allow get` checks `status == 'published'`, non-demo, non-quarantined, and verified status; `allow list` enforces `status == 'published'` and `verificationStatus in ['officially_verified', 'verified_third_party']`).
+   - Updated `tests/rules/firestore.rules.emulator.mjs` and `lib/backend/__tests__/firestore-rules-audit-01b05a.test.ts` to cover the tightened `/opportunities` and `/publicOpportunities` boundary.
+   - **Rules were NOT deployed** to Firebase (`maukaloop`).
+
+5. **Non-Destructive Legacy Catalogue Compatibility & Quarantine Policy (`lib/catalogue/records.ts`)**
+   - Implemented `classifyCatalogueRecordForLegacyReconciliation` and `buildLegacyReconciliationPlan` (`dryRunOnly: true`, `destructiveDeletesPermitted: false`, `fabricatesVerificationEvidence: false`).
+   - Identifies legacy published records lacking `verificationStatus` / valid ISO `lastVerifiedAt` and legacy fixture IDs without verification evidence, emitting non-destructive quarantine patches (`quarantinedForReview: true`, `status: 'pending_review'`, `lifecycleState: 'needs_review'`, `verificationStatus: 'needs_review'`) without ever fabricating evidence, marking records verified, or deleting documents.
+   - No live reconciliation or production mutation was executed.
+
+### 2. Focused Sequential Verification Results (`01B.06A`)
+
+1. `lib/backend/__tests__/catalogue-publication-boundary-01b06a.test.ts` — **9 pass, 0 fail (177 assertions)**
+2. `lib/backend/__tests__/phase01-production-boundaries.test.ts` — **3 pass, 0 fail (8 assertions)**
+3. `lib/backend/__tests__/firestore-rules-audit-01b05a.test.ts` — **9 pass, 0 fail (120 assertions)**
+4. `lib/backend/__tests__/student-persistence-integration-01b04.test.ts` — **6 pass, 0 fail (110 assertions)**
+5. `lib/backend/__tests__/rbac-org-integration-01b03.test.ts` — **9 pass, 0 fail (94 assertions)**
+6. `lib/backend/__tests__/firestore-inventory-01b05e.test.ts` — **5 pass, 0 fail (46 assertions)**
+7. `lib/backend/__tests__/backend-architecture.test.ts` — **23 pass, 0 fail (221 assertions)**
+- **Test Totals:** **7 suites, 64 passed, 0 failed, 776 assertions**.
+- **Emulator Suite Syntax Check (`node --check tests/rules/firestore.rules.emulator.mjs`):** Passed (0 errors).
+- **Scoped ESLint (15 modified/new files including `firestore.rules`):** Passed (0 errors, 0 warnings).
+- **Memory-Limited TypeScript Typecheck (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+- **Live Local Dev Server (`http://127.0.0.1:3000`):**
+  - `GET /` — HTTP `200`
+  - `GET /api/v1/health` — HTTP `200` (`liveness: "up"`, `status: "not_verified"`, `configurationValid: true`)
+  - `GET /api/v1/opportunities` — HTTP `200`, `{"opportunities":[]}`, `totalItems: 0` (zero synthetic fixture fallback)
+  - `GET /api/v1/admin/opportunities` (unauthenticated) — HTTP `401` (`UNAUTHENTICATED`)
+
+### 3. Remaining Live Infrastructure & Release Gates After `01B.06A`
+
+- **Firestore Security Rules NOT Deployed:** `firestore.rules` changes for `/opportunities` and `/publicOpportunities` remain repository-only pending live Firestore Emulator CI verification (`.github/workflows/firestore-rules.yml`) and explicit owner approval.
+- **Live Legacy Catalogue Inventory Not Executed:** Existing production documents in `maukaloop` / `ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11` have not been scanned or quarantined; run read-only inventory / `legacyReconciliationPlan` review before any operator-approved non-destructive quarantine or backfill.
+- **Browser E2E & CI Workflows Pending:** `.github/workflows/foundation-check.yml`, `.github/workflows/firestore-rules.yml`, and `.github/workflows/postgres-security.yml` must pass on the pushed commit, alongside end-to-end browser verification of guest, student, admin, and downgrade flows against configured staging credentials.
+- **Next Stage:** `01B.06B` has not been started.

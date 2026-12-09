@@ -40,7 +40,6 @@ import AuthenticationModal from './AuthenticationModal';
 import {
   AcademicStage,
   DeadlineType,
-  INITIAL_OPPORTUNITIES,
   OPPORTUNITY_CATEGORIES,
   OpportunityCategory,
   OpportunityRecord,
@@ -191,7 +190,7 @@ export function OrganizationPortalWorkspace({
   const [notifications, setNotifications] = useState<OrganizationNotificationRecord[]>([]);
   const [activities, setActivities] = useState<OrganizationActivityEvent[]>([]);
   const [allOpportunities, setAllOpportunities] =
-    useState<OpportunityRecord[]>(privateMode ? [] : INITIAL_OPPORTUNITIES);
+    useState<OpportunityRecord[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string>('');
 
   // Private workspace state is obtained only from authenticated, tenant-scoped APIs.

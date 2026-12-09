@@ -128,37 +128,6 @@ function contexts() {
   };
 }
 
-function buildValidOpportunityPayload(createdBy, status = 'pending_review') {
-  const ts = firebase.firestore.FieldValue.serverTimestamp();
-  return {
-    title: 'ISRO Research Fellowship 2027',
-    organization: 'ISRO',
-    category: 'Research',
-    classification: 'Fellowship',
-    summary: 'Verified research fellowship program open to eligible engineering students across India.',
-    location: 'Bengaluru',
-    workMode: 'On-site',
-    compensation: 'INR 35,000 / month',
-    compensationType: 'Stipend',
-    deadline: '2027-04-30',
-    deadlineType: 'Officially announced',
-    eligibleStages: ['Final Year', 'Recent Graduate'],
-    eligibleDegrees: ['B.Tech', 'M.Tech'],
-    eligibleBatches: [2026, 2027],
-    maxExperienceMonths: 12,
-    requiredSkills: ['Python', 'Signal Processing'],
-    requiredExam: 'None',
-    officialUrl: 'https://www.isro.gov.in/careers',
-    sourceType: 'Official source',
-    sourceName: 'ISRO Official Portal',
-    lastChecked: '2026-12-09 Verified',
-    status,
-    createdBy,
-    createdAt: ts,
-    updatedAt: ts,
-  };
-}
-
 function buildValidReportPayload(reporterId, opportunityId) {
   const ts = firebase.firestore.FieldValue.serverTimestamp();
   return {
@@ -271,12 +240,65 @@ async function seedFixtures() {
       updatedAt: ts,
     };
 
-    await db.doc('opportunities/opp_published').set({ ...baseOpp, status: 'published' });
+    await db.doc('opportunities/opp_published').set({ ...baseOpp, status: 'published', verificationStatus: 'officially_verified' });
     await db.doc('opportunities/opp_pending').set({ ...baseOpp, status: 'pending_review', createdBy: 'student_a' });
     await db.doc('opportunities/opp_draft').set({ ...baseOpp, status: 'draft' });
     await db.doc('opportunities/opp_expired').set({ ...baseOpp, status: 'expired' });
     await db.doc('opportunities/opp_demo').set({ ...baseOpp, status: 'published', isDemoData: true });
     await db.doc('opportunities/opp_rejected').set({ ...baseOpp, status: 'published', verificationStatus: 'rejected' });
+
+    // 2b. Allowlisted Public Opportunity Projections (/publicOpportunities/{id})
+    const basePublicOpp = {
+      title: 'Google Summer Internship 2027',
+      organization: 'Google',
+      category: 'Internships',
+      classification: 'Internship',
+      summary: 'Official software engineering summer internship for verified Indian university students.',
+      location: 'Bengaluru',
+      workMode: 'Hybrid',
+      compensation: 'INR 1,10,000 / month',
+      compensationType: 'Stipend',
+      deadline: '2027-02-15',
+      deadlineType: 'Officially announced',
+      eligibleStages: ['Third Year'],
+      eligibleDegrees: ['B.Tech'],
+      eligibleBatches: [2027],
+      maxExperienceMonths: 12,
+      requiredSkills: ['TypeScript'],
+      requiredExam: 'None',
+      officialUrl: 'https://careers.google.com',
+      sourceType: 'Official source',
+      sourceName: 'Google Careers',
+      lastChecked: '2026-12-01T10:00:00.000Z',
+      lastVerifiedAt: '2026-12-01T10:00:00.000Z',
+      status: 'published',
+      verificationStatus: 'officially_verified',
+    };
+    await db.doc('publicOpportunities/pub_verified').set(basePublicOpp);
+    await db.doc('publicOpportunities/pub_third_party').set({
+      ...basePublicOpp,
+      verificationStatus: 'verified_third_party',
+    });
+    await db.doc('publicOpportunities/pub_demo').set({
+      ...basePublicOpp,
+      isDemoData: true,
+    });
+    await db.doc('publicOpportunities/pub_unverified').set({
+      ...basePublicOpp,
+      verificationStatus: 'community_unverified',
+    });
+    await db.doc('publicOpportunities/pub_rejected').set({
+      ...basePublicOpp,
+      verificationStatus: 'rejected',
+    });
+    await db.doc('publicOpportunities/pub_quarantined').set({
+      ...basePublicOpp,
+      quarantinedForReview: true,
+    });
+    await db.doc('publicOpportunities/pub_draft').set({
+      ...basePublicOpp,
+      status: 'pending_review',
+    });
 
     // 3. Reports
     await db.doc('reports/rep_open').set({
@@ -496,18 +518,51 @@ describe('Prompt 01B.05B — Live Firebase Firestore Security Rules Emulator Sui
   });
 
   describe('1. Public access, guest isolation & default-deny', () => {
-    it('allows guests to read published non-demo opportunities and published-only queries, while blocking pending/draft/expired/demo/rejected and unrestricted list queries', async () => {
-      const guestDb = contexts().guest.firestore();
+    it('denies guests and students direct reads/writes on raw /opportunities while permitting verified /publicOpportunities reads and blocking unverified/demo/quarantined/draft projections', async () => {
+      const { guest, studentA } = contexts();
+      const guestDb = guest.firestore();
+      const studentDb = studentA.firestore();
 
-      await assertSucceeds(guestDb.doc('opportunities/opp_published').get());
-      await assertSucceeds(guestDb.collection('opportunities').where('status', '==', 'published').get());
-
+      // Raw /opportunities is strictly admin-read-only and server-write-only
+      await assertFails(guestDb.doc('opportunities/opp_published').get());
+      await assertFails(guestDb.collection('opportunities').where('status', '==', 'published').get());
+      await assertFails(guestDb.collection('opportunities').get());
       await assertFails(guestDb.doc('opportunities/opp_pending').get());
       await assertFails(guestDb.doc('opportunities/opp_draft').get());
       await assertFails(guestDb.doc('opportunities/opp_expired').get());
       await assertFails(guestDb.doc('opportunities/opp_demo').get());
       await assertFails(guestDb.doc('opportunities/opp_rejected').get());
-      await assertFails(guestDb.collection('opportunities').get());
+
+      await assertFails(studentDb.doc('opportunities/opp_published').get());
+      await assertFails(studentDb.doc('opportunities/opp_pending').get());
+      await assertFails(studentDb.collection('opportunities').where('status', '==', 'published').get());
+      await assertFails(studentDb.doc('opportunities/opp_student_forged').set({ title: 'Bypass', status: 'pending_review' }));
+
+      // Allowlisted /publicOpportunities projection permits verified published reads only
+      await assertSucceeds(guestDb.doc('publicOpportunities/pub_verified').get());
+      await assertSucceeds(guestDb.doc('publicOpportunities/pub_third_party').get());
+      await assertSucceeds(studentDb.doc('publicOpportunities/pub_verified').get());
+      await assertSucceeds(
+        guestDb
+          .collection('publicOpportunities')
+          .where('status', '==', 'published')
+          .where('verificationStatus', 'in', ['officially_verified', 'verified_third_party'])
+          .get()
+      );
+
+      // Demo, unverified, rejected, quarantined, draft, and unfiltered public projection queries are blocked
+      await assertFails(guestDb.doc('publicOpportunities/pub_demo').get());
+      await assertFails(guestDb.doc('publicOpportunities/pub_unverified').get());
+      await assertFails(guestDb.doc('publicOpportunities/pub_rejected').get());
+      await assertFails(guestDb.doc('publicOpportunities/pub_quarantined').get());
+      await assertFails(guestDb.doc('publicOpportunities/pub_draft').get());
+      await assertFails(guestDb.collection('publicOpportunities').get());
+      await assertFails(guestDb.collection('publicOpportunities').where('status', '==', 'published').get());
+
+      // Client writes to /publicOpportunities are unconditionally blocked
+      await assertFails(guestDb.doc('publicOpportunities/pub_forged').set({ status: 'published', verificationStatus: 'officially_verified' }));
+      await assertFails(studentDb.doc('publicOpportunities/pub_verified').update({ title: 'Tampered' }));
+      await assertFails(studentDb.doc('publicOpportunities/pub_verified').delete());
     });
 
     it('restricts guests to Verified organizationPublicProfiles and blocks private organizations and unknown collections', async () => {
@@ -647,16 +702,22 @@ describe('Prompt 01B.05B — Live Firebase Firestore Security Rules Emulator Sui
       await assertFails(mismatchDb.collection('adminAuditLogs').get());
       await assertFails(malformedDb.collection('adminAuditLogs').get());
 
-      // Moderator vs Admin vs Viewer opportunity & report permissions + ID/orphan checks
-      await assertSucceeds(adminDb.doc('opportunities/opp_new_admin').set(buildValidOpportunityPayload('admin_platform', 'published')));
-      await assertFails(modDb.doc('opportunities/opp_new_mod').set(buildValidOpportunityPayload('admin_mod', 'published')));
-      await assertSucceeds(modDb.doc('opportunities/opp_new_mod').set(buildValidOpportunityPayload('admin_mod', 'pending_review')));
-      await assertFails(modDb.doc('opportunities/opp_pending').update({ status: 'published', updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
-      await assertSucceeds(modDb.doc('opportunities/opp_pending').update({ status: 'expired', updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
-      await assertFails(viewerDb.doc('opportunities/opp_pending').update({ status: 'expired', updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
-      await assertFails(modDb.doc('opportunities/opp_pending').delete());
-      await assertSucceeds(adminDb.doc('opportunities/opp_pending').delete());
-      await assertFails(studentADb.doc(`opportunities/${'a'.repeat(300)}`).set(buildValidOpportunityPayload('student_a', 'pending_review')));
+      // Admin read-only access to raw /opportunities; all direct client writes on /opportunities and /publicOpportunities denied
+      await assertSucceeds(superDb.doc('opportunities/opp_pending').get());
+      await assertSucceeds(adminDb.collection('opportunities').get());
+      await assertSucceeds(modDb.doc('opportunities/opp_draft').get());
+      await assertSucceeds(viewerDb.doc('opportunities/opp_pending').get());
+      await assertFails(revokedDb.doc('opportunities/opp_published').get());
+      await assertFails(forgedDb.doc('opportunities/opp_published').get());
+
+      await assertFails(superDb.doc('opportunities/opp_new_super').set({ title: 'Direct Write', status: 'published' }));
+      await assertFails(adminDb.doc('opportunities/opp_pending').update({ status: 'published' }));
+      await assertFails(modDb.doc('opportunities/opp_pending').update({ status: 'expired' }));
+      await assertFails(viewerDb.doc('opportunities/opp_pending').update({ status: 'expired' }));
+      await assertFails(superDb.doc('opportunities/opp_pending').delete());
+      await assertFails(adminDb.doc('opportunities/opp_pending').delete());
+      await assertFails(superDb.doc('publicOpportunities/pub_verified').update({ title: 'Direct Projection Write' }));
+      await assertFails(superDb.doc('publicOpportunities/pub_verified').delete());
 
       // Reports creation reference check & terminal state lock
       await assertSucceeds(studentADb.doc('reports/rep_new_valid').set(buildValidReportPayload('student_a', 'opp_published')));

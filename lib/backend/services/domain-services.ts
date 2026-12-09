@@ -27,7 +27,6 @@ import {
   ApplicationStage,
   DEFAULT_STUDENT_PROFILE,
   evaluateEligibility,
-  INITIAL_OPPORTUNITIES,
   OpportunityCategory,
   OpportunityRecord,
   PassportEligibilityState,
@@ -52,6 +51,7 @@ import {
 } from '@/lib/organizations/organization-engine';
 import { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import { enqueueTransactionalNotification } from '@/lib/backend/notifications/notification-service';
+import { isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
 
 // ============================================================================
 // 1. CANONICAL 20-FIELD FIRESTORE /users/{uid} WHITELIST (PART 1 & PART 9.3)
@@ -217,31 +217,24 @@ export interface PublicOpportunityQueryFilters {
 export function sanitizeOpportunityForPublicDiscovery(
   opp: OpportunityRecord & Record<string, unknown>
 ): OpportunityRecord {
-  const clone = { ...opp };
-  delete clone.privateReviewerNotes;
-  delete clone.internalModerationChecklist;
-  delete clone.submittedByMemberUid;
-  delete clone.submittedByMemberEmail;
-  return clone as OpportunityRecord;
+  return publicCatalogueRecord(opp);
 }
 
 export function queryPublicOpportunities(
   filters: PublicOpportunityQueryFilters,
-  catalog: OpportunityRecord[] = INITIAL_OPPORTUNITIES,
+  catalog: OpportunityRecord[] = [],
   nowMs = Date.now()
 ): {
   opportunities: OpportunityRecord[];
   pagination: PaginationMeta;
 } {
-  let items = catalog.map((o) =>
-    sanitizeOpportunityForPublicDiscovery(
-      o as OpportunityRecord & Record<string, unknown>
-    )
-  );
-
-  if (filters.verifiedOnly !== false) {
-    items = items.filter((o) => o.status === 'published');
-  }
+  let items = catalog
+    .filter((o) => isLivePublicRecord(o))
+    .map((o) =>
+      sanitizeOpportunityForPublicDiscovery(
+        o as OpportunityRecord & Record<string, unknown>
+      )
+    );
 
   if (filters.excludeExpired) {
     items = items.filter((o) => {

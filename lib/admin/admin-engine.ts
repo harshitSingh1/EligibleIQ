@@ -26,6 +26,7 @@ import {
 } from '@/lib/opportunities-data';
 import { INITIAL_REGISTERED_SOURCES } from '@/lib/ingestion/ingestion-data';
 import { RegisteredSource } from '@/lib/ingestion/ingestion-types';
+import { isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
 
 // ============================================================================
 // 1. ROLE-BASED ACCESS CONTROL (RBAC) & AUTHORIZATION (PHASE 2)
@@ -459,8 +460,7 @@ export function filterPublicPublishedOpportunities(
 ): OpportunityRecord[] {
   return opportunities
     .filter((opp) => {
-      if (opp.isDemoData) return false;
-      if (opp.status !== 'published') return false;
+      if (!isLivePublicRecord(opp)) return false;
       const lifecycle = getCanonicalLifecycleStatus(opp);
       return lifecycle === 'published';
     })
@@ -468,14 +468,12 @@ export function filterPublicPublishedOpportunities(
 }
 
 /**
- * Strips private internal reviewer notes before rendering an opportunity on any student-facing surface.
+ * Projects strictly allowlisted public fields before rendering an opportunity on any student-facing surface.
  */
 export function sanitizeOpportunityForPublicView(
   opp: OpportunityRecord
 ): OpportunityRecord {
-  const clone: OpportunityRecord = { ...opp };
-  delete clone.verificationNotes;
-  return clone;
+  return publicCatalogueRecord(opp);
 }
 
 export interface OpportunityCmsInput {

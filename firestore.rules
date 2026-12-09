@@ -78,117 +78,6 @@ service cloud.firestore {
 
     // Entity Validation Blueprints (Pillar 2 — Only Actively Used Write Helpers)
 
-    function isValidOpportunity(data) {
-      return data.keys().hasAll([
-        'title',
-        'organization',
-        'category',
-        'classification',
-        'summary',
-        'location',
-        'workMode',
-        'compensation',
-        'compensationType',
-        'deadline',
-        'deadlineType',
-        'eligibleStages',
-        'eligibleDegrees',
-        'eligibleBatches',
-        'maxExperienceMonths',
-        'requiredSkills',
-        'requiredExam',
-        'officialUrl',
-        'sourceType',
-        'sourceName',
-        'lastChecked',
-        'status',
-        'createdBy',
-        'createdAt',
-        'updatedAt'
-      ]) &&
-      data.keys().hasOnly([
-        'title',
-        'organization',
-        'category',
-        'classification',
-        'summary',
-        'location',
-        'workMode',
-        'compensation',
-        'compensationType',
-        'deadline',
-        'deadlineType',
-        'eligibleStages',
-        'eligibleDegrees',
-        'eligibleBatches',
-        'maxExperienceMonths',
-        'requiredSkills',
-        'requiredExam',
-        'officialUrl',
-        'sourceType',
-        'sourceName',
-        'lastChecked',
-        'status',
-        'createdBy',
-        'createdAt',
-        'updatedAt'
-      ]) &&
-      data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
-      data.organization is string && data.organization.size() >= 2 && data.organization.size() <= 120 &&
-      data.category is string && data.category.size() <= 40 &&
-      data.category in [
-        'Internships',
-        'Jobs',
-        'Government',
-        'Exam-based recruitment',
-        'Hackathons',
-        'Competitions',
-        'Scholarships',
-        'Fellowships',
-        'Open source',
-        'Student programs',
-        'Virtual experiences',
-        'Research',
-        'Apprenticeships'
-      ] &&
-      data.classification is string && data.classification.size() >= 2 && data.classification.size() <= 40 &&
-      data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 600 &&
-      data.location is string && data.location.size() >= 2 && data.location.size() <= 80 &&
-      data.workMode is string && data.workMode.size() <= 20 && data.workMode in ['Remote', 'Hybrid', 'On-site'] &&
-      data.compensation is string && data.compensation.size() >= 1 && data.compensation.size() <= 100 &&
-      data.compensationType is string && data.compensationType.size() <= 30 &&
-      data.compensationType in ['Stipend', 'Salary', 'Grant / Scholarship', 'Prize Pool', 'Unpaid / Academic'] &&
-      data.deadline is string && data.deadline.size() >= 2 && data.deadline.size() <= 40 &&
-      data.deadlineType is string && data.deadlineType.size() <= 30 &&
-      data.deadlineType in [
-        'Officially announced',
-        'Historically estimated',
-        'Rolling applications',
-        'Extended',
-        'Closed'
-      ] &&
-      data.eligibleStages is list && data.eligibleStages.size() <= 10 && (data.eligibleStages.size() == 0 || (data.eligibleStages[0] is string && data.eligibleStages[0].size() <= 40)) &&
-      data.eligibleDegrees is list && data.eligibleDegrees.size() <= 10 && (data.eligibleDegrees.size() == 0 || (data.eligibleDegrees[0] is string && data.eligibleDegrees[0].size() <= 60)) &&
-      data.eligibleBatches is list && data.eligibleBatches.size() <= 10 && (data.eligibleBatches.size() == 0 || data.eligibleBatches[0] is number) &&
-      data.maxExperienceMonths is number && data.maxExperienceMonths >= 0 && data.maxExperienceMonths <= 120 &&
-      data.requiredSkills is list && data.requiredSkills.size() <= 15 && (data.requiredSkills.size() == 0 || (data.requiredSkills[0] is string && data.requiredSkills[0].size() <= 50)) &&
-      data.requiredExam is string && data.requiredExam.size() <= 40 &&
-      data.officialUrl is string && data.officialUrl.size() >= 8 && data.officialUrl.size() <= 300 &&
-      data.sourceType is string && data.sourceType.size() <= 40 &&
-      data.sourceType in [
-        'Official source',
-        'Authorized partner source',
-        'Trusted third-party source',
-        'Community submission'
-      ] &&
-      data.sourceName is string && data.sourceName.size() >= 2 && data.sourceName.size() <= 100 &&
-      data.lastChecked is string && data.lastChecked.size() >= 2 && data.lastChecked.size() <= 40 &&
-      data.status is string && data.status.size() <= 20 && data.status in ['published', 'pending_review', 'expired'] &&
-      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 && data.createdBy.matches('^[a-zA-Z0-9_\\-]+$') &&
-      data.createdAt is timestamp &&
-      data.updatedAt is timestamp;
-    }
-
     function isValidIssueReport(data) {
       return data.keys().hasAll([
         'reporterId',
@@ -267,67 +156,24 @@ service cloud.firestore {
       }
     }
 
-    // 3. /opportunities/{opportunityId}
+    // 3. /opportunities/{opportunityId} (Authoritative Raw Catalogue — Admin-Read-Only, Server-Write-Only)
+    // Public discovery uses sanitized /api/v1/opportunities or /publicOpportunities projection.
     match /opportunities/{opportunityId} {
-      allow get: if isValidId(opportunityId) && (
-        (
-          existing().status == 'published' &&
-          existing().get('isDemoData', false) != true &&
-          existing().get('verificationStatus', '') != 'rejected'
-        ) ||
-        isAdmin() ||
-        (isVerifiedUser() && existing().createdBy == request.auth.uid)
-      );
-      allow list: if existing().status == 'published' || isAdmin();
-      allow create: if isVerifiedUser() &&
-        isValidId(opportunityId) &&
-        isValidOpportunity(incoming()) &&
-        incoming().createdBy == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (
-          canManagePlatform() ||
-          incoming().status == 'pending_review'
-        );
-      allow update: if isVerifiedUser() &&
-        isValidOpportunity(incoming()) &&
-        isValidId(opportunityId) &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        canModerate() &&
-        (canManagePlatform() || incoming().status != 'published') &&
-        (
-          // Action 1: Admin Status / Moderation Transition
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastChecked', 'updatedAt']) ||
-          // Action 2: Admin Full Metadata Edit
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'title',
-            'organization',
-            'category',
-            'classification',
-            'summary',
-            'location',
-            'workMode',
-            'compensation',
-            'compensationType',
-            'deadline',
-            'deadlineType',
-            'eligibleStages',
-            'eligibleDegrees',
-            'eligibleBatches',
-            'maxExperienceMonths',
-            'requiredSkills',
-            'requiredExam',
-            'officialUrl',
-            'sourceType',
-            'sourceName',
-            'lastChecked',
-            'status',
-            'updatedAt'
-          ])
-        );
-      allow delete: if isVerifiedUser() && isValidId(opportunityId) && canManagePlatform();
+      allow get: if isValidId(opportunityId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 3b. /publicOpportunities/{opportunityId} (Allowlisted Public Projection — Server-Write-Only)
+    match /publicOpportunities/{opportunityId} {
+      allow get: if isValidId(opportunityId) &&
+        existing().status == 'published' &&
+        existing().get('isDemoData', false) != true &&
+        existing().get('quarantinedForReview', false) != true &&
+        existing().get('verificationStatus', '') in ['officially_verified', 'verified_third_party'];
+      allow list: if existing().status == 'published' &&
+        existing().verificationStatus in ['officially_verified', 'verified_third_party'];
+      allow create, update, delete: if false;
     }
 
     // Extended Passport and tracker metadata: server-owned, no direct client mutation.

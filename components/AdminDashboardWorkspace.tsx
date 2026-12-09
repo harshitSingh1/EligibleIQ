@@ -52,11 +52,7 @@ import {
 } from '@/lib/monetization';
 import {
   collection,
-  doc,
-  setDoc,
-  updateDoc,
   onSnapshot,
-  serverTimestamp,
 } from 'firebase/firestore';
 import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
@@ -65,7 +61,6 @@ import SourceGovernancePanel from './SourceGovernancePanel';
 import {
   AcademicStage,
   DeadlineType,
-  INITIAL_OPPORTUNITIES,
   IssueReportRecord,
   OPPORTUNITY_CATEGORIES,
   OpportunityCategory,
@@ -248,9 +243,8 @@ export function AdminDashboardWorkspace({
     text: string;
   } | null>(null);
 
-  // Admin state stores
-  const [opportunities, setOpportunities] =
-    useState<OpportunityRecord[]>(INITIAL_OPPORTUNITIES);
+  // Admin state stores (authoritative catalogue starts empty until server hydration; never seeds synthetic fixtures)
+  const [opportunities, setOpportunities] = useState<OpportunityRecord[]>([]);
   const [sources, setSources] = useState<AdminSourceRecord[]>(() =>
     buildInitialAdminSources()
   );
@@ -273,7 +267,7 @@ export function AdminDashboardWorkspace({
     INITIAL_ADMIN_CATEGORIES
   );
   const [organizations, setOrganizations] = useState<AdminOrganizationRecord[]>(
-    () => buildInitialOrganizations(INITIAL_OPPORTUNITIES)
+    () => buildInitialOrganizations([])
   );
   const [tags, setTags] = useState<AdminTagRecord[]>(INITIAL_ADMIN_TAGS);
   const [adminSettings, setAdminSettings] = useState({
@@ -420,10 +414,10 @@ export function AdminDashboardWorkspace({
         setSelectedOppIds([]);
         setEditingOppId(null);
         setBannerMessage(null);
-        setOpportunities(INITIAL_OPPORTUNITIES);
+        setOpportunities([]);
         setSources(buildInitialAdminSources());
         setCategories(INITIAL_ADMIN_CATEGORIES);
-        setOrganizations(buildInitialOrganizations(INITIAL_OPPORTUNITIES));
+        setOrganizations(buildInitialOrganizations([]));
         setTags(INITIAL_ADMIN_TAGS);
         setOrgAccounts(INITIAL_ORGANIZATION_ACCOUNTS);
         setOrgSubmissions(buildInitialOrganizationSubmissions());
@@ -431,9 +425,7 @@ export function AdminDashboardWorkspace({
         try {
           localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
           for (const key of Object.values(ADMIN_STORAGE_KEYS)) {
-            if (key !== ADMIN_STORAGE_KEYS.OPPORTUNITIES) {
-              localStorage.removeItem(key);
-            }
+            localStorage.removeItem(key);
           }
         } catch {
           // Ignore storage cleanup errors
@@ -479,15 +471,9 @@ export function AdminDashboardWorkspace({
         }
       }
       try {
-        const savedOpps = localStorage.getItem(ADMIN_STORAGE_KEYS.OPPORTUNITIES);
-        if (savedOpps) {
-          const parsed = JSON.parse(savedOpps) as OpportunityRecord[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setOpportunities(parsed);
-          }
-        } else if (contextOpportunities.length > 0) {
-          setOpportunities(contextOpportunities);
-        }
+        // Always hydrate admin catalogue from authoritative context/server state, never synthetic localStorage caches
+        setOpportunities(contextOpportunities.filter((o) => !o.isDemoData));
+        localStorage.removeItem(ADMIN_STORAGE_KEYS.OPPORTUNITIES);
 
         const savedReports = localStorage.getItem(ADMIN_STORAGE_KEYS.REPORTS);
         if (savedReports) {
@@ -725,72 +711,133 @@ export function AdminDashboardWorkspace({
     async (
       nextList: OpportunityRecord[],
       changedOpp?: OpportunityRecord,
-      isNew?: boolean
-    ) => {
-      setOpportunities(nextList);
-      try {
-        localStorage.setItem(
-          ADMIN_STORAGE_KEYS.OPPORTUNITIES,
-          JSON.stringify(nextList)
-        );
-      } catch {
-        // ignore
+      _isNew?: boolean
+    ): Promise<{ ok: boolean; opportunity?: OpportunityRecord; error?: string }> => {
+      void _isNew;
+      if (changedOpp?.isDemoData) {
+        return {
+          ok: false,
+          error: 'Synthetic Demo Data cannot be persisted to the live catalogue.',
+        };
       }
 
-      if (
-        changedOpp &&
-        db &&
-        user &&
-        isAdmin &&
-        actor.role !== 'none' &&
-        actor.role !== 'viewer'
-      ) {
-        try {
-          const payload = {
-            title: changedOpp.title.slice(0, 160),
-            organization: changedOpp.organization.slice(0, 120),
+      if (overrideRoleForTest && !user) {
+        setOpportunities(nextList);
+        return { ok: true, opportunity: changedOpp };
+      }
+
+      if (!(user && isAdmin && actor.role !== 'none' && actor.role !== 'viewer')) {
+        return {
+          ok: false,
+          error: 'Verified administrative privileges are required to persist catalogue changes.',
+        };
+      }
+
+      if (!changedOpp) {
+        return {
+          ok: false,
+          error: 'An explicit opportunity record is required for authoritative server persistence.',
+        };
+      }
+
+      const targetStatus =
+        changedOpp.lifecycleState === 'rejected'
+          ? 'rejected'
+          : changedOpp.lifecycleState === 'archived'
+            ? 'archived'
+            : changedOpp.status === 'published'
+              ? 'published'
+              : changedOpp.status === 'expired'
+                ? 'expired'
+                : changedOpp.lifecycleState === 'discovered'
+                  ? 'draft'
+                  : 'pending_review';
+
+      try {
+        const token = await user.getIdToken(false);
+        const res = await fetch('/api/v1/admin/opportunities', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            id: changedOpp.id,
+            title: changedOpp.title,
+            organization: changedOpp.organization,
             category: changedOpp.category,
-            classification: changedOpp.classification.slice(0, 40),
-            summary: changedOpp.summary.slice(0, 600),
-            location: changedOpp.location.slice(0, 80),
+            classification: changedOpp.classification,
+            summary: changedOpp.summary,
+            location: changedOpp.location,
             workMode: changedOpp.workMode,
-            compensation: changedOpp.compensation.slice(0, 100),
+            compensation: changedOpp.compensation,
             compensationType: changedOpp.compensationType,
-            deadline: changedOpp.deadline.slice(0, 40),
+            deadline: changedOpp.deadline,
             deadlineType: changedOpp.deadlineType,
-            eligibleStages: changedOpp.eligibleStages.slice(0, 10),
-            eligibleDegrees: changedOpp.eligibleDegrees.slice(0, 10),
-            eligibleBatches: changedOpp.eligibleBatches.slice(0, 10),
+            eligibleStages: changedOpp.eligibleStages,
+            eligibleDegrees: changedOpp.eligibleDegrees,
+            eligibleBatches: changedOpp.eligibleBatches,
             maxExperienceMonths: Math.min(
               120,
               Math.max(0, Number(changedOpp.maxExperienceMonths) || 0)
             ),
-            requiredSkills: changedOpp.requiredSkills.slice(0, 15),
-            requiredExam: (changedOpp.requiredExam || 'None').slice(0, 40),
-            officialUrl: changedOpp.officialUrl.slice(0, 300),
+            requiredSkills: changedOpp.requiredSkills,
+            requiredExam: changedOpp.requiredExam || 'None',
+            officialUrl: changedOpp.officialUrl,
+            applicationUrl: changedOpp.applicationUrl,
+            canonicalUrl: changedOpp.canonicalUrl,
             sourceType: changedOpp.sourceType,
-            sourceName: changedOpp.sourceName.slice(0, 100),
-            lastChecked: changedOpp.lastChecked.slice(0, 40),
-            status: changedOpp.status,
-            ...(isNew
-              ? {
-                  createdBy: changedOpp.createdBy || user.uid,
-                  createdAt: serverTimestamp(),
-                }
-              : {}),
-            updatedAt: serverTimestamp(),
+            sourceName: changedOpp.sourceName,
+            primarySourceId: changedOpp.primarySourceId,
+            selectionProcess: changedOpp.selectionProcess,
+            requiredDocuments: changedOpp.requiredDocuments,
+            openingDate: changedOpp.openingDate,
+            verificationStatus: changedOpp.verificationStatus,
+            verificationMethod:
+              changedOpp.verificationMethod ||
+              (targetStatus === 'published'
+                ? `Admin CMS verification (${changedOpp.sourceType})`
+                : undefined),
+            verificationNotes: changedOpp.verificationNotes,
+            targetStatus,
+            preventSelfApproval: adminSettings.preventSelfApproval,
+          }),
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          data?: { opportunity?: OpportunityRecord };
+          error?: { message?: string };
+        } | null;
+
+        if (!res.ok || !payload?.success || !payload.data?.opportunity) {
+          return {
+            ok: false,
+            error:
+              payload?.error?.message ||
+              'Server persistence failed. Opportunity state was not published.',
           };
-          if (isNew) {
-            await setDoc(doc(db, 'opportunities', changedOpp.id), payload);
-          } else {
-            await updateDoc(doc(db, 'opportunities', changedOpp.id), payload);
-          }
-        } catch {
-          // Local state already persisted
         }
+
+        const persisted = payload.data.opportunity;
+        setOpportunities((prev) => [
+          persisted,
+          ...prev.filter((o) => o.id !== persisted.id),
+        ]);
+        return { ok: true, opportunity: persisted };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Network error while persisting opportunity. No changes were published.',
+        };
       }
     },
-    [db, user, isAdmin, actor.role]
+    [user, isAdmin, actor.role, overrideRoleForTest, adminSettings.preventSelfApproval]
   );
 
   // ============================================================================
@@ -920,7 +967,11 @@ export function AdminDashboardWorkspace({
       ? opportunities.map((o) => (o.id === saved.id ? saved : o))
       : [saved, ...opportunities];
 
-    await persistOpportunities(nextList, saved, !existingOpp);
+    const persisted = await persistOpportunities(nextList, saved, !existingOpp);
+    if (!persisted.ok) {
+      notify('error', persisted.error || 'Could not persist opportunity.');
+      return;
+    }
     if (outcome.auditEvent) {
       await appendAuditEvent(outcome.auditEvent);
     }
@@ -969,7 +1020,11 @@ export function AdminDashboardWorkspace({
     const nextList = opportunities.map((o) =>
       o.id === opp.id ? updated : o
     );
-    await persistOpportunities(nextList, updated, false);
+    const persisted = await persistOpportunities(nextList, updated, false);
+    if (!persisted.ok) {
+      notify('error', persisted.error || 'Transition could not be persisted.');
+      return;
+    }
 
     const actionMap: Record<
       OpportunityLifecycleStatus,
@@ -1029,7 +1084,21 @@ export function AdminDashboardWorkspace({
       };
     });
 
-    await persistOpportunities(nextList);
+    let succeededCount = 0;
+    const failures: string[] = [];
+    for (const opp of nextList) {
+      if (!selectedOppIds.includes(opp.id)) continue;
+      const persisted = await persistOpportunities(nextList, opp, false);
+      if (persisted.ok) {
+        succeededCount += 1;
+      } else {
+        failures.push(`${opp.title}: ${persisted.error || 'failed'}`);
+      }
+    }
+    if (succeededCount === 0) {
+      notify('error', failures[0] || 'Bulk action could not be persisted.');
+      return;
+    }
     await appendAuditEvent(
       createAdminAuditEvent({
         actor,
@@ -1040,15 +1109,17 @@ export function AdminDashboardWorkspace({
               ? 'opportunity_archived'
               : 'opportunity_expired',
         targetEntityType: 'opportunity',
-        targetEntityId: `bulk-${selectedOppIds.length}`,
-        targetLabel: `Bulk ${targetStatus} (${selectedOppIds.length} opportunities)`,
+        targetEntityId: `bulk-${succeededCount}`,
+        targetLabel: `Bulk ${targetStatus} (${succeededCount} opportunities)`,
         newState: targetStatus,
       })
     );
     setSelectedOppIds([]);
     notify(
-      'success',
-      `Applied "${OPPORTUNITY_LIFECYCLE_LABELS[targetStatus]}" to ${selectedOppIds.length} selected listings.`
+      failures.length > 0 ? 'error' : 'success',
+      failures.length > 0
+        ? `Updated ${succeededCount} listing(s), but ${failures.length} failed persistence.`
+        : `Applied "${OPPORTUNITY_LIFECYCLE_LABELS[targetStatus]}" to ${succeededCount} selected listings.`
     );
   };
 
@@ -1107,7 +1178,11 @@ export function AdminDashboardWorkspace({
     const nextOpps = opportunities.map((o) =>
       o.id === outcome.updatedOpportunity!.id ? outcome.updatedOpportunity! : o
     );
-    await persistOpportunities(nextOpps, outcome.updatedOpportunity, false);
+    const persisted = await persistOpportunities(nextOpps, outcome.updatedOpportunity, false);
+    if (!persisted.ok) {
+      notify('error', persisted.error || 'Moderation decision could not be persisted.');
+      return;
+    }
 
     if (outcome.reviewRecord) {
       const nextReviews = [outcome.reviewRecord, ...reviews];
@@ -3538,10 +3613,13 @@ export function AdminDashboardWorkspace({
                 )}
                 existingOpportunities={opportunities}
                 onPublishOpportunityFromQueue={(newOpp) => {
-                  setOpportunities((prev) => [
-                    newOpp,
-                    ...prev.filter((o) => o.id !== newOpp.id),
-                  ]);
+                  void persistOpportunities([newOpp, ...opportunities], newOpp, true).then(
+                    (res) => {
+                      if (!res.ok) {
+                        notify('error', res.error || 'Queue publication could not be persisted.');
+                      }
+                    }
+                  );
                 }}
               />
               <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
@@ -5591,7 +5669,7 @@ export function AdminDashboardWorkspace({
                 </h2>
                 <div className="space-y-3">
                   {orgSubmissions.map((sub) => {
-                    const handleReviewSub = (
+                    const handleReviewSub = async (
                       action:
                         | 'approve'
                         | 'approve_and_publish'
@@ -5619,12 +5697,6 @@ export function AdminDashboardWorkspace({
                         });
                         return;
                       }
-                      const nextSubs = orgSubmissions.map((s) =>
-                        s.id === res.updatedSubmission!.id
-                          ? res.updatedSubmission!
-                          : s
-                      );
-                      setOrgSubmissions(nextSubs);
                       const nextOpps = opportunities.some(
                         (o) => o.id === res.updatedOpportunity!.id
                       )
@@ -5634,15 +5706,30 @@ export function AdminDashboardWorkspace({
                               : o
                           )
                         : [res.updatedOpportunity, ...opportunities];
-                      setOpportunities(nextOpps);
+                      const persisted = await persistOpportunities(
+                        nextOpps,
+                        res.updatedOpportunity,
+                        !existingOpp
+                      );
+                      if (!persisted.ok) {
+                        setBannerMessage({
+                          type: 'error',
+                          text:
+                            persisted.error ||
+                            'Submission decision could not be persisted.',
+                        });
+                        return;
+                      }
+                      const nextSubs = orgSubmissions.map((s) =>
+                        s.id === res.updatedSubmission!.id
+                          ? res.updatedSubmission!
+                          : s
+                      );
+                      setOrgSubmissions(nextSubs);
                       try {
                         localStorage.setItem(
                           ORG_STORAGE_KEYS.SUBMISSIONS,
                           JSON.stringify(nextSubs)
-                        );
-                        localStorage.setItem(
-                          ADMIN_STORAGE_KEYS.OPPORTUNITIES,
-                          JSON.stringify(nextOpps)
                         );
                       } catch {
                         // ignore

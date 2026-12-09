@@ -216,14 +216,23 @@ describe('Prompt 01B.05A — Firestore Security Rules Audit & Authorization Hard
     expect(analyticsAggBlock).not.toContain("'viewer'");
   });
 
-  it('restricts guest reads exclusively to published non-demo non-rejected opportunities and verified public org projections', () => {
+  it('restricts raw /opportunities to admin-read-only server-write-only, limits guest reads to verified /publicOpportunities and verified public org projections', () => {
     const oppBlock = extractMatchBlock('/opportunities/{opportunityId}');
-    expect(oppBlock).toContain('isValidId(opportunityId)');
-    expect(oppBlock).toContain("existing().status == 'published'");
-    expect(oppBlock).toContain("existing().get('isDemoData', false) != true");
-    expect(oppBlock).toContain(
-      "existing().get('verificationStatus', '') != 'rejected'"
+    expect(oppBlock).toContain('allow get: if isValidId(opportunityId) && isAdmin();');
+    expect(oppBlock).toContain('allow list: if isAdmin();');
+    expect(oppBlock).toContain('allow create, update, delete: if false;');
+
+    const publicOppBlock = extractMatchBlock('/publicOpportunities/{opportunityId}');
+    expect(publicOppBlock).toContain('isValidId(opportunityId)');
+    expect(publicOppBlock).toContain("existing().status == 'published'");
+    expect(publicOppBlock).toContain("existing().get('isDemoData', false) != true");
+    expect(publicOppBlock).toContain(
+      "existing().get('quarantinedForReview', false) != true"
     );
+    expect(publicOppBlock).toContain(
+      "['officially_verified', 'verified_third_party']"
+    );
+    expect(publicOppBlock).toContain('allow create, update, delete: if false;');
 
     const publicOrgBlock = extractMatchBlock(
       '/organizationPublicProfiles/{orgId}'
@@ -238,13 +247,16 @@ describe('Prompt 01B.05A — Firestore Security Rules Audit & Authorization Hard
     expect(publicOrgBlock).toContain('allow create, update, delete: if false;');
   });
 
-  it('confirms client components no longer execute conflicting direct Firestore writes', () => {
+  it('confirms client components no longer execute conflicting direct Firestore writes or raw /opportunities queries', () => {
     const adminWorkspace = readFileSync(
       resolve(ROOT, 'components/AdminDashboardWorkspace.tsx'),
       'utf8'
     );
     expect(adminWorkspace).not.toContain("doc(db, 'adminAuditLogs'");
+    expect(adminWorkspace).not.toContain("doc(db, 'opportunities'");
+    expect(adminWorkspace).not.toContain("collection(db, 'opportunities')");
     expect(adminWorkspace).toContain("actor.role !== 'viewer'");
+    expect(adminWorkspace).toContain('/api/v1/admin/opportunities');
 
     const settingsWorkspace = readFileSync(
       resolve(ROOT, 'components/SettingsWorkspace.tsx'),
@@ -263,6 +275,10 @@ describe('Prompt 01B.05A — Firestore Security Rules Audit & Authorization Hard
     expect(firebaseProvider).not.toContain("doc(db, 'applications'");
     expect(firebaseProvider).not.toContain("doc(db, 'studentPrivateState'");
     expect(firebaseProvider).not.toContain("doc(db, 'studentApplicationDetails'");
+    expect(firebaseProvider).not.toContain("doc(db, 'opportunities'");
+    expect(firebaseProvider).not.toContain("collection(db, 'opportunities')");
+    expect(firebaseProvider).toContain('/api/v1/opportunities');
+    expect(firebaseProvider).toContain('/api/v1/admin/opportunities');
   });
 
   it('purgeStudentFirestoreRecordsOnDeletion deletes only the verified owner student docs and rejects unverified actors', async () => {

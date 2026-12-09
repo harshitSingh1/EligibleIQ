@@ -1,4 +1,9 @@
-import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import {
+  CatalogueServiceError,
+  loadPublishedOpportunityCatalogue,
+  submitOpportunityForReviewServer,
+} from '@/lib/catalogue/server';
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import {
   AcademicStage,
@@ -14,6 +19,7 @@ import {
   getCachedValue,
   jsonError,
   jsonSuccess,
+  parseBoundedJsonBody,
   parsePaginationParams,
   queryPublicOpportunities,
   setCachedValue,
@@ -34,7 +40,7 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const paginationParams = parsePaginationParams(sp, {
     defaultPageSize: 20,
-    maxPageSize: 50,
+    maxPageSize: 200,
     defaultSortBy: 'deadlineDate',
     allowedSortFields: ['deadlineDate', 'lastVerified', 'title'],
   });
@@ -72,40 +78,58 @@ export async function GET(req: NextRequest) {
 
   let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>> = [];
   if (!cached) {
-    try { catalogue = await loadPublishedOpportunityCatalogue(); }
-    catch { return jsonError('UPSTREAM_UNAVAILABLE', 'Opportunity catalogue is temporarily unavailable.', { requestId }); }
+    try {
+      catalogue = await loadPublishedOpportunityCatalogue();
+    } catch (error) {
+      if (error instanceof CatalogueServiceError) {
+        return jsonError(error.code, error.message, {
+          status: error.statusCode ?? 503,
+          requestId,
+        });
+      }
+      return jsonError(
+        'UPSTREAM_UNAVAILABLE',
+        'Opportunity catalogue is temporarily unavailable.',
+        { status: 503, requestId }
+      );
+    }
   }
   const result =
     cached ||
-    queryPublicOpportunities({
-      category,
-      academicStage,
-      degree,
-      graduationYear,
-      workMode,
-      organizationName,
-      location,
-      skill,
-      paidOnly,
-      excludeExpired,
-      verifiedOnly: true,
-      search: paginationParams.search,
-      sortBy: paginationParams.sortBy as 'deadlineDate' | 'lastVerified' | 'title',
-      sortOrder: paginationParams.sortOrder,
-      page: paginationParams.page,
-      pageSize: paginationParams.pageSize,
-    }, catalogue);
+    queryPublicOpportunities(
+      {
+        category,
+        academicStage,
+        degree,
+        graduationYear,
+        workMode,
+        organizationName,
+        location,
+        skill,
+        paidOnly,
+        excludeExpired,
+        verifiedOnly: true,
+        search: paginationParams.search,
+        sortBy: paginationParams.sortBy as 'deadlineDate' | 'lastVerified' | 'title',
+        sortOrder: paginationParams.sortOrder,
+        page: paginationParams.page,
+        pageSize: paginationParams.pageSize,
+      },
+      catalogue
+    );
 
   if (!cached) {
     setCachedValue('public_opportunities', cacheKey, result, 30_000);
   }
 
-  let eligibilitySummary: {
-    eligibleCount: number;
-    strongMatchesCount: number;
-    moreInformationNeededCount: number;
-    potentialMismatchCount: number;
-  } | undefined;
+  let eligibilitySummary:
+    | {
+        eligibleCount: number;
+        strongMatchesCount: number;
+        moreInformationNeededCount: number;
+        potentialMismatchCount: number;
+      }
+    | undefined;
 
   if (evaluateForProfile) {
     const anonProfile: StudentProfile = {
@@ -146,3 +170,60 @@ export async function GET(req: NextRequest) {
   );
 }
 
+/**
+ * Authoritative verified-user opportunity submission endpoint.
+ * Submissions always enter the private moderation queue (`pending_review`) and
+ * never publish directly to public discovery.
+ */
+export async function POST(req: NextRequest) {
+  const requestId = req.headers.get('x-request-id') || generateRequestId('opp_sub');
+  const clientKey = req.headers.get('x-forwarded-for') || 'submitter';
+
+  const rate = checkRateLimit(`opp_submit:${clientKey}`, 20, 60_000);
+  if (!rate.allowed) {
+    return jsonError('RATE_LIMITED', 'Too many opportunity submissions. Please retry later.', {
+      requestId,
+      details: { resetAfterMs: rate.resetAfterMs },
+    });
+  }
+
+  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
+  if (!authResult.authenticated || !authResult.identity) {
+    return jsonError(
+      authResult.errorCode || 'UNAUTHENTICATED',
+      authResult.errorMessage || 'Authentication is required to submit an opportunity.',
+      { requestId }
+    );
+  }
+
+  const parsed = await parseBoundedJsonBody<Record<string, unknown>>(req, 48 * 1024);
+  if (!parsed.ok) {
+    return jsonError(parsed.code, parsed.message, { requestId });
+  }
+
+  try {
+    const submitted = await submitOpportunityForReviewServer(
+      authResult.identity,
+      parsed.data
+    );
+    return jsonSuccess(
+      {
+        opportunity: submitted.opportunity,
+        auditEventId: submitted.auditEventId,
+      },
+      { status: 201, requestId, cacheStatus: 'BYPASS' }
+    );
+  } catch (error) {
+    if (error instanceof CatalogueServiceError) {
+      return jsonError(error.code, error.message, {
+        status: error.statusCode,
+        requestId,
+      });
+    }
+    return jsonError(
+      'UPSTREAM_UNAVAILABLE',
+      'Opportunity submission could not be persisted.',
+      { status: 503, requestId }
+    );
+  }
+}
