@@ -311,6 +311,9 @@ export interface DatabaseOwnershipMatrixEntry {
   domainEntity: string;
   authoritativeSystem:
     | 'Firebase Authentication'
+    | 'Firebase Authentication + Supabase Auth / PostgreSQL session ledger'
+    | 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)'
+    | 'Not durably wired'
     | 'Supabase PostgreSQL'
     | 'Firebase Storage (maukaloop.firebasestorage.app)'
     | 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11) + Supabase PostgreSQL';
@@ -324,25 +327,25 @@ export interface DatabaseOwnershipMatrixEntry {
 export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[] = [
   {
     domainEntity: 'User Identity, Sessions & JWT Verification',
-    authoritativeSystem: 'Firebase Authentication',
-    postgresTables: ['profiles'],
+    authoritativeSystem: 'Firebase Authentication + Supabase Auth / PostgreSQL session ledger',
+    postgresTables: ['profiles', 'user_identity_links', 'auth_session_records'],
     firestoreCollection: null,
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Firebase Auth UID -> profiles.firebase_uid (1:1 primary identity key)',
+    syncAndMigrationDirection: 'Firebase UID and verified Supabase UUID mappings; migration 0021 required for durable Supabase sessions',
     accountDeletionPolicy: 'CASCADE_DELETE',
   },
   {
     domainEntity: 'Student Profiles & 20-Field Eligibility Passport',
-    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11) + Supabase PostgreSQL',
+    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)',
     postgresTables: ['profiles', 'user_preferences', 'user_notification_preferences'],
     firestoreCollection: 'users',
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Dual-compatible: Firestore /users/{uid} (20 whitelisted fields) <-> PostgreSQL profiles + user_preferences',
+    syncAndMigrationDirection: 'Firestore users + studentPrivateState; relational schema is a future explicit migration target',
     accountDeletionPolicy: 'CASCADE_DELETE',
   },
   {
     domainEntity: 'Public Opportunity Catalog, Eligibility, Tags, Cycles & Freshness',
-    authoritativeSystem: 'Supabase PostgreSQL',
+    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)',
     postgresTables: [
       'opportunity_categories',
       'opportunity_sources',
@@ -360,7 +363,7 @@ export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[]
   },
   {
     domainEntity: 'Student Tracked Applications, Notes, Reminders, Saved Items & Collections',
-    authoritativeSystem: 'Supabase PostgreSQL',
+    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)',
     postgresTables: [
       'applications',
       'application_status_history',
@@ -370,14 +373,14 @@ export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[]
       'collections',
       'collection_items',
     ],
-    firestoreCollection: 'trackedOpportunities',
+    firestoreCollection: 'applications',
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Firestore /trackedOpportunities -> PostgreSQL applications + notes + reminders + saved_opportunities',
+    syncAndMigrationDirection: 'Firestore applications + studentApplicationDetails; legacy nested records reconciled on read; reminders/collections remain local pending durable adapters',
     accountDeletionPolicy: 'CASCADE_DELETE',
   },
   {
     domainEntity: 'Organizations, Team Memberships, Invitations & Activity Events',
-    authoritativeSystem: 'Supabase PostgreSQL',
+    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)',
     postgresTables: [
       'organizations',
       'organization_memberships',
@@ -386,7 +389,7 @@ export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[]
     ],
     firestoreCollection: 'organizations',
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Firestore /organizations & /organizationMembers -> PostgreSQL organizations & organization_memberships',
+    syncAndMigrationDirection: 'Firestore organizations + organizationMemberships + organizationInvitations; future PostgreSQL cutover only after reconciliation',
     accountDeletionPolicy: 'RESTRICT_IF_SOLE_OWNER',
   },
   {
@@ -396,14 +399,14 @@ export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[]
       'organization_verification_records',
       'organization_verification_documents',
     ],
-    firestoreCollection: 'organizationVerifications',
+    firestoreCollection: 'organizationVerificationDocs',
     storageBucketPrefix: 'orgs/{organizationId}/verification/',
-    syncAndMigrationDirection: 'Binary objects in Firebase Storage bucket maukaloop.firebasestorage.app; relational metadata & SHA-256 checksums in PostgreSQL organization_verification_documents',
+    syncAndMigrationDirection: 'Storage and durable metadata integration pending; uploads unavailable until verified',
     accountDeletionPolicy: 'ANONYMIZE_SET_NULL',
   },
   {
     domainEntity: 'Organizer Campaigns, Submissions & Moderation Queue',
-    authoritativeSystem: 'Supabase PostgreSQL',
+    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)',
     postgresTables: [
       'campaigns',
       'campaign_opportunities',
@@ -412,27 +415,27 @@ export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[]
       'moderation_queue',
       'moderation_decisions',
     ],
-    firestoreCollection: 'organizerSubmissions',
+    firestoreCollection: 'organizationOpportunitySubmissions',
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Firestore /organizerSubmissions & /organizerCampaigns -> PostgreSQL opportunity_submissions, campaigns & moderation_queue',
+    syncAndMigrationDirection: 'Firestore organizationOpportunitySubmissions + campaigns; durable moderator publication integration pending',
     accountDeletionPolicy: 'ANONYMIZE_SET_NULL',
   },
   {
     domainEntity: 'Platform Admins & Immutable Security Audit Trails',
-    authoritativeSystem: 'Supabase PostgreSQL',
+    authoritativeSystem: 'Firestore (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11)',
     postgresTables: [
       'platform_admins',
       'admin_audit_events',
       'organization_audit_events',
     ],
-    firestoreCollection: 'adminUsers',
+    firestoreCollection: 'admins',
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Firestore /adminUsers & /adminAuditLogs -> PostgreSQL platform_admins & append-only admin_audit_events',
+    syncAndMigrationDirection: 'Firestore admins + adminAuditLogs; no implicit authority switch',
     accountDeletionPolicy: 'IMMUTABLE_AUDIT_RETAIN',
   },
   {
     domainEntity: 'Privacy-Safe k-Anonymous Analytics, Notification Outbox & Worker Runs',
-    authoritativeSystem: 'Supabase PostgreSQL',
+    authoritativeSystem: 'Not durably wired',
     postgresTables: [
       'analytics_events',
       'analytics_daily_aggregates',
@@ -445,7 +448,7 @@ export const MAUKALOOP_DATABASE_OWNERSHIP_MATRIX: DatabaseOwnershipMatrixEntry[]
     ],
     firestoreCollection: null,
     storageBucketPrefix: null,
-    syncAndMigrationDirection: 'Native PostgreSQL relational aggregation & transactional outbox',
+    syncAndMigrationDirection: 'PostgreSQL schema exists; durable worker/outbox/analytics adapters and remote verification pending',
     accountDeletionPolicy: 'ANONYMIZE_SET_NULL',
   },
 ];

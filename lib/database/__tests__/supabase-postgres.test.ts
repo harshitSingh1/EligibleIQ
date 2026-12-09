@@ -40,6 +40,27 @@ describe('Prompt 19 — Complete Database Schema, Supabase PostgreSQL Migrations
     expect(secondRun.skippedIdempotentCount).toBe(21);
   });
 
+  it('links verified identities durably and rotates hashed session records atomically', async () => {
+    const uid='supa_123456781234123412341234567890ab';
+    const supa='12345678-1234-1234-1234-1234567890ab';
+    const email='durable-ledger@example.org';
+    const linkSql="SELECT public.eligibleiq_link_verified_identity($1::uuid,$2,$3,$4,NULL) AS result";
+    const result=await executeWithRLSContext(db,{role:'service_role'},q=>q<{result:{profile:{firebase_uid:string};isNewProfile:boolean}}>(linkSql,[supa,email,'Test Student','email_otp']));
+    expect(result.rows[0].result.profile.firebase_uid).toBe(uid);
+    expect(result.rows[0].result.isNewProfile).toBe(true);
+    const repeat=await executeWithRLSContext(db,{role:'service_role'},q=>q<{result:{isNewProfile:boolean}}>(linkSql,[supa,email,'Changed Name','email_otp']));
+    expect(repeat.rows[0].result.isNewProfile).toBe(false);
+    await expect(executeWithRLSContext(db,{role:'service_role'},q=>q(linkSql,['12345678-1234-1234-1234-1234567890ac',email,'Conflict','email_otp']))).rejects.toThrow('AUTH_IDENTITY_CONFLICT');
+    const call="SELECT public.eligibleiq_create_auth_session($1,$2,$3::uuid,'email_otp',$4,$5,now()+interval '1 hour',now()+interval '7 days',$6)";
+    await executeWithRLSContext(db,{role:'service_role'},q=>q(call,['durable-test-old',uid,supa,'hash-a','hash-r',null]));
+    await executeWithRLSContext(db,{role:'service_role'},q=>q(call,['durable-test-new',uid,supa,'hash-b','hash-s','hash-r']));
+    await expect(executeWithRLSContext(db,{role:'service_role'},q=>q(call,['durable-test-replay',uid,supa,'hash-c','hash-t','hash-r']))).rejects.toThrow('AUTH_SESSION_REVOKED');
+    const records=await db.query<{session_id:string;status:string}>("SELECT session_id,status FROM public.auth_session_records WHERE firebase_uid=$1 ORDER BY session_id",[uid]);
+    expect(records.rows).toEqual([{session_id:'durable-test-new',status:'active'},{session_id:'durable-test-old',status:'refreshed'}]);
+    const grants=await db.query<{can_execute:boolean}>("SELECT has_function_privilege('authenticated','public.eligibleiq_link_verified_identity(uuid,text,text,text,text)','EXECUTE') AS can_execute");
+    expect(grants.rows[0].can_execute).toBe(false);
+  });
+
   it('creates all domain tables with ROW LEVEL SECURITY enabled and forced, plus all performance indexes', async () => {
     for (const tableName of ALL_38_POSTGRES_TABLES) {
       const res = await db.query<{

@@ -3,7 +3,7 @@ import { auth } from '@/lib/firebase';
 
 export async function studentApiRequest<T>(identity:CanonicalAppIdentity,path:string,method:'GET'|'POST'|'PATCH'|'DELETE'='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
  if(!identity.authenticated||!identity.emailVerified||!identity.canonicalUid)throw new Error('Verified sign-in required.');
- const headers:Record<string,string>={};
+ const headers:Record<string,string>={'X-Expected-Account-Uid':identity.canonicalUid};
  if(identity.kind==='firebase'){
    const current=auth.currentUser;
    if(!current||current.uid!==identity.canonicalUid)throw new Error('Account changed.');

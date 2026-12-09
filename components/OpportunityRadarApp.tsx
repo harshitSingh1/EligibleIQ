@@ -266,6 +266,8 @@ export default function OpportunityRadarApp({
   const lastSyncedOwnerUidRef = useRef<string | null>(null);
   const previousAuthUidRef = useRef<string | null>(null);
   const liveIdentityRef = useRef(canonicalIdentity);
+  const studentCacheReadyUidRef = useRef<string | null>(null);
+  const initialOwnedCacheRef = useRef<{uid:string;profile:StudentProfile|null;applications:TrackedApplication[]}|null>(null);
   useEffect(() => { liveIdentityRef.current = canonicalIdentity; }, [canonicalIdentity]);
 
   // Submit Opportunity Form
@@ -296,6 +298,13 @@ export default function OpportunityRadarApp({
       try {
         const initialOwnership = getGuestStorageOwnership();
         const guestCache = initialOwnership?.ownerType !== 'authenticated_cache';
+        if (!guestCache && initialOwnership?.ownerUid) {
+          try {
+            const profileRaw = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEYS.PROFILE) || 'null') as StudentProfile | null;
+            const appsRaw = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEYS.APPLICATIONS) || '[]') as TrackedApplication[];
+            initialOwnedCacheRef.current = {uid:initialOwnership.ownerUid,profile:profileRaw?.uid===initialOwnership.ownerUid?profileRaw:null,applications:Array.isArray(appsRaw)?appsRaw.filter(app=>app.userId===initialOwnership.ownerUid):[]};
+          } catch { /* never hydrate malformed private cache */ }
+        }
         const savedProfile = guestCache ? localStorage.getItem(LOCAL_STORAGE_KEYS.PROFILE) : null;
         if (savedProfile) {
           setProfile(JSON.parse(savedProfile) as StudentProfile);
@@ -592,6 +601,7 @@ export default function OpportunityRadarApp({
       expiredAuthenticatedCachePresent
     ) {
       authEpochRef.current += 1;
+      studentCacheReadyUidRef.current = null;
       const uidToIsolate = priorUid ?? ownership?.ownerUid ?? null;
       if (expiredAuthenticatedCachePresent) {
         isolateAccountCachesOnLogout(uidToIsolate, {
@@ -628,7 +638,7 @@ export default function OpportunityRadarApp({
         : null;
 
     // Never persist stale User A React state into guest or User B storage during an identity transition
-    if (lastSyncedOwnerUidRef.current !== activeOwnerUid) {
+    if (lastSyncedOwnerUidRef.current !== activeOwnerUid || (activeOwnerUid && studentCacheReadyUidRef.current !== activeOwnerUid)) {
       return;
     }
 
@@ -756,21 +766,33 @@ export default function OpportunityRadarApp({
           studentApiRequest<{applications:TrackedApplication[];uid:string}>(canonicalIdentity,'/api/v1/users/me/applications','GET',undefined,controller.signal),
         ]);
         if(!active()||account.identity.uid!==uid||tracker.uid!==uid)return;
-        setProfile(prev=>({...(prev.uid===uid?prev:{...DEFAULT_STUDENT_PROFILE,displayName:'',email:'',degree:'',branch:'',institution:'',skills:[],interests:[],preferredLocations:[],preferredWorkModes:[],qualifiedExams:[],followedPrograms:[],hiddenOpportunityIds:[],onboardingCompleted:false}),...account.profile,uid}));
+        const ownCache=initialOwnedCacheRef.current?.uid===uid?initialOwnedCacheRef.current:null;
+        studentCacheReadyUidRef.current=uid;
+        setProfile(prev=>({...(ownCache?.profile??(prev.uid===uid?prev:{...DEFAULT_STUDENT_PROFILE,displayName:'',email:'',degree:'',branch:'',institution:'',skills:[],interests:[],preferredLocations:[],preferredWorkModes:[],qualifiedExams:[],followedPrograms:[],hiddenOpportunityIds:[],onboardingCompleted:false})),...account.profile,uid}));
         // Preserve locally pending records only for their verified owner. Server
         // records take precedence; never overwrite them with stale guest fields.
         setApplications(prev=>{
           const remote=tracker.applications.filter(app=>app.userId===uid);
           const seen=new Set(remote.map(app=>app.opportunityId));
-          return [...remote,...prev.filter(app=>app.userId===uid&&!seen.has(app.opportunityId))];
+          const pending=new Map<string,TrackedApplication>();
+          for(const app of [...(ownCache?.applications??[]),...prev])if(app.userId===uid&&!seen.has(app.opportunityId))pending.set(app.opportunityId,app);
+          return [...remote,...pending.values()];
         });
         setTrackerPersistenceError(null);
       } catch {
-        if(active())setTrackerPersistenceError('Cloud data could not be loaded. Local changes are not confirmed synced.');
+        if(active()){
+          const ownCache=initialOwnedCacheRef.current?.uid===uid?initialOwnedCacheRef.current:null;
+          if(ownCache?.profile)setProfile(ownCache.profile);
+          if(ownCache?.applications.length)setApplications(prev=>[...new Map([...ownCache.applications,...prev.filter(a=>a.userId===uid)].map(a=>[a.opportunityId,a])).values()]);
+          studentCacheReadyUidRef.current=uid;
+          setTrackerPersistenceError('Cloud data could not be loaded. Local changes are not confirmed synced.');
+        }
       }
     })();
     return ()=>controller.abort();
   }, [hasHydratedClient,isAuthReady,canonicalIdentity]);
+
+  const isProfileIncomplete = useMemo(() => !profile.onboardingCompleted || !profile.degree || !profile.branch || !profile.graduationYear || profile.skills.length === 0, [profile]);
 
   // Active Public Opportunities (strictly excludes drafts, pending_review, rejected, archived, expired, demo records, and private reviewer notes)
   const activePublicOpportunities = useMemo(
@@ -907,7 +929,7 @@ export default function OpportunityRadarApp({
         errors: outcome.errors,
       };
     },
-    [reminders, user, showToast]
+    [reminders, canonicalIdentity.canonicalUid, showToast]
   );
 
   const handleToggleReminderComplete = useCallback(
@@ -968,7 +990,7 @@ export default function OpportunityRadarApp({
         return generated.allReminders;
       });
     },
-    [user, showToast]
+    [canonicalIdentity.canonicalUid, showToast]
   );
 
   const handleToggleScheduledReminderEnabled = useCallback(

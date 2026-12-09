@@ -107,3 +107,9 @@ Implemented on `main` (checkpoint `0fa7a39d3fcea901407c4ac96238cf79e4493d79`) an
 3. Run Firebase Security Rules Emulator tests against `firestore.rules` and verify live organization registration/invitation/role workflows end-to-end before deploying rules (`firebase deploy --only firestore:rules`), since candidate rules deny client-side mutations on sensitive admin and tenant collections.
 
 Verification: GitHub Actions is the independent code check; do not infer cloud readiness from a passing build.
+
+## 01B.04 database ownership and persistence checkpoint
+
+Implemented in repository: durable Supabase identity/session RPC migration 0021, hash-based ledger and rotation/revocation; isolated embedded DB runtime guard; transactional tenant-scoped organization profile, verification-response, campaign and opportunity draft writes; canonical server-owned student profile and application routes, extended private profile/metadata sidecars, legacy nested tracker read reconciliation and account-scoped API integration. See [data ownership and cutover guide](ELIGIBLEIQ_DATA_OWNERSHIP_AND_CUTOVER.md).
+
+No live migration, cloud provisioning, remote rule deployment or existing user data deletion has occurred. Supabase email sign-in now requires the reviewed durable migration on the configured project. Firestore remains authoritative for application domains pending migration inventory and reconciliation. Prior CI checkpoint 354c6ccd9b5419b1521681224c5142f7baf999c4 passed 402 tests / 3300 assertions, strict typecheck, lint and production build; subsequent workspace integration has its own CI run. Private verification document persistence, organization analytics, personal reminders/collections, complete export/deletion, remaining provider migration paths and moderator publication integration remain incomplete. Do not declare production readiness.
