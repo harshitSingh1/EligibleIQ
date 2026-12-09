@@ -168,3 +168,30 @@ Phase 01B.05 remains incomplete. Required gates: positive/negative emulator test
 Commit `5b19c0b382ca518184b54a9781055c2434c6e6ad` adds stored UID consistency checks to admin rule helpers and stored canonical membership ID consistency checks to the tenant membership helper. Legacy absent fields remain compatible. Existing direct client catalogue/report/source permissions are unchanged pending client-path inventory and migration. No emulator compilation, live rules deployment, SQL execution or production verification was performed in this checkpoint.
 
 Remaining gates: inventory all client collection access against rules; emulator positive/negative tests for guests, verified/unverified students, roles, malformed and revoked memberships, tenant boundaries, private projections and immutable audit records; audit all SQL policies, grants, functions and migration prerequisites (including 0021) in a disposable PostgreSQL/Supabase environment; verify named Firestore database configuration and prepare owner-approved backup, migration and rollback runbook. Keep Firestore authoritative and preserve legacy data. Do not mark complete until execution evidence is recorded.
+
+## 01B.05C.01 Supabase database security inventory and RLS audit checkpoint
+
+Completed audit and prioritized remediation plan in [`docs/ELIGIBLEIQ_SUPABASE_SECURITY_AUDIT.md`](ELIGIBLEIQ_SUPABASE_SECURITY_AUDIT.md). This checkpoint performed static inspection only; no SQL migrations, application code edits, Firestore rules deployments, remote Supabase connections, or PGlite runs were executed.
+
+### Confirmed Repository Inventory & Classification
+- **Migrations (`supabase/migrations/`)**: **22** SQL migration files (`0001_initial_schema.sql` through `0022_protect_auth_session_ledger.sql`). Note: `lib/database/database-config.ts` (`ORDERED_SQL_MIGRATION_FILES`) lists **21** files and omits `0022_protect_auth_session_ledger.sql`; `lib/backend/config/env.ts` hardcodes `migrationsCount: 21` and `tableCount: 47`.
+- **Tables**: **68** unique application-owned tables in `public` (**67** with RLS enabled and forced — **66** with policies and **1**, `organization_subscriptions`, with **0** policies; **1** table, `schema_migrations`, with RLS disabled).
+- **Views / Materialized Views**: **0**.
+- **Functions / RPCs**: **12** unique functions (**13** `CREATE [OR REPLACE] FUNCTION` definitions): **4** `SECURITY DEFINER` (all pinning `SET search_path = public`, none revoking default `PUBLIC` `EXECUTE`) and **8** `SECURITY INVOKER` (**2** `0021` `service_role`-only RPCs plus **6** earlier helpers lacking `SET search_path` and `PUBLIC` `EXECUTE` revocation).
+- **RLS Policies**: **120** policies spanning **66** tables (**113** static `CREATE POLICY` definitions + **7** dynamic `*_service_role_all` policies created by `0012`).
+- **Runtime Authority Boundary**: Firestore (`ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11`) remains the authoritative application database. In production, Supabase PostgreSQL is currently wired only for the `0021` durable auth identity bridge and session ledger (`user_identity_links`, `auth_session_records`, `profiles` via `service_role`); `platform_admins` has an optional disabled read-only adapter; student/catalogue/ingestion/verification/analytics/monetization SQL schemas remain test-only (PGlite) or planned.
+
+### Summary of Confirmed Repository Findings (**17** total)
+- **4 Critical (`SB-CRIT-01` – `SB-CRIT-04`)**:
+  - `0019`/`0020` admin policies trust `profiles.primary_role = 'admin'` and omit `TO authenticated`, bypassing `platform_admins` revocation (`SB-CRIT-01`).
+  - `profiles` (`0009`) allows authenticated self `INSERT`/`UPDATE` to overwrite `email` and `email_verified = TRUE` (`SB-CRIT-02`).
+  - `app_current_user_email()` (`0001`) trusts unverified JWT `email`, enabling unverified invitation reads (including `token_hash`) and `DELETE` via `FOR ALL` (`SB-CRIT-03`).
+  - `FOR ALL` `USING` vs `WITH CHECK` mismatch lets any authenticated user `DELETE` items from another user's `visibility = 'public'` collection (`collection_items`) and grants `DELETE` to `support_readonly`, org `viewer`, and `verification_reviewer` across 14+ tables (`SB-CRIT-04`).
+- **5 High (`SB-HIGH-01` – `SB-HIGH-05`)**: `org_admin` privilege escalation to `owner` and last-owner deletion (`organization_memberships`); `analytics_events` `TO PUBLIC WITH CHECK (TRUE)` and `anon` `SELECT, INSERT` enabling `actor_uid` spoofing; unmapped raw UUID fallback and missing verification/session checks in `app_current_firebase_uid()`; client `INSERT` allowed on audit tables and `account_deletion_jobs`; `anon` column exposure on `organizations`, `opportunity_freshness`, `opportunity_provenance`, `opportunity_cross_source_links`, and `sponsored_placements`.
+- **5 Medium (`SB-MED-01` – `SB-MED-05`)**: `schema_migrations` lacks RLS; 10 of 12 functions expose `PUBLIC` `EXECUTE` (including `SECURITY DEFINER` `resolve_firebase_uid_from_supabase_uuid`); over-broad `anon`/`authenticated` DML grants (`0012`–`0020`) and 0 policies on `organization_subscriptions`; `0022` manifest drift plus stale `auth_session_records` policy / `user_identity_links` grant / `0021` RPC hash/expiry checks; missing `is_active_student_account()` gating on `0015`–`0020` student tables.
+- **3 Low (`SB-LOW-01` – `SB-LOW-03`)**: Audit immutability trigger column whitelist gap (`0001`); `sponsored_placements` missing schedule window check (`0020`); mutable moderation columns / split org FK columns (`0004`/`0009`/`0012`).
+
+### Unverified Live Supabase State & Remaining Gates (`01B.05C.02`+)
+- Hosted Supabase state (applied migration state including `0021`/`0022`, live `pg_default_acl`, PostgREST `pgrst.db_schemas`, GoTrue email/MFA configuration, backup/PITR, and production row invariants) is unverified because no Supabase credentials exist in this workspace.
+- Remediation (`01B.05C.02` additive hardening migration + manifest sync + isolated PostgreSQL/PGlite regression suite) is scoped and prioritized (`P0`–`P3`) in `docs/ELIGIBLEIQ_SUPABASE_SECURITY_AUDIT.md`, intentionally deferred until approved.
+
