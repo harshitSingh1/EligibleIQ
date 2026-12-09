@@ -548,3 +548,8 @@ All 14 focused regression suites executed sequentially with `NODE_ENV=test` and 
 - **Live Legacy Catalogue Inventory Not Executed:** Existing production documents in `maukaloop` / `ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11` have not been scanned or quarantined; run read-only inventory / `legacyReconciliationPlan` review before any operator-approved non-destructive quarantine or backfill.
 - **Browser E2E & CI Workflows Pending:** `.github/workflows/foundation-check.yml`, `.github/workflows/firestore-rules.yml`, and `.github/workflows/postgres-security.yml` must pass on the pushed commit, alongside end-to-end browser verification of guest, student, admin, and downgrade flows against configured staging credentials.
 - **Next Stage:** `01B.06B` has not been started.
+
+
+## 01B.07 initial GitHub implementation
+
+Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verification metadata, add transactional Firestore worker lease and window completion primitives plus timing-safe scheduler authentication, and add regression tests for scheduler credentials and draft state. No live worker or network fetch was executed; tests not executed in connector environment. Existing in-memory orchestration remains a simulation until handlers are migrated. Remaining: secure DNS-pinned fetch transport, source registry and private staging, transaction-fenced worker effects, bounded checkpoints/retries and durable dead letters, scheduler routes and operator controls, emulator and CI verification. 01B.06B–D remain pending unless separately evidenced; 01B.05 deployment gates remain mandatory. No deployment or live data writes.
