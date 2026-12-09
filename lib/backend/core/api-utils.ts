@@ -248,8 +248,32 @@ export async function parseBoundedJsonBody<T = Record<string, unknown>>(
       }
     }
 
-    const rawText = await req.text();
-    const byteLength = new TextEncoder().encode(rawText).byteLength;
+    // Enforce the byte budget while consuming the stream, including chunked requests.
+    const reader = req.body?.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let rawText = '';
+    let byteLength = 0;
+    if (reader) {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          byteLength += value.byteLength;
+          if (byteLength > maxBytes) {
+            void reader.cancel().catch(() => undefined);
+            return {
+              ok: false,
+              code: 'PAYLOAD_TOO_LARGE',
+              message: `Request payload exceeds maximum allowed size of ${maxBytes} bytes.`,
+            };
+          }
+          rawText += decoder.decode(value, { stream: true });
+        }
+        rawText += decoder.decode();
+      } finally {
+        reader.releaseLock();
+      }
+    }
     if (byteLength > maxBytes) {
       return {
         ok: false,
