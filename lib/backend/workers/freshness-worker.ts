@@ -419,6 +419,11 @@ const moderationEscalationTasks: ModerationEscalationTask[] = [];
  * - Batch size limit and checkpoint cursor tracking
  * - Per-item error isolation (one failing item never crashes the batch)
  * - Dead-letter recording when item retries are exhausted
+ *
+ * ISOLATION BOUNDARY (Prompt 01B.07C):
+ * This in-memory runner is retained strictly for isolated local simulation and
+ * deterministic unit tests. Production worker execution MUST use
+ * `runDurableWorkerJob()` in `lib/backend/workers/durable-worker-engine.ts`.
  */
 export function runScheduledWorkerJob<TItem extends { id: string }>(params: {
   jobName: ScheduledWorkerJobName;
@@ -427,6 +432,8 @@ export function runScheduledWorkerJob<TItem extends { id: string }>(params: {
   batchSizeLimit?: number;
   startCursor?: string | null;
   maxItemRetries?: number;
+  /** Explicit opt-in required if ever invoked in a production NODE_ENV simulation. */
+  allowInMemorySimulation?: boolean;
   processItem: (
     item: TItem,
     attempt: number
@@ -439,6 +446,12 @@ export function runScheduledWorkerJob<TItem extends { id: string }>(params: {
 }):
   | { ok: true; executionLog: WorkerExecutionLog }
   | { ok: false; errorCode: 'CONCURRENCY_LOCKED'; message: string } {
+  if (process.env.NODE_ENV === 'production' && !params.allowInMemorySimulation) {
+    throw new Error(
+      'In-memory runScheduledWorkerJob is disabled in production. Use runDurableWorkerJob() backed by Firestore.'
+    );
+  }
+
   const nowMs = params.nowMs ?? Date.now();
   const startedAtIso = new Date(nowMs).toISOString();
   const compositeKey = `${params.jobName}::${params.idempotencyWindowKey.trim()}`;

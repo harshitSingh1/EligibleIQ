@@ -385,5 +385,61 @@ service cloud.firestore {
       allow list: if isSuperAdmin();
       allow create, update, delete: if false;
     }
+
+    // 18. /ingestionCheckpoints/{sourceId} (Private Resumable Ingestion Checkpoints — Admin-Read-Only, Server-Write-Only)
+    match /ingestionCheckpoints/{sourceId} {
+      allow get: if isAdmin() && isValidId(sourceId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 19. /ingestionRuns/{runId} (Private Ingestion Batch Runs & Diagnostics — Admin-Read-Only, Server-Write-Only)
+    match /ingestionRuns/{runId} {
+      allow get: if isAdmin() && isValidId(runId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 20. /ingestionRawRecords/{recordId} (Private Raw Discovered Records & Validation Diagnostics — Admin-Read-Only, Server-Write-Only)
+    match /ingestionRawRecords/{recordId} {
+      allow get: if isAdmin() && isValidId(recordId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 21. /ingestionStagingItems/{stagingId} (Private Moderation Staging & Material Change Proposals — Admin-Read-Only, Server-Write-Only)
+    match /ingestionStagingItems/{stagingId} {
+      allow get: if isAdmin() && isValidId(stagingId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 22. /workerItemIdempotency/{itemKey} (Private Durable Worker Item-Level Idempotency Ledger — Admin-Read-Only, Server-Write-Only)
+    match /workerItemIdempotency/{itemKey} {
+      allow get: if isAdmin() && isValidId(itemKey);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 23. /workerDeadLetters/{deadLetterId} (Private Durable Worker Dead-Letter Queue — Admin-Read-Only, Server-Write-Only)
+    match /workerDeadLetters/{deadLetterId} {
+      allow get: if isAdmin() && isValidId(deadLetterId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 24. /workerCheckpoints/{jobName} (Private Durable Worker Resumable Checkpoints — Admin-Read-Only, Server-Write-Only)
+    match /workerCheckpoints/{jobName} {
+      allow get: if isAdmin() && isValidId(jobName);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 25. /moderationEscalationTasks/{taskId} (Private Worker-Generated Moderation Escalation Tasks — Admin-Read-Only, Server-Write-Only)
+    match /moderationEscalationTasks/{taskId} {
+      allow get: if isAdmin() && isValidId(taskId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
   }
 }

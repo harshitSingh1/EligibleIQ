@@ -462,6 +462,156 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "IngestionCheckpoint": {
+      "title": "IngestionCheckpoint",
+      "description": "Private per-source resumable ingestion checkpoint and retry backoff state.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "lastRunId": { "type": "string", "maxLength": 128 },
+        "lastCursor": { "type": "string", "maxLength": 500 },
+        "lastEtag": { "type": "string", "maxLength": 200 },
+        "consecutiveFailures": { "type": "number" },
+        "retryAfterIso": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceId", "consecutiveFailures", "updatedAt"]
+    },
+    "IngestionRun": {
+      "title": "IngestionRun",
+      "description": "Private durable ingestion batch run summary and per-source diagnostics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "triggeredBy": { "type": "string", "maxLength": 128 },
+        "triggerType": { "type": "string", "enum": ["scheduled_worker", "manual_admin"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "sourcesEvaluated": { "type": "number" },
+        "sourcesSucceeded": { "type": "number" },
+        "sourcesFailed": { "type": "number" }
+      },
+      "required": ["id", "triggeredBy", "triggerType", "startedAt", "completedAt"]
+    },
+    "IngestionRawRecord": {
+      "title": "IngestionRawRecord",
+      "description": "Private raw ingested record with deterministic identity, content hash, and validation diagnostics.",
+      "type": "object",
+      "properties": {
+        "ingestionIdentityId": { "type": "string", "maxLength": 128 },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "contentHashSha256": { "type": "string", "maxLength": 128 },
+        "firstDiscoveredAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "observationCount": { "type": "number" },
+        "extractionValidationStatus": { "type": "string", "enum": ["valid", "rejected_malformed"] }
+      },
+      "required": ["ingestionIdentityId", "sourceId", "contentHashSha256", "firstDiscoveredAt", "lastSeenAt", "extractionValidationStatus"]
+    },
+    "IngestionStagingItem": {
+      "title": "IngestionStagingItem",
+      "description": "Private pending_review moderation staging record or material change proposal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ingestionIdentityId": { "type": "string", "maxLength": 128 },
+        "proposalKind": { "type": "string", "enum": ["new_discovery", "material_change_proposal"] },
+        "status": { "type": "string", "enum": ["pending_review", "approved_published", "rejected", "superseded"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "contentHashSha256": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ingestionIdentityId", "proposalKind", "status", "sourceId", "contentHashSha256", "createdAt", "updatedAt"]
+    },
+    "WorkerRun": {
+      "title": "WorkerRun",
+      "description": "Private durable background worker lease or window execution record with fencing token and checkpoint metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["lease", "run"] },
+        "job": { "type": "string", "maxLength": 128 },
+        "windowKey": { "type": "string", "maxLength": 96 },
+        "token": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["running", "partial", "completed", "failed"] },
+        "attemptCount": { "type": "number" },
+        "processedCount": { "type": "number" },
+        "succeededCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "deadLetteredCount": { "type": "number" },
+        "skippedDuplicateCount": { "type": "number" },
+        "checkpointCursor": { "type": "string", "maxLength": 128 },
+        "hasMoreItems": { "type": "boolean" },
+        "retryEligible": { "type": "boolean" },
+        "failureCategory": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["job", "windowKey", "token"]
+    },
+    "WorkerItemIdempotency": {
+      "title": "WorkerItemIdempotency",
+      "description": "Private per-item worker idempotency ledger preventing duplicate item execution across restarts and retries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "jobName": { "type": "string", "maxLength": 128 },
+        "windowKey": { "type": "string", "maxLength": 96 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "downstreamIdempotencyKey": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["succeeded", "flagged_for_review", "retry_pending", "dead_lettered"] },
+        "attemptCount": { "type": "number" },
+        "lastLeaseToken": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "jobName", "windowKey", "itemId", "downstreamIdempotencyKey", "status", "lastLeaseToken"]
+    },
+    "WorkerDeadLetter": {
+      "title": "WorkerDeadLetter",
+      "description": "Private durable dead-letter record for worker items that exhausted bounded retries or encountered non-retryable errors.",
+      "type": "object",
+      "properties": {
+        "deadLetterId": { "type": "string", "maxLength": 128 },
+        "jobName": { "type": "string", "maxLength": 128 },
+        "windowKey": { "type": "string", "maxLength": 96 },
+        "runDocId": { "type": "string", "maxLength": 128 },
+        "failedItemId": { "type": "string", "maxLength": 128 },
+        "downstreamIdempotencyKey": { "type": "string", "maxLength": 128 },
+        "attemptsExhausted": { "type": "number" },
+        "failureCategory": { "type": "string", "maxLength": 64 },
+        "retryEligible": { "type": "boolean" },
+        "errorReason": { "type": "string", "maxLength": 500 },
+        "recordedAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deadLetterId", "jobName", "windowKey", "failedItemId", "attemptsExhausted", "failureCategory", "errorReason"]
+    },
+    "WorkerCheckpoint": {
+      "title": "WorkerCheckpoint",
+      "description": "Private resumable job checkpoint cursor persisted atomically inside fenced worker transactions.",
+      "type": "object",
+      "properties": {
+        "jobName": { "type": "string", "maxLength": 128 },
+        "lastWindowKey": { "type": "string", "maxLength": 96 },
+        "cursor": { "type": "string", "maxLength": 128 },
+        "hasMoreItems": { "type": "boolean" },
+        "lastRunDocId": { "type": "string", "maxLength": 128 },
+        "lastLeaseToken": { "type": "string", "maxLength": 128 },
+        "updatedAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobName", "lastWindowKey", "lastRunDocId", "lastLeaseToken", "updatedAtIso"]
+    },
+    "ModerationEscalationTask": {
+      "title": "ModerationEscalationTask",
+      "description": "Private moderation escalation task generated by freshness/verification workers without auto-mutating public opportunities.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128 },
+        "opportunityId": { "type": "string", "maxLength": 128 },
+        "opportunityTitle": { "type": "string", "maxLength": 200 },
+        "reason": { "type": "string", "maxLength": 128 },
+        "severity": { "type": "string", "enum": ["medium", "high", "critical"] },
+        "createdAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "opportunityId", "reason", "severity", "createdAtIso"]
     }
   },
   "firestore": {
@@ -475,7 +625,7 @@
     },
     "/opportunities/{opportunityId}": {
       "schema": { "$ref": "#/entities/Opportunity" },
-      "description": "Publicly discoverable and admin-moderated opportunity listings."
+      "description": "Authoritative admin-moderated opportunity listings."
     },
     "/applications/{applicationId}": {
       "schema": { "$ref": "#/entities/ApplicationRecord" },
@@ -484,6 +634,42 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/IssueReport" },
       "description": "User reports on expired, broken, or inaccurate listings."
+    },
+    "/ingestionCheckpoints/{sourceId}": {
+      "schema": { "$ref": "#/entities/IngestionCheckpoint" },
+      "description": "Private per-source resumable ingestion checkpoints (admin-read-only, server-write-only)."
+    },
+    "/ingestionRuns/{runId}": {
+      "schema": { "$ref": "#/entities/IngestionRun" },
+      "description": "Private durable ingestion run summaries and diagnostics (admin-read-only, server-write-only)."
+    },
+    "/ingestionRawRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/IngestionRawRecord" },
+      "description": "Private raw ingested records and validation outputs (admin-read-only, server-write-only)."
+    },
+    "/ingestionStagingItems/{stagingId}": {
+      "schema": { "$ref": "#/entities/IngestionStagingItem" },
+      "description": "Private pending_review moderation staging records and material-change proposals (admin-read-only, server-write-only)."
+    },
+    "/workerRuns/{jobExecutionId}": {
+      "schema": { "$ref": "#/entities/WorkerRun" },
+      "description": "Private durable background worker leases and window execution records (admin-read-only, server-write-only)."
+    },
+    "/workerItemIdempotency/{itemKey}": {
+      "schema": { "$ref": "#/entities/WorkerItemIdempotency" },
+      "description": "Private per-item worker idempotency ledger (admin-read-only, server-write-only)."
+    },
+    "/workerDeadLetters/{deadLetterId}": {
+      "schema": { "$ref": "#/entities/WorkerDeadLetter" },
+      "description": "Private durable worker dead-letter queue (admin-read-only, server-write-only)."
+    },
+    "/workerCheckpoints/{jobName}": {
+      "schema": { "$ref": "#/entities/WorkerCheckpoint" },
+      "description": "Private resumable durable worker checkpoints (admin-read-only, server-write-only)."
+    },
+    "/moderationEscalationTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ModerationEscalationTask" },
+      "description": "Private moderation escalation tasks emitted by freshness workers (admin-read-only, server-write-only)."
     }
   }
 }

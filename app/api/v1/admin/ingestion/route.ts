@@ -1,14 +1,24 @@
 import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
-import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
 import {
   generateRequestId,
+  getFirebaseAdminFirestore,
   invalidateAllPublicCaches,
   jsonError,
   jsonSuccess,
   parseBoundedJsonBody,
   requireServerAdminPermission,
 } from '@/lib/backend';
+import {
+  acquireWorkerLease,
+  authorizeScheduler,
+  finishWorkerLease,
+  type WorkerLease,
+} from '@/lib/backend/workers/durable-worker-lease';
+import {
+  DurableWorkerStorageError,
+  normalizeWorkerWindowKey,
+} from '@/lib/backend/workers/durable-worker-engine';
 import {
   globalIngestionPipeline,
   IngestionModerationLifecycleState,
@@ -17,11 +27,38 @@ import {
   ExtractionInputEnvelope,
 } from '@/lib/ingestion/ingestion-pipeline';
 import { ConnectorFetchContext } from '@/lib/ingestion/connectors/connector-registry';
+import { verifyOfficialOpportunityUrl } from '@/lib/ingestion/verification-engine';
 import {
-  verifyOfficialOpportunityUrl,
-  SimulatedHttpHop,
-} from '@/lib/ingestion/verification-engine';
-import { globalSourceRegistry } from '@/lib/ingestion/source-registry';
+  globalSourceRegistry,
+  validateApprovedSourceForFetch,
+} from '@/lib/ingestion/source-registry';
+import { secureExternalFetch } from '@/lib/ingestion/secure-external-fetch';
+import {
+  DurableIngestionStoreError,
+  DurableStagingStatus,
+  listIngestionRunsFromFirestore,
+  listRawRecordsFromFirestore,
+  listStagingItemsFromFirestore,
+} from '@/lib/ingestion/durable-firestore-store';
+import {
+  reviewAndPublishStagingItemServer,
+  runDurableIngestionBatch,
+} from '@/lib/ingestion/durable-ingestion-orchestrator';
+import { CatalogueServiceError } from '@/lib/catalogue/server';
+import type { OpportunityRecord } from '@/lib/opportunities-data';
+
+function isAuthorizedSchedulerRequest(req: NextRequest): boolean {
+  const configuredSecret = process.env.CRON_WORKER_SECRET;
+  const authHeader = req.headers.get('authorization');
+  if (authorizeScheduler(authHeader, configuredSecret)) {
+    return true;
+  }
+  const cronSecretHeader = req.headers.get('x-cron-worker-secret');
+  if (cronSecretHeader) {
+    return authorizeScheduler(`Bearer ${cronSecretHeader}`, configuredSecret);
+  }
+  return false;
+}
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_ing');
@@ -33,9 +70,43 @@ export async function GET(req: NextRequest) {
   }
 
   const url = new URL(req.url);
+  const mode = url.searchParams.get('mode');
   const sourceId = url.searchParams.get('sourceId') || undefined;
   const queueState = url.searchParams.get('queueState') as IngestionModerationLifecycleState | null;
   const reviewType = url.searchParams.get('reviewType') as IngestionReviewQueueItem['reviewType'] | null;
+  const stagingStatus = url.searchParams.get('stagingStatus') as DurableStagingStatus | null;
+
+  if (mode === 'durable') {
+    try {
+      const [runs, rawRecords, stagingItems] = await Promise.all([
+        listIngestionRunsFromFirestore({ limit: 50 }),
+        listRawRecordsFromFirestore({ sourceId, limit: 100 }),
+        listStagingItemsFromFirestore({
+          sourceId,
+          status: stagingStatus || undefined,
+          limit: 100,
+        }),
+      ]);
+      return jsonSuccess(
+        {
+          mode: 'durable',
+          runs,
+          rawRecords,
+          stagingItems,
+        },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Failed to load durable ingestion records from Firestore.',
+        { requestId }
+      );
+    }
+  }
 
   return jsonSuccess(
     {
@@ -56,17 +127,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_ing_act');
   const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
-  const cronSecretHeader = req.headers.get('x-cron-worker-secret');
-  const configuredSecret = process.env.CRON_WORKER_SECRET;
-
-  const isAuthorizedBySecret = Boolean(
-    configuredSecret &&
-      cronSecretHeader &&
-      configuredSecret.trim() === cronSecretHeader.trim()
-  );
+  const isAuthorizedBySecret = isAuthorizedSchedulerRequest(req);
 
   const parsed = await parseBoundedJsonBody<{
     action?:
+      | 'run_durable_ingestion_batch'
+      | 'review_durable_staging_item'
       | 'trigger_source_sync_job'
       | 'resolve_review_queue_item'
       | 'override_extracted_field'
@@ -75,13 +141,23 @@ export async function POST(req: NextRequest) {
       | 'reverify_review_item_links'
       | 'bulk_safe_review_action';
     sourceId?: string;
+    sourceIds?: string[];
+    maxSourcesPerBatch?: number;
+    maxRecordsPerSource?: number;
+    ignoreBackoff?: boolean;
+    windowKey?: string;
+    idempotencyWindowKey?: string;
+    stagingId?: string;
+    verificationStatus?: OpportunityRecord['verificationStatus'];
+    verificationMethod?: string;
+    verificationNotes?: string;
     idempotencyKey?: string;
     injectedPayload?: ConnectorFetchContext['injectedPayload'];
     reviewItemId?: string;
     reviewItemIds?: string[];
     bulkAction?: 'reverify_links' | 'mark_source_checked' | 'archive_expired';
     url?: string;
-    simulatedHops?: SimulatedHttpHop[];
+    simulatedHops?: unknown;
     decision?:
       | 'approve_and_publish'
       | 'mark_source_checked'
@@ -100,9 +176,12 @@ export async function POST(req: NextRequest) {
     fieldOverrides?: {
       title?: string;
       organization?: string;
+      summary?: string;
       deadline?: string;
       officialUrl?: string;
+      applicationUrl?: string;
       compensation?: string;
+      location?: string;
     };
     fieldName?:
       | 'title'
@@ -120,6 +199,194 @@ export async function POST(req: NextRequest) {
 
   if (!parsed.ok) {
     return jsonError(parsed.code, parsed.message, { requestId });
+  }
+
+  if (parsed.data.action === 'run_durable_ingestion_batch') {
+    let triggeredBy = 'cron-worker';
+    if (!isAuthorizedBySecret) {
+      const permCheck = requireServerAdminPermission(authResult, 'manage_sources');
+      if (!permCheck.allowed) {
+        return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+      }
+      triggeredBy = permCheck.identity.uid;
+    }
+
+    if (
+      parsed.data.injectedPayload !== undefined ||
+      parsed.data.simulatedHops !== undefined
+    ) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'injectedPayload and simulatedHops are forbidden on durable ingestion runs.',
+        { requestId }
+      );
+    }
+
+    const sourceIds = Array.isArray(parsed.data.sourceIds)
+      ? parsed.data.sourceIds.map((s) => String(s || '').trim()).filter(Boolean)
+      : parsed.data.sourceId
+        ? [String(parsed.data.sourceId).trim()]
+        : undefined;
+
+    const rawWindowKey = parsed.data.windowKey ?? parsed.data.idempotencyWindowKey;
+    const useWorkerLease = isAuthorizedBySecret || Boolean(rawWindowKey);
+
+    let lease: WorkerLease | null = null;
+    let leaseDb: ReturnType<typeof getFirebaseAdminFirestore> = null;
+    let effectiveWindowKey: string | null = null;
+
+    if (useWorkerLease) {
+      try {
+        effectiveWindowKey = normalizeWorkerWindowKey(rawWindowKey ?? null);
+      } catch (err) {
+        if (err instanceof DurableWorkerStorageError) {
+          return jsonError(err.code, err.message, { requestId });
+        }
+        return jsonError('VALIDATION_ERROR', 'Invalid worker windowKey.', { requestId });
+      }
+
+      leaseDb = getFirebaseAdminFirestore();
+      if (!leaseDb) {
+        return jsonError(
+          'EXTERNAL_PROVIDER_UNCONFIGURED',
+          'Authoritative Firestore worker lease storage is unavailable.',
+          { requestId }
+        );
+      }
+
+      const leaseAttempt = await acquireWorkerLease(
+        leaseDb,
+        'source_content_change_detection',
+        effectiveWindowKey
+      );
+      if (leaseAttempt.state === 'completed') {
+        return jsonSuccess(
+          {
+            alreadyCompleted: true,
+            windowKey: effectiveWindowKey,
+            run: null,
+          },
+          { requestId, cacheStatus: 'BYPASS' }
+        );
+      }
+      if (leaseAttempt.state === 'busy') {
+        return jsonError(
+          'CONFLICT',
+          'Durable ingestion worker already holds an active lease.',
+          { requestId }
+        );
+      }
+      lease = leaseAttempt.lease;
+    }
+
+    try {
+      const run = await runDurableIngestionBatch({
+        sourceIds,
+        triggeredBy,
+        triggerType: isAuthorizedBySecret ? 'scheduled_worker' : 'manual_admin',
+        maxSourcesPerBatch: parsed.data.maxSourcesPerBatch,
+        maxRecordsPerSource: parsed.data.maxRecordsPerSource,
+        ignoreBackoff: Boolean(parsed.data.ignoreBackoff),
+        enableGeminiAssist: Boolean(parsed.data.enableGeminiAssist),
+      });
+
+      if (lease && leaseDb) {
+        const finalized = await finishWorkerLease(
+          leaseDb,
+          lease,
+          'completed',
+          Date.now(),
+          {
+            processedCount: run.sourcesEvaluated,
+            succeededCount: run.sourcesSucceeded,
+            failedCount: run.sourcesFailed,
+            hasMoreItems: false,
+            checkpointCursor: null,
+          }
+        );
+        if (!finalized) {
+          return jsonError(
+            'CONFLICT',
+            'Durable ingestion lease expired or was superseded before finalization.',
+            { requestId }
+          );
+        }
+      }
+
+      return jsonSuccess(
+        {
+          run,
+          ...(effectiveWindowKey ? { windowKey: effectiveWindowKey } : {}),
+        },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (lease && leaseDb) {
+        try {
+          await finishWorkerLease(leaseDb, lease, 'failed', Date.now(), {
+            retryEligible: true,
+            lastErrorMessage: err instanceof Error ? err.message.slice(0, 500) : 'Ingestion batch error',
+          });
+        } catch {
+          // Do not mask primary failure
+        }
+      }
+      if (err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Durable ingestion batch execution failed.',
+        { requestId }
+      );
+    }
+  }
+
+  if (parsed.data.action === 'review_durable_staging_item') {
+    if (!authResult.authenticated || !authResult.identity) {
+      return jsonError(
+        'UNAUTHENTICATED',
+        'Verified administrative authentication is required to review staged ingestion items.',
+        { requestId }
+      );
+    }
+
+    const stagingId = String(parsed.data.stagingId || '').trim();
+    const decision = parsed.data.decision;
+    if (!stagingId || (decision !== 'approve_and_publish' && decision !== 'reject')) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'stagingId and decision ("approve_and_publish" or "reject") are required.',
+        { requestId }
+      );
+    }
+
+    try {
+      const reviewRes = await reviewAndPublishStagingItemServer(authResult.identity, {
+        stagingId,
+        decision,
+        reason: parsed.data.reason ?? parsed.data.reviewerNotes,
+        verificationStatus: parsed.data.verificationStatus,
+        verificationMethod: parsed.data.verificationMethod,
+        verificationNotes: parsed.data.verificationNotes,
+        fieldOverrides: parsed.data.fieldOverrides,
+      });
+
+      if (reviewRes.publicProjectionSynced) {
+        invalidateAllPublicCaches();
+      }
+
+      return jsonSuccess(reviewRes, { requestId, cacheStatus: 'BYPASS' });
+    } catch (err) {
+      if (err instanceof CatalogueServiceError || err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Failed to resolve durable ingestion staging item.',
+        { requestId }
+      );
+    }
   }
 
   if (parsed.data.action === 'trigger_source_sync_job') {
@@ -145,7 +412,7 @@ export async function POST(req: NextRequest) {
       sourceId,
       triggerType: isAuthorizedBySecret ? 'scheduled_worker' : 'manual_admin',
       idempotencyKey,
-      existingOpportunities: INITIAL_OPPORTUNITIES,
+      existingOpportunities: [],
       injectedPayload: parsed.data.injectedPayload,
       triggeredByUid,
     });
@@ -169,17 +436,42 @@ export async function POST(req: NextRequest) {
     if (!permCheck.allowed) {
       return jsonError(permCheck.errorCode, permCheck.message, { requestId });
     }
+    if (parsed.data.simulatedHops !== undefined) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'simulatedHops cannot be supplied to production verification endpoints.',
+        { requestId }
+      );
+    }
     const targetUrl = String(parsed.data.url || '').trim();
     if (!targetUrl) {
       return jsonError('VALIDATION_ERROR', 'url is required.', { requestId });
     }
-    const sourceRecord = parsed.data.sourceId
-      ? globalSourceRegistry.getSourceById(parsed.data.sourceId) || null
-      : null;
+    const sourceId = String(parsed.data.sourceId || '').trim();
+    if (!sourceId) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'An approved registered sourceId is required to verify external URLs.',
+        { requestId }
+      );
+    }
+    const sourceRecord = globalSourceRegistry.getSourceById(sourceId) || null;
+    const governance = validateApprovedSourceForFetch(sourceRecord, targetUrl);
+    if (!sourceRecord || !governance.allowed) {
+      return jsonError(
+        'FORBIDDEN',
+        governance.reasons.join('; ') || 'Target URL is not permitted for an approved active source.',
+        { requestId }
+      );
+    }
 
     const linkResult = await verifyOfficialOpportunityUrl(targetUrl, {
       registeredSource: sourceRecord,
-      simulatedHops: parsed.data.simulatedHops,
+      secureFetcher: (url, opts) =>
+        secureExternalFetch(url, {
+          ...opts,
+          approvedSource: sourceRecord,
+        }),
     });
 
     return jsonSuccess({ linkVerification: linkResult }, { requestId, cacheStatus: 'BYPASS' });
@@ -193,14 +485,21 @@ export async function POST(req: NextRequest) {
     if (!permCheck.allowed) {
       return jsonError(permCheck.errorCode, permCheck.message, { requestId });
     }
+    if (parsed.data.simulatedHops !== undefined) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'simulatedHops cannot be supplied to production verification endpoints.',
+        { requestId }
+      );
+    }
     if (!parsed.data.reviewItemId) {
       return jsonError('VALIDATION_ERROR', 'reviewItemId is required.', { requestId });
     }
 
     const res = await globalIngestionPipeline.reverifyReviewItemLinks({
       reviewItemId: parsed.data.reviewItemId,
-      simulatedHops: parsed.data.simulatedHops,
       bypassCache: true,
+      secureFetcher: (url, opts) => secureExternalFetch(url, opts),
     });
 
     if (!res.success) {
@@ -243,6 +542,7 @@ export async function POST(req: NextRequest) {
       reviewerUid: permCheck.identity.uid,
       reviewerEmail: permCheck.identity.email || 'admin@eligibleiq.in',
       notes: String(parsed.data.reviewerNotes || 'Safe bulk queue action'),
+      secureFetcher: (url, opts) => secureExternalFetch(url, opts),
     });
 
     return jsonSuccess(

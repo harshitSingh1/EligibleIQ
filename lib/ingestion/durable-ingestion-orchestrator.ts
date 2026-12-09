@@ -1,0 +1,1495 @@
+/**
+ * EligibleIQ — Durable Opportunity Ingestion Orchestrator & Moderation Publication Bridge (Prompt 01B.07B)
+ *
+ * Implements the end-to-end durable Firestore ingestion lifecycle using the 01B.07A secure
+ * external HTTP transport and 01B.06A authoritative publication API:
+ *   1. Approved source selection from authoritative Firestore `/sources`
+ *   2. Secure external fetch via 01B.07A `secureExternalFetch` + resumable checkpoints
+ *   3. Deterministic raw record capture (`/ingestionRawRecords`)
+ *   4. Structured extraction (deterministic + optional hardened Gemini assistant)
+ *   5. Strict schema & URL validation (malformed extractions quarantined, never promoted)
+ *   6. Normalization to 01B.06A catalogue payload shape
+ *   7. Duplicate & recurring-cycle detection against authoritative `/opportunities`
+ *   8. Data quality evaluation (truthful, non-fabricated verification status)
+ *   9. Atomic private `pending_review` moderation staging (`/ingestionStagingItems`)
+ *
+ * Strict invariants:
+ * - NEVER auto-publishes opportunities or writes to `/opportunities` / `/publicOpportunities` during ingestion.
+ * - NEVER overwrites published opportunity fields directly from scraped content; material changes
+ *   in deadline, compensation, eligibility, or applicationUrl become private review proposals.
+ * - Unchanged content creates ZERO duplicate opportunities or moderation staging records.
+ * - Bounded batches, source-level error isolation, exponential retry backoff, and checkpoint
+ *   advancement ONLY after durable persistence succeeds.
+ * - Human publication delegates strictly to `upsertAdminOpportunityServer` (01B.06A).
+ */
+
+import { randomUUID } from 'node:crypto';
+import type { Firestore } from 'firebase-admin/firestore';
+import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
+import { hasAdminPermission } from '@/lib/admin/admin-engine';
+import {
+  ACADEMIC_STAGES,
+  OPPORTUNITY_CATEGORIES,
+  type OpportunityRecord,
+} from '@/lib/opportunities-data';
+import {
+  ALLOWED_COMPENSATION_TYPES,
+  ALLOWED_DEADLINE_TYPES,
+  ALLOWED_WORK_MODES,
+  isSafePublicHttpUrl,
+  readCatalogueRecord,
+} from '@/lib/catalogue/records';
+import {
+  CatalogueServiceError,
+  upsertAdminOpportunityServer,
+} from '@/lib/catalogue/server';
+import {
+  validateApprovedSourceForFetch,
+} from '@/lib/ingestion/source-registry';
+import {
+  ConnectorSecureFetcherFn,
+  ConnectorType,
+  RawDiscoveredRecord,
+  SourceConnectorConfig,
+  SyncCheckpoint,
+  globalConnectorRegistry,
+} from '@/lib/ingestion/connectors/connector-registry';
+import {
+  secureExternalFetch,
+} from '@/lib/ingestion/secure-external-fetch';
+import {
+  EXTRACTION_NORMALIZATION_VERSION,
+  TAXONOMY_SCHEMA_VERSION,
+  canonicalizeUrl,
+  cleanText,
+  normalizeOrganizationKey,
+  normalizeTitleKey,
+} from '@/lib/ingestion/normalization';
+import {
+  computeWeighted9SignalSimilarity,
+} from '@/lib/ingestion/deduplication';
+import {
+  GEMINI_EXTRACTION_SCHEMA_VERSION,
+  executeUnifiedOpportunityExtraction,
+} from '@/lib/ingestion/ingestion-pipeline';
+import {
+  evaluateOpportunityDataQualityScore,
+  verifyOpportunityDeadlineIntelligence,
+} from '@/lib/ingestion/verification-engine';
+import {
+  DurableIngestionCheckpoint,
+  DurableIngestionRunRecord,
+  DurableIngestionSourceOutcome,
+  DurableIngestionStagingItem,
+  DurableIngestionStoreError,
+  DurableMaterialChangeEntry,
+  DurableRawRecordDocument,
+  DurableSourceDocument,
+  DurableStagedOpportunityPayload,
+  computeDeterministicIngestionIdentity,
+  computeDeterministicStagingId,
+  computeMaterialChangeHash,
+  getIngestionCheckpointFromFirestore,
+  getSourceFromFirestore,
+  getStagingItemFromFirestore,
+  listSourcesFromFirestore,
+  persistRawAndStagingAtomically,
+  saveIngestionCheckpointInFirestore,
+  saveIngestionRunInFirestore,
+  updateStagingItemReviewStatusInFirestore,
+} from '@/lib/ingestion/durable-firestore-store';
+
+const HARD_MAX_SOURCES_PER_BATCH = 25;
+const HARD_MAX_RECORDS_PER_SOURCE = 100;
+const CATALOGUE_DUPLICATE_SCAN_LIMIT = 500;
+const DANGEROUS_TEXT_RE = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|on(?:error|load|click)\s*=/i;
+
+export interface RunDurableIngestionBatchOptions {
+  db?: Firestore | null;
+  sourceIds?: string[];
+  triggeredBy?: string;
+  triggerType?: 'scheduled_worker' | 'manual_admin';
+  maxSourcesPerBatch?: number;
+  maxRecordsPerSource?: number;
+  ignoreBackoff?: boolean;
+  enableGeminiAssist?: boolean;
+  nowMs?: number;
+  /**
+   * Injectable 01B.07A secure fetcher for deterministic tests.
+   * Defaults to `secureExternalFetch`.
+   */
+  secureFetcher?: ConnectorSecureFetcherFn;
+  /**
+   * Optional per-source robots.txt override content for deterministic crawler tests.
+   */
+  robotsTxtBySourceId?: Record<string, string>;
+}
+
+function getDbOrThrow(dbOverride?: Firestore | null): Firestore {
+  const db = dbOverride === undefined ? getFirebaseAdminFirestore() : dbOverride;
+  if (!db) {
+    throw new DurableIngestionStoreError(
+      'EXTERNAL_PROVIDER_UNCONFIGURED',
+      'Authoritative Firestore ingestion storage is unavailable.',
+      503
+    );
+  }
+  return db;
+}
+
+function resolveConnectorTypeForSource(
+  source: DurableSourceDocument
+): 'official_api' | 'rss_atom_feed' | 'permitted_web_crawler' | null {
+  if (source.connectorConfig?.connectorType) {
+    const ct = source.connectorConfig.connectorType;
+    if (ct === 'official_api' || ct === 'rss_atom_feed' || ct === 'permitted_web_crawler') {
+      return ct;
+    }
+    return null;
+  }
+  switch (source.ingestionMethod) {
+    case 'official_api':
+    case 'authorized_partner_feed':
+      return 'official_api';
+    case 'rss_atom_feed':
+      return 'rss_atom_feed';
+    case 'permitted_public_web_crawler':
+      return 'permitted_web_crawler';
+    default:
+      return null;
+  }
+}
+
+function buildEffectiveConnectorConfig(
+  source: DurableSourceDocument,
+  connectorType: 'official_api' | 'rss_atom_feed' | 'permitted_web_crawler',
+  robotsOverride?: string
+): SourceConnectorConfig {
+  const existing = source.connectorConfig;
+  return {
+    id: existing?.id || `cfg-${source.id}`,
+    sourceId: source.id,
+    connectorType,
+    authMode: existing?.authMode || 'none',
+    secretEnvVarName: existing?.secretEnvVarName ?? null,
+    endpointUrl: existing?.endpointUrl || source.sourceEndpointUrl,
+    httpMethod: existing?.httpMethod || 'GET',
+    requestHeaders: existing?.requestHeaders,
+    paginationConfig: existing?.paginationConfig,
+    fieldMapping: existing?.fieldMapping,
+    crawlPolicy: {
+      maxDepth: existing?.crawlPolicy?.maxDepth ?? 1,
+      maxResponseBytes: existing?.crawlPolicy?.maxResponseBytes ?? 1024 * 1024,
+      requireRobotsTxt: existing?.crawlPolicy?.requireRobotsTxt ?? connectorType === 'permitted_web_crawler',
+      robotsTxtOverrideContent: robotsOverride ?? existing?.crawlPolicy?.robotsTxtOverrideContent,
+    },
+    geminiExtractionEnabled: existing?.geminiExtractionEnabled ?? false,
+    isEnabled: existing?.isEnabled ?? true,
+  };
+}
+
+function mapSourceTypeLabel(source: DurableSourceDocument): OpportunityRecord['sourceType'] {
+  if (source.ingestionMethod === 'authorized_partner_feed') {
+    return 'Authorized partner source';
+  }
+  if (
+    source.sourceCategory === 'official_government_ministry' ||
+    source.sourceCategory === 'official_university_research_institute' ||
+    source.sourceCategory === 'official_corporate_foundation_csr' ||
+    source.sourceCategory === 'public_rss_structured_feed'
+  ) {
+    return 'Official source';
+  }
+  return 'Trusted third-party source';
+}
+
+function computeExponentialBackoffMs(consecutiveFailures: number): number {
+  const baseMs = 30_000; // 30s
+  const maxMs = 60 * 60_000; // 1 hour
+  return Math.min(maxMs, baseMs * Math.pow(2, Math.max(0, Math.min(consecutiveFailures - 1, 8))));
+}
+
+function normalizeCandidateToStagedPayload(params: {
+  source: DurableSourceDocument;
+  raw: RawDiscoveredRecord;
+  candidate: {
+    title: string;
+    organization: string;
+    category: OpportunityRecord['category'];
+    summary: string;
+    location: string;
+    workMode: OpportunityRecord['workMode'];
+    compensation: string;
+    compensationType: OpportunityRecord['compensationType'];
+    deadline: string;
+    deadlineType: OpportunityRecord['deadlineType'];
+    eligibleStages: OpportunityRecord['eligibleStages'];
+    eligibleDegrees: string[];
+    eligibleBatches: number[];
+    maxExperienceMonths: number;
+    requiredSkills: string[];
+    requiredExam: string;
+    officialDetailUrl: string;
+    officialApplicationUrl: string;
+    canonicalUrl: string;
+  };
+  eligibilitySummary: string;
+}): DurableStagedOpportunityPayload {
+  const { source, raw, candidate } = params;
+  const officialUrl = cleanText(candidate.officialDetailUrl || raw.sourceUrl || source.officialWebsiteUrl);
+  const applicationUrl = cleanText(candidate.officialApplicationUrl || raw.rawApplicationUrl || '');
+  const canonicalUrl = cleanText(candidate.canonicalUrl || raw.canonicalUrl || '');
+
+  const normalizedStages = candidate.eligibleStages.filter((s) =>
+    ACADEMIC_STAGES.includes(s)
+  );
+  const effectiveStages: OpportunityRecord['eligibleStages'] =
+    normalizedStages.length > 0 ? normalizedStages : ['Third Year', 'Final Year'];
+
+  const effectiveBatches = (candidate.eligibleBatches || []).filter(
+    (y) => Number.isInteger(y) && y >= 2015 && y <= 2040
+  );
+
+  return {
+    title: cleanText(candidate.title).slice(0, 160),
+    organization: cleanText(candidate.organization || source.name).slice(0, 120),
+    category: OPPORTUNITY_CATEGORIES.includes(candidate.category)
+      ? candidate.category
+      : source.opportunityCategoriesSupported[0] || 'Fellowships',
+    classification: OPPORTUNITY_CATEGORIES.includes(candidate.category)
+      ? candidate.category
+      : 'Fellowship',
+    summary: cleanText(candidate.summary || raw.rawDescription || raw.rawTitle).slice(0, 600),
+    location: cleanText(candidate.location || source.countryOrRegionScope || 'India').slice(0, 80),
+    workMode: ALLOWED_WORK_MODES.includes(candidate.workMode) ? candidate.workMode : 'Hybrid',
+    compensation: cleanText(candidate.compensation || raw.rawCompensationText || 'Not specified').slice(0, 100),
+    compensationType: ALLOWED_COMPENSATION_TYPES.includes(candidate.compensationType)
+      ? candidate.compensationType
+      : 'Stipend',
+    deadline: cleanText(candidate.deadline || raw.rawDeadlineText || 'TBA').slice(0, 40),
+    deadlineType: ALLOWED_DEADLINE_TYPES.includes(candidate.deadlineType)
+      ? candidate.deadlineType
+      : 'Officially announced',
+    eligibleStages: effectiveStages,
+    eligibleDegrees: (candidate.eligibleDegrees || [])
+      .map((d) => cleanText(d).slice(0, 60))
+      .filter(Boolean)
+      .slice(0, 10),
+    eligibleBatches: effectiveBatches.slice(0, 10),
+    maxExperienceMonths:
+      Number.isInteger(candidate.maxExperienceMonths) &&
+      candidate.maxExperienceMonths >= 0 &&
+      candidate.maxExperienceMonths <= 120
+        ? candidate.maxExperienceMonths
+        : 0,
+    requiredSkills: (candidate.requiredSkills || [])
+      .map((s) => cleanText(s).slice(0, 50))
+      .filter(Boolean)
+      .slice(0, 15),
+    requiredExam: cleanText(candidate.requiredExam || 'None').slice(0, 40) || 'None',
+    officialUrl,
+    ...(applicationUrl ? { applicationUrl } : {}),
+    ...(canonicalUrl ? { canonicalUrl } : {}),
+    sourceType: mapSourceTypeLabel(source),
+    sourceName: cleanText(source.name).slice(0, 100),
+    eligibilitySummary: cleanText(params.eligibilitySummary || raw.rawEligibilityText || '').slice(0, 500),
+  };
+}
+
+/**
+ * Strict schema validation gate for extracted & normalized opportunity candidates.
+ * Rejects missing required fields, malformed/unsafe URLs, and script payloads.
+ */
+export function validateStagedOpportunityPayload(
+  payload: DurableStagedOpportunityPayload,
+  source: DurableSourceDocument,
+  raw?: Pick<RawDiscoveredRecord, 'rawTitle' | 'rawDescription' | 'sourceUrl' | 'rawApplicationUrl'>
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+
+  if (!payload.title || payload.title.length < 3 || payload.title.length > 160) {
+    errors.push('Extracted title must be between 3 and 160 characters.');
+  }
+  if (!payload.organization || payload.organization.length < 2 || payload.organization.length > 120) {
+    errors.push('Extracted organization must be between 2 and 120 characters.');
+  }
+  if (!payload.summary || payload.summary.length < 10 || payload.summary.length > 600) {
+    errors.push('Extracted summary must be between 10 and 600 characters.');
+  }
+  if (!OPPORTUNITY_CATEGORIES.includes(payload.category)) {
+    errors.push(`Unsupported opportunity category "${String(payload.category)}".`);
+  }
+  if (!ALLOWED_WORK_MODES.includes(payload.workMode)) {
+    errors.push(`Invalid workMode "${String(payload.workMode)}".`);
+  }
+  if (!ALLOWED_COMPENSATION_TYPES.includes(payload.compensationType)) {
+    errors.push(`Invalid compensationType "${String(payload.compensationType)}".`);
+  }
+  if (!ALLOWED_DEADLINE_TYPES.includes(payload.deadlineType)) {
+    errors.push(`Invalid deadlineType "${String(payload.deadlineType)}".`);
+  }
+  if (!payload.officialUrl || !isSafePublicHttpUrl(payload.officialUrl)) {
+    errors.push(`Extracted officialUrl "${payload.officialUrl}" failed public http(s) URL safety check.`);
+  }
+  if (payload.applicationUrl && !isSafePublicHttpUrl(payload.applicationUrl)) {
+    errors.push(`Extracted applicationUrl "${payload.applicationUrl}" failed public http(s) URL safety check.`);
+  }
+  if (payload.canonicalUrl && !isSafePublicHttpUrl(payload.canonicalUrl)) {
+    errors.push(`Extracted canonicalUrl "${payload.canonicalUrl}" failed public http(s) URL safety check.`);
+  }
+  if (raw?.sourceUrl && !isSafePublicHttpUrl(raw.sourceUrl)) {
+    errors.push(`Raw sourceUrl "${raw.sourceUrl}" failed public http(s) URL safety check.`);
+  }
+  if (raw?.rawApplicationUrl && !isSafePublicHttpUrl(raw.rawApplicationUrl)) {
+    errors.push(`Raw applicationUrl "${raw.rawApplicationUrl}" failed public http(s) URL safety check.`);
+  }
+
+  // Enforce source allowedDomains on extracted officialUrl when allowedDomains is configured
+  if (payload.officialUrl && isSafePublicHttpUrl(payload.officialUrl) && source.allowedDomains.length > 0) {
+    try {
+      const host = new URL(payload.officialUrl).hostname.toLowerCase().replace(/^www\./, '');
+      const allowed = source.allowedDomains.map((d) => d.toLowerCase().replace(/^www\./, ''));
+      const inScope = allowed.some((d) => host === d || host.endsWith(`.${d}`));
+      if (!inScope) {
+        errors.push(
+          `Extracted officialUrl host "${host}" is outside source allowedDomains (${allowed.join(', ')}).`
+        );
+      }
+    } catch {
+      errors.push('Extracted officialUrl could not be parsed.');
+    }
+  }
+
+  const textFieldsToScan = [
+    payload.title,
+    payload.organization,
+    payload.summary,
+    payload.compensation,
+    payload.deadline,
+    payload.eligibilitySummary,
+    raw?.rawTitle || '',
+    raw?.rawDescription || '',
+  ];
+  if (textFieldsToScan.some((text) => DANGEROUS_TEXT_RE.test(text))) {
+    errors.push('Extracted payload contains prohibited script or HTML event-handler content.');
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+function normalizeEligibilitySignature(params: {
+  eligibleStages: string[];
+  eligibleDegrees: string[];
+  eligibleBatches: number[];
+}): string {
+  const stages = [...params.eligibleStages].map((s) => s.trim().toLowerCase()).sort().join(',');
+  const degrees = [...params.eligibleDegrees].map((d) => d.trim().toLowerCase()).sort().join(',');
+  const batches = [...params.eligibleBatches].sort((a, b) => a - b).join(',');
+  return `stages:[${stages}]|degrees:[${degrees}]|batches:[${batches}]`;
+}
+
+/**
+ * Computes material changes between an existing catalogue opportunity and an incoming
+ * normalized proposal across deadline, compensation, eligibility, and application URL.
+ */
+export function detectMaterialProposalChanges(
+  existing: OpportunityRecord,
+  proposed: DurableStagedOpportunityPayload
+): DurableMaterialChangeEntry[] {
+  const changes: DurableMaterialChangeEntry[] = [];
+
+  const normStr = (val?: string | null) => cleanText(val || '').toLowerCase();
+
+  // 1. Deadline
+  if (
+    proposed.deadline &&
+    normStr(proposed.deadline) !== 'tba' &&
+    normStr(proposed.deadline) !== normStr(existing.deadline)
+  ) {
+    changes.push({
+      field: 'deadline',
+      previousValue: existing.deadline,
+      proposedValue: proposed.deadline,
+      severity: 'critical',
+    });
+  }
+
+  // 2. Compensation
+  if (
+    proposed.compensation &&
+    normStr(proposed.compensation) !== 'not specified' &&
+    normStr(proposed.compensation) !== normStr(existing.compensation)
+  ) {
+    changes.push({
+      field: 'compensation',
+      previousValue: existing.compensation,
+      proposedValue: proposed.compensation,
+      severity: 'high',
+    });
+  }
+
+  // 3. Eligibility (stages / degrees / batches)
+  const existingEligSig = normalizeEligibilitySignature({
+    eligibleStages: existing.eligibleStages || [],
+    eligibleDegrees: existing.eligibleDegrees || [],
+    eligibleBatches: existing.eligibleBatches || [],
+  });
+  const proposedEligSig = normalizeEligibilitySignature({
+    eligibleStages: proposed.eligibleStages || [],
+    eligibleDegrees: proposed.eligibleDegrees || [],
+    eligibleBatches: proposed.eligibleBatches || [],
+  });
+  if (existingEligSig !== proposedEligSig) {
+    changes.push({
+      field: 'eligibility',
+      previousValue: existingEligSig,
+      proposedValue: proposedEligSig,
+      severity: 'high',
+    });
+  }
+
+  // 4. Application URL
+  const existingAppUrl = canonicalizeUrl(existing.applicationUrl || existing.officialUrl).canonicalUrl;
+  const proposedAppUrl = canonicalizeUrl(proposed.applicationUrl || proposed.officialUrl).canonicalUrl;
+  if (proposedAppUrl && existingAppUrl && proposedAppUrl !== existingAppUrl) {
+    changes.push({
+      field: 'applicationUrl',
+      previousValue: existing.applicationUrl || existing.officialUrl,
+      proposedValue: proposed.applicationUrl || proposed.officialUrl,
+      severity: 'critical',
+    });
+  }
+
+  return changes;
+}
+
+function extractCycleYear(text: string): number | null {
+  const match = text.match(/\b(202[4-9]|203\d)\b/);
+  return match ? Number(match[1]) : null;
+}
+
+function findMatchingExistingOpportunity(params: {
+  existingOpportunities: OpportunityRecord[];
+  proposed: DurableStagedOpportunityPayload;
+  ingestionIdentityId: string;
+}): {
+  matched: OpportunityRecord | null;
+  matchType: 'none' | 'exact_canonical_url' | 'exact_identity' | 'high_similarity_match';
+  similarityScore: number;
+} {
+  const { existingOpportunities, proposed, ingestionIdentityId } = params;
+  const proposedCanon = canonicalizeUrl(proposed.canonicalUrl || proposed.officialUrl).canonicalUrl;
+  const proposedYear = extractCycleYear(`${proposed.title} ${proposed.deadline}`);
+
+  // 1. Exact canonical URL or source identity match (respecting recurring cycle separation)
+  for (const opp of existingOpportunities) {
+    const oppYear = extractCycleYear(`${opp.title} ${opp.deadline}`);
+    const isDifferentCycle =
+      proposedYear !== null && oppYear !== null && proposedYear !== oppYear;
+    if (isDifferentCycle) continue;
+
+    const existingIdentity = (opp as unknown as Record<string, unknown>).ingestionIdentityId;
+    if (typeof existingIdentity === 'string' && existingIdentity === ingestionIdentityId) {
+      return { matched: opp, matchType: 'exact_identity', similarityScore: 100 };
+    }
+
+    const oppCanon = canonicalizeUrl(opp.canonicalUrl || opp.officialUrl).canonicalUrl;
+    if (proposedCanon && oppCanon && proposedCanon === oppCanon) {
+      return { matched: opp, matchType: 'exact_canonical_url', similarityScore: 100 };
+    }
+  }
+
+  // 2. Weighted 9-signal similarity match
+  let bestMatch: OpportunityRecord | null = null;
+  let bestScore = 0;
+
+  for (const opp of existingOpportunities) {
+    const oppYear = extractCycleYear(`${opp.title} ${opp.deadline}`);
+    if (proposedYear !== null && oppYear !== null && proposedYear !== oppYear) {
+      continue;
+    }
+
+    const sim = computeWeighted9SignalSimilarity(
+      {
+        title: proposed.title,
+        normalizedTitleKey: normalizeTitleKey(proposed.title),
+        organization: proposed.organization,
+        normalizedOrgKey: normalizeOrganizationKey(proposed.organization),
+        category: proposed.category,
+        location: proposed.location,
+        eligibleStages: proposed.eligibleStages,
+        eligibleBatches: proposed.eligibleBatches,
+        officialApplicationUrl: proposed.applicationUrl || proposed.officialUrl,
+        officialDetailUrl: proposed.officialUrl,
+        canonicalUrl: proposedCanon || proposed.officialUrl,
+        deadline: proposed.deadline,
+        summary: proposed.summary,
+      },
+      opp
+    );
+
+    if (sim.totalScore >= 75 && sim.totalScore > bestScore) {
+      bestScore = sim.totalScore;
+      bestMatch = opp;
+    }
+  }
+
+  if (bestMatch) {
+    return {
+      matched: bestMatch,
+      matchType: 'high_similarity_match',
+      similarityScore: bestScore,
+    };
+  }
+
+  return { matched: null, matchType: 'none', similarityScore: 0 };
+}
+
+async function loadExistingOpportunitiesBounded(db: Firestore): Promise<OpportunityRecord[]> {
+  const snap = await db
+    .collection('opportunities')
+    .limit(CATALOGUE_DUPLICATE_SCAN_LIMIT)
+    .get();
+  const list: OpportunityRecord[] = [];
+  for (const docSnap of snap.docs) {
+    const raw = docSnap.data();
+    const record = readCatalogueRecord(docSnap.id, raw, { allowDraftStatus: true });
+    if (record) {
+      // Preserve optional ingestionIdentityId for deterministic matching
+      if (raw && typeof raw.ingestionIdentityId === 'string') {
+        (record as unknown as Record<string, unknown>).ingestionIdentityId = raw.ingestionIdentityId;
+      }
+      list.push(record);
+    }
+  }
+  return list;
+}
+
+/**
+ * Executes a bounded, error-isolated, checkpoint-resumable durable ingestion batch
+ * against the authoritative Firestore source registry.
+ *
+ * - Never writes to `/opportunities` or `/publicOpportunities`.
+ * - Persists raw records to `/ingestionRawRecords` and new/changed proposals to `/ingestionStagingItems`.
+ * - Advances each source's checkpoint ONLY after durable persistence succeeds.
+ */
+export async function runDurableIngestionBatch(
+  options: RunDurableIngestionBatchOptions = {}
+): Promise<DurableIngestionRunRecord> {
+  const db = getDbOrThrow(options.db);
+  const nowMs = options.nowMs ?? Date.now();
+  const startedAt = new Date(nowMs).toISOString();
+  const runId = `run_${nowMs}_${randomUUID().slice(0, 8)}`;
+
+  const maxSourcesPerBatch = Math.max(
+    1,
+    Math.min(options.maxSourcesPerBatch ?? 10, HARD_MAX_SOURCES_PER_BATCH)
+  );
+  const maxRecordsPerSource = Math.max(
+    1,
+    Math.min(options.maxRecordsPerSource ?? 50, HARD_MAX_RECORDS_PER_SOURCE)
+  );
+
+  // 1. Load candidate sources from authoritative Firestore `/sources`
+  let candidateSources: DurableSourceDocument[] = [];
+  if (options.sourceIds && options.sourceIds.length > 0) {
+    for (const sid of options.sourceIds.slice(0, maxSourcesPerBatch)) {
+      const found = await getSourceFromFirestore(sid, { db });
+      if (found) candidateSources.push(found);
+    }
+  } else {
+    candidateSources = await listSourcesFromFirestore({ db, limit: maxSourcesPerBatch });
+  }
+  candidateSources = candidateSources.slice(0, maxSourcesPerBatch);
+
+  // Load existing catalogue opportunities once for duplicate & material-change detection
+  const existingOpportunities = await loadExistingOpportunitiesBounded(db);
+
+  const effectiveSecureFetcher: ConnectorSecureFetcherFn =
+    options.secureFetcher ??
+    ((url, fetchOpts) =>
+      secureExternalFetch(url, {
+        ...fetchOpts,
+        nowMs,
+      }));
+
+  const sourceOutcomes: DurableIngestionSourceOutcome[] = [];
+  let sourcesSucceeded = 0;
+  let sourcesFailed = 0;
+  let sourcesSkipped = 0;
+  let totalStagedNew = 0;
+  let totalStagedMaterialChanges = 0;
+  let totalSkippedUnchanged = 0;
+  let totalRejectedMalformed = 0;
+
+  for (const source of candidateSources) {
+    const sourceStartMs = Date.now();
+    const connectorType = resolveConnectorTypeForSource(source);
+
+    // Stage 1: Authoritative source governance check
+    const governance = validateApprovedSourceForFetch(source, source.sourceEndpointUrl, {
+      expectedConnectorType: connectorType ?? undefined,
+      allowDegraded: true,
+    });
+
+    if (!connectorType || !governance.allowed) {
+      sourcesSkipped += 1;
+      sourceOutcomes.push({
+        sourceId: source.id,
+        sourceName: source.name || source.id,
+        status: 'skipped_unapproved',
+        fetchedCount: 0,
+        capturedRawCount: 0,
+        stagedNewCount: 0,
+        stagedMaterialChangeCount: 0,
+        skippedUnchangedCount: 0,
+        rejectedMalformedCount: 0,
+        checkpointAdvanced: false,
+        errorCode: 'SOURCE_NOT_APPROVED',
+        errorMessage:
+          governance.reasons.join('; ') ||
+          `Source "${source.id}" does not have a supported automated connector.`,
+        retryAfterIso: null,
+        durationMs: Math.max(0, Date.now() - sourceStartMs),
+      });
+      continue;
+    }
+
+    // Load resumable checkpoint and enforce retry backoff window
+    const existingCheckpoint = await getIngestionCheckpointFromFirestore(source.id, { db });
+    if (
+      !options.ignoreBackoff &&
+      existingCheckpoint?.retryAfterIso &&
+      Date.parse(existingCheckpoint.retryAfterIso) > nowMs
+    ) {
+      sourcesSkipped += 1;
+      sourceOutcomes.push({
+        sourceId: source.id,
+        sourceName: source.name,
+        status: 'skipped_backoff',
+        fetchedCount: 0,
+        capturedRawCount: 0,
+        stagedNewCount: 0,
+        stagedMaterialChangeCount: 0,
+        skippedUnchangedCount: 0,
+        rejectedMalformedCount: 0,
+        checkpointAdvanced: false,
+        errorCode: 'BACKOFF_ACTIVE',
+        errorMessage: `Source "${source.id}" is in retry backoff until ${existingCheckpoint.retryAfterIso}.`,
+        retryAfterIso: existingCheckpoint.retryAfterIso,
+        durationMs: Math.max(0, Date.now() - sourceStartMs),
+      });
+      continue;
+    }
+
+    // Source-level error isolation
+    try {
+      const connector = globalConnectorRegistry.getConnector(connectorType);
+      const connectorConfig = buildEffectiveConnectorConfig(
+        source,
+        connectorType,
+        options.robotsTxtBySourceId?.[source.id]
+      );
+
+      const syncCheckpoint: SyncCheckpoint | null = existingCheckpoint
+        ? {
+            sourceId: source.id,
+            lastSyncJobId: existingCheckpoint.lastRunId,
+            lastCursor: existingCheckpoint.lastCursor,
+            lastEtag: existingCheckpoint.lastEtag,
+            lastModifiedHeader: existingCheckpoint.lastModifiedHeader,
+            lastPublishedMarker: existingCheckpoint.lastPublishedMarker,
+            lastRecordHash: existingCheckpoint.lastRecordHash,
+            updatedAt: existingCheckpoint.updatedAt,
+          }
+        : null;
+
+      // Stage 2: Secure fetch via 01B.07A transport
+      const batch = await connector.fetchBatch({
+        source,
+        config: connectorConfig,
+        checkpoint: syncCheckpoint,
+        secureFetcher: effectiveSecureFetcher,
+      });
+
+      if (batch.errorClassification) {
+        const nextFailures = (existingCheckpoint?.consecutiveFailures ?? 0) + 1;
+        const retryAfterIso = new Date(
+          nowMs + computeExponentialBackoffMs(nextFailures)
+        ).toISOString();
+
+        // Preserve last committed cursor/etag/hash on failure; only record retry metadata
+        await saveIngestionCheckpointInFirestore(
+          {
+            sourceId: source.id,
+            lastRunId: existingCheckpoint?.lastRunId ?? null,
+            lastCursor: existingCheckpoint?.lastCursor ?? null,
+            lastEtag: existingCheckpoint?.lastEtag ?? null,
+            lastModifiedHeader: existingCheckpoint?.lastModifiedHeader ?? null,
+            lastPublishedMarker: existingCheckpoint?.lastPublishedMarker ?? null,
+            lastRecordHash: existingCheckpoint?.lastRecordHash ?? null,
+            consecutiveFailures: nextFailures,
+            retryAfterIso,
+            lastErrorCode: batch.errorClassification,
+            lastErrorSummary: batch.errorMessage || 'Connector fetch failed',
+            lastSuccessAt: existingCheckpoint?.lastSuccessAt ?? null,
+            updatedAt: startedAt,
+          },
+          { db }
+        );
+
+        sourcesFailed += 1;
+        sourceOutcomes.push({
+          sourceId: source.id,
+          sourceName: source.name,
+          status: 'failed',
+          fetchedCount: 0,
+          capturedRawCount: 0,
+          stagedNewCount: 0,
+          stagedMaterialChangeCount: 0,
+          skippedUnchangedCount: 0,
+          rejectedMalformedCount: 0,
+          checkpointAdvanced: false,
+          errorCode: batch.errorClassification,
+          errorMessage: batch.errorMessage || 'Connector fetch failed',
+          retryAfterIso,
+          durationMs: Math.max(0, Date.now() - sourceStartMs),
+        });
+        continue;
+      }
+
+      if (batch.notModified) {
+        await saveIngestionCheckpointInFirestore(
+          {
+            sourceId: source.id,
+            lastRunId: runId,
+            lastCursor: batch.nextCheckpoint.lastCursor ?? existingCheckpoint?.lastCursor ?? null,
+            lastEtag: batch.nextCheckpoint.lastEtag ?? existingCheckpoint?.lastEtag ?? null,
+            lastModifiedHeader:
+              batch.nextCheckpoint.lastModifiedHeader ??
+              existingCheckpoint?.lastModifiedHeader ??
+              null,
+            lastPublishedMarker: existingCheckpoint?.lastPublishedMarker ?? null,
+            lastRecordHash:
+              batch.nextCheckpoint.lastRecordHash ?? existingCheckpoint?.lastRecordHash ?? null,
+            consecutiveFailures: 0,
+            retryAfterIso: null,
+            lastErrorCode: null,
+            lastErrorSummary: null,
+            lastSuccessAt: startedAt,
+            updatedAt: startedAt,
+          },
+          { db }
+        );
+
+        sourcesSucceeded += 1;
+        sourceOutcomes.push({
+          sourceId: source.id,
+          sourceName: source.name,
+          status: 'not_modified',
+          fetchedCount: 0,
+          capturedRawCount: 0,
+          stagedNewCount: 0,
+          stagedMaterialChangeCount: 0,
+          skippedUnchangedCount: 0,
+          rejectedMalformedCount: 0,
+          checkpointAdvanced: true,
+          errorCode: null,
+          errorMessage: null,
+          retryAfterIso: null,
+          durationMs: Math.max(0, Date.now() - sourceStartMs),
+        });
+        continue;
+      }
+
+      // Stage 3: Raw record capture (bounded)
+      const effectiveRecordCap = Math.min(maxRecordsPerSource, source.maxRecordsPerRun);
+      const rawRecords = connector
+        .extractRawRecords(batch, {
+          source,
+          config: connectorConfig,
+          checkpoint: syncCheckpoint,
+        })
+        .slice(0, effectiveRecordCap);
+
+      let capturedRawCount = 0;
+      let stagedNewCount = 0;
+      let stagedMaterialChangeCount = 0;
+      let skippedUnchangedCount = 0;
+      let rejectedMalformedCount = 0;
+
+      for (const raw of rawRecords) {
+        const identity = computeDeterministicIngestionIdentity({
+          sourceId: source.id,
+          externalRecordId: raw.externalRecordId,
+          canonicalUrl: raw.canonicalUrl || raw.sourceUrl,
+          rawTitle: raw.rawTitle,
+          rawOrganization: raw.rawOrganization,
+        });
+
+        // Stage 4: Structured extraction
+        const extraction = await executeUnifiedOpportunityExtraction({
+          envelope: {
+            rawRecordId: identity.ingestionIdentityId,
+            sourceId: source.id,
+            sourceType: source.sourceCategory,
+            acquisitionMethod: source.ingestionMethod,
+            sourceUrl: raw.sourceUrl || source.officialWebsiteUrl,
+            canonicalUrl: raw.canonicalUrl || raw.sourceUrl || source.officialWebsiteUrl,
+            retrievalTimestamp: raw.fetchedAt || startedAt,
+            publicationTimestamp: null,
+            updateTimestamp: null,
+            title: raw.rawTitle,
+            content: raw.rawDescription,
+            structuredMetadata: {
+              rawTitle: raw.rawTitle,
+              rawOrganization: raw.rawOrganization,
+              rawDescription: raw.rawDescription,
+              rawDeadlineText: raw.rawDeadlineText,
+              rawApplicationUrl: raw.rawApplicationUrl || raw.sourceUrl,
+              rawEligibilityText: raw.rawEligibilityText,
+              rawCompensationText: raw.rawCompensationText,
+              rawLocationText: raw.rawLocationText,
+              rawCategoryHint: raw.rawCategoryHint,
+            },
+            existingOpportunityId: null,
+            connectorVersion: '01B.07B-1.0',
+            extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
+          },
+          enableGeminiAssist: Boolean(
+            options.enableGeminiAssist && connectorConfig.geminiExtractionEnabled
+          ),
+          referenceDateIso: startedAt,
+        });
+
+        const geminiAssisted =
+          extraction.provenance.extractionMethod === 'hybrid_deterministic_and_gemini';
+
+        // Stage 5 & 6: Normalization + strict schema validation
+        const normalizedCandidate = connector.normalizeRecord(raw, source, startedAt);
+        const proposedPayload = normalizeCandidateToStagedPayload({
+          source,
+          raw,
+          candidate: {
+            ...normalizedCandidate,
+            title: extraction.identity.title || normalizedCandidate.title,
+            organization:
+              extraction.identity.organizationName &&
+              extraction.identity.organizationName !== 'Unknown Organization'
+                ? extraction.identity.organizationName
+                : normalizedCandidate.organization,
+            summary:
+              extraction.description.shortSummary ||
+              extraction.description.cleanedDescription ||
+              normalizedCandidate.summary,
+            deadline:
+              extraction.opportunityDetails.deadline.normalizedIsoDate ||
+              extraction.opportunityDetails.deadline.rawDateText ||
+              normalizedCandidate.deadline,
+            compensation:
+              extraction.opportunityDetails.compensation.formattedLabel ||
+              extraction.opportunityDetails.compensation.rawText ||
+              normalizedCandidate.compensation,
+            eligibleStages:
+              extraction.eligibility.studyStages.length > 0
+                ? (extraction.eligibility.studyStages as OpportunityRecord['eligibleStages'])
+                : normalizedCandidate.eligibleStages,
+            eligibleDegrees:
+              extraction.eligibility.eligibleDegrees.length > 0
+                ? extraction.eligibility.eligibleDegrees
+                : normalizedCandidate.eligibleDegrees,
+            eligibleBatches:
+              extraction.eligibility.eligibleBatches.length > 0
+                ? extraction.eligibility.eligibleBatches
+                : normalizedCandidate.eligibleBatches,
+          },
+          eligibilitySummary: raw.rawEligibilityText || '',
+        });
+
+        const schemaValidation = validateStagedOpportunityPayload(proposedPayload, source, raw);
+
+        const rawDoc: DurableRawRecordDocument = {
+          ingestionIdentityId: identity.ingestionIdentityId,
+          sourceId: source.id,
+          sourceName: source.name,
+          externalRecordId: raw.externalRecordId,
+          sourceUrl: raw.sourceUrl,
+          canonicalUrl: raw.canonicalUrl,
+          canonicalFingerprint: identity.canonicalFingerprint,
+          contentHashSha256: raw.contentHashSha256,
+          firstDiscoveredAt: startedAt,
+          lastSeenAt: startedAt,
+          lastContentChangedAt: startedAt,
+          observationCount: 1,
+          rawTitle: raw.rawTitle.slice(0, 240),
+          rawOrganization: raw.rawOrganization.slice(0, 180),
+          rawDeadlineText: raw.rawDeadlineText.slice(0, 160),
+          rawDescription: raw.rawDescription.slice(0, 4000),
+          rawApplicationUrl: raw.rawApplicationUrl.slice(0, 300),
+          rawEligibilityText: raw.rawEligibilityText.slice(0, 1500),
+          rawCompensationText: raw.rawCompensationText.slice(0, 240),
+          rawLocationText: raw.rawLocationText.slice(0, 200),
+          rawCategoryHint: raw.rawCategoryHint.slice(0, 80),
+          minimalSnippetText: raw.minimalSnippetText.slice(0, 280),
+          extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
+          schemaVersion: GEMINI_EXTRACTION_SCHEMA_VERSION,
+          taxonomyVersion: TAXONOMY_SCHEMA_VERSION,
+          geminiAssisted,
+          extractionValidationStatus: schemaValidation.valid ? 'valid' : 'rejected_malformed',
+          extractionValidationErrors: schemaValidation.errors,
+          lastRunId: runId,
+          updatedAt: startedAt,
+        };
+
+        // Malformed extraction: capture raw diagnostics only — NEVER promote to staging or catalogue
+        if (!schemaValidation.valid) {
+          await persistRawAndStagingAtomically({
+            db,
+            rawRecord: rawDoc,
+            stagingItem: null,
+          });
+          capturedRawCount += 1;
+          rejectedMalformedCount += 1;
+          continue;
+        }
+
+        // Stage 7: Duplicate detection & material-change proposal differentiation
+        const dupCheck = findMatchingExistingOpportunity({
+          existingOpportunities,
+          proposed: proposedPayload,
+          ingestionIdentityId: identity.ingestionIdentityId,
+        });
+
+        let stagingItemToPersist: DurableIngestionStagingItem | null = null;
+        let isMaterialChangeProposal = false;
+
+        if (dupCheck.matched) {
+          const materialChanges = detectMaterialProposalChanges(dupCheck.matched, proposedPayload);
+          if (materialChanges.length === 0) {
+            // Identical to existing published/catalogue opportunity -> update raw lastSeenAt only
+            await persistRawAndStagingAtomically({
+              db,
+              rawRecord: rawDoc,
+              stagingItem: null,
+            });
+            capturedRawCount += 1;
+            skippedUnchangedCount += 1;
+            continue;
+          }
+
+          isMaterialChangeProposal = true;
+          const materialChangeHash = computeMaterialChangeHash(materialChanges);
+          const stagingId = computeDeterministicStagingId({
+            proposalKind: 'material_change_proposal',
+            ingestionIdentityId: identity.ingestionIdentityId,
+            targetOpportunityId: dupCheck.matched.id,
+            materialChangeHash,
+          });
+
+          // Stage 8: Data quality evaluation (truthful unverified link status — never fabricated)
+          const deadlineIntel = verifyOpportunityDeadlineIntelligence({
+            rawDeadlineText: raw.rawDeadlineText || proposedPayload.deadline,
+            previousObservedDeadlineIso: dupCheck.matched.deadline,
+            isIndianSourceContext: true,
+            extractionMethod: geminiAssisted ? 'gemini_ai_assisted' : 'deterministic_parser',
+            sourceEvidenceExcerpt: raw.rawDeadlineText || null,
+            moderatorConfirmed: false,
+            referenceNowIso: startedAt,
+          });
+
+          const quality = evaluateOpportunityDataQualityScore({
+            title: proposedPayload.title,
+            organization: proposedPayload.organization,
+            description: proposedPayload.summary,
+            compensationText: proposedPayload.compensation,
+            eligibleStages: proposedPayload.eligibleStages,
+            eligibleDegrees: proposedPayload.eligibleDegrees,
+            sourceRecord: source,
+            officialUrlLinkCheck: null,
+            applicationUrlLinkCheck: null,
+            deadlineIntel,
+            fieldEvidence: extraction.provenance.fieldEvidence,
+            provenanceComplete: true,
+            freshnessStatus: 'Fresh',
+            unresolvedMaterialConflictsCount: materialChanges.length,
+            nowIso: startedAt,
+          });
+
+          stagingItemToPersist = {
+            id: stagingId,
+            ingestionIdentityId: identity.ingestionIdentityId,
+            proposalKind: 'material_change_proposal',
+            status: 'pending_review',
+            targetOpportunityId: dupCheck.matched.id,
+            sourceId: source.id,
+            sourceName: source.name,
+            connectorType,
+            externalRecordId: raw.externalRecordId,
+            canonicalUrl: proposedPayload.canonicalUrl || proposedPayload.officialUrl,
+            contentHashSha256: raw.contentHashSha256,
+            materialChangeHash,
+            provenance: {
+              sourceId: source.id,
+              sourceName: source.name,
+              sourceCategory: source.sourceCategory,
+              officialWebsiteUrl: source.officialWebsiteUrl,
+              firstDiscoveredAt: startedAt,
+              lastSeenAt: startedAt,
+              extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
+              schemaVersion: GEMINI_EXTRACTION_SCHEMA_VERSION,
+              taxonomyVersion: TAXONOMY_SCHEMA_VERSION,
+              geminiAssisted,
+              contentHashSha256: raw.contentHashSha256,
+            },
+            validation: {
+              schemaValid: true,
+              issues: extraction.provenance.validationIssues.map((v) => v.message),
+              linkVerificationStatus: 'awaiting_verification',
+              duplicateMatchType: dupCheck.matchType,
+              duplicateSimilarityScore: dupCheck.similarityScore,
+              matchedOpportunityId: dupCheck.matched.id,
+            },
+            qualityReport: {
+              overallScore: quality.overallScore,
+              qualityTier: quality.qualityBand,
+              blockingIssues: quality.blockingIssues,
+              warningIssues: quality.warnings,
+            },
+            materialChanges,
+            proposedOpportunity: proposedPayload,
+            reviewedByUid: null,
+            reviewedByEmail: null,
+            reviewedAt: null,
+            reviewDecisionReason: null,
+            publishedOpportunityId: null,
+            publicationAuditEventId: null,
+            createdAt: startedAt,
+            updatedAt: startedAt,
+          };
+        } else {
+          // New opportunity discovery -> private pending_review staging item
+          const stagingId = computeDeterministicStagingId({
+            proposalKind: 'new_discovery',
+            ingestionIdentityId: identity.ingestionIdentityId,
+          });
+
+          const deadlineIntel = verifyOpportunityDeadlineIntelligence({
+            rawDeadlineText: raw.rawDeadlineText || proposedPayload.deadline,
+            isIndianSourceContext: true,
+            extractionMethod: geminiAssisted ? 'gemini_ai_assisted' : 'deterministic_parser',
+            sourceEvidenceExcerpt: raw.rawDeadlineText || null,
+            moderatorConfirmed: false,
+            referenceNowIso: startedAt,
+          });
+
+          const quality = evaluateOpportunityDataQualityScore({
+            title: proposedPayload.title,
+            organization: proposedPayload.organization,
+            description: proposedPayload.summary,
+            compensationText: proposedPayload.compensation,
+            eligibleStages: proposedPayload.eligibleStages,
+            eligibleDegrees: proposedPayload.eligibleDegrees,
+            sourceRecord: source,
+            officialUrlLinkCheck: null,
+            applicationUrlLinkCheck: null,
+            deadlineIntel,
+            fieldEvidence: extraction.provenance.fieldEvidence,
+            provenanceComplete: true,
+            freshnessStatus: 'Fresh',
+            unresolvedMaterialConflictsCount: 0,
+            nowIso: startedAt,
+          });
+
+          stagingItemToPersist = {
+            id: stagingId,
+            ingestionIdentityId: identity.ingestionIdentityId,
+            proposalKind: 'new_discovery',
+            status: 'pending_review',
+            targetOpportunityId: null,
+            sourceId: source.id,
+            sourceName: source.name,
+            connectorType,
+            externalRecordId: raw.externalRecordId,
+            canonicalUrl: proposedPayload.canonicalUrl || proposedPayload.officialUrl,
+            contentHashSha256: raw.contentHashSha256,
+            materialChangeHash: null,
+            provenance: {
+              sourceId: source.id,
+              sourceName: source.name,
+              sourceCategory: source.sourceCategory,
+              officialWebsiteUrl: source.officialWebsiteUrl,
+              firstDiscoveredAt: startedAt,
+              lastSeenAt: startedAt,
+              extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
+              schemaVersion: GEMINI_EXTRACTION_SCHEMA_VERSION,
+              taxonomyVersion: TAXONOMY_SCHEMA_VERSION,
+              geminiAssisted,
+              contentHashSha256: raw.contentHashSha256,
+            },
+            validation: {
+              schemaValid: true,
+              issues: extraction.provenance.validationIssues.map((v) => v.message),
+              linkVerificationStatus: 'awaiting_verification',
+              duplicateMatchType: 'none',
+              duplicateSimilarityScore: 0,
+              matchedOpportunityId: null,
+            },
+            qualityReport: {
+              overallScore: quality.overallScore,
+              qualityTier: quality.qualityBand,
+              blockingIssues: quality.blockingIssues,
+              warningIssues: quality.warnings,
+            },
+            materialChanges: [],
+            proposedOpportunity: proposedPayload,
+            reviewedByUid: null,
+            reviewedByEmail: null,
+            reviewedAt: null,
+            reviewDecisionReason: null,
+            publishedOpportunityId: null,
+            publicationAuditEventId: null,
+            createdAt: startedAt,
+            updatedAt: startedAt,
+          };
+        }
+
+        // Stage 9: Atomic transactional persistence of raw record + private staging item
+        const persisted = await persistRawAndStagingAtomically({
+          db,
+          rawRecord: rawDoc,
+          stagingItem: stagingItemToPersist,
+        });
+
+        capturedRawCount += 1;
+        if (persisted.wasUnchangedNoOp) {
+          skippedUnchangedCount += 1;
+        } else if (isMaterialChangeProposal) {
+          stagedMaterialChangeCount += 1;
+        } else {
+          stagedNewCount += 1;
+        }
+      }
+
+      // Advance resumable checkpoint ONLY after all records in the source batch persisted durably
+      const nextCheckpoint: DurableIngestionCheckpoint = {
+        sourceId: source.id,
+        lastRunId: runId,
+        lastCursor: batch.nextCheckpoint.lastCursor ?? existingCheckpoint?.lastCursor ?? null,
+        lastEtag: batch.nextCheckpoint.lastEtag ?? existingCheckpoint?.lastEtag ?? null,
+        lastModifiedHeader:
+          batch.nextCheckpoint.lastModifiedHeader ??
+          existingCheckpoint?.lastModifiedHeader ??
+          null,
+        lastPublishedMarker:
+          batch.nextCheckpoint.lastPublishedMarker ??
+          existingCheckpoint?.lastPublishedMarker ??
+          null,
+        lastRecordHash:
+          batch.nextCheckpoint.lastRecordHash ?? existingCheckpoint?.lastRecordHash ?? null,
+        consecutiveFailures: 0,
+        retryAfterIso: null,
+        lastErrorCode: null,
+        lastErrorSummary: null,
+        lastSuccessAt: startedAt,
+        updatedAt: startedAt,
+      };
+      await saveIngestionCheckpointInFirestore(nextCheckpoint, { db });
+
+      sourcesSucceeded += 1;
+      totalStagedNew += stagedNewCount;
+      totalStagedMaterialChanges += stagedMaterialChangeCount;
+      totalSkippedUnchanged += skippedUnchangedCount;
+      totalRejectedMalformed += rejectedMalformedCount;
+
+      sourceOutcomes.push({
+        sourceId: source.id,
+        sourceName: source.name,
+        status: 'succeeded',
+        fetchedCount: rawRecords.length,
+        capturedRawCount,
+        stagedNewCount,
+        stagedMaterialChangeCount,
+        skippedUnchangedCount,
+        rejectedMalformedCount,
+        checkpointAdvanced: true,
+        errorCode: null,
+        errorMessage: null,
+        retryAfterIso: null,
+        durationMs: Math.max(0, Date.now() - sourceStartMs),
+      });
+    } catch (err) {
+      // Source-level error isolation: DO NOT advance committed cursor/etag/hash on failure
+      const nextFailures = (existingCheckpoint?.consecutiveFailures ?? 0) + 1;
+      const retryAfterIso = new Date(
+        nowMs + computeExponentialBackoffMs(nextFailures)
+      ).toISOString();
+      const errorMessage = err instanceof Error ? err.message : 'Unexpected ingestion persistence error';
+
+      try {
+        await saveIngestionCheckpointInFirestore(
+          {
+            sourceId: source.id,
+            lastRunId: existingCheckpoint?.lastRunId ?? null,
+            lastCursor: existingCheckpoint?.lastCursor ?? null,
+            lastEtag: existingCheckpoint?.lastEtag ?? null,
+            lastModifiedHeader: existingCheckpoint?.lastModifiedHeader ?? null,
+            lastPublishedMarker: existingCheckpoint?.lastPublishedMarker ?? null,
+            lastRecordHash: existingCheckpoint?.lastRecordHash ?? null,
+            consecutiveFailures: nextFailures,
+            retryAfterIso,
+            lastErrorCode: 'PERSISTENCE_OR_RUNTIME_ERROR',
+            lastErrorSummary: errorMessage,
+            lastSuccessAt: existingCheckpoint?.lastSuccessAt ?? null,
+            updatedAt: startedAt,
+          },
+          { db }
+        );
+      } catch {
+        // Best-effort failure checkpoint update; do not mask original error or abort sibling sources
+      }
+
+      sourcesFailed += 1;
+      sourceOutcomes.push({
+        sourceId: source.id,
+        sourceName: source.name,
+        status: 'failed',
+        fetchedCount: 0,
+        capturedRawCount: 0,
+        stagedNewCount: 0,
+        stagedMaterialChangeCount: 0,
+        skippedUnchangedCount: 0,
+        rejectedMalformedCount: 0,
+        checkpointAdvanced: false,
+        errorCode: 'PERSISTENCE_OR_RUNTIME_ERROR',
+        errorMessage,
+        retryAfterIso,
+        durationMs: Math.max(0, Date.now() - sourceStartMs),
+      });
+    }
+  }
+
+  const runRecord: DurableIngestionRunRecord = {
+    id: runId,
+    triggeredBy: options.triggeredBy || 'system-worker',
+    triggerType: options.triggerType || 'manual_admin',
+    startedAt,
+    completedAt: new Date().toISOString(),
+    maxSourcesPerBatch,
+    maxRecordsPerSource,
+    sourcesEvaluated: candidateSources.length,
+    sourcesSucceeded,
+    sourcesFailed,
+    sourcesSkipped,
+    totalStagedNew,
+    totalStagedMaterialChanges,
+    totalSkippedUnchanged,
+    totalRejectedMalformed,
+    sourceOutcomes,
+  };
+
+  try {
+    await saveIngestionRunInFirestore(runRecord, { db });
+  } catch {
+    // Run log failure must not conceal source outcomes
+  }
+
+  return runRecord;
+}
+
+// =============================================================================
+// Authoritative Moderation Review -> 01B.06A Publication Bridge
+// =============================================================================
+
+export interface ReviewStagingItemInput {
+  stagingId: string;
+  decision: 'approve_and_publish' | 'reject';
+  reason?: string;
+  verificationStatus?: OpportunityRecord['verificationStatus'];
+  verificationMethod?: string;
+  verificationNotes?: string;
+  fieldOverrides?: Partial<{
+    title: string;
+    organization: string;
+    summary: string;
+    deadline: string;
+    compensation: string;
+    officialUrl: string;
+    applicationUrl: string;
+    location: string;
+  }>;
+}
+
+/**
+ * Authoritative human moderation bridge between private `/ingestionStagingItems`
+ * and the 01B.06A publication API (`upsertAdminOpportunityServer`).
+ *
+ * - `approve_and_publish` strictly requires `publish_opportunity` (`admin`/`super_admin`),
+ *   explicit verificationStatus (`officially_verified` or `verified_third_party`), and
+ *   recorded verification evidence (`verificationMethod` or `verificationNotes`).
+ * - `reject` requires `approve_reject_opportunity` (`moderator`/`admin`/`super_admin`)
+ *   and an explicit reason (>= 5 chars), leaving `/opportunities` and `/publicOpportunities` untouched.
+ */
+export async function reviewAndPublishStagingItemServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  input: ReviewStagingItemInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<{
+  stagingItem: DurableIngestionStagingItem;
+  publishedOpportunity: OpportunityRecord | null;
+  publicProjectionSynced: boolean;
+  auditEventId: string;
+}> {
+  if (!actor || !actor.uid || !actor.emailVerified || !actor.email) {
+    throw new CatalogueServiceError(
+      'UNAUTHENTICATED',
+      'Verified administrative authentication is required.',
+      401
+    );
+  }
+  if (actor.roleStorageAvailable === false) {
+    throw new CatalogueServiceError(
+      'EXTERNAL_PROVIDER_UNCONFIGURED',
+      'Administrative role verification storage is unavailable.',
+      503
+    );
+  }
+
+  const requiredPerm =
+    input.decision === 'approve_and_publish'
+      ? 'publish_opportunity'
+      : 'approve_reject_opportunity';
+
+  if (actor.adminRole === 'none' || !hasAdminPermission(actor.adminRole, requiredPerm)) {
+    throw new CatalogueServiceError(
+      'FORBIDDEN',
+      `Administrative permission "${requiredPerm}" is required for staging decision "${input.decision}".`,
+      403
+    );
+  }
+
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const stagingItem = await getStagingItemFromFirestore(input.stagingId, { db });
+  if (!stagingItem) {
+    throw new CatalogueServiceError(
+      'NOT_FOUND',
+      `Ingestion staging item "${input.stagingId}" was not found.`,
+      404
+    );
+  }
+
+  if (stagingItem.status !== 'pending_review') {
+    throw new CatalogueServiceError(
+      'CONFLICT',
+      `Ingestion staging item "${stagingItem.id}" is already in "${stagingItem.status}" state.`,
+      409
+    );
+  }
+
+  if (input.decision === 'reject') {
+    const reason = cleanText(input.reason || '');
+    if (reason.length < 5) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        'Rejecting a staged ingestion item requires a reason of at least 5 characters.',
+        400
+      );
+    }
+
+    const auditEventId = `aud-${randomUUID()}`;
+    const updatedStaging = await updateStagingItemReviewStatusInFirestore({
+      db,
+      stagingId: stagingItem.id,
+      status: 'rejected',
+      reviewedByUid: actor.uid,
+      reviewedByEmail: actor.email,
+      reviewedAt: nowIso,
+      reviewDecisionReason: reason,
+    });
+
+    await db.collection('adminAuditLogs').doc(auditEventId).set({
+      id: auditEventId,
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.adminRole,
+      action: 'ingestion_staging_rejected',
+      targetEntityType: 'ingestion_staging_item',
+      targetEntityId: stagingItem.id,
+      targetLabel: `${stagingItem.proposedOpportunity.title} (${stagingItem.sourceName})`,
+      previousState: 'pending_review',
+      newState: 'rejected',
+      reason,
+      timestamp: nowIso,
+    });
+
+    return {
+      stagingItem: updatedStaging,
+      publishedOpportunity: null,
+      publicProjectionSynced: false,
+      auditEventId,
+    };
+  }
+
+  // Approve & publish strictly via 01B.06A `upsertAdminOpportunityServer`
+  const mergedProposal = {
+    ...stagingItem.proposedOpportunity,
+    ...(input.fieldOverrides?.title ? { title: input.fieldOverrides.title } : {}),
+    ...(input.fieldOverrides?.organization ? { organization: input.fieldOverrides.organization } : {}),
+    ...(input.fieldOverrides?.summary ? { summary: input.fieldOverrides.summary } : {}),
+    ...(input.fieldOverrides?.deadline ? { deadline: input.fieldOverrides.deadline } : {}),
+    ...(input.fieldOverrides?.compensation ? { compensation: input.fieldOverrides.compensation } : {}),
+    ...(input.fieldOverrides?.officialUrl ? { officialUrl: input.fieldOverrides.officialUrl } : {}),
+    ...(input.fieldOverrides?.applicationUrl ? { applicationUrl: input.fieldOverrides.applicationUrl } : {}),
+    ...(input.fieldOverrides?.location ? { location: input.fieldOverrides.location } : {}),
+  };
+
+  const publishRes = await upsertAdminOpportunityServer(
+    actor,
+    {
+      ...(stagingItem.targetOpportunityId ? { id: stagingItem.targetOpportunityId } : {}),
+      ...mergedProposal,
+      targetStatus: 'published',
+      verificationStatus: input.verificationStatus,
+      verificationMethod: input.verificationMethod,
+      verificationNotes: input.verificationNotes,
+      primarySourceId: stagingItem.sourceId,
+      reason:
+        cleanText(input.reason || '') ||
+        `Approved from durable ingestion staging item ${stagingItem.id} (${stagingItem.proposalKind})`,
+    },
+    { db, nowIso }
+  );
+
+  // Record deterministic ingestionIdentityId on authoritative opportunity doc (never on public projection)
+  await db
+    .collection('opportunities')
+    .doc(publishRes.opportunity.id)
+    .set(
+      {
+        ingestionIdentityId: stagingItem.ingestionIdentityId,
+        lastIngestionStagingId: stagingItem.id,
+      },
+      { merge: true }
+    );
+
+  const updatedStaging = await updateStagingItemReviewStatusInFirestore({
+    db,
+    stagingId: stagingItem.id,
+    status: 'approved_published',
+    reviewedByUid: actor.uid,
+    reviewedByEmail: actor.email,
+    reviewedAt: nowIso,
+    reviewDecisionReason: cleanText(input.reason || '') || 'Approved and published via 01B.06A',
+    publishedOpportunityId: publishRes.opportunity.id,
+    publicationAuditEventId: publishRes.auditEventId,
+  });
+
+  return {
+    stagingItem: updatedStaging,
+    publishedOpportunity: publishRes.opportunity,
+    publicProjectionSynced: publishRes.publicProjectionSynced,
+    auditEventId: publishRes.auditEventId,
+  };
+}

@@ -12,6 +12,7 @@ import {
   NormalizedIndianDeadlineDetail,
 } from '@/lib/ingestion/normalization';
 import {
+  classifyIpAddressSafety,
   detectProtectedOrPaywalledHtml,
   validateSafeIngestionUrl,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
@@ -93,10 +94,49 @@ export interface SimulatedHttpHop {
   networkError?: 'timeout' | 'dns_failure' | 'connection_reset' | 'tls_error';
 }
 
+export interface LinkVerificationCustomFetchResult {
+  statusCode: number;
+  headers?: Record<string, string>;
+  bodySnippet?: string;
+  bytesRead?: number;
+  resolvedIp?: string;
+  locationHeader?: string;
+  networkError?: SimulatedHttpHop['networkError'];
+}
+
+export interface LinkVerificationSecureFetchResult {
+  statusCode: number;
+  finalUrl: string;
+  pinnedIp: string;
+  headers: Record<string, string>;
+  bodyText: string;
+  wireBytesRead: number;
+  redirectChain: Array<{
+    url: string;
+    pinnedIp: string;
+    statusCode: number;
+    locationHeader: string | null;
+  }>;
+  accessRestrictionDetected?: boolean;
+  accessRestrictionReason?: string | null;
+}
+
+export type LinkVerificationSecureFetcherFn = (
+  url: string,
+  options: {
+    method?: 'GET' | 'HEAD';
+    allowedDomains?: string[];
+    allowedPaths?: string[];
+    timeoutMs?: number;
+    maxResponseBytes?: number;
+    maxRedirects?: number;
+  }
+) => Promise<LinkVerificationSecureFetchResult>;
+
 export interface LinkVerificationOptions {
   registeredSource?: Pick<
     SourceRegistryRecord,
-    'canonicalDomain' | 'allowedDomains' | 'officialWebsiteUrl'
+    'canonicalDomain' | 'allowedDomains' | 'officialWebsiteUrl' | 'allowedPaths'
   > | null;
   timeoutMs?: number;
   maxResponseBytes?: number;
@@ -104,6 +144,15 @@ export interface LinkVerificationOptions {
   cacheTtlMs?: number;
   bypassCache?: boolean;
   nowMs?: number;
+  /**
+   * Server-only SSRF-hardened DNS-pinned HTTP fetcher (e.g. `secureExternalFetch`).
+   * Kept injectable so verification-engine remains free of Node built-ins.
+   */
+  secureFetcher?: LinkVerificationSecureFetcherFn;
+  /**
+   * Optional custom fetch callback for deterministic testing.
+   */
+  customFetch?: (url: string) => Promise<LinkVerificationCustomFetchResult>;
   /**
    * Optional simulated HTTP hops for deterministic unit/integration testing
    * without making live external network calls.
@@ -201,7 +250,7 @@ export function classifyDestinationPageContent(params: {
 }
 
 /**
- * Validates a resolved IP address string (IPv4 or IPv6) against SSRF rules.
+ * Validates a resolved IP address string (IPv4, IPv6, or IPv4-mapped IPv6) against SSRF rules.
  */
 export function validateResolvedIpAddress(ip: string | undefined | null): {
   safe: boolean;
@@ -210,11 +259,7 @@ export function validateResolvedIpAddress(ip: string | undefined | null): {
   if (!ip || !ip.trim()) {
     return { safe: true, reason: null };
   }
-  const trimmed = ip.trim();
-  const syntheticUrl = trimmed.includes(':')
-    ? `https://[${trimmed}]/`
-    : `https://${trimmed}/`;
-  const check = validateSafeIngestionUrl(syntheticUrl);
+  const check = classifyIpAddressSafety(ip);
   return {
     safe: check.safe,
     reason: check.blockedReason,
@@ -338,17 +383,146 @@ export async function verifyOfficialOpportunityUrl(
   let finalBodySnippet = '';
   let finalBytes = 0;
 
-  // 4. Process either simulated hops or deterministic safe verification
-  const hopsToProcess: SimulatedHttpHop[] = options.simulatedHops || [
-    {
-      url: trimmedUrl,
-      statusCode: 200,
-      contentType: 'text/html; charset=utf-8',
-      bodySnippet:
-        '<html><head><title>Official Opportunity Notification</title></head><body><h1>Official Application Portal</h1><p>Eligibility, deadline, and online application instructions.</p></body></html>',
-      responseBytes: 4096,
-    },
-  ];
+  // 4. Execute injected secure transport, customFetch, or simulated hops — NEVER fabricate HTTP 200 OK
+  let hopsToProcess: SimulatedHttpHop[] | null = null;
+
+  if (options.simulatedHops) {
+    hopsToProcess = options.simulatedHops;
+  } else if (options.secureFetcher) {
+    try {
+      const liveRes = await options.secureFetcher(trimmedUrl, {
+        method: 'GET',
+        allowedDomains,
+        allowedPaths: options.registeredSource?.allowedPaths,
+        timeoutMs: options.timeoutMs ?? DEFAULT_LINK_TIMEOUT_MS,
+        maxResponseBytes,
+        maxRedirects,
+      });
+
+      const mappedHops: SimulatedHttpHop[] = liveRes.redirectChain.map((hop) => ({
+        url: hop.url,
+        resolvedIp: hop.pinnedIp,
+        statusCode: hop.statusCode,
+        locationHeader: hop.locationHeader || undefined,
+      }));
+      mappedHops.push({
+        url: liveRes.finalUrl,
+        resolvedIp: liveRes.pinnedIp,
+        statusCode: liveRes.statusCode,
+        contentType: liveRes.headers['content-type'] || 'text/html',
+        bodySnippet: liveRes.bodyText.slice(0, 16_384),
+        responseBytes: liveRes.wireBytesRead,
+      });
+      hopsToProcess = mappedHops;
+    } catch (err) {
+      const errCode = (err as { code?: string })?.code;
+      const errMessage = err instanceof Error ? err.message : 'External link verification failed';
+      const isSecurityBlock =
+        errCode === 'SSRF_BLOCKED' ||
+        errCode === 'DNS_UNSAFE_IP' ||
+        errCode === 'REDIRECT_BLOCKED' ||
+        errCode === 'REDIRECT_LOOP_DETECTED' ||
+        errCode === 'REDIRECT_LIMIT_EXCEEDED' ||
+        errCode === 'RESPONSE_TOO_LARGE' ||
+        errCode === 'DECOMPRESSION_LIMIT_EXCEEDED' ||
+        errCode === 'UNSUPPORTED_CONTENT_ENCODING' ||
+        errCode === 'SOURCE_NOT_APPROVED';
+
+      return {
+        originalUrl: trimmedUrl,
+        canonicalUrl: canon.canonicalUrl,
+        finalDestinationUrl: currentUrl,
+        classification: isSecurityBlock ? 'suspicious_destination' : 'temporarily_unavailable',
+        destinationPageType: 'unknown',
+        httpStatus: errCode === 'RATE_LIMITED_LOCALLY' ? 429 : null,
+        contentType: null,
+        responseBytes: 0,
+        redirectChain,
+        redirectCount: redirectChain.length,
+        ssrfSafe: !isSecurityBlock,
+        domainMatchesRegisteredSource: !isSecurityBlock,
+        canonicalUrlConsistent: !isSecurityBlock,
+        isTemporaryFailure: !isSecurityBlock,
+        isConfirmedBroken: isSecurityBlock,
+        reason: errMessage,
+        checkedAtIso,
+        cacheExpiresAtIso,
+        fromCache: false,
+      };
+    }
+  } else if (options.customFetch) {
+    try {
+      const fetched = await options.customFetch(trimmedUrl);
+      const headerContentType = fetched.headers
+        ? fetched.headers['content-type'] || fetched.headers['Content-Type']
+        : undefined;
+      hopsToProcess = [
+        {
+          url: trimmedUrl,
+          resolvedIp: fetched.resolvedIp,
+          statusCode: fetched.statusCode,
+          locationHeader: fetched.locationHeader,
+          contentType: headerContentType || 'text/html',
+          bodySnippet: fetched.bodySnippet || '',
+          responseBytes: fetched.bytesRead ?? (fetched.bodySnippet?.length || 0),
+          networkError: fetched.networkError,
+        },
+      ];
+    } catch (err) {
+      return {
+        originalUrl: trimmedUrl,
+        canonicalUrl: canon.canonicalUrl,
+        finalDestinationUrl: trimmedUrl,
+        classification: 'temporarily_unavailable',
+        destinationPageType: 'unknown',
+        httpStatus: null,
+        contentType: null,
+        responseBytes: 0,
+        redirectChain: [],
+        redirectCount: 0,
+        ssrfSafe: true,
+        domainMatchesRegisteredSource: true,
+        canonicalUrlConsistent: true,
+        isTemporaryFailure: true,
+        isConfirmedBroken: false,
+        reason: `External fetch callback failed (${err instanceof Error ? err.message : 'network error'}).`,
+        checkedAtIso,
+        cacheExpiresAtIso,
+        fromCache: false,
+      };
+    }
+  } else {
+    // Truthful unverified status — never fabricate HTTP 200 OK when no transport was supplied
+    const domainMatches = allowedDomains
+      ? allowedDomains.some(
+          (d) =>
+            initialDomain === d.toLowerCase().replace(/^www\./, '') ||
+            initialDomain.endsWith(`.${d.toLowerCase().replace(/^www\./, '')}`)
+        )
+      : true;
+    return {
+      originalUrl: trimmedUrl,
+      canonicalUrl: canon.canonicalUrl,
+      finalDestinationUrl: trimmedUrl,
+      classification: 'unknown',
+      destinationPageType: 'unknown',
+      httpStatus: null,
+      contentType: null,
+      responseBytes: 0,
+      redirectChain: [],
+      redirectCount: 0,
+      ssrfSafe: true,
+      domainMatchesRegisteredSource: domainMatches,
+      canonicalUrlConsistent: true,
+      isTemporaryFailure: false,
+      isConfirmedBroken: false,
+      reason:
+        'External HTTP verification transport was not supplied; live source verification was not fabricated.',
+      checkedAtIso,
+      cacheExpiresAtIso,
+      fromCache: false,
+    };
+  }
 
   for (let i = 0; i < hopsToProcess.length; i++) {
     if (i > maxRedirects) {

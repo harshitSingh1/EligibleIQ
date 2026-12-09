@@ -14,12 +14,15 @@
 import {
   SourceRegistryRecord,
   convertLegacySourceToRegistryRecord,
+  validateApprovedSourceForFetch,
 } from '@/lib/ingestion/source-registry';
 import {
   validateSafeIngestionUrl,
   evaluateRobotsTxtPermission,
   validateXmlFeedSafety,
   detectProtectedOrPaywalledHtml,
+  parseBoundedJsonSafely,
+  sanitizeUntrustedHtmlToText,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import {
   canonicalizeUrl,
@@ -109,10 +112,59 @@ export interface RawDiscoveredRecord {
   fetchedAt: string;
 }
 
+export interface ConnectorSecureFetchResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  bodyText: string;
+  accessRestrictionDetected?: boolean;
+  accessRestrictionReason?: string | null;
+}
+
+export type ConnectorSecureFetcherFn = (
+  url: string,
+  options: {
+    method?: 'GET' | 'HEAD';
+    approvedSource: SourceRegistryRecord;
+    expectedConnectorType: 'official_api' | 'rss_atom_feed' | 'permitted_web_crawler';
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+    maxResponseBytes?: number;
+    crawlDelaySeconds?: number | null;
+  }
+) => Promise<ConnectorSecureFetchResponse>;
+
+function mapSecureFetchErrorClassification(
+  code: string | undefined
+): NonNullable<ConnectorBatchResult['errorClassification']> {
+  switch (code) {
+    case 'SSRF_BLOCKED':
+    case 'DNS_UNSAFE_IP':
+    case 'REDIRECT_BLOCKED':
+    case 'REDIRECT_LOOP_DETECTED':
+    case 'REDIRECT_LIMIT_EXCEEDED':
+      return 'ssrf_blocked';
+    case 'SOURCE_NOT_APPROVED':
+      return 'permission_denied';
+    case 'RATE_LIMITED_LOCALLY':
+      return 'http_429_rate_limited';
+    case 'RESPONSE_TOO_LARGE':
+    case 'DECOMPRESSION_LIMIT_EXCEEDED':
+    case 'UNSUPPORTED_CONTENT_ENCODING':
+      return 'validation_error';
+    default:
+      return 'network_timeout';
+  }
+}
+
 export interface ConnectorFetchContext {
   source: SourceRegistryRecord;
   config: SourceConnectorConfig;
   checkpoint: SyncCheckpoint | null;
+  /**
+   * Optional server-only secure external HTTP transport (e.g. `secureExternalFetch`).
+   * Kept injectable so shared modules stay free of Node built-ins and tests stay deterministic.
+   */
+  secureFetcher?: ConnectorSecureFetcherFn;
   /**
    * Optional injected payload or mock response for deterministic unit/integration testing
    * or manual/org submission intake without making uncontrolled external network calls.
@@ -326,6 +378,7 @@ export class OfficialApiConnector implements SourceConnector {
     const errors: string[] = [];
     const ssrf = validateSafeIngestionUrl(config.endpointUrl, {
       allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
     });
     if (!ssrf.safe) {
       errors.push(`Endpoint URL failed SSRF validation: ${ssrf.blockedReason}`);
@@ -354,6 +407,12 @@ export class OfficialApiConnector implements SourceConnector {
         reason: `OfficialApiConnector requires permissionStatus="explicit_api_terms" or "partner_agreement" (got "${source.permissionStatus}").`,
       };
     }
+    const governance = validateApprovedSourceForFetch(source, config.endpointUrl, {
+      expectedConnectorType: 'official_api',
+    });
+    if (!governance.allowed) {
+      return { permitted: false, reason: governance.reasons.join('; ') };
+    }
     const validation = this.validateConfig(source, config);
     if (!validation.valid) {
       return { permitted: false, reason: validation.errors.join('; ') };
@@ -369,7 +428,23 @@ export class OfficialApiConnector implements SourceConnector {
   }
 
   public async fetchBatch(context: ConnectorFetchContext): Promise<ConnectorBatchResult> {
-    const { source, config, checkpoint, injectedPayload } = context;
+    const { source, config, checkpoint, injectedPayload, secureFetcher } = context;
+
+    const ssrf = validateSafeIngestionUrl(config.endpointUrl, {
+      allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
+    });
+    if (!ssrf.safe) {
+      return {
+        notModified: false,
+        statusCode: 400,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
+        rateLimitRemaining: null,
+        errorClassification: 'ssrf_blocked',
+        errorMessage: ssrf.blockedReason,
+      };
+    }
 
     const perm = this.checkPermissions(source, config);
     if (!perm.permitted) {
@@ -384,25 +459,45 @@ export class OfficialApiConnector implements SourceConnector {
       };
     }
 
-    const ssrf = validateSafeIngestionUrl(config.endpointUrl, {
-      allowedDomains: source.allowedDomains,
-    });
-    if (!ssrf.safe) {
-      return {
-        notModified: false,
-        statusCode: 400,
-        rawBodyOrItems: null,
-        nextCheckpoint: {},
-        rateLimitRemaining: null,
-        errorClassification: 'ssrf_blocked',
-        errorMessage: ssrf.blockedReason,
-      };
+    let effectivePayload = injectedPayload;
+
+    if (!effectivePayload && secureFetcher) {
+      try {
+        const reqHeaders: Record<string, string> = {};
+        if (checkpoint?.lastEtag) {
+          reqHeaders['if-none-match'] = checkpoint.lastEtag;
+        }
+        const liveRes = await secureFetcher(config.endpointUrl, {
+          method: 'GET',
+          approvedSource: source,
+          expectedConnectorType: 'official_api',
+          headers: reqHeaders,
+          timeoutMs: source.timeoutMs,
+          maxResponseBytes: config.crawlPolicy?.maxResponseBytes ?? 2 * 1024 * 1024,
+        });
+        effectivePayload = {
+          statusCode: liveRes.statusCode,
+          headers: liveRes.headers,
+          bodyText: liveRes.bodyText,
+        };
+      } catch (err) {
+        const code = (err as { code?: string })?.code;
+        return {
+          notModified: false,
+          statusCode: code === 'RATE_LIMITED_LOCALLY' ? 429 : 0,
+          rawBodyOrItems: null,
+          nextCheckpoint: {},
+          rateLimitRemaining: null,
+          errorClassification: mapSecureFetchErrorClassification(code),
+          errorMessage: err instanceof Error ? err.message : 'Secure external API fetch failed',
+        };
+      }
     }
 
-    if (injectedPayload) {
-      const status = injectedPayload.statusCode ?? 200;
-      const rateRem = injectedPayload.headers?.['x-ratelimit-remaining']
-        ? Number(injectedPayload.headers['x-ratelimit-remaining'])
+    if (effectivePayload) {
+      const status = effectivePayload.statusCode ?? 200;
+      const rateRem = effectivePayload.headers?.['x-ratelimit-remaining']
+        ? Number(effectivePayload.headers['x-ratelimit-remaining'])
         : 50;
 
       if (status === 304) {
@@ -411,7 +506,7 @@ export class OfficialApiConnector implements SourceConnector {
           statusCode: 304,
           rawBodyOrItems: [],
           nextCheckpoint: {
-            lastEtag: injectedPayload.headers?.etag ?? checkpoint?.lastEtag ?? null,
+            lastEtag: effectivePayload.headers?.etag ?? checkpoint?.lastEtag ?? null,
           },
           rateLimitRemaining: rateRem,
           errorClassification: null,
@@ -452,9 +547,28 @@ export class OfficialApiConnector implements SourceConnector {
         };
       }
 
-      const payloadObj =
-        injectedPayload.jsonData ??
-        (injectedPayload.bodyText ? JSON.parse(injectedPayload.bodyText) : {});
+      let payloadObj: unknown = {};
+      if (effectivePayload.jsonData !== undefined) {
+        payloadObj = effectivePayload.jsonData;
+      } else if (effectivePayload.bodyText) {
+        const parsedJson = parseBoundedJsonSafely(effectivePayload.bodyText, {
+          maxBytes: config.crawlPolicy?.maxResponseBytes ?? 2 * 1024 * 1024,
+          maxDepth: 20,
+          maxNodes: 25_000,
+        });
+        if (!parsedJson.ok) {
+          return {
+            notModified: false,
+            statusCode: 422,
+            rawBodyOrItems: null,
+            nextCheckpoint: {},
+            rateLimitRemaining: rateRem,
+            errorClassification: 'validation_error',
+            errorMessage: parsedJson.error,
+          };
+        }
+        payloadObj = parsedJson.value;
+      }
 
       const itemsPath = config.fieldMapping?.itemsArrayPath || 'items';
       const items = Array.isArray(payloadObj)
@@ -475,7 +589,7 @@ export class OfficialApiConnector implements SourceConnector {
         rawBodyOrItems: items.slice(0, source.maxRecordsPerRun),
         nextCheckpoint: {
           lastCursor: nextCursor,
-          lastEtag: injectedPayload.headers?.etag || null,
+          lastEtag: effectivePayload.headers?.etag || null,
           updatedAt: new Date().toISOString(),
         },
         rateLimitRemaining: rateRem,
@@ -604,6 +718,7 @@ export class RssAtomFeedConnector implements SourceConnector {
     const errors: string[] = [];
     const ssrf = validateSafeIngestionUrl(config.endpointUrl, {
       allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
     });
     if (!ssrf.safe) {
       errors.push(`Feed URL failed SSRF validation: ${ssrf.blockedReason}`);
@@ -621,6 +736,12 @@ export class RssAtomFeedConnector implements SourceConnector {
         reason: 'RSS/Atom feed source has prohibited_or_unverified permissionStatus.',
       };
     }
+    const governance = validateApprovedSourceForFetch(source, config.endpointUrl, {
+      expectedConnectorType: 'rss_atom_feed',
+    });
+    if (!governance.allowed) {
+      return { permitted: false, reason: governance.reasons.join('; ') };
+    }
     const valid = this.validateConfig(source, config);
     if (!valid.valid) {
       return { permitted: false, reason: valid.errors.join('; ') };
@@ -636,7 +757,7 @@ export class RssAtomFeedConnector implements SourceConnector {
   }
 
   public async fetchBatch(context: ConnectorFetchContext): Promise<ConnectorBatchResult> {
-    const { source, config, checkpoint, injectedPayload } = context;
+    const { source, config, checkpoint, injectedPayload, secureFetcher } = context;
 
     const perm = this.checkPermissions(source, config);
     if (!perm.permitted) {
@@ -651,7 +772,42 @@ export class RssAtomFeedConnector implements SourceConnector {
       };
     }
 
-    if (!injectedPayload) {
+    let effectivePayload = injectedPayload;
+
+    if (!effectivePayload && secureFetcher) {
+      try {
+        const reqHeaders: Record<string, string> = {};
+        if (checkpoint?.lastEtag) reqHeaders['if-none-match'] = checkpoint.lastEtag;
+        if (checkpoint?.lastModifiedHeader) reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
+
+        const liveRes = await secureFetcher(config.endpointUrl, {
+          method: 'GET',
+          approvedSource: source,
+          expectedConnectorType: 'rss_atom_feed',
+          headers: reqHeaders,
+          timeoutMs: source.timeoutMs,
+          maxResponseBytes: config.crawlPolicy?.maxResponseBytes ?? 1024 * 1024,
+        });
+        effectivePayload = {
+          statusCode: liveRes.statusCode,
+          headers: liveRes.headers,
+          bodyText: liveRes.bodyText,
+        };
+      } catch (err) {
+        const code = (err as { code?: string })?.code;
+        return {
+          notModified: false,
+          statusCode: code === 'RATE_LIMITED_LOCALLY' ? 429 : 0,
+          rawBodyOrItems: null,
+          nextCheckpoint: {},
+          rateLimitRemaining: null,
+          errorClassification: mapSecureFetchErrorClassification(code),
+          errorMessage: err instanceof Error ? err.message : 'Secure external feed fetch failed',
+        };
+      }
+    }
+
+    if (!effectivePayload) {
       return {
         notModified: false,
         statusCode: 200,
@@ -663,9 +819,9 @@ export class RssAtomFeedConnector implements SourceConnector {
       };
     }
 
-    const status = injectedPayload.statusCode ?? 200;
-    const etag = injectedPayload.headers?.etag || null;
-    const lastModified = injectedPayload.headers?.['last-modified'] || null;
+    const status = effectivePayload.statusCode ?? 200;
+    const etag = effectivePayload.headers?.etag || null;
+    const lastModified = effectivePayload.headers?.['last-modified'] || null;
 
     if (
       status === 304 ||
@@ -689,7 +845,31 @@ export class RssAtomFeedConnector implements SourceConnector {
       };
     }
 
-    const xmlText = injectedPayload.bodyText || '';
+    if (status === 429) {
+      return {
+        notModified: false,
+        statusCode: 429,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
+        rateLimitRemaining: 0,
+        errorClassification: 'http_429_rate_limited',
+        errorMessage: 'Upstream feed rate limited (HTTP 429)',
+      };
+    }
+
+    if (status >= 400) {
+      return {
+        notModified: false,
+        statusCode: status,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
+        rateLimitRemaining: null,
+        errorClassification: status >= 500 ? 'http_5xx_upstream_error' : 'http_4xx_client_error',
+        errorMessage: `Upstream feed returned HTTP ${status}`,
+      };
+    }
+
+    const xmlText = effectivePayload.bodyText || '';
     const xmlSafety = validateXmlFeedSafety(
       xmlText,
       config.crawlPolicy?.maxResponseBytes ?? 1024 * 1024
@@ -744,11 +924,17 @@ export class RssAtomFeedConnector implements SourceConnector {
         'i'
       );
       const cdataMatch = block.match(cdataRegex);
-      if (cdataMatch) return cleanText(cdataMatch[1].replace(/<[^>]+>/g, ' '));
+      if (cdataMatch) {
+        const sanitized = sanitizeUntrustedHtmlToText(cdataMatch[1], { maxTextChars: 4000 });
+        return sanitized.ok ? cleanText(sanitized.text) : '';
+      }
 
       const stdRegex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i');
       const stdMatch = block.match(stdRegex);
-      if (stdMatch) return cleanText(stdMatch[1].replace(/<[^>]+>/g, ' '));
+      if (stdMatch) {
+        const sanitized = sanitizeUntrustedHtmlToText(stdMatch[1], { maxTextChars: 4000 });
+        return sanitized.ok ? cleanText(sanitized.text) : '';
+      }
       return '';
     };
 
@@ -859,6 +1045,7 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
     const errors: string[] = [];
     const ssrf = validateSafeIngestionUrl(config.endpointUrl, {
       allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
     });
     if (!ssrf.safe) {
       errors.push(`Crawler target URL blocked by SSRF guard: ${ssrf.blockedReason}`);
@@ -876,27 +1063,37 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
     source: SourceRegistryRecord,
     config: SourceConnectorConfig,
     robotsTxtContent?: string
-  ): { permitted: boolean; reason: string } {
+  ): { permitted: boolean; reason: string; crawlDelaySeconds?: number | null } {
     const valid = this.validateConfig(source, config);
     if (!valid.valid) {
       return { permitted: false, reason: valid.errors.join('; ') };
     }
 
+    const governance = validateApprovedSourceForFetch(source, config.endpointUrl, {
+      expectedConnectorType: 'permitted_web_crawler',
+    });
+    if (!governance.allowed) {
+      return { permitted: false, reason: governance.reasons.join('; ') };
+    }
+
     const effectiveRobots =
       robotsTxtContent ?? config.crawlPolicy?.robotsTxtOverrideContent;
+    let crawlDelaySeconds: number | null = null;
     if (effectiveRobots !== undefined) {
       const evalResult = evaluateRobotsTxtPermission(
         effectiveRobots,
         config.endpointUrl,
         'MaukaLoopBot'
       );
+      crawlDelaySeconds = evalResult.crawlDelaySeconds;
       if (!evalResult.allowed) {
-        return { permitted: false, reason: evalResult.reason };
+        return { permitted: false, reason: evalResult.reason, crawlDelaySeconds };
       }
     }
 
     return {
       permitted: true,
+      crawlDelaySeconds,
       reason: 'Permitted public web page (SSRF-safe, domain-allowlisted, robots.txt-compliant).',
     };
   }
@@ -909,10 +1106,11 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
   }
 
   public async fetchBatch(context: ConnectorFetchContext): Promise<ConnectorBatchResult> {
-    const { source, config, injectedPayload } = context;
+    const { source, config, injectedPayload, secureFetcher } = context;
 
     const ssrf = validateSafeIngestionUrl(config.endpointUrl, {
       allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
     });
     if (!ssrf.safe) {
       return {
@@ -944,7 +1142,62 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
       };
     }
 
-    const html = injectedPayload?.bodyText || '';
+    let effectivePayload = injectedPayload;
+
+    if (!effectivePayload && secureFetcher) {
+      try {
+        const liveRes = await secureFetcher(config.endpointUrl, {
+          method: 'GET',
+          approvedSource: source,
+          expectedConnectorType: 'permitted_web_crawler',
+          timeoutMs: source.timeoutMs,
+          maxResponseBytes: config.crawlPolicy?.maxResponseBytes ?? 512 * 1024,
+          crawlDelaySeconds: perm.crawlDelaySeconds ?? null,
+        });
+        effectivePayload = {
+          statusCode: liveRes.statusCode,
+          headers: liveRes.headers,
+          bodyText: liveRes.bodyText,
+        };
+      } catch (err) {
+        const code = (err as { code?: string })?.code;
+        return {
+          notModified: false,
+          statusCode: code === 'RATE_LIMITED_LOCALLY' ? 429 : 0,
+          rawBodyOrItems: null,
+          nextCheckpoint: {},
+          rateLimitRemaining: null,
+          errorClassification: mapSecureFetchErrorClassification(code),
+          errorMessage: err instanceof Error ? err.message : 'Secure external web fetch failed',
+        };
+      }
+    }
+
+    const statusCode = effectivePayload?.statusCode ?? 200;
+    if (statusCode === 401 || statusCode === 403) {
+      return {
+        notModified: false,
+        statusCode,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
+        rateLimitRemaining: null,
+        errorClassification: 'protected_or_paywalled',
+        errorMessage: `Target returned HTTP ${statusCode}; crawler never bypasses authentication or access restrictions.`,
+      };
+    }
+    if (statusCode === 429) {
+      return {
+        notModified: false,
+        statusCode: 429,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
+        rateLimitRemaining: 0,
+        errorClassification: 'http_429_rate_limited',
+        errorMessage: 'Target site rate limited requests (HTTP 429)',
+      };
+    }
+
+    const html = effectivePayload?.bodyText || '';
     const maxBytes = config.crawlPolicy?.maxResponseBytes ?? 512 * 1024;
     if (new TextEncoder().encode(html).byteLength > maxBytes) {
       return {
@@ -992,7 +1245,7 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
 
     return {
       notModified: false,
-      statusCode: injectedPayload?.statusCode ?? 200,
+      statusCode,
       rawBodyOrItems: html,
       nextCheckpoint: {
         lastRecordHash: contentHash,
@@ -1017,10 +1270,14 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
       return [];
     }
 
-    // Strip all <script> and <style> blocks immediately — never execute scripts
+    // Strip all active/executable HTML blocks immediately — never execute scripts
     const safeHtml = batch.rawBodyOrItems
+      .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, ' ')
+      .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, ' ');
 
     const { source, config } = context;
     const nowIso = new Date().toISOString();
@@ -1035,7 +1292,11 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
     const metaDescMatch = safeHtml.match(
       /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i
     );
-    const bodyText = cleanText(safeHtml.replace(/<[^>]+>/g, ' '));
+    const sanitizedBody = sanitizeUntrustedHtmlToText(safeHtml, {
+      maxBytes: config.crawlPolicy?.maxResponseBytes ?? 512 * 1024,
+      maxTextChars: 30_000,
+    });
+    const bodyText = sanitizedBody.ok ? cleanText(sanitizedBody.text) : '';
     const rawDescription = metaDescMatch
       ? cleanText(metaDescMatch[1])
       : bodyText.slice(0, 500);

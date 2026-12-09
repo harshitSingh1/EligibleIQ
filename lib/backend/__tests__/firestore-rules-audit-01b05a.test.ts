@@ -193,7 +193,7 @@ describe('Prompt 01B.05A — Firestore Security Rules Audit & Authorization Hard
     expect(detailsBlock).toContain('allow create, update, delete: if false;');
   });
 
-  it('locks down audit logs, sources, raw analytics, aggregates, notification outbox, worker runs, and account deletion records from client writes', () => {
+  it('locks down audit logs, sources, raw analytics, aggregates, notification outbox, worker runs, account deletion records, and private ingestion staging/raw collections from client writes', () => {
     for (const pathExpr of [
       '/adminAuditLogs/{eventId}',
       '/sources/{sourceId}',
@@ -202,9 +202,33 @@ describe('Prompt 01B.05A — Firestore Security Rules Audit & Authorization Hard
       '/notificationOutbox/{outboxId}',
       '/workerRuns/{jobExecutionId}',
       '/accountDeletionJobs/{deletionJobId}',
+      '/ingestionCheckpoints/{sourceId}',
+      '/ingestionRuns/{runId}',
+      '/ingestionRawRecords/{recordId}',
+      '/ingestionStagingItems/{stagingId}',
+      '/workerItemIdempotency/{itemKey}',
+      '/workerDeadLetters/{deadLetterId}',
+      '/workerCheckpoints/{jobName}',
+      '/moderationEscalationTasks/{taskId}',
     ]) {
       const block = extractMatchBlock(pathExpr);
       expect(block).toContain('allow create, update, delete: if false;');
+    }
+
+    for (const pathExpr of [
+      '/ingestionCheckpoints/{sourceId}',
+      '/ingestionRuns/{runId}',
+      '/ingestionRawRecords/{recordId}',
+      '/ingestionStagingItems/{stagingId}',
+      '/workerRuns/{jobExecutionId}',
+      '/workerItemIdempotency/{itemKey}',
+      '/workerDeadLetters/{deadLetterId}',
+      '/workerCheckpoints/{jobName}',
+      '/moderationEscalationTasks/{taskId}',
+    ]) {
+      const block = extractMatchBlock(pathExpr);
+      expect(block).toContain('allow get: if isAdmin() && isValidId(');
+      expect(block).toContain('allow list: if isAdmin();');
     }
 
     const outboxBlock = extractMatchBlock('/notificationOutbox/{outboxId}');

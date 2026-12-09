@@ -477,6 +477,14 @@ async function seedFixtures() {
     await db.doc('workerRuns/run_1').set({ id: 'run_1', jobName: 'freshness-sweep', status: 'completed' });
     await db.doc('accountDeletionJobs/del_student_a').set({ deletionJobId: 'del_student_a', targetUid: 'student_a', overallStatus: 'completed' });
     await db.doc('accountDeletionJobs/del_student_b').set({ deletionJobId: 'del_student_b', targetUid: 'student_b', overallStatus: 'completed' });
+    await db.doc('ingestionCheckpoints/src_1').set({ sourceId: 'src_1', consecutiveFailures: 0, updatedAt: '2026-12-01T10:00:00.000Z' });
+    await db.doc('ingestionRuns/ing_run_1').set({ id: 'ing_run_1', triggeredBy: 'cron-worker', triggerType: 'scheduled_worker', startedAt: '2026-12-01T10:00:00.000Z', completedAt: '2026-12-01T10:01:00.000Z' });
+    await db.doc('ingestionRawRecords/ing_raw_1').set({ ingestionIdentityId: 'ing_raw_1', sourceId: 'src_1', contentHashSha256: 'abc123', extractionValidationStatus: 'valid' });
+    await db.doc('ingestionStagingItems/stg_raw_1').set({ id: 'stg_raw_1', ingestionIdentityId: 'ing_raw_1', proposalKind: 'new_discovery', status: 'pending_review', sourceId: 'src_1' });
+    await db.doc('workerItemIdempotency/item_1').set({ id: 'item_1', jobName: 'stale_listing_identification', windowKey: '2026-12-09T10', itemId: 'opp_1', status: 'succeeded' });
+    await db.doc('workerDeadLetters/dlq_1').set({ deadLetterId: 'dlq_1', jobName: 'stale_listing_identification', windowKey: '2026-12-09T10', failedItemId: 'opp_2', errorReason: 'timeout' });
+    await db.doc('workerCheckpoints/stale_listing_identification').set({ jobName: 'stale_listing_identification', lastWindowKey: '2026-12-09T10', cursor: 'opp_1' });
+    await db.doc('moderationEscalationTasks/mod_1').set({ taskId: 'mod_1', opportunityId: 'opp_1', reason: 'stale_verification', severity: 'high' });
   });
 }
 
@@ -877,6 +885,40 @@ describe('Prompt 01B.05B — Live Firebase Firestore Security Rules Emulator Sui
       await assertFails(adminDb.doc('accountDeletionJobs/del_student_a').get());
       await assertFails(studentADb.doc('accountDeletionJobs/del_forged').set({ targetUid: 'student_a', overallStatus: 'completed' }));
       await assertFails(superDb.doc('accountDeletionJobs/del_student_a').delete());
+
+      // 14-17. Private 01B.07B ingestion collections (admin-read-only, guest/student denied, server-write-only)
+      for (const [col, docId] of [
+        ['ingestionCheckpoints', 'src_1'],
+        ['ingestionRuns', 'ing_run_1'],
+        ['ingestionRawRecords', 'ing_raw_1'],
+        ['ingestionStagingItems', 'stg_raw_1'],
+      ]) {
+        await assertSucceeds(viewerDb.doc(`${col}/${docId}`).get());
+        await assertSucceeds(viewerDb.collection(col).get());
+        await assertFails(guestDb.doc(`${col}/${docId}`).get());
+        await assertFails(guestDb.collection(col).get());
+        await assertFails(studentADb.doc(`${col}/${docId}`).get());
+        await assertFails(studentADb.collection(col).get());
+        await assertFails(superDb.doc(`${col}/${docId}_forged`).set({ forged: true }));
+        await assertFails(superDb.doc(`${col}/${docId}`).delete());
+      }
+
+      // 18-21. Private 01B.07C durable worker collections (admin-read-only, guest/student denied, server-write-only)
+      for (const [col, docId] of [
+        ['workerItemIdempotency', 'item_1'],
+        ['workerDeadLetters', 'dlq_1'],
+        ['workerCheckpoints', 'stale_listing_identification'],
+        ['moderationEscalationTasks', 'mod_1'],
+      ]) {
+        await assertSucceeds(viewerDb.doc(`${col}/${docId}`).get());
+        await assertSucceeds(viewerDb.collection(col).get());
+        await assertFails(guestDb.doc(`${col}/${docId}`).get());
+        await assertFails(guestDb.collection(col).get());
+        await assertFails(studentADb.doc(`${col}/${docId}`).get());
+        await assertFails(studentADb.collection(col).get());
+        await assertFails(superDb.doc(`${col}/${docId}_forged`).set({ forged: true }));
+        await assertFails(superDb.doc(`${col}/${docId}`).delete());
+      }
     });
   });
 });

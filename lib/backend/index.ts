@@ -7,5 +7,7 @@ export * from '@/lib/backend/storage/storage-service';
 export * from '@/lib/backend/notifications/notification-service';
 export * from '@/lib/backend/analytics/analytics-service';
 export * from '@/lib/backend/workers/freshness-worker';
+export * from '@/lib/backend/workers/durable-worker-lease';
+export * from '@/lib/backend/workers/durable-worker-engine';
 export * from '@/lib/backend/services/domain-services';
 export * from '@/lib/backend/data/data-dictionary';

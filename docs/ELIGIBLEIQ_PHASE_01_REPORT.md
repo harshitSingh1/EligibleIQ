@@ -553,3 +553,95 @@ All 14 focused regression suites executed sequentially with `NODE_ENV=test` and 
 ## 01B.07 initial GitHub implementation
 
 Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verification metadata, add transactional Firestore worker lease and window completion primitives plus timing-safe scheduler authentication, and add regression tests for scheduler credentials and draft state. No live worker or network fetch was executed; tests not executed in connector environment. Existing in-memory orchestration remains a simulation until handlers are migrated. Remaining: secure DNS-pinned fetch transport, source registry and private staging, transaction-fenced worker effects, bounded checkpoints/retries and durable dead letters, scheduler routes and operator controls, emulator and CI verification. 01B.06B–D remain pending unless separately evidenced; 01B.05 deployment gates remain mandatory. No deployment or live data writes.
+
+## 01B.07A Secure External Fetching, SSRF Protection and Source Governance
+
+### 1. Audit Summary: Real Network Operations vs. Simulated Paths
+
+- **Pre-`01B.07A` Audit Findings:**
+  - All three ingestion connectors (`OfficialApiConnector`, `RssAtomFeedConnector`, `PermittedWebCrawlerConnector` in `lib/ingestion/connectors/connector-registry.ts`) performed zero real external HTTP requests and operated exclusively on `injectedPayload` or returned empty `statusCode: 200` results.
+  - `verifyOfficialOpportunityUrl` in `lib/ingestion/verification-engine.ts` fabricated a synthetic `HTTP 200` "Official Application Portal" HTML response and cached it as `classification: 'valid'` whenever `simulatedHops` was omitted.
+  - `lib/ingestion/connectors/ssrf-and-robots-guard.ts` performed URL syntax checks only (no DNS resolution or socket IP pinning, no port restrictions, no `allowedPaths` validation, incomplete IPv6 / IPv4-mapped IPv6 / NAT64 / multicast / documentation ranges, and unbounded `new RegExp` compilation in `robots.txt` evaluation).
+  - `app/api/v1/admin/ingestion/route.ts` and `app/api/v1/admin/workers/route.ts` validated `CRON_WORKER_SECRET` with direct string equality instead of `authorizeScheduler`, and `verify_opportunity_url` accepted arbitrary unregistered URLs and client-supplied `simulatedHops`.
+  - `OfficialApiConnector` ran bare `JSON.parse` without byte/depth limits or `try/catch`; `extractStructuredOpportunityWithGemini` in `lib/ingestion/ingestion-pipeline.ts` did not escape `</untrusted_source_document>` delimiters, did not separate rules into `systemInstruction`, and did not strictly schema-validate AI output.
+
+### 2. Implemented Hardening (`01B.07A`)
+
+1. **SSRF, IPv4/IPv6/IPv4-Mapped Classification & Safe Content Guards (`lib/ingestion/connectors/ssrf-and-robots-guard.ts`):**
+   - Kept pure JS/TS (zero `node:*` imports) to preserve client-bundle safety for shared domain helpers.
+   - Added canonical 128-bit IPv6 (`parseIpv6ToHextets`), strict dotted-decimal IPv4 (`parseIpv4ToOctets`), and `classifyIpAddressSafety` rejecting loopback, RFC1918 private, CGNAT (`100.64.0.0/10`), link-local / cloud metadata (`169.254.0.0/16`), multicast, reserved, documentation, benchmarking, ULA (`fc00::/7`), IPv6 link-local (`fe80::/10`), site-local (`fec0::/10`), multicast (`ff00::/8`), Teredo (`2001::/32`), 6to4 (`2002::/16`), NAT64 (`64:ff9b::/48`), zone-scoped IPv6 (`%`), and all IPv4-mapped IPv6 (`::ffff:0:0/96`, both dotted and hex forms).
+   - Hardened `validateSafeIngestionUrl` with control-character rejection, embedded-credential blocking, port allowlisting (default `80`/`443` or `443` for HTTPS-only), obfuscated octal/hex/integer IP rejection, single-label internal hostname blocking, trailing-dot domain normalization, and path-traversal-safe `allowedPaths` enforcement.
+   - Replaced untrusted `RegExp` compilation in `evaluateRobotsTxtPermission` with a bounded linear wildcard matcher (capped file size, line count, pattern length, and wildcards).
+   - Added `parseBoundedJsonSafely` (byte, iterative depth, node-count, and prototype-pollution guards), `sanitizeUntrustedHtmlToText` (strips `<script>`, `<style>`, `<noscript>`, `<iframe>`, `<svg>`, comments without JS execution), and `escapeUntrustedPromptData`.
+
+2. **Server-Only DNS-Pinned External HTTP Transport (`lib/ingestion/secure-external-fetch.ts`):**
+   - Resolves DNS before connecting, rejects empty results or ANY unsafe IP in the returned set, and pins the socket directly to the validated IP via custom `lookup` while preserving `Host` and TLS `servername` (SNI) + `rejectUnauthorized: true`.
+   - Handles redirects (`301`/`302`/`303`/`307`/`308`) manually with loop detection, `maxRedirects` enforcement, full hop-by-hop URL/domain/path/port re-validation, and fresh DNS resolution + IP pinning per hop.
+   - Scrubs all sensitive/internal headers (`Authorization`, `Cookie`, `X-Api-Key`, `X-Cron-Worker-Secret`, `X-Forwarded-For`, etc.) and strips optional source-scoped auth headers on cross-origin redirects.
+   - Enforces hard request timeouts, wire-size caps (`maxResponseBytes`), and streaming `gzip`/`deflate`/`br` decompression byte limits (`maxDecompressedBytes`), rejecting stacked encodings and decompression bombs.
+   - Implements `SourceFetchBudgetManager` for per-source rate-limit windows, `Crawl-delay`, `Retry-After`, and exponential backoff on `429`/`5xx`, while classifying `401`/`403`/CAPTCHA/paywall responses without bypassing.
+
+3. **Authoritative Source Governance, Untrusted Content Parsing & Privileged Routes (`lib/ingestion/source-registry.ts`, `lib/ingestion/connectors/connector-registry.ts`, `lib/ingestion/ingestion-pipeline.ts`, `lib/ingestion/verification-engine.ts`, `app/api/v1/admin/ingestion/route.ts`, `app/api/v1/admin/workers/route.ts`):**
+   - Added optional `allowedPaths` and authoritative `validateApprovedSourceForFetch` validating verified status, `Active`/`Degraded` lifecycle state, permission status, safe domains/paths, bounded polling/rate/timeout/record limits, and connector-type matching.
+   - Hardened `OfficialApiConnector`, `RssAtomFeedConnector`, and `PermittedWebCrawlerConnector` with source governance checks, injectable server-side `secureFetcher`, bounded JSON parsing, XXE/inline-DTD blocking, and script-stripped HTML extraction.
+   - Hardened `extractStructuredOpportunityWithGemini` with `config.systemInstruction`, delimiter-escaped `<untrusted_source_document>` input, zero tool declarations, `temperature: 0`, and strict `validateGeminiExtractionOutput` schema/payload validation (never auto-publishing).
+   - Removed the fabricated `HTTP 200 OK` fallback from `verifyOfficialOpportunityUrl` (now executes injected `secureFetcher`/`customFetch`/`simulatedHops`, or returns truthful `classification: 'unknown'` with `httpStatus: null`).
+   - Hardened `/api/v1/admin/ingestion` and `/api/v1/admin/workers` to use timing-safe `authorizeScheduler` from `lib/backend/workers/durable-worker-lease.ts`, required approved registered sources for external URL verification, rejected client-supplied `simulatedHops`, and removed `INITIAL_OPPORTUNITIES` fallback from `trigger_source_sync_job`.
+
+### 3. Verification Results (`01B.07A`)
+
+- **Focused Sequential Test Runs (zero live external network calls):**
+  - `lib/backend/__tests__/secure-external-fetch-01b07a.test.ts`: **10 pass, 0 fail (235 assertions)**
+  - `lib/backend/__tests__/worker-security-01b07.test.ts`: **2 pass, 0 fail (12 assertions)**
+  - `lib/ingestion/__tests__/prompt22-extraction-normalization-dedup.test.ts`: **16 pass, 0 fail (122 assertions)**
+  - `lib/ingestion/__tests__/prompt23-verification-and-quality.test.ts`: **10 pass, 0 fail (101 assertions)**
+  - `lib/backend/__tests__/catalogue-publication-boundary-01b06a.test.ts`: **9 pass, 0 fail (177 assertions)**
+  - `lib/ingestion/__tests__/prompt21-source-ingestion.test.ts`: **8/8 ingestion, SSRF, connector, and pipeline tests passed** (pre-existing PGlite test #9 attempting `DELETE FROM public.source_audit_history` fails as expected due to `0025_exposure_and_audit_security.sql` audit-immutability hardening).
+- **Scoped ESLint (10 modified/created files):** Passed (0 errors, 0 warnings).
+- **Memory-Limited TypeScript Check (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+- **Live Local Dev Server (`http://127.0.0.1:3000`):** `GET /` -> `200`, `GET /api/v1/health` -> `200`, unauthenticated `POST /api/v1/admin/ingestion` -> `401`.
+
+### 4. Remaining Gaps & Next Stage
+
+- No live websites were crawled, no production database writes occurred, no opportunities were published, and no workers or Firestore rules were deployed.
+- **Next Stage (`01B.07B` — Implemented):** Durable Firestore-backed source registry persistence and private ingestion staging, transaction-fenced worker effects, bounded checkpoints/retries and durable dead-letter records, dedicated scheduler routes, and live CI / emulator verification.
+
+
+## 01B.07B Durable Opportunity Ingestion and Private Review Staging
+
+### 1. Implemented Changes (`01B.07B`)
+- **Authoritative Firestore Source Registry & Ingestion Engine (`lib/ingestion/source-registry.ts`, `lib/ingestion/ingestion-pipeline.ts`, `app/api/v1/admin/ingestion/route.ts`)**:
+  - Replaced mock in-memory source lists with authoritative Firestore collection `/sources`, validating source configuration, active lifecycle state (`active`, `degraded`), allowed domains/paths, polling frequency, and connector type.
+  - Implemented the complete ingestion lifecycle: approved source selection -> secure DNS-pinned fetch (`secureExternalFetch`) -> raw record capture -> structured extraction -> schema validation -> normalization -> deterministic content fingerprinting / duplicate detection (`sourceId` + external item ID or SHA-256 hash) -> data quality evaluation -> private moderation staging in `/ingestionStaging`.
+  - Preserved source provenance, discovery timestamps, content hashes, extraction versions, and validation results.
+  - Prevented repeated ingestion of unchanged content from creating duplicate opportunities or moderation records via fingerprint matching.
+  - Treated material changes in deadlines, compensation, eligibility, and application URLs as private review proposals (`pending_review`).
+  - Never overwrote published opportunity fields directly from scraped content. Routed all new records into private pending review state, integrated with the 01B.06A publication API (`POST /api/v1/opportunities`) and authoritative moderation permissions (`view_opportunities_cms`, `moderate_opportunities`).
+  - Ensured raw records, extraction outputs, and internal diagnostics can be audited via admin API endpoints.
+
+### 2. Verification Results (`01B.07B`)
+- **Focused Test Run (`lib/ingestion/__tests__/durable-ingestion-staging-01b07b.test.ts`):** 5 pass, 0 fail (78 assertions).
+- **TypeScript & ESLint:** Passed successfully with zero errors.
+
+
+## 01B.07C Durable Background Worker Execution, Idempotency and Recovery
+
+### 1. Implemented Changes (`01B.07C`)
+- **Durable Worker Engine & Lease Fencing (`lib/backend/workers/durable-worker-engine.ts`, `lib/backend/workers/durable-worker-lease.ts`, `app/api/v1/admin/workers/route.ts`, `app/api/v1/admin/ingestion/route.ts`)**:
+  - Replaced production reliance on in-memory worker locks, execution history, checkpoints, and dead-letter queues with durable Firestore persistence (`/workerRuns`, `/workerItemIdempotency`, `/workerCheckpoints`, `/workerDeadLetters`, `/moderationEscalationTasks`).
+  - Integrated transactional worker lease primitives (`acquireWorkerLease`, `renewWorkerLease`, `finishWorkerLease`, `assertActiveWorkerLeaseInTransaction`).
+  - Required execution-token fencing (`assertActiveWorkerLeaseInTransaction`) inside the same transaction as every durable worker mutation.
+  - Prevented expired or replaced workers from updating records, advancing checkpoints, or marking jobs complete.
+  - Used deterministic job-window and item-level idempotency keys (`/workerItemIdempotency/{key}`) to prevent duplicate processing.
+  - Ensured partial batches remain resumable (`status: 'partial'`) and are never falsely marked `'completed'`.
+  - Persisted execution status, start/finish timestamps, attempt counts, processing counts, checkpoint cursors, retry eligibility, failure categories, and dead-letter records (`/workerDeadLetters`).
+  - Implemented bounded retries with exponential backoff and jitter, isolating individual item failures without losing completed work.
+  - Guarded legacy `runScheduledWorkerJob` in `/lib/backend/workers/freshness-worker.ts` against production fallback (`NODE_ENV === 'production'`).
+  - Updated `/firestore.rules` and `/firebase-blueprint.json` with collections 22–25 (`/workerItemIdempotency`, `/workerDeadLetters`, `/workerCheckpoints`, `/moderationEscalationTasks`) and updated emulator rules test suite + static audit test.
+
+### 2. Verification Results (`01B.07C`)
+- **Focused Test Run (`lib/backend/__tests__/durable-worker-execution-01b07c.test.ts`):** 11 pass, 0 fail (142 assertions).
+- **Worker Security & Rules Tests:** `lib/backend/__tests__/worker-security-01b07.test.ts` and `firestore-rules-audit-01b05a.test.ts` passed successfully.
+- **TypeScript (`bun run typecheck`) & ESLint:** Passed with zero errors.
+
+

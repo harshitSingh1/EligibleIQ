@@ -18,6 +18,10 @@ import { OpportunityCategory } from '@/lib/opportunities-data';
 import { canonicalizeUrl, cleanText } from '@/lib/ingestion/normalization';
 import { INITIAL_REGISTERED_SOURCES } from '@/lib/ingestion/ingestion-data';
 import { RegisteredSource } from '@/lib/ingestion/ingestion-types';
+import {
+  classifyIpAddressSafety,
+  validateSafeIngestionUrl,
+} from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 
 export type SourceLifecycleState =
   | 'Draft'
@@ -178,6 +182,7 @@ export interface SourceRegistryRecord {
   sourceEndpointUrl: string;
   canonicalDomain: string;
   allowedDomains: string[];
+  allowedPaths?: string[];
   countryOrRegionScope: 'Pan-India' | 'Regional (India)' | 'Global (Open to India)';
   opportunityCategoriesSupported: OpportunityCategory[];
   educationLevelsSupported: string[];
@@ -944,7 +949,8 @@ export class OpportunitySourceRegistryManager {
 
   /**
    * Checks whether a source is eligible for automated scheduled ingestion.
-   * Only `Active` (or `Degraded` during retry recovery) verified sources with valid permissions may run.
+   * Only `Active` (or `Degraded` during retry recovery) verified sources with valid permissions
+   * and safe governance boundaries may run.
    */
   public canSourceRunAutomatedIngestion(sourceId: string): {
     allowed: boolean;
@@ -955,24 +961,13 @@ export class OpportunitySourceRegistryManager {
     if (!source) {
       return { allowed: false, reason: `Source "${sourceId}" does not exist.`, source: null };
     }
-    if (source.verificationStatus !== 'verified') {
+    const governance = validateApprovedSourceForFetch(source, source.sourceEndpointUrl, {
+      allowDegraded: true,
+    });
+    if (!governance.allowed) {
       return {
         allowed: false,
-        reason: `Source "${source.name}" is not verified (verificationStatus="${source.verificationStatus}"). Unverified sources cannot run automated ingestion.`,
-        source,
-      };
-    }
-    if (source.lifecycleState !== 'Active' && source.lifecycleState !== 'Degraded') {
-      return {
-        allowed: false,
-        reason: `Source "${source.name}" is in "${source.lifecycleState}" lifecycle state. Only Active or Degraded verified sources can execute automated sync jobs.`,
-        source,
-      };
-    }
-    if (source.permissionStatus === 'prohibited_or_unverified') {
-      return {
-        allowed: false,
-        reason: `Source "${source.name}" has permissionStatus="prohibited_or_unverified".`,
+        reason: governance.reasons.join('; '),
         source,
       };
     }
@@ -1050,6 +1045,225 @@ export class OpportunitySourceRegistryManager {
       createdAt: new Date().toISOString(),
     });
   }
+}
+
+export interface SourceGovernanceValidationOptions {
+  expectedConnectorType?:
+    | 'official_api'
+    | 'rss_atom_feed'
+    | 'permitted_web_crawler'
+    | 'organization_submission'
+    | 'admin_manual_import';
+  allowDegraded?: boolean;
+  requireHttps?: boolean;
+  allowedPorts?: number[];
+}
+
+export interface SourceGovernanceValidationResult {
+  allowed: boolean;
+  reasons: string[];
+}
+
+const CONNECTOR_TO_ACQUISITION_METHODS: Record<
+  NonNullable<SourceGovernanceValidationOptions['expectedConnectorType']>,
+  SourceAcquisitionMethod[]
+> = {
+  official_api: ['official_api', 'authorized_partner_feed'],
+  rss_atom_feed: ['rss_atom_feed'],
+  permitted_web_crawler: ['permitted_public_web_crawler'],
+  organization_submission: ['organization_portal_submission'],
+  admin_manual_import: ['manual_submission', 'admin_created'],
+};
+
+/**
+ * Authoritative source governance validator enforced before any automated fetch,
+ * connector run, or link verification request.
+ *
+ * Ensures:
+ * - Source record is well-formed, verified, and in Active (or permitted Degraded) state.
+ * - Permission status is explicitly allowed (never prohibited_or_unverified).
+ * - Permitted domains, optional allowedPaths, endpoint/official URLs, and connector type match.
+ * - Source polling frequency, rate limit, timeout, and max record caps are within safe bounds.
+ * - Target URL (if provided) complies with SSRF guards, allowedDomains, and allowedPaths.
+ */
+export function validateApprovedSourceForFetch(
+  source: SourceRegistryRecord | null | undefined,
+  targetUrl?: string,
+  options?: SourceGovernanceValidationOptions
+): SourceGovernanceValidationResult {
+  const reasons: string[] = [];
+
+  if (!source || typeof source !== 'object' || !source.id || !source.name) {
+    return {
+      allowed: false,
+      reasons: ['Source record is missing or malformed.'],
+    };
+  }
+
+  if (source.verificationStatus !== 'verified') {
+    reasons.push(
+      `Source "${source.name}" is not verified (verificationStatus="${source.verificationStatus}"). Unverified sources cannot run automated external fetches.`
+    );
+  }
+
+  const allowDegraded = options?.allowDegraded ?? true;
+  const permittedStates: SourceLifecycleState[] = allowDegraded
+    ? ['Active', 'Degraded']
+    : ['Active'];
+
+  if (!permittedStates.includes(source.lifecycleState)) {
+    reasons.push(
+      `Source "${source.name}" is in "${source.lifecycleState}" lifecycle state. Only ${permittedStates.join(' or ')} verified sources may be fetched automatically.`
+    );
+  }
+
+  if (source.permissionStatus === 'prohibited_or_unverified') {
+    reasons.push(`Source "${source.name}" has permissionStatus="prohibited_or_unverified".`);
+  }
+
+  // Validate allowedDomains
+  if (!Array.isArray(source.allowedDomains) || source.allowedDomains.length === 0) {
+    reasons.push(`Source "${source.name}" must define at least one permitted domain in allowedDomains.`);
+  } else {
+    for (const rawDomain of source.allowedDomains) {
+      const domain = typeof rawDomain === 'string' ? rawDomain.trim().toLowerCase().replace(/\.+$/, '') : '';
+      if (!domain || domain.includes('*') || domain.includes('/') || !domain.includes('.')) {
+        reasons.push(`Source "${source.name}" contains malformed allowedDomain "${String(rawDomain)}".`);
+        continue;
+      }
+      if (
+        domain === 'localhost' ||
+        domain.endsWith('.local') ||
+        domain.endsWith('.internal') ||
+        domain.endsWith('.localhost')
+      ) {
+        reasons.push(`Source "${source.name}" contains forbidden internal allowedDomain "${domain}".`);
+        continue;
+      }
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(domain) || domain.includes(':')) {
+        const ipCheck = classifyIpAddressSafety(domain);
+        if (!ipCheck.safe) {
+          reasons.push(`Source "${source.name}" contains unsafe IP in allowedDomains: ${ipCheck.blockedReason}`);
+        }
+      }
+    }
+  }
+
+  // Validate optional allowedPaths
+  if (source.allowedPaths !== undefined) {
+    if (!Array.isArray(source.allowedPaths)) {
+      reasons.push(`Source "${source.name}" has malformed allowedPaths (must be an array of path prefixes).`);
+    } else {
+      for (const rawPath of source.allowedPaths) {
+        if (
+          typeof rawPath !== 'string' ||
+          !rawPath.startsWith('/') ||
+          rawPath.includes('..') ||
+          rawPath.includes('\\') ||
+          /%2e%2e/i.test(rawPath)
+        ) {
+          reasons.push(`Source "${source.name}" contains invalid allowedPath "${String(rawPath)}".`);
+        }
+      }
+    }
+  }
+
+  // Validate operational polling & rate limits
+  if (
+    typeof source.pollingIntervalMinutes !== 'number' ||
+    !Number.isFinite(source.pollingIntervalMinutes) ||
+    source.pollingIntervalMinutes < 5 ||
+    source.pollingIntervalMinutes > 43_200
+  ) {
+    reasons.push(
+      `Source "${source.name}" has out-of-bounds pollingIntervalMinutes (${String(source.pollingIntervalMinutes)}; allowed 5–43200).`
+    );
+  }
+  if (
+    typeof source.rateLimitPerMinute !== 'number' ||
+    !Number.isFinite(source.rateLimitPerMinute) ||
+    source.rateLimitPerMinute < 1 ||
+    source.rateLimitPerMinute > 120
+  ) {
+    reasons.push(
+      `Source "${source.name}" has out-of-bounds rateLimitPerMinute (${String(source.rateLimitPerMinute)}; allowed 1–120).`
+    );
+  }
+  if (
+    typeof source.timeoutMs !== 'number' ||
+    !Number.isFinite(source.timeoutMs) ||
+    source.timeoutMs < 500 ||
+    source.timeoutMs > 30_000
+  ) {
+    reasons.push(
+      `Source "${source.name}" has out-of-bounds timeoutMs (${String(source.timeoutMs)}; allowed 500–30000).`
+    );
+  }
+  if (
+    typeof source.maxRecordsPerRun !== 'number' ||
+    !Number.isFinite(source.maxRecordsPerRun) ||
+    source.maxRecordsPerRun < 1 ||
+    source.maxRecordsPerRun > 500
+  ) {
+    reasons.push(
+      `Source "${source.name}" has out-of-bounds maxRecordsPerRun (${String(source.maxRecordsPerRun)}; allowed 1–500).`
+    );
+  }
+
+  // Validate connector-type match
+  if (options?.expectedConnectorType) {
+    const allowedMethods = CONNECTOR_TO_ACQUISITION_METHODS[options.expectedConnectorType];
+    if (!allowedMethods.includes(source.ingestionMethod)) {
+      reasons.push(
+        `Connector "${options.expectedConnectorType}" is not permitted for source "${source.name}" with ingestionMethod="${source.ingestionMethod}".`
+      );
+    }
+    if (
+      options.expectedConnectorType === 'permitted_web_crawler' &&
+      source.robotsTxtStatus === 'disallowed'
+    ) {
+      reasons.push(`Source "${source.name}" has robotsTxtStatus="disallowed" and cannot be crawled.`);
+    }
+  }
+
+  // Validate source URLs
+  const webCheck = validateSafeIngestionUrl(source.officialWebsiteUrl, {
+    allowedDomains: source.allowedDomains,
+    allowedPorts: options?.allowedPorts,
+  });
+  if (!webCheck.safe) {
+    reasons.push(`Source officialWebsiteUrl failed safety validation: ${webCheck.blockedReason}`);
+  }
+
+  if (source.sourceEndpointUrl) {
+    const endpointCheck = validateSafeIngestionUrl(source.sourceEndpointUrl, {
+      allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
+      allowedPorts: options?.allowedPorts,
+      requireHttps: options?.requireHttps,
+    });
+    if (!endpointCheck.safe) {
+      reasons.push(`Source sourceEndpointUrl failed safety validation: ${endpointCheck.blockedReason}`);
+    }
+  }
+
+  // Validate target fetch URL if specified
+  if (targetUrl !== undefined) {
+    const targetCheck = validateSafeIngestionUrl(targetUrl, {
+      allowedDomains: source.allowedDomains,
+      allowedPaths: source.allowedPaths,
+      allowedPorts: options?.allowedPorts,
+      requireHttps: options?.requireHttps,
+    });
+    if (!targetCheck.safe) {
+      reasons.push(`Target URL "${targetUrl}" failed source governance validation: ${targetCheck.blockedReason}`);
+    }
+  }
+
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+  };
 }
 
 export const globalSourceRegistry = new OpportunitySourceRegistryManager();

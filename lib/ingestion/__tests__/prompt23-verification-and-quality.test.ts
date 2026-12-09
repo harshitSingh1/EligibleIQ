@@ -40,11 +40,20 @@ describe('Prompt 23 — Opportunity Verification & Data Quality Engine', () => {
     const aicteSource = registry.getSourceById('src-aicte-internship');
     expect(aicteSource).toBeDefined();
 
+    const mockFetch = async () => ({
+      statusCode: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      bodySnippet:
+        '<html><head><title>AICTE Official Internship Portal</title></head><body><h1>Official Application Portal</h1><p>Eligibility, deadline, and online application instructions.</p></body></html>',
+      bytesRead: 256,
+    });
+
     const firstRes = await verifyOfficialOpportunityUrl(
       'https://internship.aicte-india.org/opportunities/2026?utm_source=twitter',
       {
         registeredSource: aicteSource,
         nowMs: 1_762_340_000_000,
+        customFetch: mockFetch,
       }
     );
 
@@ -63,6 +72,7 @@ describe('Prompt 23 — Opportunity Verification & Data Quality Engine', () => {
       {
         registeredSource: aicteSource,
         nowMs: 1_762_340_005_000,
+        customFetch: mockFetch,
       }
     );
     expect(cachedRes.fromCache).toBe(true);
