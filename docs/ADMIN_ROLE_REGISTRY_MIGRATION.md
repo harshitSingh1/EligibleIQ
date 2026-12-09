@@ -12,7 +12,7 @@ Administrative authorization across EligibleIQ is consolidated around a single a
   - `none`: Non-admin, unverified, revoked, or missing assignment.
 - **Durable Backing Stores**:
   - **Primary**: Firestore `/admins/{uid}` and `/adminAuditLogs/{eventId}` via Firebase Admin SDK (`AdminRoleRegistryRepository`).
-  - **Relational Fallback**: PostgreSQL `public.platform_admins` and `public.admin_audit_events` via service-role Supabase client (mapping canonical `viewer` <-> DB `support_readonly` cleanly).
+  - **Relational adapter (no implicit fallback)**: PostgreSQL `public.platform_admins` and `public.admin_audit_events` via service-role Supabase client (mapping canonical `viewer` <-> DB `support_readonly` cleanly).
 - **Zero Static / Client / Claim Bypass**:
   - Runtime authorization no longer depends on static UI fixtures (`super-admin-bootstrap`), module-level in-memory Maps (`adminRoleRegistry`), browser `localStorage` (`maukaloop_v2_admin_roles`), user-editable metadata (`user_metadata`), or hardcoded email bypasses (`sharshitsingh007@gmail.com`).
   - Cryptographically verified Firebase custom claims (`adminRole`) are treated strictly as non-authoritative hints and **never** bypass a missing or `revoked` durable role record.
@@ -32,3 +32,7 @@ Existing legitimate administrators (including the primary Super Admin account `s
 3. **Rule Deployment & Live Provisioning Note**:
    - Local `firestore.rules` has been updated to enforce active `/admins/{request.auth.uid}` checks without email-literal or claim-only bypasses.
    - Before deploying the updated `firestore.rules` to production, verify that every legitimate existing administrator has an active `/admins/{uid}` document persisted via the migration procedure above so continuous administrative access is preserved.
+
+## Phase 01B.03 follow-up
+
+Firestore is the default authority. Do not set `ADMIN_ROLE_REGISTRY_BACKEND=supabase_postgres` without a deliberate cutover; the relational adapter cannot perform atomic role writes yet. Firestore role changes and legacy migration writes now require a single transaction including the audit event, checking the actor, target version, duplicate email and final Super Admin. New grants and migration apply verify Firebase identity through Admin Auth. No live provisioning or rules deployment has been performed.

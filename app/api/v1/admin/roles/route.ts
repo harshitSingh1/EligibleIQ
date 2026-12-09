@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
 
   const permCheck = requireServerAdminPermission(
     authResult,
-    'view_admin_dashboard'
+    'view_users_and_roles'
   );
   if (!permCheck.allowed) {
     return jsonError(permCheck.errorCode, permCheck.message, { requestId });

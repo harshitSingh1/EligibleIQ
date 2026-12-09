@@ -9,7 +9,7 @@ import {
   isNonPlaceholderSecret,
   loadBackendEnvConfig,
 } from '@/lib/backend/config/env';
-import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import { getFirebaseAdminAuth, getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 
 export const CANONICAL_ADMIN_ROLES = [
   'super_admin',
@@ -66,6 +66,7 @@ export interface AdminRoleRegistryRepository {
   upsertRole(record: DurableAdminRoleRecord): Promise<void>;
   appendAuditEvent(event: DurableAdminRoleAuditRecord): Promise<void>;
   listAuditEvents(limit?: number): Promise<DurableAdminRoleAuditRecord[]>;
+  commitRoleChange?(record: DurableAdminRoleRecord, event: DurableAdminRoleAuditRecord, expectedTarget: DurableAdminRoleRecord | null): Promise<void>;
 }
 
 export interface AuthoritativeAdminRoleResolution {
@@ -163,6 +164,7 @@ function normalizeFirestoreRecord(
   const rawUid = readSnapshotField(snap, 'uid');
   const uid =
     typeof rawUid === 'string' && rawUid.trim() ? rawUid.trim() : docId;
+  if (uid !== docId) return null;
   const rawEmail = readSnapshotField(snap, 'email');
   const email =
     typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
@@ -227,7 +229,7 @@ function normalizeFirestoreRecord(
 }
 
 export function createFirestoreAdminRoleRepository(
-  firestore: Pick<Firestore, 'collection'>
+  firestore: Pick<Firestore, 'collection'> & Partial<Pick<Firestore, 'runTransaction'>>
 ): AdminRoleRegistryRepository {
   return {
     backend: 'firestore',
@@ -303,6 +305,62 @@ export function createFirestoreAdminRoleRepository(
         previousRole: event.previousRole,
         newRole: event.newRole,
         reason: event.reason,
+      });
+    },
+    async commitRoleChange(record, event, expectedTarget) {
+      if (!firestore.runTransaction) throw new Error('Atomic role persistence unavailable');
+      await firestore.runTransaction(async (tx) => {
+        const collection = firestore.collection('admins');
+        const snapshot = await tx.get(collection);
+        const records = snapshot.docs.map((doc) => normalizeFirestoreRecord(doc.id, doc)).filter((r): r is DurableAdminRoleRecord => r !== null);
+        const cleanUid = record.uid;
+        const target = records.find((r) => r.uid === cleanUid) ?? null;
+        // Serialize every role mutation against the authoritative registry.
+        if (JSON.stringify(target) !== JSON.stringify(expectedTarget)) throw new Error('Role changed concurrently');
+        if (event.action === 'LEGACY_ADMIN_MIGRATED') {
+          if (target) throw new Error('Existing role cannot be overwritten by migration');
+        } else {
+          const actor = records.find((r) => r.uid === event.actorUid);
+          if (!actor || actor.status !== 'active' || actor.role !== 'super_admin' || actor.uid === cleanUid) throw new Error('Actor no longer authorized');
+        }
+        if (record.status === 'active' && records.some((r) => r.uid !== cleanUid && r.status === 'active' && r.email === record.email)) throw new Error('Duplicate active admin email');
+        if (target?.status === 'active' && target.role === 'super_admin' && (record.status !== 'active' || record.role !== 'super_admin') && records.filter((r) => r.status === 'active' && r.role === 'super_admin').length <= 1) throw new Error('Cannot remove last Super Admin');
+        tx.set(collection.doc(cleanUid), {
+            uid: cleanUid,
+            email: record.email.trim().toLowerCase(),
+            displayName: record.displayName.trim() || record.email,
+            role: record.role,
+            status: record.status,
+            permissions: record.permissions,
+            provisionedVia: record.provisionedVia,
+            assignedByUid: record.assignedByUid,
+            assignedByEmail: record.assignedByEmail,
+            assignedAt: record.assignedAt,
+            updatedAt: record.updatedAt,
+            ...(record.revokedAt ? { revokedAt: record.revokedAt } : {}),
+            ...(record.revokedByUid
+              ? { revokedByUid: record.revokedByUid }
+              : {}),
+            ...(record.notes ? { notes: record.notes } : {}),
+          });
+        tx.create(firestore.collection('adminAuditLogs').doc(event.id), {
+        id: event.id,
+        timestamp: event.timestamp,
+        actorUid: event.actorUid,
+        actorEmail: event.actorEmail,
+        actorRole: event.actorRole,
+        action: event.action,
+        targetEntityType: 'role',
+        targetEntityId: event.targetUid,
+        targetLabel: `${event.targetEmail} (${event.newRole})`,
+        targetUid: event.targetUid,
+        targetEmail: event.targetEmail,
+        previousState: event.previousRole,
+        newState: event.newRole,
+        previousRole: event.previousRole,
+        newRole: event.newRole,
+        reason: event.reason,
+      });
       });
     },
     async listAuditEvents(limit = 50): Promise<DurableAdminRoleAuditRecord[]> {
@@ -640,9 +698,12 @@ export function getConfiguredAdminRoleRepository(
     return createFirestoreAdminRoleRepository(firestore);
   }
 
-  const supabase = createSupabaseServiceRoleClient(options?.customEnv);
-  if (supabase) {
-    return createSupabasePlatformAdminsRepository(supabase);
+  // Never switch authority implicitly when Firebase is unconfigured. A relational
+  // cutover requires an explicit migration and matching security policies.
+  if ((options?.customEnv ?? process.env).ADMIN_ROLE_REGISTRY_BACKEND === 'supabase_postgres') {
+    // Read-only until a transactional role mutation RPC and rules cutover exist.
+    const supabase = createSupabaseServiceRoleClient(options?.customEnv);
+    if (supabase) return createSupabasePlatformAdminsRepository(supabase);
   }
 
   return null;
@@ -726,7 +787,7 @@ export async function resolveAuthoritativeAdminRole(params: {
       };
     }
 
-    if (record.status !== 'active' || record.role === 'none') {
+    if (record.uid !== cleanUid || record.status !== 'active' || record.role === 'none') {
       return {
         role: 'none',
         permissions: [],
@@ -958,9 +1019,20 @@ export async function mutateDurableAdminRole(params: {
     };
   }
 
-  const existingTarget =
-    allRecords.find((r) => r.uid === targetUid) ??
-    (await repository.getRoleByUid(targetUid).catch(() => null));
+  const existingTarget = allRecords.find((r) => r.uid === targetUid) ?? null;
+  // Resolve grants against the provider, not an email or UID supplied by a browser.
+  if (normalizedNewRole !== 'none' && repository.backend !== 'in_memory_test') {
+    try {
+      const auth = getFirebaseAdminAuth(params.options?.customEnv);
+      if (!auth) throw new Error('Provider not configured');
+      const user = await auth.getUser(targetUid);
+      if (user.disabled || !user.emailVerified || user.email?.trim().toLowerCase() !== targetEmail) {
+        return { ok: false, statusCode: 400, errorCode: 'VALIDATION_ERROR', message: 'Target must be an active verified Firebase identity matching the email.' };
+      }
+    } catch {
+      return { ok: false, statusCode: 503, errorCode: 'ROLE_STORAGE_UNAVAILABLE', message: 'Unable to verify target identity; role change rejected.' };
+    }
+  }
   const previousRole: AdminRole =
     existingTarget && existingTarget.status === 'active'
       ? existingTarget.role
@@ -1057,17 +1129,17 @@ export async function mutateDurableAdminRole(params: {
   };
 
   try {
-    await repository.upsertRole(nextRecord);
-    await repository.appendAuditEvent(auditEvent);
-  } catch (error) {
+    if (repository.commitRoleChange) await repository.commitRoleChange(nextRecord, auditEvent, existingTarget);
+    else if (process.env.NODE_ENV === 'test' && repository.backend === 'in_memory_test') {
+      await repository.upsertRole(nextRecord);
+      await repository.appendAuditEvent(auditEvent);
+    } else throw new Error('Atomic role mutation is not configured');
+  } catch {
     return {
       ok: false,
       statusCode: 500,
       errorCode: 'ROLE_PERSISTENCE_FAILED',
-      message:
-        error instanceof Error
-          ? `Failed to persist admin role change: ${error.message}`
-          : 'Failed to persist admin role change.',
+      message: 'Atomic role change failed or conflicted; refresh the registry before retrying.',
     };
   }
 
@@ -1229,8 +1301,7 @@ export async function migrateLegacyAdminsToCanonicalRegistry(params: {
     };
 
     try {
-      await repository.upsertRole(migratedRecord);
-      await repository.appendAuditEvent({
+      const audit: DurableAdminRoleAuditRecord = {
         id: `adm_mig_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
         timestamp: nowIso,
         actorUid: params.actorUid || 'legacy_migration_script',
@@ -1242,7 +1313,18 @@ export async function migrateLegacyAdminsToCanonicalRegistry(params: {
         previousRole: 'none',
         newRole: normalizedRole,
         reason: migratedRecord.notes || 'Legacy admin migrated cleanly.',
-      });
+      };
+      if (repository.backend !== 'in_memory_test') {
+        const auth = getFirebaseAdminAuth(params.options?.customEnv);
+        if (!auth) throw new Error('Firebase Auth unavailable');
+        const user = await auth.getUser(cleanUid);
+        if (user.disabled || !user.emailVerified || user.email?.trim().toLowerCase() !== cleanEmail) throw new Error('Candidate identity not verified');
+      }
+      if (repository.commitRoleChange) await repository.commitRoleChange(migratedRecord, audit, null);
+      else if (process.env.NODE_ENV === 'test' && repository.backend === 'in_memory_test') {
+        await repository.upsertRole(migratedRecord);
+        await repository.appendAuditEvent(audit);
+      } else throw new Error('Atomic role migration is not configured');
       entries.push({
         uid: cleanUid,
         email: cleanEmail,

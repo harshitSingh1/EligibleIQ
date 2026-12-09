@@ -73,7 +73,7 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
 
   it('5. Notification counts are strictly zero when logged out or when an authenticated user has 0 unread notifications, and real when tracked deadlines exist', () => {
     // Source check: !user returns unreadCount: 0 and badge is gated by unreadCount > 0
-    expect(appSource).toContain('if (!user) {\n      return {\n        notifications: [],\n        unreadCount: 0,');
+    expect(appSource).toContain('if (!canonicalIdentity.authenticated || !canonicalIdentity.canonicalUid) {\n      return {\n        notifications: [],\n        unreadCount: 0,');
     expect(appSource).toContain('{prioritizedNotificationResult.unreadCount > 0 && (');
 
     // Scenario A: New user with onboardingCompleted = false and 0 tracked applications -> 0 unread notifications

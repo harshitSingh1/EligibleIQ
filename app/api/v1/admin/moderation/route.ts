@@ -25,7 +25,8 @@ export async function GET(req: NextRequest) {
     return jsonError(permCheck.errorCode, permCheck.message, { requestId });
   }
 
-  const registryResult = await listDurableAdminRoles();
+  const roleAccess = requireServerAdminPermission(authResult, 'view_users_and_roles');
+  const registryResult = roleAccess.allowed ? await listDurableAdminRoles() : { ok: true as const, backend: 'restricted', roles: [], auditEvents: [] };
   if (!registryResult.ok) {
     return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', registryResult.message, {
       status: 503,
@@ -94,6 +95,9 @@ export async function POST(req: NextRequest) {
       return jsonError(permCheck.errorCode, permCheck.message, { requestId });
     }
 
+    if (typeof parsed.data.targetUid !== 'string' || typeof parsed.data.targetEmail !== 'string' || !['super_admin', 'admin', 'moderator', 'viewer', 'none'].includes(String(parsed.data.newRole)) || (parsed.data.reason !== undefined && typeof parsed.data.reason !== 'string') || (parsed.data.targetDisplayName !== undefined && typeof parsed.data.targetDisplayName !== 'string')) {
+      return jsonError('VALIDATION_ERROR', 'Valid target identity and explicit role are required.', { requestId });
+    }
     const mutation = await mutateDurableAdminRole({
       actor: permCheck.identity,
       targetUid: parsed.data.targetUid || '',
