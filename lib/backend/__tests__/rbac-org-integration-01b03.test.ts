@@ -1075,7 +1075,7 @@ describe('Prompt 01B.03 — Focused RBAC & Organization Integration Verification
       expect('internalReviewerNotes' in wsJson.data.submissions[0]).toBe(false);
       expect('internalReviewerNotes' in wsJson.data.campaigns[0]).toBe(false);
 
-      // Authorized tenant reads work & strip private notes, while unimplemented writes return 503 truthfully
+      // Authorized tenant reads strip private notes; empty draft requests fail validation, unavailable integrations return 503
       const authOppsGet = await orgOppsGet(
         new NextRequest('http://localhost:3000/api/v1/organizations/org-a/opportunities', {
           headers: { Authorization: `Bearer ${ownerAToken}` },
@@ -1093,7 +1093,7 @@ describe('Prompt 01B.03 — Focused RBAC & Organization Integration Verification
         }),
         { params: Promise.resolve({ id: 'org-a' }) }
       );
-      expect(authOppsPost.status).toBe(503);
+      expect(authOppsPost.status).toBe(400);
 
       const authCampPost = await orgCampaignsPost(
         new NextRequest('http://localhost:3000/api/v1/organizations/org-a/campaigns', {
@@ -1102,7 +1102,7 @@ describe('Prompt 01B.03 — Focused RBAC & Organization Integration Verification
         }),
         { params: Promise.resolve({ id: 'org-a' }) }
       );
-      expect(authCampPost.status).toBe(503);
+      expect(authCampPost.status).toBe(400);
 
       const authVerifPost = await orgVerifPost(
         new NextRequest('http://localhost:3000/api/v1/organizations/org-a/verification', {

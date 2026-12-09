@@ -29,6 +29,7 @@ export function parseOpportunitySubmission(body:Record<string,unknown>):Partial<
   const strings=textFields(body,['title','classification','summary','locationRestrictions','otherEligibilityCriteria','requiredExam','applicationUrl','openingDate','deadline','deadlineType','applicationInstructions','selectionProcess','workMode','location','compensation','compensationType','duration','benefits','importantDates','officialSourceUrl','sourcePublicationDate','supportingReferences','clarificationContact','notesForReviewer','organizationChangeResponse']);
   if(!OPPORTUNITY_CATEGORIES.includes(body.category as OpportunityRecord['category']))invalid('Invalid category');
   if(!['Remote','Hybrid','On-site'].includes(strings.workMode))invalid('Invalid work mode');
+  if(!['Stipend','Salary','Grant / Scholarship','Prize Pool','Unpaid / Academic'].includes(strings.compensationType))invalid('Invalid compensation type');
   if(!['Officially announced','Historically estimated','Rolling applications','Extended','Closed'].includes(strings.deadlineType))invalid('Invalid deadline type');
   if(!httpUrl(strings.applicationUrl)||!httpUrl(strings.officialSourceUrl))invalid('Valid official URLs required');
   const stages=stringList(body.eligibleStages,'eligibleStages');

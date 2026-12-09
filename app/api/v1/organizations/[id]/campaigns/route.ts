@@ -33,6 +33,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const {id}=await context.params;
   const auth=await verifyRequestAuthToken(req.headers.get('authorization'));
   if(!auth.authenticated||!auth.identity)return jsonError(auth.errorCode||'UNAUTHENTICATED','Authentication required.',{requestId});
+  const access=await authorizeDurableOrganizationAccess({authResult:auth,targetOrganizationId:id,resource:'campaigns',action:'create'});
+  if(!access.allowed)return jsonError(access.errorCode,access.message,{requestId});
   const parsed=await parseBoundedJsonBody<Record<string,unknown>>(req,64*1024);
   if(!parsed.ok)return jsonError(parsed.code,parsed.message,{requestId});
   try {return jsonSuccess(await persistOrganizationMutation(auth.identity,id,parsed.data,'campaign'),{requestId,status:parsed.data.recordId?200:201});}
