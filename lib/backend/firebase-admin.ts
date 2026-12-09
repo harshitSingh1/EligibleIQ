@@ -114,9 +114,33 @@ export function getFirebaseAdminApp(
   );
 }
 
+export interface FirebaseAdminTestOverrides {
+  auth?: Auth | null;
+  firestore?: Firestore | null;
+}
+
+let testFirebaseAdminOverrides: FirebaseAdminTestOverrides | null = null;
+
+export function setFirebaseAdminOverridesForTesting(
+  overrides: FirebaseAdminTestOverrides | null
+): void {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error(
+      'setFirebaseAdminOverridesForTesting cannot be called outside NODE_ENV=test.'
+    );
+  }
+  testFirebaseAdminOverrides = overrides;
+}
+
 export function getFirebaseAdminAuth(
   customEnv?: Record<string, string | undefined>
 ): Auth | null {
+  if (
+    process.env.NODE_ENV === 'test' &&
+    testFirebaseAdminOverrides?.auth !== undefined
+  ) {
+    return testFirebaseAdminOverrides.auth;
+  }
   const app = getFirebaseAdminApp(customEnv);
   return app ? getAuth(app) : null;
 }
@@ -124,6 +148,12 @@ export function getFirebaseAdminAuth(
 export function getFirebaseAdminFirestore(
   customEnv?: Record<string, string | undefined>
 ): Firestore | null {
+  if (
+    process.env.NODE_ENV === 'test' &&
+    testFirebaseAdminOverrides?.firestore !== undefined
+  ) {
+    return testFirebaseAdminOverrides.firestore;
+  }
   const app = getFirebaseAdminApp(customEnv);
   if (!app) return null;
   const envReport = loadBackendEnvConfig(customEnv);

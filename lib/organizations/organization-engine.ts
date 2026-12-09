@@ -2221,7 +2221,9 @@ export function acceptOrganizationInvitation(params: {
     uid: string;
     email: string;
     displayName?: string | null;
+    emailVerified?: boolean;
   } | null;
+  memberships?: OrganizationMemberRecord[];
   nowIso?: string;
 }): {
   success: boolean;
@@ -2232,6 +2234,7 @@ export function acceptOrganizationInvitation(params: {
   const {
     invitation,
     authenticatedUser,
+    memberships,
     nowIso = '2026-11-03 14:00 IST',
   } = params;
 
@@ -2239,6 +2242,13 @@ export function acceptOrganizationInvitation(params: {
     return {
       success: false,
       error: 'You must be signed in to accept an organization invitation.',
+    };
+  }
+
+  if (authenticatedUser.emailVerified === false) {
+    return {
+      success: false,
+      error: 'Verified email is required before accepting an organization invitation.',
     };
   }
 
@@ -2270,6 +2280,28 @@ export function acceptOrganizationInvitation(params: {
       success: false,
       error: `Invitation email mismatch (403): This invitation was sent to ${invitation.invitedEmail}, not ${authenticatedUser.email}.`,
     };
+  }
+
+  if (memberships) {
+    const inviter = memberships.find(
+      (m) =>
+        m.organizationId === invitation.organizationId &&
+        m.uid === invitation.invitedByUid &&
+        m.status === 'active'
+    );
+    const privilegedInvite =
+      invitation.assignedRole === 'organization_owner' ||
+      invitation.assignedRole === 'organization_admin';
+    if (
+      !inviter ||
+      !hasOrganizationPermission(inviter.role, 'invite_team_members') ||
+      (privilegedInvite && inviter.role !== 'organization_owner')
+    ) {
+      return {
+        success: false,
+        error: 'Inviter is no longer authorized to grant this membership.',
+      };
+    }
   }
 
   const updatedInvitation: OrganizationInvitationRecord = {

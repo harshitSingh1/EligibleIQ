@@ -228,19 +228,6 @@ export function OrganizationPortalWorkspace({
   }, [privateMode, isAuthReady, user]);
 
   useEffect(() => {
-    if (!privateMode || !isAuthReady) return;
-    const controller = new AbortController();
-    queueMicrotask(() => {
-      if (controller.signal.aborted) return;
-      setWorkspaceOwnerUid(null);
-      setOrganizations([]); setMemberships([]); setInvitations([]); setSubmissions([]); setCampaigns([]);
-      setVerificationDocs([]); setNotifications([]); setActivities([]); setActiveOrgId(''); setBanner(null);
-      if (user?.emailVerified) void reloadWorkspace(controller.signal);
-    });
-    return () => controller.abort();
-  }, [privateMode, isAuthReady, user, reloadWorkspace]);
-
-  useEffect(() => {
     if (privateMode) queueMicrotask(() => setAllOpportunities(contextOpportunities || []));
   }, [privateMode, contextOpportunities]);
 
@@ -461,6 +448,36 @@ export function OrganizationPortalWorkspace({
   });
 
   useEffect(() => {
+    if (!privateMode || !isAuthReady) return;
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      setWorkspaceOwnerUid(null);
+      setWorkspaceError(null);
+      setOrganizations([]); setMemberships([]); setInvitations([]); setSubmissions([]); setCampaigns([]);
+      setVerificationDocs([]); setNotifications([]); setActivities([]); setActiveOrgId(''); setBanner(null);
+      setEditingSubmissionId(null);
+      setWizardStep(1);
+      setOppErrors({});
+      setCampaignErrors({});
+      setInviteEmail('');
+      setVerifResponseText('');
+      setVerifAuthorityText('');
+      setShowPublicProfilePreview(false);
+      setSubmissionFilter('all');
+      setRegErrors({});
+      setRegForm((prev) => ({
+        ...prev,
+        officialContactEmail: user?.email || '',
+        representativeName: user?.displayName || '',
+        representativeWorkEmail: user?.email || '',
+      }));
+      if (user?.emailVerified) void reloadWorkspace(controller.signal);
+    });
+    return () => controller.abort();
+  }, [privateMode, isAuthReady, user, reloadWorkspace]);
+
+  useEffect(() => {
     if (activeOrganization) {
       queueMicrotask(() => {
         setProfileDraft({
@@ -544,6 +561,61 @@ export function OrganizationPortalWorkspace({
 
   const handleSwitchOrganization = (nextOrgId: string) => {
     setActiveOrgId(nextOrgId);
+    setEditingSubmissionId(null);
+    setWizardStep(1);
+    setOppErrors({});
+    setOppForm({
+      title: '',
+      category: 'Internships',
+      classification: 'Summer Internship',
+      summary: '',
+      eligibleStages: ['Third Year', 'Final Year'],
+      eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / M.E.'],
+      eligibleBranches: ['Computer Science', 'Electronics'],
+      eligibleBatches: [2026, 2027],
+      maxExperienceMonths: 12,
+      requiredSkills: ['TypeScript', 'Python', 'Data Structures'],
+      locationRestrictions: 'Pan-India',
+      otherEligibilityCriteria: '',
+      requiredExam: 'None',
+      applicationUrl: 'https://',
+      openingDate: '2026-11-03',
+      deadline: '2026-12-15',
+      deadlineType: 'Officially announced',
+      applicationInstructions:
+        'Apply through the official application portal with your updated resume.',
+      selectionProcess: 'Online Coding Assessment -> Technical Interviews',
+      requiredDocuments: ['Resume / CV', 'Academic Transcript'],
+      workMode: 'Hybrid',
+      location: 'Bengaluru',
+      compensation: '₹50,000 / month',
+      compensationType: 'Stipend',
+      duration: '8–12 Weeks',
+      benefits: 'Mentorship, Certificate & Pre-Placement Offer consideration',
+      importantDates: 'Applications close 2026-12-15',
+      officialSourceUrl: 'https://',
+      sourcePublicationDate: '2026-11-03',
+      supportingReferences: '',
+      clarificationContact: '',
+      notesForReviewer: '',
+      organizationChangeResponse: '',
+    });
+    setCampaignErrors({});
+    setCampaignForm({
+      title: '',
+      description: '',
+      campaignType: 'Summer Internship Program',
+      associatedOpportunityIds: [],
+      startDate: '2026-11-05',
+      endDate: '2026-12-31',
+      applicationInstructions:
+        'Review individual opportunity eligibility criteria and apply via the official links.',
+      officialCampaignUrl: 'https://',
+    });
+    setInviteEmail('');
+    setVerifResponseText('');
+    setShowPublicProfilePreview(false);
+    setSubmissionFilter('all');
     try {
       localStorage.setItem(ORG_STORAGE_KEYS.ACTIVE_ORG_ID, nextOrgId);
     } catch {
@@ -763,6 +835,14 @@ export function OrganizationPortalWorkspace({
       setActiveOrgId(inv.organizationId);
       showBanner('success', 'Organization membership confirmed.');
     } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation acceptance failed.'); }
+  };
+
+  const handleRevokeInvitation = async (inv: OrganizationInvitationRecord) => {
+    if (!activeOrganization || !user?.emailVerified) return;
+    try {
+      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'revoke_invitation', invitationId: inv.id });
+      showBanner('success', `Revoked pending invitation for ${inv.invitedEmail}.`);
+    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation revocation failed.'); }
   };
 
   const handleMemberRoleUpdate = async (memberId: string, newRoleOrRevoke: OrganizationMemberRole | 'revoke') => {
@@ -2001,6 +2081,38 @@ export function OrganizationPortalWorkspace({
     );
   }
 
+  if (!user.emailVerified) {
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="rounded-2xl border border-amber-500/40 bg-white dark:bg-[#121A2F] p-8 max-w-lg w-full space-y-5 text-center">
+          <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
+          <h1 className="font-display font-bold text-2xl">
+            Verified Email Required for Organization Dashboard
+          </h1>
+          <p className="text-xs text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+            Your account ({user.email || user.uid}) does not have a verified
+            email address. Organization workspace loading, invitations, and
+            membership actions fail closed until email verification is complete.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/organizations"
+              className="px-4 py-2 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold"
+            >
+              Public Organizations Overview
+            </Link>
+            <Link
+              href="/"
+              className="px-4 py-2 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+            >
+              Return to Student Radar
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!activeOrganization || !activeMembership) {
     return (
       <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
@@ -2491,13 +2603,18 @@ export function OrganizationPortalWorkspace({
                       <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
                         Your next great student opportunity starts here.
                       </p>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={handleStartNewOpportunity}
-                      >
-                        Create Opportunity
-                      </Button>
+                      {hasOrganizationPermission(
+                        activeMembership.role,
+                        'create_edit_opportunity'
+                      ) && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={handleStartNewOpportunity}
+                        >
+                          Create Opportunity
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -2517,13 +2634,18 @@ export function OrganizationPortalWorkspace({
                               </strong>
                             </div>
                           </div>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleLoadSubmissionForEdit(sub)}
-                          >
-                            Edit
-                          </Button>
+                          {hasOrganizationPermission(
+                            activeMembership.role,
+                            'create_edit_opportunity'
+                          ) && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleLoadSubmissionForEdit(sub)}
+                            >
+                              Edit
+                            </Button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2551,13 +2673,18 @@ export function OrganizationPortalWorkspace({
                         Bring your programs together in one place with your
                         first campaign.
                       </p>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setActiveTab('campaigns')}
-                      >
-                        Create Campaign
-                      </Button>
+                      {hasOrganizationPermission(
+                        activeMembership.role,
+                        'create_edit_campaign'
+                      ) && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveTab('campaigns')}
+                        >
+                          Create Campaign
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -2851,13 +2978,18 @@ export function OrganizationPortalWorkspace({
                   <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
                     Your next great student opportunity starts here.
                   </p>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleStartNewOpportunity}
-                  >
-                    Create Opportunity
-                  </Button>
+                  {hasOrganizationPermission(
+                    activeMembership.role,
+                    'create_edit_opportunity'
+                  ) && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleStartNewOpportunity}
+                    >
+                      Create Opportunity
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -3968,67 +4100,102 @@ export function OrganizationPortalWorkspace({
                   Active Organization Members ({orgMembers.length})
                 </h2>
                 <div className="space-y-2.5">
-                  {orgMembers.map((mem) => (
-                    <div
-                      key={mem.id}
-                      className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <div className="font-semibold">
-                          {mem.displayName} ({mem.email})
-                        </div>
-                        <div className="text-[#475569] dark:text-[#A7B4CC]">
-                          Role:{' '}
-                          <strong className="text-[#6D28D9] dark:text-[#22D3EE]">
-                            {ORGANIZATION_ROLE_LABELS[mem.role]}
-                          </strong>{' '}
-                          · Joined: {mem.joinedAt}
-                        </div>
-                      </div>
+                  {(() => {
+                    const activeOwnersCount = orgMembers.filter(
+                      (m) => m.role === 'organization_owner'
+                    ).length;
+                    const actorIsOwner =
+                      activeMembership.role === 'organization_owner';
+                    const canManageRoles = hasOrganizationPermission(
+                      activeMembership.role,
+                      'manage_member_roles'
+                    );
+                    return orgMembers.map((mem) => {
+                      const isSelf = mem.uid === user.uid;
+                      const targetIsPrivileged =
+                        mem.role === 'organization_owner' ||
+                        mem.role === 'organization_admin';
+                      const isLastActiveOwner =
+                        mem.role === 'organization_owner' &&
+                        activeOwnersCount <= 1;
+                      const canMutateTarget =
+                        canManageRoles &&
+                        !isSelf &&
+                        !isLastActiveOwner &&
+                        (actorIsOwner || !targetIsPrivileged);
+                      return (
+                        <div
+                          key={mem.id}
+                          className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-semibold">
+                              {mem.displayName} ({mem.email}){' '}
+                              {isSelf && (
+                                <span className="font-mono text-[11px] text-[#6D28D9] dark:text-[#22D3EE]">
+                                  (You)
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[#475569] dark:text-[#A7B4CC]">
+                              Role:{' '}
+                              <strong className="text-[#6D28D9] dark:text-[#22D3EE]">
+                                {ORGANIZATION_ROLE_LABELS[mem.role]}
+                              </strong>{' '}
+                              · Joined: {mem.joinedAt}
+                            </div>
+                          </div>
 
-                      {hasOrganizationPermission(
-                        activeMembership.role,
-                        'manage_member_roles'
-                      ) && (
-                        <div className="flex items-center gap-2">
-                          <SelectInput
-                            value={mem.role}
-                            onChange={(e) =>
-                              handleMemberRoleUpdate(
-                                mem.id,
-                                e.target.value as OrganizationMemberRole
-                              )
-                            }
-                            aria-label={`Change role for ${mem.email}`}
-                          >
-                            <option value="organization_owner">
-                              Organization Owner
-                            </option>
-                            <option value="organization_admin">
-                              Organization Admin
-                            </option>
-                            <option value="opportunity_manager">
-                              Opportunity Manager
-                            </option>
-                            <option value="campaign_manager">
-                              Campaign Manager
-                            </option>
-                            <option value="analyst">Analyst</option>
-                            <option value="viewer">Viewer</option>
-                          </SelectInput>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() =>
-                              handleMemberRoleUpdate(mem.id, 'revoke')
-                            }
-                          >
-                            Remove
-                          </Button>
+                          {canMutateTarget ? (
+                            <div className="flex items-center gap-2">
+                              <SelectInput
+                                value={mem.role}
+                                onChange={(e) =>
+                                  handleMemberRoleUpdate(
+                                    mem.id,
+                                    e.target.value as OrganizationMemberRole
+                                  )
+                                }
+                                aria-label={`Change role for ${mem.email}`}
+                              >
+                                {actorIsOwner && (
+                                  <>
+                                    <option value="organization_owner">
+                                      Organization Owner
+                                    </option>
+                                    <option value="organization_admin">
+                                      Organization Admin
+                                    </option>
+                                  </>
+                                )}
+                                <option value="opportunity_manager">
+                                  Opportunity Manager
+                                </option>
+                                <option value="campaign_manager">
+                                  Campaign Manager
+                                </option>
+                                <option value="analyst">Analyst</option>
+                                <option value="viewer">Viewer</option>
+                              </SelectInput>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() =>
+                                  handleMemberRoleUpdate(mem.id, 'revoke')
+                                }
+                              >
+                                Remove
+                              </Button>
+                            </div>
+                          ) : isLastActiveOwner ? (
+                            <span className="font-mono text-[11px] text-[#475569] dark:text-[#A7B4CC]">
+                              Last Owner Protected
+                            </span>
+                          ) : null}
                         </div>
-                      )}
-                    </div>
-                  ))}
+                      );
+                    });
+                  })()}
                 </div>
               </div>
 
@@ -4037,20 +4204,42 @@ export function OrganizationPortalWorkspace({
                   <h2 className="font-display font-bold text-sm">
                     Team Invitations ({orgInvitations.length})
                   </h2>
-                  {orgInvitations.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-3 text-xs flex items-center justify-between"
-                    >
-                      <span>
-                        {inv.invitedEmail} ·{' '}
-                        {ORGANIZATION_ROLE_LABELS[inv.assignedRole]}
-                      </span>
-                      <span className="font-mono">
-                        Status: {inv.status} (Expires {inv.expiresAt})
-                      </span>
-                    </div>
-                  ))}
+                  {orgInvitations.map((inv) => {
+                    const canRevokeInvite =
+                      inv.status === 'pending' &&
+                      hasOrganizationPermission(
+                        activeMembership.role,
+                        'invite_team_members'
+                      ) &&
+                      (activeMembership.role === 'organization_owner' ||
+                        (inv.assignedRole !== 'organization_owner' &&
+                          inv.assignedRole !== 'organization_admin'));
+                    return (
+                      <div
+                        key={inv.id}
+                        className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span>
+                          {inv.invitedEmail} ·{' '}
+                          {ORGANIZATION_ROLE_LABELS[inv.assignedRole]}
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono">
+                            Status: {inv.status} (Expires {inv.expiresAt})
+                          </span>
+                          {canRevokeInvite && (
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={() => handleRevokeInvitation(inv)}
+                            >
+                              Revoke
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

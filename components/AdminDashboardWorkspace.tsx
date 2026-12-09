@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
 import {
@@ -260,7 +260,15 @@ export function AdminDashboardWorkspace({
   const [roleRecords, setRoleRecords] = useState<AdminRoleRecord[]>([]);
   const [selfRole, setSelfRole] = useState<{ uid: string; role: AdminRole } | null>(null);
   const [roleRegistryLoading, setRoleRegistryLoading] = useState<boolean>(false);
-  const [roleRegistryError, setRoleRegistryError] = useState<string | null>(null);
+  const [roleRegistryErrorState, setRoleRegistryErrorState] = useState<{
+    uid: string;
+    message: string;
+  } | null>(null);
+  const prevAdminUidRef = useRef<string | null>(null);
+  const roleRegistryError =
+    roleRegistryErrorState && user && roleRegistryErrorState.uid === user.uid
+      ? roleRegistryErrorState.message
+      : null;
   const [categories, setCategories] = useState<AdminCategoryRecord[]>(
     INITIAL_ADMIN_CATEGORIES
   );
@@ -353,24 +361,64 @@ export function AdminDashboardWorkspace({
     valid: boolean;
     reasons: string[];
   } | null>(null);
+  const [selectedOppIds, setSelectedOppIds] = useState<string[]>([]);
+  const [editingOppId, setEditingOppId] = useState<string | null>(null);
+  const [activeModerationOppId, setActiveModerationOppId] = useState<
+    string | null
+  >(null);
+  const [moderationReason, setModerationReason] = useState('');
+  const [moderationNotes, setModerationNotes] = useState('');
+  const [flagResolutionNotes, setFlagResolutionNotes] = useState<
+    Record<string, string>
+  >({});
+  const [roleForm, setRoleForm] = useState({
+    uid: '',
+    email: '',
+    displayName: '',
+    role: 'moderator' as Exclude<AdminRole, 'none'>,
+    notes: '',
+  });
+  const [pendingRoleModal, setPendingRoleModal] = useState<{
+    uid: string;
+    email: string;
+    displayName: string;
+    newRole: AdminRole;
+    notes?: string;
+  } | null>(null);
 
-  // Hydrate admin stores ONLY for verified admin sessions; clear admin-scoped state & caches on logout/non-admin switch
+  // Hydrate admin stores ONLY for verified admin sessions; clear admin-scoped state & caches on logout/non-admin/account switch
   useEffect(() => {
     if (typeof window === 'undefined' || !isAuthReady) return;
     const hasVerifiedAdminAccess = Boolean(overrideRoleForTest || (user && isAdmin));
 
     if (!hasVerifiedAdminAccess) {
+      prevAdminUidRef.current = null;
       queueMicrotask(() => {
         setReports([]);
         setReviews([]);
         setAuditLogs([]);
         setRoleRecords([]);
+        setSelfRole(null);
         setRoleRegistryLoading(false);
-        setRoleRegistryError(null);
+        setRoleRegistryErrorState(null);
         setOrgDecisionReasons({});
         setOrgInternalNotes({});
         setOrgSubmissionFeedback({});
         setCampaignModReasons({});
+        setActiveModerationOppId(null);
+        setModerationReason('');
+        setModerationNotes('');
+        setFlagResolutionNotes({});
+        setPendingRoleModal(null);
+        setRoleForm({
+          uid: '',
+          email: '',
+          displayName: '',
+          role: 'moderator',
+          notes: '',
+        });
+        setSelectedOppIds([]);
+        setEditingOppId(null);
         setBannerMessage(null);
         setOpportunities(INITIAL_OPPORTUNITIES);
         setSources(buildInitialAdminSources());
@@ -394,7 +442,42 @@ export function AdminDashboardWorkspace({
       return;
     }
 
+    const currentUid = user?.uid ?? (overrideRoleForTest ? 'test-admin-uid' : null);
+    const switchedBetweenAdmins =
+      prevAdminUidRef.current !== null && prevAdminUidRef.current !== currentUid;
+    prevAdminUidRef.current = currentUid;
+
     queueMicrotask(() => {
+      if (switchedBetweenAdmins) {
+        setAuditLogs([]);
+        setRoleRecords([]);
+        setOrgDecisionReasons({});
+        setOrgInternalNotes({});
+        setOrgSubmissionFeedback({});
+        setCampaignModReasons({});
+        setActiveModerationOppId(null);
+        setModerationReason('');
+        setModerationNotes('');
+        setFlagResolutionNotes({});
+        setPendingRoleModal(null);
+        setRoleForm({
+          uid: '',
+          email: '',
+          displayName: '',
+          role: 'moderator',
+          notes: '',
+        });
+        setSelectedOppIds([]);
+        setEditingOppId(null);
+        setBannerMessage(null);
+        try {
+          localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
+          localStorage.removeItem(ADMIN_STORAGE_KEYS.AUDIT_LOGS);
+          localStorage.removeItem(ADMIN_STORAGE_KEYS.REVIEWS);
+        } catch {
+          // Ignore storage cleanup errors
+        }
+      }
       try {
         const savedOpps = localStorage.getItem(ADMIN_STORAGE_KEYS.OPPORTUNITIES);
         if (savedOpps) {
@@ -418,12 +501,16 @@ export function AdminDashboardWorkspace({
           setSources(JSON.parse(savedSources) as AdminSourceRecord[]);
         }
 
-        const savedReviews = localStorage.getItem(ADMIN_STORAGE_KEYS.REVIEWS);
+        const savedReviews = switchedBetweenAdmins
+          ? null
+          : localStorage.getItem(ADMIN_STORAGE_KEYS.REVIEWS);
         if (savedReviews) {
           setReviews(JSON.parse(savedReviews) as ModerationReviewRecord[]);
         }
 
-        const savedAudit = localStorage.getItem(ADMIN_STORAGE_KEYS.AUDIT_LOGS);
+        const savedAudit = switchedBetweenAdmins
+          ? null
+          : localStorage.getItem(ADMIN_STORAGE_KEYS.AUDIT_LOGS);
         if (savedAudit) {
           setAuditLogs(JSON.parse(savedAudit) as AdminAuditEvent[]);
         }
@@ -502,12 +589,14 @@ export function AdminDashboardWorkspace({
   useEffect(() => {
     if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) return;
     let cancelled = false;
+    const expectedUid = user.uid;
     (async () => {
       await Promise.resolve();
       if (cancelled) return;
       setRoleRegistryLoading(true);
       setSelfRole(null);
-      setRoleRegistryError(null);
+      setRoleRecords([]);
+      setRoleRegistryErrorState(null);
       try {
         const token = await user.getIdToken(false);
         const selfResponse = await fetch('/api/v1/admin/roles?self=1', {
@@ -516,10 +605,16 @@ export function AdminDashboardWorkspace({
         const selfPayload = await selfResponse.json();
         if (cancelled) return;
         const role = selfPayload.data?.role as AdminRole;
-        if (!selfResponse.ok || !selfPayload.success || selfPayload.data?.uid !== user.uid || !hasAdminPermission(role, 'view_admin_dashboard')) {
-          setSelfRole(null); setRoleRecords([]); setRoleRegistryError('Administrative authorization unavailable.'); return;
+        if (!selfResponse.ok || !selfPayload.success || selfPayload.data?.uid !== expectedUid || !hasAdminPermission(role, 'view_admin_dashboard')) {
+          setSelfRole(null);
+          setRoleRecords([]);
+          setRoleRegistryErrorState({
+            uid: expectedUid,
+            message: 'Administrative authorization unavailable.',
+          });
+          return;
         }
-        setSelfRole({ uid: user.uid, role });
+        setSelfRole({ uid: expectedUid, role });
         if (!hasAdminPermission(role, 'view_users_and_roles')) { setRoleRecords([]); return; }
         const res = await fetch('/api/v1/admin/roles', {
           method: 'GET',
@@ -539,10 +634,12 @@ export function AdminDashboardWorkspace({
         if (cancelled) return;
         if (!res.ok || !payload?.success || !Array.isArray(payload.data?.roles)) {
           setRoleRecords([]);
-          setRoleRegistryError(
-            payload?.error?.message ||
-              'Authoritative administrative role registry is unavailable. Failing closed.'
-          );
+          setRoleRegistryErrorState({
+            uid: expectedUid,
+            message:
+              payload?.error?.message ||
+              'Authoritative administrative role registry is unavailable. Failing closed.',
+          });
           return;
         }
         setRoleRecords(payload.data.roles);
@@ -550,9 +647,11 @@ export function AdminDashboardWorkspace({
         if (!cancelled) {
           setSelfRole(null);
           setRoleRecords([]);
-          setRoleRegistryError(
-            'Failed to reach authoritative administrative role registry. Failing closed.'
-          );
+          setRoleRegistryErrorState({
+            uid: expectedUid,
+            message:
+              'Failed to reach authoritative administrative role registry. Failing closed.',
+          });
         }
       } finally {
         if (!cancelled) {
@@ -719,10 +818,8 @@ export function AdminDashboardWorkspace({
     'deadline_asc' | 'updated_desc' | 'title_asc'
   >('deadline_asc');
   const [cmsPage, setCmsPage] = useState(1);
-  const [selectedOppIds, setSelectedOppIds] = useState<string[]>([]);
 
   // Create / Edit Form State
-  const [editingOppId, setEditingOppId] = useState<string | null>(null);
   const [cmsForm, setCmsForm] = useState<OpportunityCmsInput>(DEFAULT_CMS_FORM);
   const [cmsSkillsText, setCmsSkillsText] = useState(
     DEFAULT_CMS_FORM.requiredSkills.join(', ')
@@ -969,16 +1066,8 @@ export function AdminDashboardWorkspace({
   // MODERATION QUEUE & 10-POINT CHECKLIST HANDLERS (PHASE 5)
   // ============================================================================
 
-  const [activeModerationOppId, setActiveModerationOppId] = useState<
-    string | null
-  >(null);
   const [checklistState, setChecklistState] =
     useState<ModerationChecklistState>(DEFAULT_MODERATION_CHECKLIST);
-  const [moderationReason, setModerationReason] = useState('');
-  const [moderationNotes, setModerationNotes] = useState('');
-  const [flagResolutionNotes, setFlagResolutionNotes] = useState<
-    Record<string, string>
-  >({});
 
   const pendingModerationOpps = useMemo(() => {
     return opportunities.filter((o) => {
@@ -1316,20 +1405,6 @@ export function AdminDashboardWorkspace({
       'Technology / Corporate' as AdminOrganizationRecord['organizationType'],
     description: '',
   });
-  const [roleForm, setRoleForm] = useState({
-    uid: '',
-    email: '',
-    displayName: '',
-    role: 'moderator' as Exclude<AdminRole, 'none'>,
-    notes: '',
-  });
-  const [pendingRoleModal, setPendingRoleModal] = useState<{
-    uid: string;
-    email: string;
-    displayName: string;
-    newRole: AdminRole;
-    notes?: string;
-  } | null>(null);
 
   const handleAddOrganization = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1445,6 +1520,15 @@ export function AdminDashboardWorkspace({
         error?: { message?: string };
         data?: {
           record?: AdminRoleRecord;
+          audit?: {
+            id?: string;
+            timestamp?: string;
+            actorUid?: string;
+            actorEmail?: string;
+            previousRole?: AdminRole;
+            newRole?: AdminRole;
+            reason?: string;
+          };
         };
       };
 
@@ -1469,8 +1553,9 @@ export function AdminDashboardWorkspace({
         return [persistedRecord, ...prev];
       });
 
-      await appendAuditEvent(
-        createAdminAuditEvent({
+      const serverAudit = payload.data.audit;
+      const localAuditEvent: AdminAuditEvent = {
+        ...createAdminAuditEvent({
           actor,
           action:
             pendingRoleModal.newRole === 'none'
@@ -1479,11 +1564,28 @@ export function AdminDashboardWorkspace({
           targetEntityType: 'role',
           targetEntityId: persistedRecord.uid,
           targetLabel: `${persistedRecord.email} (${ADMIN_ROLE_LABELS[pendingRoleModal.newRole]})`,
-          previousState: existing?.role || 'none',
-          newState: pendingRoleModal.newRole,
-          reason: pendingRoleModal.notes,
-        })
-      );
+          previousState: serverAudit?.previousRole || existing?.role || 'none',
+          newState: serverAudit?.newRole || pendingRoleModal.newRole,
+          reason: serverAudit?.reason || pendingRoleModal.notes,
+        }),
+        ...(serverAudit?.id ? { id: serverAudit.id } : {}),
+        ...(serverAudit?.timestamp ? { timestamp: serverAudit.timestamp } : {}),
+      };
+      setAuditLogs((prev) => {
+        const next = [
+          localAuditEvent,
+          ...prev.filter((e) => e.id !== localAuditEvent.id),
+        ];
+        try {
+          localStorage.setItem(
+            ADMIN_STORAGE_KEYS.AUDIT_LOGS,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
 
       notify(
         'success',
@@ -1621,7 +1723,13 @@ export function AdminDashboardWorkspace({
   // ROUTE PROTECTION & 403 GATE (PHASE 2.4)
   // ============================================================================
 
-  if ((!isAuthReady || (isAdmin && roleRegistryLoading)) && !overrideRoleForTest) {
+  const isPendingAdminVerification = Boolean(
+    isAdmin &&
+      user &&
+      (roleRegistryLoading || (selfRole?.uid !== user.uid && !roleRegistryError))
+  );
+
+  if ((!isAuthReady || isPendingAdminVerification) && !overrideRoleForTest) {
     return (
       <div
         className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex items-center justify-center p-6"
@@ -1800,34 +1908,43 @@ export function AdminDashboardWorkspace({
     id: AdminSectionId;
     label: string;
     icon: React.ReactNode;
+    visible: boolean;
     badge?: number;
   }[] = [
     {
       id: 'overview',
       label: 'Overview',
       icon: <LayoutDashboard className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
     },
     {
       id: 'opportunities',
       label: 'Opportunities',
       icon: <Briefcase className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_opportunities_cms'),
       badge: analyticsReport.opportunityMetrics.totalOpportunities,
     },
     {
       id: 'create_opportunity',
       label: editingOppId ? 'Edit Opportunity' : 'Create Opportunity',
       icon: <PlusCircle className="w-4 h-4" />,
+      visible:
+        hasAdminPermission(actor.role, 'create_opportunity') ||
+        (Boolean(editingOppId) &&
+          hasAdminPermission(actor.role, 'edit_opportunity')),
     },
     {
       id: 'sources',
       label: 'Sources',
       icon: <Globe className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
       badge: analyticsReport.sourceMetrics.needsReviewSourcesCount,
     },
     {
       id: 'moderation',
       label: 'Moderation Queue',
       icon: <CheckSquare className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
       badge:
         pendingModerationOpps.length +
         analyticsReport.moderationMetrics.openFlagsCount,
@@ -1836,6 +1953,7 @@ export function AdminDashboardWorkspace({
       id: 'org_verification',
       label: 'Org Verification',
       icon: <Building2 className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
       badge: orgAccounts.filter(
         (o) =>
           o.verificationStatus === 'Pending Verification' ||
@@ -1846,40 +1964,48 @@ export function AdminDashboardWorkspace({
       id: 'org_campaigns',
       label: 'Campaign Review',
       icon: <Sparkles className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
       badge: orgCampaigns.filter((c) => c.status === 'Pending Review').length,
     },
     {
       id: 'categories',
       label: 'Categories & Orgs',
       icon: <Tags className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
     },
     {
       id: 'analytics',
       label: 'Analytics',
       icon: <BarChart3 className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_analytics'),
     },
     {
       id: 'monetization',
       label: 'Monetization & Plans',
       icon: <CreditCard className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_analytics'),
     },
     {
       id: 'users',
       label: 'Users & Roles',
       icon: <Users className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_users_and_roles'),
     },
     {
       id: 'audit_log',
       label: 'Audit Log',
       icon: <History className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_audit_log'),
       badge: auditLogs.length,
     },
     {
       id: 'settings',
       label: 'Admin Settings',
       icon: <Settings className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'manage_admin_settings'),
     },
   ];
+  const visibleNavItems = NAV_ITEMS.filter((item) => item.visible);
 
   return (
     <div
@@ -1925,7 +2051,7 @@ export function AdminDashboardWorkspace({
 
         {/* Mobile/Tablet Section Navigation */}
         <div className="lg:hidden flex items-center gap-1.5 px-4 py-2 bg-[#121A2F] border-t border-[#293650] overflow-x-auto">
-          {NAV_ITEMS.map((item) => (
+          {visibleNavItems.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -1951,7 +2077,7 @@ export function AdminDashboardWorkspace({
           className="hidden lg:block lg:col-span-3 xl:col-span-2 space-y-2"
         >
           <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-3 space-y-1 sticky top-22">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active = activeSection === item.id;
               return (
                 <button
@@ -2603,7 +2729,25 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 3: CREATE / EDIT OPPORTUNITY FORM (PHASE 4.2 - 4.6)
              ================================================================= */}
-          {activeSection === 'create_opportunity' && (
+          {activeSection === 'create_opportunity' &&
+            !(
+              hasAdminPermission(actor.role, 'create_opportunity') ||
+              (Boolean(editingOppId) &&
+                hasAdminPermission(actor.role, 'edit_opportunity'))
+            ) && (
+              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 text-xs text-[#A7B4CC]">
+                Read-only view: Role{' '}
+                <strong className="text-[#F8FAFC]">
+                  {ADMIN_ROLE_LABELS[actor.role]}
+                </strong>{' '}
+                does not have permission to create or edit opportunities.
+              </div>
+            )}
+
+          {activeSection === 'create_opportunity' &&
+            (hasAdminPermission(actor.role, 'create_opportunity') ||
+              (Boolean(editingOppId) &&
+                hasAdminPermission(actor.role, 'edit_opportunity'))) && (
             <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#293650] pb-4">
                 <div>
@@ -3121,27 +3265,32 @@ export function AdminDashboardWorkspace({
                             </a>
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const allPass: ModerationChecklistState = {
-                              organizationIdentifiable: 'pass',
-                              officialSourceCredible: 'pass',
-                              officialUrlWorks: 'pass',
-                              opportunityCurrentlyOpen: 'pass',
-                              deadlineSupportedBySource: 'pass',
-                              eligibilityClear: 'pass',
-                              descriptionAccurate: 'pass',
-                              compensationSupported: 'pass',
-                              noDuplicateListing: 'pass',
-                              noImportantFieldsMissing: 'pass',
-                            };
-                            setChecklistState(allPass);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650] text-[11px] font-semibold text-[#22D3EE] cursor-pointer"
-                        >
-                          Mark All Verified (Pass)
-                        </button>
+                        {hasAdminPermission(
+                          actor.role,
+                          'approve_reject_opportunity'
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allPass: ModerationChecklistState = {
+                                organizationIdentifiable: 'pass',
+                                officialSourceCredible: 'pass',
+                                officialUrlWorks: 'pass',
+                                opportunityCurrentlyOpen: 'pass',
+                                deadlineSupportedBySource: 'pass',
+                                eligibilityClear: 'pass',
+                                descriptionAccurate: 'pass',
+                                compensationSupported: 'pass',
+                                noDuplicateListing: 'pass',
+                                noImportantFieldsMissing: 'pass',
+                              };
+                              setChecklistState(allPass);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650] text-[11px] font-semibold text-[#22D3EE] cursor-pointer"
+                          >
+                            Mark All Verified (Pass)
+                          </button>
+                        )}
                       </div>
 
                       {/* 10-Point Checklist */}
@@ -3157,6 +3306,10 @@ export function AdminDashboardWorkspace({
                         <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
                           {MODERATION_CHECKLIST_ITEMS.map((item) => {
                             const val = checklistState[item.key];
+                            const canModifyChecklist = hasAdminPermission(
+                              actor.role,
+                              'approve_reject_opportunity'
+                            );
                             return (
                               <div
                                 key={item.key}
@@ -3179,14 +3332,20 @@ export function AdminDashboardWorkspace({
                                     <button
                                       key={opt.id}
                                       type="button"
-                                      onClick={() =>
+                                      disabled={!canModifyChecklist}
+                                      onClick={() => {
+                                        if (!canModifyChecklist) return;
                                         setChecklistState((prev) => ({
                                           ...prev,
                                           [item.key]:
                                              opt.id as ChecklistItemResult,
-                                        }))
-                                      }
-                                      className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer ${
+                                        }));
+                                      }}
+                                      className={`px-2 py-1 rounded text-[10px] font-semibold ${
+                                        canModifyChecklist
+                                          ? 'cursor-pointer'
+                                          : 'opacity-60 cursor-not-allowed'
+                                      } ${
                                         val === opt.id
                                           ? opt.id === 'pass'
                                             ? 'bg-emerald-500 text-white'
@@ -3206,74 +3365,90 @@ export function AdminDashboardWorkspace({
                         </div>
                       </div>
 
-                      {/* Reason & Private Reviewer Notes */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <FormField label="Decision Reason (Required for Reject / Request Changes)">
-                          {(fieldProps) => (
-                            <TextInput
-                              {...fieldProps}
-                              value={moderationReason}
-                              onChange={(e) =>
-                                setModerationReason(e.target.value)
-                              }
-                              placeholder="e.g. Official notice link verified / Expired deadline..."
-                            />
-                          )}
-                        </FormField>
-                        <FormField label="Internal Reviewer Notes (Kept Strictly Private)">
-                          {(fieldProps) => (
-                            <TextInput
-                              {...fieldProps}
-                              value={moderationNotes}
-                              onChange={(e) =>
-                                setModerationNotes(e.target.value)
-                              }
-                              placeholder="Internal audit note..."
-                            />
-                          )}
-                        </FormField>
-                      </div>
+                      {hasAdminPermission(
+                        actor.role,
+                        'approve_reject_opportunity'
+                      ) ? (
+                        <>
+                          {/* Reason & Private Reviewer Notes */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <FormField label="Decision Reason (Required for Reject / Request Changes)">
+                              {(fieldProps) => (
+                                <TextInput
+                                  {...fieldProps}
+                                  value={moderationReason}
+                                  onChange={(e) =>
+                                    setModerationReason(e.target.value)
+                                  }
+                                  placeholder="e.g. Official notice link verified / Expired deadline..."
+                                />
+                              )}
+                            </FormField>
+                            <FormField label="Internal Reviewer Notes (Kept Strictly Private)">
+                              {(fieldProps) => (
+                                <TextInput
+                                  {...fieldProps}
+                                  value={moderationNotes}
+                                  onChange={(e) =>
+                                    setModerationNotes(e.target.value)
+                                  }
+                                  placeholder="Internal audit note..."
+                                />
+                              )}
+                            </FormField>
+                          </div>
 
-                      {/* Moderator Action Buttons */}
-                      <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleModerationDecision('approve')}
-                        >
-                          Approve
-                        </Button>
-                        {hasAdminPermission(
-                          actor.role,
-                          'publish_opportunity'
-                        ) && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() =>
-                              handleModerationDecision('approve_and_publish')
-                            }
-                          >
-                            Approve &amp; Publish
-                          </Button>
-                        )}
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            handleModerationDecision('request_changes')
-                          }
-                        >
-                          Request Changes
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => handleModerationDecision('reject')}
-                        >
-                          Reject Listing
-                        </Button>
-                      </div>
+                          {/* Moderator Action Buttons */}
+                          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleModerationDecision('approve')}
+                            >
+                              Approve
+                            </Button>
+                            {hasAdminPermission(
+                              actor.role,
+                              'publish_opportunity'
+                            ) && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() =>
+                                  handleModerationDecision('approve_and_publish')
+                                }
+                              >
+                                Approve &amp; Publish
+                              </Button>
+                            )}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                handleModerationDecision('request_changes')
+                              }
+                            >
+                              Request Changes
+                            </Button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={() => handleModerationDecision('reject')}
+                            >
+                              Reject Listing
+                            </Button>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-3 text-xs text-[#A7B4CC] flex items-center gap-2">
+                          <Lock className="w-4 h-4 text-[#22D3EE]" />
+                          <span>
+                            Read-only access: {ADMIN_ROLE_LABELS[actor.role]}{' '}
+                            cannot approve, publish, request changes, or reject
+                            listings.
+                          </span>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -3312,7 +3487,11 @@ export function AdminDashboardWorkspace({
                           </div>
                           <p className="text-[#A7B4CC]">{rep.details}</p>
                         </div>
-                        {rep.status === 'open' && (
+                        {rep.status === 'open' &&
+                          hasAdminPermission(
+                            actor.role,
+                            'manage_moderation_flags'
+                          ) && (
                           <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="text"
@@ -3492,34 +3671,38 @@ export function AdminDashboardWorkspace({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <SelectInput
-                          value={src.reliabilityStatus}
-                          onChange={(e) =>
-                            handleUpdateSourceReliability(
-                              src,
-                              e.target.value as SourceReliabilityState
-                            )
-                          }
-                          aria-label={`Reliability status for ${src.name}`}
-                        >
-                          <option value="Unreviewed">Unreviewed</option>
-                          <option value="Trusted">Trusted</option>
-                          <option value="Needs Review">Needs Review</option>
-                          <option value="Unreliable">Unreliable</option>
-                          <option value="Inactive">Inactive</option>
-                        </SelectInput>
+                        {hasAdminPermission(actor.role, 'manage_sources') && (
+                          <SelectInput
+                            value={src.reliabilityStatus}
+                            onChange={(e) =>
+                              handleUpdateSourceReliability(
+                                src,
+                                e.target.value as SourceReliabilityState
+                              )
+                            }
+                            aria-label={`Reliability status for ${src.name}`}
+                          >
+                            <option value="Unreviewed">Unreviewed</option>
+                            <option value="Trusted">Trusted</option>
+                            <option value="Needs Review">Needs Review</option>
+                            <option value="Unreliable">Unreliable</option>
+                            <option value="Inactive">Inactive</option>
+                          </SelectInput>
+                        )}
 
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={checkingSourceId === src.id}
-                          onClick={() => handleCheckSourceUrl(src)}
-                          iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
-                        >
-                          {checkingSourceId === src.id
-                            ? 'Checking...'
-                            : 'Check Source URL'}
-                        </Button>
+                        {hasAdminPermission(actor.role, 'verify_source_url') && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={checkingSourceId === src.id}
+                            onClick={() => handleCheckSourceUrl(src)}
+                            iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
+                          >
+                            {checkingSourceId === src.id
+                              ? 'Checking...'
+                              : 'Check Source URL'}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );
@@ -3572,7 +3755,18 @@ export function AdminDashboardWorkspace({
                           </div>
                           <button
                             type="button"
+                            disabled={
+                              !hasAdminPermission(actor.role, 'manage_taxonomy')
+                            }
                             onClick={() => {
+                              if (
+                                !hasAdminPermission(
+                                  actor.role,
+                                  'manage_taxonomy'
+                                )
+                              ) {
+                                return;
+                              }
                               setCategories((prev) =>
                                 prev.map((c) =>
                                   c.id === cat.id
@@ -3581,7 +3775,11 @@ export function AdminDashboardWorkspace({
                                 )
                               );
                             }}
-                            className={`px-2.5 py-1 rounded text-[10px] font-semibold cursor-pointer ${
+                            className={`px-2.5 py-1 rounded text-[10px] font-semibold ${
+                              hasAdminPermission(actor.role, 'manage_taxonomy')
+                                ? 'cursor-pointer'
+                                : 'opacity-60 cursor-not-allowed'
+                            } ${
                               cat.active
                                 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                                 : 'bg-slate-600/20 text-slate-400'
@@ -3603,33 +3801,35 @@ export function AdminDashboardWorkspace({
                       Verified Organization Directory ({organizations.length})
                     </span>
                   </h2>
-                  <form
-                    onSubmit={handleAddOrganization}
-                    className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-                  >
-                    <TextInput
-                      value={newOrgForm.name}
-                      onChange={(e) =>
-                        setNewOrgForm((p) => ({ ...p, name: e.target.value }))
-                      }
-                      placeholder="Organization Name"
-                    />
-                    <TextInput
-                      value={newOrgForm.website}
-                      onChange={(e) =>
-                        setNewOrgForm((p) => ({
-                          ...p,
-                          website: e.target.value,
-                        }))
-                      }
-                      placeholder="https://official-website.org"
-                    />
-                    <div className="sm:col-span-2 flex justify-end">
-                      <Button type="submit" variant="secondary" size="sm">
-                        Add Organization
-                      </Button>
-                    </div>
-                  </form>
+                  {hasAdminPermission(actor.role, 'manage_taxonomy') && (
+                    <form
+                      onSubmit={handleAddOrganization}
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                    >
+                      <TextInput
+                        value={newOrgForm.name}
+                        onChange={(e) =>
+                          setNewOrgForm((p) => ({ ...p, name: e.target.value }))
+                        }
+                        placeholder="Organization Name"
+                      />
+                      <TextInput
+                        value={newOrgForm.website}
+                        onChange={(e) =>
+                          setNewOrgForm((p) => ({
+                            ...p,
+                            website: e.target.value,
+                          }))
+                        }
+                        placeholder="https://official-website.org"
+                      />
+                      <div className="sm:col-span-2 flex justify-end">
+                        <Button type="submit" variant="secondary" size="sm">
+                          Add Organization
+                        </Button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="space-y-2 max-h-[250px] overflow-y-auto pr-1">
                     {organizations.map((org) => (
@@ -3660,28 +3860,40 @@ export function AdminDashboardWorkspace({
                   Standardized Discovery Tags
                 </h2>
                 <div className="flex flex-wrap gap-2">
-                  {tags.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() =>
-                        setTags((prev) =>
-                          prev.map((item) =>
-                            item.id === t.id
-                              ? { ...item, active: !item.active }
-                              : item
-                          )
-                        )
-                      }
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                        t.active
-                          ? 'bg-[#18233B] text-[#22D3EE] border-[#22D3EE]/40'
-                          : 'bg-[#0B1020] text-[#A7B4CC] border-[#293650]'
-                      }`}
-                    >
-                      #{t.label} ({t.active ? 'Active' : 'Muted'})
-                    </button>
-                  ))}
+                  {tags.map((t) => {
+                    const canManageTax = hasAdminPermission(
+                      actor.role,
+                      'manage_taxonomy'
+                    );
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={!canManageTax}
+                        onClick={() => {
+                          if (!canManageTax) return;
+                          setTags((prev) =>
+                            prev.map((item) =>
+                              item.id === t.id
+                                ? { ...item, active: !item.active }
+                                : item
+                            )
+                          );
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                          canManageTax
+                            ? 'cursor-pointer'
+                            : 'opacity-60 cursor-not-allowed'
+                        } ${
+                          t.active
+                            ? 'bg-[#18233B] text-[#22D3EE] border-[#22D3EE]/40'
+                            : 'bg-[#0B1020] text-[#A7B4CC] border-[#293650]'
+                        }`}
+                      >
+                        #{t.label} ({t.active ? 'Active' : 'Muted'})
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -3754,17 +3966,19 @@ export function AdminDashboardWorkspace({
 
               {/* Sub-Navigation Tabs */}
               <div className="flex items-center gap-2 border-b border-[#293650] pb-2 overflow-x-auto text-xs font-semibold">
-                {[
-                  { id: 'overview', label: 'Overview & Funnel' },
-                  { id: 'search_gaps', label: 'Search Usage & Zero-Result Gaps' },
-                  { id: 'cohorts', label: 'Privacy Cohorts (k ≥ 5)' },
-                  { id: 'onboarding', label: 'Onboarding & Organizations' },
-                  { id: 'monitoring', label: 'Notification Delivery & Health' },
-                ].map((tab) => (
+                {(
+                  [
+                    { id: 'overview', label: 'Overview & Funnel' },
+                    { id: 'search_gaps', label: 'Search Usage & Zero-Result Gaps' },
+                    { id: 'cohorts', label: 'Privacy Cohorts (k ≥ 5)' },
+                    { id: 'onboarding', label: 'Onboarding & Organizations' },
+                    { id: 'monitoring', label: 'Notification Delivery & Health' },
+                  ] as const
+                ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setAnalyticsSubTab(tab.id as any)}
+                    onClick={() => setAnalyticsSubTab(tab.id)}
                     className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       analyticsSubTab === tab.id
                         ? 'bg-[#8B5CF6]/20 text-[#8B5CF6] border border-[#8B5CF6]/40'
@@ -4789,7 +5003,20 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 8: USERS & ROLE MANAGEMENT (PHASE 9)
              ================================================================= */}
-          {activeSection === 'users' && (
+          {activeSection === 'users' &&
+            !hasAdminPermission(actor.role, 'view_users_and_roles') && (
+              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 text-xs text-[#A7B4CC]">
+                Access restricted: Role{' '}
+                <strong className="text-[#F8FAFC]">
+                  {ADMIN_ROLE_LABELS[actor.role]}
+                </strong>{' '}
+                does not have permission to view administrative role
+                assignments.
+              </div>
+            )}
+
+          {activeSection === 'users' &&
+            hasAdminPermission(actor.role, 'view_users_and_roles') && (
             <div className="space-y-6">
               <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
                 <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
@@ -5062,43 +5289,50 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'settings' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
-                  Administrative Governance &amp; Security Configuration
-                </h1>
-                <div className="space-y-3 text-xs">
-                  <label className="flex items-center justify-between rounded-xl bg-[#0B1020] border border-[#293650] p-4 cursor-pointer">
-                    <div>
-                      <div className="font-semibold text-[#F8FAFC]">
-                        Prevent Moderator Self-Approval
+              {hasAdminPermission(actor.role, 'manage_admin_settings') ? (
+                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
+                  <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+                    Administrative Governance &amp; Security Configuration
+                  </h1>
+                  <div className="space-y-3 text-xs">
+                    <label className="flex items-center justify-between rounded-xl bg-[#0B1020] border border-[#293650] p-4 cursor-pointer">
+                      <div>
+                        <div className="font-semibold text-[#F8FAFC]">
+                          Prevent Moderator Self-Approval
+                        </div>
+                        <p className="text-[#A7B4CC]">
+                          Prohibits moderators from approving or publishing
+                          opportunities they created themselves.
+                        </p>
                       </div>
-                      <p className="text-[#A7B4CC]">
-                        Prohibits moderators from approving or publishing
-                        opportunities they created themselves.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={adminSettings.preventSelfApproval}
-                      onChange={(e) => {
-                        const next = {
-                          ...adminSettings,
-                          preventSelfApproval: e.target.checked,
-                        };
-                        setAdminSettings(next);
-                        try {
-                          localStorage.setItem(
-                            ADMIN_STORAGE_KEYS.SETTINGS,
-                            JSON.stringify(next)
-                          );
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                    />
-                  </label>
+                      <input
+                        type="checkbox"
+                        checked={adminSettings.preventSelfApproval}
+                        onChange={(e) => {
+                          const next = {
+                            ...adminSettings,
+                            preventSelfApproval: e.target.checked,
+                          };
+                          setAdminSettings(next);
+                          try {
+                            localStorage.setItem(
+                              ADMIN_STORAGE_KEYS.SETTINGS,
+                              JSON.stringify(next)
+                            );
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 text-xs text-[#A7B4CC]">
+                  Access restricted: Only Super Admins can modify platform
+                  administrative security configuration.
+                </div>
+              )}
 
               <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-3 text-xs text-[#A7B4CC]">
                 <h2 className="font-display font-bold text-sm text-[#F8FAFC] flex items-center gap-2">
@@ -5443,41 +5677,58 @@ export function AdminDashboardWorkspace({
                           </span>
                         </div>
                         <p className="text-[#A7B4CC]">{sub.summary}</p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <TextInput
-                            value={orgSubmissionFeedback[sub.id] || ''}
-                            onChange={(e) =>
-                              setOrgSubmissionFeedback((p) => ({
-                                ...p,
-                                [sub.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Feedback for organization (required for Request Changes / Reject)..."
-                          />
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() =>
-                              handleReviewSub('approve_and_publish')
-                            }
-                          >
-                            Approve &amp; Publish
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleReviewSub('request_changes')}
-                          >
-                            Request Changes
-                          </Button>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() => handleReviewSub('reject')}
-                          >
-                            Reject
-                          </Button>
-                        </div>
+                        {hasAdminPermission(
+                          actor.role,
+                          'approve_reject_opportunity'
+                        ) && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <TextInput
+                              value={orgSubmissionFeedback[sub.id] || ''}
+                              onChange={(e) =>
+                                setOrgSubmissionFeedback((p) => ({
+                                  ...p,
+                                  [sub.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Feedback for organization (required for Request Changes / Reject)..."
+                            />
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleReviewSub('approve')}
+                            >
+                              Approve
+                            </Button>
+                            {hasAdminPermission(
+                              actor.role,
+                              'publish_opportunity'
+                            ) && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() =>
+                                  handleReviewSub('approve_and_publish')
+                                }
+                              >
+                                Approve &amp; Publish
+                              </Button>
+                            )}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleReviewSub('request_changes')}
+                            >
+                              Request Changes
+                            </Button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={() => handleReviewSub('reject')}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -5558,41 +5809,46 @@ export function AdminDashboardWorkspace({
                         Window: {camp.startDate} to {camp.endDate} · Linked
                         Opportunities: {camp.associatedOpportunityIds.length}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 pt-2">
-                        <TextInput
-                          value={campaignModReasons[camp.id] || ''}
-                          onChange={(e) =>
-                            setCampaignModReasons((p) => ({
-                              ...p,
-                              [camp.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Moderator feedback / rejection reason..."
-                        />
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() =>
-                            handleCampDecision('approve_and_publish')
-                          }
-                        >
-                          Approve &amp; Publish Campaign
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleCampDecision('pause')}
-                        >
-                          Pause
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => handleCampDecision('reject')}
-                        >
-                          Reject
-                        </Button>
-                      </div>
+                      {hasAdminPermission(
+                        actor.role,
+                        'approve_reject_opportunity'
+                      ) && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2">
+                          <TextInput
+                            value={campaignModReasons[camp.id] || ''}
+                            onChange={(e) =>
+                              setCampaignModReasons((p) => ({
+                                ...p,
+                                [camp.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Moderator feedback / rejection reason..."
+                          />
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() =>
+                              handleCampDecision('approve_and_publish')
+                            }
+                          >
+                            Approve &amp; Publish Campaign
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handleCampDecision('pause')}
+                          >
+                            Pause
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => handleCampDecision('reject')}
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
