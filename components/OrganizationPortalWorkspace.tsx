@@ -771,10 +771,14 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    showBanner('error', 'Organization opportunity persistence is not yet available. Your form remains open; no submission has been made.');
+    try {
+      await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/opportunities',{...result.submission,action:targetAction,...(editingSubmissionId?{recordId:editingSubmissionId}:{})});
+      showBanner('success',targetAction==='submit_for_review'?'Opportunity submitted for review.':'Opportunity draft saved.');
+      setActiveTab('submissions');
+    } catch(error){showBanner('error',error instanceof Error?error.message:'Opportunity could not be saved.');}
   };
 
-  const handleSaveProfileChanges = (e: React.FormEvent) => {
+  const handleSaveProfileChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeOrganization || !user?.uid || !user?.email) return;
 
@@ -790,10 +794,10 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    showBanner('error', 'Organization profile persistence is not yet available. Changes have not been submitted.');
+    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/profile',{...profileDraft,action:'profile'});showBanner('success','Organization profile saved.');}catch(error){showBanner('error',error instanceof Error?error.message:'Profile update failed.');}
   };
 
-  const handleCreateCampaign = (
+  const handleCreateCampaign = async (
     targetAction: 'save_draft' | 'submit_for_review'
   ) => {
     if (!activeOrganization || !user?.uid || !user?.email) return;
@@ -815,7 +819,7 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    showBanner('error', 'Campaign persistence is not yet available. Your form remains open; no campaign has been submitted.');
+    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/campaigns',{...campaignForm,action:targetAction});showBanner('success',targetAction==='submit_for_review'?'Campaign submitted for review.':'Campaign draft saved.');setCampaignForm(prev=>({...prev,title:'',description:'',associatedOpportunityIds:[]}));}catch(error){showBanner('error',error instanceof Error?error.message:'Campaign could not be saved.');}
   };
 
   const handleSendTeamInvite = async (e: React.FormEvent) => {
@@ -873,7 +877,7 @@ export function OrganizationPortalWorkspace({
     showBanner('error', 'Private document persistence is not yet available. No document has been uploaded.');
   };
 
-  const handleSubmitVerificationResponse = (e: React.FormEvent) => {
+  const handleSubmitVerificationResponse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeOrganization || !user?.uid || !user?.email) return;
     const res = submitOrRespondOrganizationVerification({
@@ -887,7 +891,7 @@ export function OrganizationPortalWorkspace({
       showBanner('error', res.error || 'Could not submit verification update.');
       return;
     }
-    showBanner('error', 'Verification submission persistence is not yet available. Your changes have not been submitted.');
+    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/profile',{action:'verification',authorityProofSummary:verifAuthorityText,responseNotes:verifResponseText});setVerifResponseText('');showBanner('success','Verification information submitted.');}catch(error){showBanner('error',error instanceof Error?error.message:'Verification update failed.');}
   };
 
   // ============================================================================
