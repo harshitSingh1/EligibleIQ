@@ -36,3 +36,12 @@ Existing legitimate administrators (including the primary Super Admin account `s
 ## Phase 01B.03 follow-up
 
 Firestore is the default authority. Do not set `ADMIN_ROLE_REGISTRY_BACKEND=supabase_postgres` without a deliberate cutover; the relational adapter cannot perform atomic role writes yet. Firestore role changes and legacy migration writes now require a single transaction including the audit event, checking the actor, target version, duplicate email and final Super Admin. New grants and migration apply verify Firebase identity through Admin Auth. No live provisioning or rules deployment has been performed.
+
+## Operator-only first administrator recovery
+
+1. Confirm Firebase project and named Firestore database in the existing server environment; inspect Firebase Authentication for the actual verified UID. No email match alone can grant access. Never paste credentials into chat.
+2. Run `bun scripts/provision-admin.ts --uid=VERIFIED_UID --email=VERIFIED_EMAIL` from an owner-controlled server shell with existing Firebase Admin credentials. This is a dry run with a provider lookup. Review the outcome and target project/database.
+3. Only if the reviewed outcome is `would_migrate`, repeat the command with `--apply`. An existing revoked record is never overwritten. An existing active non-super-admin assignment is not elevated by this command; resolve through the authorized owner governance procedure.
+4. Verify the active Firestore role and immutable audit record, sign in with the intended Firebase account, and verify the self-role endpoint. Deploy revised rules only after emulator tests and explicit owner approval.
+
+No provisioning command has been executed by the repository editor.

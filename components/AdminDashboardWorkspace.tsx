@@ -500,12 +500,13 @@ export function AdminDashboardWorkspace({
 
   // Fetch authoritative admin role records from the server role registry API (fails closed if unavailable)
   useEffect(() => {
-    if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) { setSelfRole(null); return; }
+    if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) return;
     let cancelled = false;
     (async () => {
       await Promise.resolve();
       if (cancelled) return;
       setRoleRegistryLoading(true);
+      setSelfRole(null);
       setRoleRegistryError(null);
       try {
         const token = await user.getIdToken(false);
