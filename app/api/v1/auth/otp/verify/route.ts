@@ -5,6 +5,26 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyEmailOtpServer } from '@/lib/auth/supabase-auth-server';
+import { NO_STORE_AUTH_HEADERS } from '@/lib/auth/callback-security';
+
+function sanitizeClientSession(
+  session: Awaited<ReturnType<typeof verifyEmailOtpServer>>['session']
+) {
+  if (!session) return undefined;
+  return {
+    sessionId: session.sessionId,
+    supabaseUserId: session.supabaseUserId,
+    firebaseUid: session.firebaseUid,
+    email: session.email,
+    emailVerified: session.emailVerified,
+    displayName: session.displayName,
+    authMethod: session.authMethod,
+    authProvider: session.authProvider,
+    primaryRole: session.primaryRole,
+    isNewProfile: session.isNewProfile,
+    expiresInSeconds: session.expiresInSeconds,
+  };
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -33,11 +53,11 @@ export async function POST(req: NextRequest) {
         success: result.success,
         code: result.code,
         message: result.message,
-        session: result.session,
+        session: sanitizeClientSession(result.session),
       },
       {
         status: result.status,
-        headers: { 'Cache-Control': 'no-store' },
+        headers: { ...NO_STORE_AUTH_HEADERS },
       }
     );
 
@@ -60,7 +80,7 @@ export async function POST(req: NextRequest) {
       },
       {
         status: 500,
-        headers: { 'Cache-Control': 'no-store' },
+        headers: { ...NO_STORE_AUTH_HEADERS },
       }
     );
   }

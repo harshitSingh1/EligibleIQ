@@ -195,3 +195,30 @@ Completed audit and prioritized remediation plan in [`docs/ELIGIBLEIQ_SUPABASE_S
 - Hosted Supabase state (applied migration state including `0021`/`0022`, live `pg_default_acl`, PostgREST `pgrst.db_schemas`, GoTrue email/MFA configuration, backup/PITR, and production row invariants) is unverified because no Supabase credentials exist in this workspace.
 - Remediation (`01B.05C.02` additive hardening migration + manifest sync + isolated PostgreSQL/PGlite regression suite) is scoped and prioritized (`P0`–`P3`) in `docs/ELIGIBLEIQ_SUPABASE_SECURITY_AUDIT.md`, intentionally deferred until approved.
 
+## 01B.05C.02A Critical identity, profile, session ledger, and admin authorization remediation
+
+Implemented additive SQL hardening and client auth response sanitization on top of `01B.05C.01` without altering historical migrations `0001`–`0022`, `firestore.rules`, UI modules, or `ORDERED_SQL_MIGRATION_FILES` (`21`) / `env.ts` (`21`/`47`) counts:
+- **Additive Migration Created:** `supabase/migrations/0023_identity_and_admin_security.sql` (`BEGIN; ... COMMIT;`, non-destructive):
+  - **Eliminated `profiles.primary_role = 'admin'` & `TO PUBLIC` Bypasses (`SB-CRIT-01`):** Replaced legacy `0019`/`0020` policies on `ingestion_health_logs`, `system_health_snapshots`, `student_subscriptions`, `sponsored_placements`, and `pricing_experiments` with explicit `TO authenticated` (and `TO anon, authenticated` solely for public `sponsored_placements` reads) backed by hardened `is_active_platform_admin(TEXT[])` (requiring active, unrevoked `platform_admins` joined to matching active `profiles`), added `is_active_student_account()` on `p_student_subscriptions_owner`, revoked client writes on `platform_admins`, and added `trg_platform_admins_protect_last_super_admin`.
+  - **Locked Down Privileged `public.profiles` Fields (`SB-CRIT-02`):** Enforced `FORCE ROW LEVEL SECURITY`, revoked table and all per-column privileges from `PUBLIC, anon, authenticated`, granted `INSERT` omitting `email_verified` and `UPDATE` strictly on safe display/academic/Passport columns (excluding `firebase_uid`, `email`, `email_verified`, `primary_role`, `account_status`, `created_at`), added `trg_profiles_protect_privileged_fields`, and tightened `profiles_insert_self_policy` / `profiles_update_self_policy` / `profiles_service_role_all`.
+  - **Hardened Canonical Identity Resolution (`SB-HIGH-03`, `SB-CRIT-03` helper, `SB-MED-02` identity/admin functions):** Pinned `SET search_path = pg_catalog, public`, removed raw UUID fallbacks in `app_current_firebase_uid()` (`SECURITY DEFINER`, fails closed to `NULL` on unlinked/unverified/inactive Supabase UUIDs), enforced `email_verified = 'true'` in JWT claims mode on `app_current_user_email()` / `app_current_supabase_user_id()` / `app_current_firebase_uid()`, and revoked `EXECUTE` on `resolve_firebase_uid_from_supabase_uuid(UUID)` from `PUBLIC, anon, authenticated`.
+  - **Locked Down Identity Bridge & Auth Session Ledger (`SB-MED-04`):** Revoked table and all column privileges on `user_identity_links` and `auth_session_records` from `PUBLIC, anon, authenticated`, dropped `user_identity_links_select_self_or_admin` and stale `0011` `auth_session_records_select_self_or_admin`, added `*_service_role_only` policies, rejected raw UUID `p_legacy_uid` in `eligibleiq_link_verified_identity`, and added non-empty ID/hash, auth method, future expiry, and verified active link/profile checks in `eligibleiq_create_auth_session`.
+- **Client Auth Response Hardening (`app/api/v1/auth/otp/verify/route.ts`):** Added `sanitizeClientSession()` and `NO_STORE_AUTH_HEADERS` so `POST /api/v1/auth/otp/verify` sets `HttpOnly` auth cookies while stripping `accessToken`/`refreshToken`/token hashes from JSON responses.
+
+### Verification Results (`01B.05C.02A`, Static SQL & Mocked Runtime Only)
+**Important Scope Note:** All checks ran sequentially under `NODE_ENV=test` with static SQL inspection, deterministic in-memory auth persistence, and mocked Firebase/Supabase auth providers. **Live PostgreSQL / embedded PGlite WASM SQL execution was NOT run**, so static SQL checks do not prove runtime PostgreSQL RLS enforcement.
+1. `lib/backend/__tests__/identity-admin-security-01b05c02a.test.ts` — 8 pass, 0 fail (142 assertions)
+2. `lib/backend/__tests__/request-auth-verification.test.ts` — 6 pass, 0 fail (73 assertions)
+3. `lib/backend/__tests__/admin-role-registry.test.ts` — 6 pass, 0 fail (58 assertions)
+4. `lib/backend/__tests__/rbac-org-integration-01b03.test.ts` — 9 pass, 0 fail (94 assertions)
+5. `lib/auth/__tests__/identity-consistency.test.ts` — 6 pass, 0 fail (74 assertions)
+6. `lib/auth/__tests__/supabase-auth-session.test.ts` — 8 pass, 0 fail (145 assertions)
+7. `lib/auth/__tests__/session-restoration-refresh.test.ts` — 4 pass, 0 fail (63 assertions)
+8. `lib/auth/__tests__/oauth-callback-redirect-security.test.ts` — 5 pass, 0 fail (125 assertions)
+- **Total focused verification:** **8 suites, 52 passed, 0 failed, 774 assertions**.
+- **Scoped ESLint (`app/api/v1/auth/otp/verify/route.ts`, `lib/backend/__tests__/identity-admin-security-01b05c02a.test.ts`):** Passed with 0 errors and 0 warnings.
+- **TypeScript (`NODE_OPTIONS='--max-old-space-size=2048' bun run typecheck`):** Passed (`tsc --noEmit`, 0 errors).
+
+### Remaining Gates & Deferred Scope (`01B.05C.02B`+)
+- Remaining `01B.05C.01` findings (`SB-CRIT-04`, `SB-CRIT-03` `organization_invitations`, `SB-HIGH-01`, `SB-HIGH-02`, `SB-HIGH-04`, `SB-HIGH-05`, `SB-MED-01`, remaining `SB-MED-02` helpers/triggers, `SB-MED-03`, `ORDERED_SQL_MIGRATION_FILES`/`env.ts` manifest sync in `SB-MED-04`, `SB-MED-05`, `SB-LOW-01`–`SB-LOW-03`) remain deferred to `01B.05C.02B`+.
+- Live PostgreSQL / PGlite migration replay (`0001`–`0023`) and runtime RLS testing, hosted Supabase schema/default-grant inspection, Firestore Security Rules deployment, and full production `next build` remain unverified pending authorized CI/live database execution.
