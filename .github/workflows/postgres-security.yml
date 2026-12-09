@@ -73,7 +73,10 @@ jobs:
               -v mig_version="$version" \
               -v mig_name="$base_name" \
               -v mig_checksum="$checksum" \
-              -c "INSERT INTO public.schema_migrations (version, name, checksum, execution_ms) VALUES (:'mig_version', :'mig_name', :'mig_checksum', 0) ON CONFLICT (version) DO UPDATE SET name = EXCLUDED.name, checksum = EXCLUDED.checksum;"
+              -f - <<'SQL'
+          INSERT INTO public.schema_migrations (version, name, checksum, execution_ms)
+          VALUES (:'mig_version', :'mig_name', :'mig_checksum', 0);
+          SQL
           done
           applied_count=$(psql -X -t -A -c "SELECT count(*) FROM public.schema_migrations;")
           table_count=$(psql -X -t -A -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r';")
