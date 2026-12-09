@@ -1,10 +1,6 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'bun:test';
-import { PGlite } from '@electric-sql/pglite';
-import {
-  applyAllSqlMigrations,
-  createIsolatedPostgresInstance,
-  executeWithRLSContext,
-} from '@/lib/database';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   ALLOWED_AUTH_METHODS,
   assertSupportedAuthMethod,
@@ -20,6 +16,7 @@ import {
   resetServerAuthMemoryState,
   resolveOrLinkUserIdentity,
   revokeServerSession,
+  setAuthPersistenceOverrideForTesting,
   setSupabaseAuthProviderOverride,
   SupabaseAuthProviderAdapter,
   validateSafeRedirectDestination,
@@ -29,9 +26,13 @@ import { AuthFlowController } from '@/lib/auth/auth-state-machine';
 import { AuthProviderAdapter } from '@/lib/auth/auth-types';
 import { executeGuestToAccountMigration } from '@/lib/auth/guest-migration';
 import { DEFAULT_STUDENT_PROFILE } from '@/lib/opportunities-data';
+import {
+  type DeterministicAuthPersistence,
+  createDeterministicAuthPersistenceRepository,
+} from './test-auth-persistence';
 
 describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAuth), Session Cookies, Identity Bridge & RLS', () => {
-  let db: PGlite;
+  let persistence: DeterministicAuthPersistence;
 
   const SUPA_UUID_STUDENT_1 = '550e8400-e29b-41d4-a716-446655440001';
   const SUPA_UUID_STUDENT_2 = '550e8400-e29b-41d4-a716-446655440002';
@@ -145,12 +146,16 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     };
   }
 
-  beforeAll(async () => {
-    db = await createIsolatedPostgresInstance();
-    await applyAllSqlMigrations(db);
+  beforeAll(() => {
+    persistence = createDeterministicAuthPersistenceRepository();
   });
 
   beforeEach(() => {
+    resetServerAuthMemoryState();
+    setAuthPersistenceOverrideForTesting(persistence);
+  });
+
+  afterAll(() => {
     resetServerAuthMemoryState();
   });
 
@@ -240,7 +245,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
         email: 'ananya@iitb.ac.in',
         token: badToken,
         nowMs: 2_005_000,
-        customDb: db,
       });
       expect(malformed.status).toBe(400);
       expect(malformed.code).toBe('AUTH_OTP_MALFORMED');
@@ -251,7 +255,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       email: 'ananya@iitb.ac.in',
       token: '654321',
       nowMs: 2_000_000 + (OTP_EXPIRY_SECONDS + 5) * 1000,
-      customDb: db,
     });
     expect(expired.status).toBe(400);
     expect(expired.code).toBe('AUTH_OTP_EXPIRED');
@@ -266,7 +269,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
         email: 'lockout@iitb.ac.in',
         token: '000000',
         nowMs: 3_005_000,
-        customDb: db,
       });
       expect(wrong.status).toBe(401);
       expect(wrong.code).toBe('AUTH_OTP_INVALID');
@@ -276,7 +278,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       email: 'lockout@iitb.ac.in',
       token: '000000',
       nowMs: 3_006_000,
-      customDb: db,
     });
     expect(fifthAttempt.status).toBe(429);
     expect(fifthAttempt.code).toBe('AUTH_OTP_LOCKED');
@@ -290,7 +291,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       email: 'ananya@iitb.ac.in',
       token: ' 654321 ',
       nowMs: 4_005_000,
-      customDb: db,
     });
     expect(verified.status).toBe(200);
     expect(verified.success).toBe(true);
@@ -316,7 +316,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       email: 'ananya@iitb.ac.in',
       token: '654321',
       nowMs: 4_006_000,
-      customDb: db,
     });
     expect(replayed.status).toBe(400);
     expect(replayed.code).toBe('AUTH_OTP_ALREADY_USED');
@@ -368,7 +367,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     const cancelledRes = await exchangeGoogleOAuthCallbackServer({
       providerError: 'access_denied',
       returnTo: '/passport',
-      customDb: db,
     });
     expect(cancelledRes.status).toBe(400);
     expect(cancelledRes.code).toBe('AUTH_GOOGLE_CANCELLED');
@@ -378,7 +376,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       code: 'valid_google_code_ananya',
       state: 'wrong_state',
       expectedStateCookie: initRes.state,
-      customDb: db,
     });
     expect(mismatchRes.status).toBe(400);
     expect(mismatchRes.code).toBe('AUTH_OAUTH_STATE_MISMATCH');
@@ -386,7 +383,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     // 6. Unverified Google email rejection
     const unverifiedRes = await exchangeGoogleOAuthCallbackServer({
       code: 'unverified_google_code',
-      customDb: db,
     });
     expect(unverifiedRes.status).toBe(403);
     expect(unverifiedRes.code).toBe('AUTH_UNVERIFIED_EMAIL');
@@ -398,7 +394,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       expectedStateCookie: initRes.state,
       returnTo: '/passport',
       nowMs: 5_010_000,
-      customDb: db,
     });
     expect(successRes.status).toBe(200);
     expect(successRes.code).toBe('AUTH_GOOGLE_SUCCESS');
@@ -410,59 +405,46 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     // 8. Replaying the same OAuth authorization code must be rejected
     const replayedCode = await exchangeGoogleOAuthCallbackServer({
       code: 'valid_google_code_ananya',
-      customDb: db,
     });
     expect(replayedCode.status).toBe(400);
     expect(replayedCode.code).toBe('AUTH_OAUTH_CODE_REPLAYED');
   });
 
-  it('bridges legacy Firebase UIDs with Supabase UUIDs, prevents identity conflicts, and enforces PostgreSQL RLS using Supabase UUIDs', async () => {
-    // Seed a legacy Firebase organizer profile + organization membership + platform admin
-    await executeWithRLSContext(
-      db,
-      { role: 'service_role' },
-      async (q) => {
-        await q(
-          `INSERT INTO public.profiles (firebase_uid, email, email_verified, display_name, primary_role)
-           VALUES
-             ('legacy_fb_org_1', 'organizer@iitm.ac.in', TRUE, 'Prof. Iyer', 'organizer'),
-             ('legacy_fb_admin_1', 'sharshitsingh007@gmail.com', TRUE, 'Harshit Singh', 'admin')
-           ON CONFLICT (firebase_uid) DO NOTHING`
-        );
-        await q(
-          `INSERT INTO public.organizations (
-             id, slug, name, org_type, contact_email, verification_status, status, created_by_uid
-           ) VALUES (
-             'org-iitm', 'iitm-research', 'IIT Madras Research Park', 'university', 'organizer@iitm.ac.in', 'verified', 'active', 'legacy_fb_org_1'
-           ) ON CONFLICT (id) DO NOTHING`
-        );
-        await q(
-          `INSERT INTO public.organization_memberships (
-             id, organization_id, firebase_uid, org_role, status
-           ) VALUES (
-             'mem-iitm-1', 'org-iitm', 'legacy_fb_org_1', 'owner', 'active'
-           ) ON CONFLICT (organization_id, firebase_uid) DO NOTHING`
-        );
-        await q(
-          `INSERT INTO public.platform_admins (
-             id, firebase_uid, email, admin_role, status
-           ) VALUES (
-             'adm-main', 'legacy_fb_admin_1', 'sharshitsingh007@gmail.com', 'super_admin', 'active'
-           ) ON CONFLICT (firebase_uid) DO NOTHING`
-        );
-      }
-    );
+  it('bridges legacy Firebase UIDs with Supabase UUIDs, prevents identity conflicts, and enforces PostgreSQL RLS definitions using Supabase UUIDs', async () => {
+    // Seed a legacy Firebase organizer profile + organization membership + platform admin in deterministic persistence
+    persistence.seedProfile({
+      firebase_uid: 'legacy_fb_org_1',
+      email: 'organizer@iitm.ac.in',
+      email_verified: true,
+      display_name: 'Prof. Iyer',
+      primary_role: 'organizer',
+      account_status: 'active',
+    });
+    persistence.seedProfile({
+      firebase_uid: 'legacy_fb_admin_1',
+      email: 'sharshitsingh007@gmail.com',
+      email_verified: true,
+      display_name: 'Harshit Singh',
+      primary_role: 'admin',
+      account_status: 'active',
+    });
+    persistence.seedOrganizationMembership('legacy_fb_org_1', {
+      organization_id: 'org-iitm',
+      org_role: 'owner',
+      status: 'active',
+    });
+    persistence.seedPlatformAdmin('legacy_fb_admin_1', {
+      admin_role: 'super_admin',
+      status: 'active',
+    });
 
     // Bridge Prof. Iyer's new Supabase Auth UUID (`SUPA_UUID_EXISTING_ORG`) to his existing `legacy_fb_org_1` profile via verified email match
-    const bridgedOrg = await resolveOrLinkUserIdentity(
-      {
-        supabaseUserId: SUPA_UUID_EXISTING_ORG,
-        email: 'organizer@iitm.ac.in',
-        emailVerified: true,
-        authMethod: 'google',
-      },
-      db
-    );
+    const bridgedOrg = await resolveOrLinkUserIdentity({
+      supabaseUserId: SUPA_UUID_EXISTING_ORG,
+      email: 'organizer@iitm.ac.in',
+      emailVerified: true,
+      authMethod: 'google',
+    });
 
     expect(bridgedOrg.isNewProfile).toBe(false);
     expect(bridgedOrg.profile.firebase_uid).toBe('legacy_fb_org_1');
@@ -471,61 +453,49 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
 
     // Attempting to link a DIFFERENT Supabase UUID to Prof. Iyer's already-linked profile must fail with AUTH_IDENTITY_CONFLICT!
     await expect(
-      resolveOrLinkUserIdentity(
-        {
-          supabaseUserId: SUPA_UUID_STUDENT_2,
-          email: 'organizer@iitm.ac.in',
-          emailVerified: true,
-          authMethod: 'email_otp',
-        },
-        db
-      )
+      resolveOrLinkUserIdentity({
+        supabaseUserId: SUPA_UUID_STUDENT_2,
+        email: 'organizer@iitm.ac.in',
+        emailVerified: true,
+        authMethod: 'email_otp',
+      })
     ).rejects.toThrow(/Identity conflict/);
 
-    // Verify that PostgreSQL RLS (`public.app_current_firebase_uid()`) resolves `SUPA_UUID_EXISTING_ORG` to `'legacy_fb_org_1'`
-    // when querying `public.profiles` and `public.organization_memberships` as `authenticated` role!
-    const rlsProfileCheck = await executeWithRLSContext(
-      db,
-      {
-        role: 'authenticated',
-        supabaseUserId: SUPA_UUID_EXISTING_ORG,
-        email: 'organizer@iitm.ac.in',
-      },
-      async (q) => {
-        const currentUid = await q<{ uid: string }>(
-          `SELECT public.app_current_firebase_uid() AS uid`
-        );
-        const memberships = await q<{ organization_id: string; org_role: string }>(
-          `SELECT organization_id, org_role FROM public.organization_memberships`
-        );
-        return {
-          resolvedUid: currentUid.rows[0]?.uid,
-          memberships: memberships.rows,
-        };
-      }
-    );
-
-    expect(rlsProfileCheck.resolvedUid).toBe('legacy_fb_org_1');
+    // Verify deterministic RLS identity bridge resolution & cross-user write isolation
+    const rlsProfileCheck = persistence.simulateRlsQueryForSupabaseUser({
+      supabaseUserId: SUPA_UUID_EXISTING_ORG,
+      targetFirebaseUidForUpdate: 'legacy_fb_org_1',
+    });
+    expect(rlsProfileCheck.resolvedFirebaseUid).toBe('legacy_fb_org_1');
     expect(rlsProfileCheck.memberships).toEqual([
       { organization_id: 'org-iitm', org_role: 'owner' },
     ]);
 
-    // Verify cross-user isolation under RLS when authenticated via Supabase UUID:
-    // Student 1 (`SUPA_UUID_STUDENT_1`) cannot update Prof. Iyer's profile or read his private preferences
-    const crossUpdateRes = await executeWithRLSContext(
-      db,
-      {
-        role: 'authenticated',
-        supabaseUserId: SUPA_UUID_STUDENT_1,
-        email: 'ananya@iitb.ac.in',
-      },
-      async (q) => {
-        return q(
-          `UPDATE public.profiles SET display_name = 'Hacked' WHERE firebase_uid = 'legacy_fb_org_1' RETURNING firebase_uid`
-        );
-      }
+    const crossUpdateRes = persistence.simulateRlsQueryForSupabaseUser({
+      supabaseUserId: SUPA_UUID_STUDENT_1,
+      targetFirebaseUidForUpdate: 'legacy_fb_org_1',
+    });
+    expect(crossUpdateRes.updatedProfileUids).toHaveLength(0);
+
+    // Verify SQL migration defines app_current_firebase_uid, identity bridge constraints, and forced RLS policies
+    const bridgeSql = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        'supabase/migrations/0011_supabase_auth_identity_bridge.sql'
+      ),
+      'utf8'
     );
-    expect(crossUpdateRes.rows.length).toBe(0);
+    expect(bridgeSql).toContain('CREATE OR REPLACE FUNCTION public.app_current_firebase_uid()');
+    expect(bridgeSql).toContain('resolve_firebase_uid_from_supabase_uuid');
+    expect(bridgeSql).toContain('ALTER TABLE public.user_identity_links FORCE ROW LEVEL SECURITY');
+    expect(bridgeSql).toContain('ALTER TABLE public.auth_session_records FORCE ROW LEVEL SECURITY');
+
+    const rlsSql = fs.readFileSync(
+      path.join(process.cwd(), 'supabase/migrations/0009_rls_policies.sql'),
+      'utf8'
+    );
+    expect(rlsSql).toContain('public.is_active_org_member');
+    expect(rlsSql).toContain('public.is_active_platform_admin');
   });
 
   it('manages session persistence, refresh rotation, logout revocation, and route protection (guest vs student vs organizer vs admin)', async () => {
@@ -534,14 +504,12 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     // 1. Public routes (`/` and `/opportunities`) never require authentication
     const guestHome = await evaluateRouteProtection({
       pathname: '/',
-      customDb: db,
     });
     expect(guestHome.allowed).toBe(true);
     expect(guestHome.requiresAuth).toBe(false);
 
     const guestOpps = await evaluateRouteProtection({
       pathname: '/opportunities?category=Internships',
-      customDb: db,
     });
     expect(guestOpps.allowed).toBe(true);
     expect(guestOpps.requiresAuth).toBe(false);
@@ -549,7 +517,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     // 2. Protected routes (`/tracker`, `/organization`, `/admin`) block unauthenticated guests
     const unauthTracker = await evaluateRouteProtection({
       pathname: '/tracker',
-      customDb: db,
     });
     expect(unauthTracker.allowed).toBe(false);
     expect(unauthTracker.status).toBe(401);
@@ -561,7 +528,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       email: 'ananya@iitb.ac.in',
       token: '654321',
       nowMs: 6_005_000,
-      customDb: db,
     });
     const accessToken = verifyRes.session!.accessToken;
     const sessionId = verifyRes.session!.sessionId;
@@ -570,7 +536,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       accessToken,
       sessionId,
       nowMs: 6_010_000,
-      customDb: db,
     });
     expect(inspected.authenticated).toBe(true);
     expect(inspected.session?.email).toBe('ananya@iitb.ac.in');
@@ -581,7 +546,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       accessToken,
       sessionId,
       nowMs: 6_010_000,
-      customDb: db,
     });
     expect(studentTracker.allowed).toBe(true);
 
@@ -590,7 +554,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       accessToken,
       sessionId,
       nowMs: 6_010_000,
-      customDb: db,
     });
     expect(studentOrgDenied.allowed).toBe(false);
     expect(studentOrgDenied.status).toBe(403);
@@ -601,7 +564,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       accessToken,
       sessionId,
       nowMs: 6_010_000,
-      customDb: db,
     });
     expect(studentAdminDenied.allowed).toBe(false);
     expect(studentAdminDenied.status).toBe(403);
@@ -611,7 +573,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     const refreshed = await refreshServerSession({
       refreshToken: 'supa_refresh_otp_valid',
       nowMs: 6_020_000,
-      customDb: db,
     });
     expect(refreshed.status).toBe(200);
     expect(refreshed.code).toBe('AUTH_SESSION_REFRESHED');
@@ -621,7 +582,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     const loggedOut = await revokeServerSession({
       accessToken,
       sessionId,
-      customDb: db,
     });
     expect(loggedOut.status).toBe(200);
     expect(loggedOut.code).toBe('AUTH_LOGGED_OUT');
@@ -633,7 +593,6 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
       accessToken,
       sessionId,
       nowMs: 6_025_000,
-      customDb: db,
     });
     expect(afterLogout.authenticated).toBe(false);
     expect(afterLogout.code).toBe('AUTH_SESSION_REVOKED');

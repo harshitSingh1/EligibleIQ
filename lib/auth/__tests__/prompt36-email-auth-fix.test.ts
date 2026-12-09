@@ -1,11 +1,6 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { PGlite } from '@electric-sql/pglite';
-import {
-  applyAllSqlMigrations,
-  createIsolatedPostgresInstance,
-} from '@/lib/database';
 import {
   ELIGIBLEIQ_CONFIRM_SIGNUP_EMAIL_TEMPLATE,
   ELIGIBLEIQ_DEPLOYMENT_URLS,
@@ -28,6 +23,7 @@ import {
   resolveCanonicalAuthAppOrigin,
   resolvePostVerificationRedirectDestination,
   revokeServerSession,
+  setAuthPersistenceOverrideForTesting,
   setSupabaseAuthProviderOverride,
   validateSafeRedirectDestination,
   verifyEmailOtpServer,
@@ -35,6 +31,10 @@ import {
 import { AuthFlowController } from '@/lib/auth/auth-state-machine';
 import { normalizeAuthError } from '@/lib/auth/auth-errors';
 import { AuthProviderAdapter } from '@/lib/auth/auth-types';
+import {
+  type DeterministicAuthPersistence,
+  createDeterministicAuthPersistenceRepository,
+} from './test-auth-persistence';
 
 const SUPA_UUID_NEW_SCHOLAR = '660e8400-e29b-41d4-a716-446655440101';
 const SUPA_UUID_EXISTING_SCHOLAR = '660e8400-e29b-41d4-a716-446655440102';
@@ -192,23 +192,19 @@ function createTestSupabaseProvider(): SupabaseAuthProviderAdapter & {
         errorMessage: 'Invalid or expired code',
       };
     },
-    async getUserFromAccessToken(accessToken) {
+    async verifyAccessToken(accessToken) {
       if (accessToken.startsWith('supa_access_')) {
         return {
           valid: true,
-          identity: {
-            supabaseUserId: SUPA_UUID_EXISTING_SCHOLAR,
-            email: 'existing@nitk.edu.in',
-            emailVerified: true,
-            displayName: 'Existing NITK Scholar',
-            authMethod: 'email_otp',
-            accessToken,
-          },
+          supabaseUserId: SUPA_UUID_EXISTING_SCHOLAR,
+          email: 'existing@nitk.edu.in',
+          emailVerified: true,
+          authMethod: 'email_otp',
         };
       }
       return { valid: false, errorCode: 'INVALID_ACCESS_TOKEN' };
     },
-    async refreshAccessToken(refreshToken) {
+    async refreshSession(refreshToken) {
       if (refreshToken.startsWith('supa_refresh_')) {
         return {
           refreshed: true,
@@ -231,18 +227,19 @@ function createTestSupabaseProvider(): SupabaseAuthProviderAdapter & {
 }
 
 describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
-  let db: PGlite;
+  let persistence: DeterministicAuthPersistence;
   let mockProvider: ReturnType<typeof createTestSupabaseProvider>;
-
-  beforeAll(async () => {
-    db = await createIsolatedPostgresInstance();
-    await applyAllSqlMigrations(db);
-  });
 
   beforeEach(() => {
     resetServerAuthMemoryState();
+    persistence = createDeterministicAuthPersistenceRepository();
     mockProvider = createTestSupabaseProvider();
+    setAuthPersistenceOverrideForTesting(persistence);
     setSupabaseAuthProviderOverride(mockProvider);
+  });
+
+  afterEach(() => {
+    resetServerAuthMemoryState();
   });
 
   it('1. Strictly blocks malformed Supabase dashboard template editor URLs and validates confirmation templates', () => {
@@ -366,7 +363,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       tokenHash: 'valid-signup-hash-1234567890',
       type: 'signup',
       returnTo: '/',
-      customDb: db,
     });
     expect(signupResult.success).toBe(true);
     expect(signupResult.code).toBe('AUTH_EMAIL_VERIFIED');
@@ -379,20 +375,19 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       tokenHash: 'valid-existing-hash-1234567890',
       type: 'email',
       returnTo: '/?tab=tracker',
-      customDb: db,
     });
     expect(firstVisit.success).toBe(true);
     expect(firstVisit.redirectTo).toBe('/?tab=tracker');
 
     // Reset replay cache to simulate a fresh magiclink login for the same existing user
     resetServerAuthMemoryState();
+    setAuthPersistenceOverrideForTesting(persistence);
     setSupabaseAuthProviderOverride(mockProvider);
 
     const secondVisit = await handleSupabaseAuthCallbackServer({
       tokenHash: 'valid-existing-hash-1234567890',
       type: 'magiclink',
       returnTo: '/?tab=passport',
-      customDb: db,
     });
     expect(secondVisit.success).toBe(true);
     expect(firstVisit.session?.firebaseUid).toBe(
@@ -404,7 +399,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     const pkceEmailResult = await handleSupabaseAuthCallbackServer({
       code: 'pkce-email-code-valid',
       returnTo: '/',
-      customDb: db,
     });
     expect(pkceEmailResult.success).toBe(true);
     expect(pkceEmailResult.code).toBe('AUTH_EMAIL_VERIFIED');
@@ -417,7 +411,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       state: 'oauth-state-xyz-123456',
       expectedStateCookie: 'oauth-state-xyz-123456',
       returnTo: '/?tab=collections',
-      customDb: db,
     });
     expect(googleResult.success).toBe(true);
     expect(googleResult.code).toBe('AUTH_GOOGLE_SUCCESS');
@@ -429,7 +422,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     const verified = await handleSupabaseAuthCallbackServer({
       tokenHash: 'valid-existing-hash-1234567890',
       type: 'email',
-      customDb: db,
     });
     expect(verified.success).toBe(true);
     const activeAccessToken = extractCookieValue(
@@ -444,7 +436,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       type: 'email',
       existingAccessTokenCookie: activeAccessToken,
       existingSessionIdCookie: activeSessionId,
-      customDb: db,
     });
     expect(repeatedClickWithSession.success).toBe(true);
     expect(repeatedClickWithSession.code).toBe('AUTH_ALREADY_VERIFIED');
@@ -456,7 +447,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     const repeatedClickNoSession = await handleSupabaseAuthCallbackServer({
       tokenHash: 'valid-existing-hash-1234567890',
       type: 'email',
-      customDb: db,
     });
     expect(repeatedClickNoSession.success).toBe(false);
     expect(repeatedClickNoSession.code).toBe('AUTH_EMAIL_LINK_ALREADY_USED');
@@ -465,7 +455,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     const expiredResult = await handleSupabaseAuthCallbackServer({
       tokenHash: 'expired-token-hash-0000000000',
       type: 'email',
-      customDb: db,
     });
     expect(expiredResult.success).toBe(false);
     expect(expiredResult.code).toBe('AUTH_EMAIL_LINK_EXPIRED');
@@ -474,14 +463,11 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     const invalidResult = await handleSupabaseAuthCallbackServer({
       tokenHash: 'bad',
       type: 'email',
-      customDb: db,
     });
     expect(invalidResult.success).toBe(false);
     expect(invalidResult.code).toBe('AUTH_EMAIL_LINK_INVALID');
 
-    const emptyResult = await handleSupabaseAuthCallbackServer({
-      customDb: db,
-    });
+    const emptyResult = await handleSupabaseAuthCallbackServer({});
     expect(emptyResult.success).toBe(false);
     expect(emptyResult.code).toBe('AUTH_EMAIL_LINK_INVALID');
   });
@@ -539,7 +525,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       email: 'existing@nitk.edu.in',
       token: '123456',
       nowMs: t0 + 10_000,
-      customDb: db,
     });
     expect(verifiedOtp.success).toBe(true);
     const otpAccessToken = extractCookieValue(
@@ -551,14 +536,12 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       accessToken: otpAccessToken,
       sessionId: verifiedOtp.session?.sessionId,
       nowMs: t0 + 15_000,
-      customDb: db,
     });
     expect(sessionCheckBeforeLogout.authenticated).toBe(true);
 
     const signOutRes = await revokeServerSession({
       accessToken: otpAccessToken,
       sessionId: verifiedOtp.session?.sessionId,
-      customDb: db,
     });
     expect(signOutRes.success).toBe(true);
     expect(signOutRes.setCookieHeaders.join(';')).toContain(
@@ -569,7 +552,6 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       accessToken: otpAccessToken,
       sessionId: verifiedOtp.session?.sessionId,
       nowMs: t0 + 20_000,
-      customDb: db,
     });
     expect(sessionCheckAfterLogout.authenticated).toBe(false);
   });

@@ -244,11 +244,8 @@ export class AuthSessionCoordinator {
             );
           }
         } catch {
-          // Preserve existing role only if same user; otherwise fail closed to 'none'
-          adminRole =
-            this.snapshot.firebaseUser?.uid === currentUser.uid
-              ? this.snapshot.verifiedFirebaseAdminRole
-              : 'none';
+          // Fail closed if authoritative role storage/verification fails
+          adminRole = 'none';
         }
       }
 
@@ -440,10 +437,18 @@ export class AuthSessionCoordinator {
           if (!token || !this.isCurrent(gen)) return false;
           let adminRole: VerifiedFirebaseAdminRole = 'none';
           if (activeFirebase.emailVerified) {
-            const tokenResult = await activeFirebase.getIdTokenResult(false);
-            adminRole = extractVerifiedFirebaseAdminRole(
-              tokenResult.claims as Record<string, unknown>
-            );
+            try {
+              if (this.deps.resolveFirebaseAdminRole) {
+                adminRole = await this.deps.resolveFirebaseAdminRole(activeFirebase);
+              } else {
+                const tokenResult = await activeFirebase.getIdTokenResult(false);
+                adminRole = extractVerifiedFirebaseAdminRole(
+                  tokenResult.claims as Record<string, unknown>
+                );
+              }
+            } catch {
+              adminRole = 'none';
+            }
           }
           if (!this.isCurrent(gen)) return false;
           this.commit({

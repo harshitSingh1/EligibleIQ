@@ -3,12 +3,12 @@ import { NextRequest } from 'next/server';
 import { AdminRole } from '@/lib/admin/admin-engine';
 import {
   generateRequestId,
-  getAdminRoleAuditTrail,
   invalidateAllPublicCaches,
   jsonError,
   jsonSuccess,
-  listActiveServerAdminRoleRecords,
+  listDurableAdminRoles,
   listModerationEscalationTasks,
+  mutateDurableAdminRole,
   parseBoundedJsonBody,
   requireServerAdminPermission,
 } from '@/lib/backend';
@@ -25,6 +25,14 @@ export async function GET(req: NextRequest) {
     return jsonError(permCheck.errorCode, permCheck.message, { requestId });
   }
 
+  const registryResult = await listDurableAdminRoles();
+  if (!registryResult.ok) {
+    return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', registryResult.message, {
+      status: 503,
+      requestId,
+    });
+  }
+
   return jsonSuccess(
     {
       actor: {
@@ -32,8 +40,11 @@ export async function GET(req: NextRequest) {
         email: permCheck.identity.email,
         adminRole: permCheck.identity.adminRole,
       },
-      activeAdminRoleRecords: listActiveServerAdminRoleRecords(),
-      adminRoleAuditTrail: getAdminRoleAuditTrail(),
+      backend: registryResult.backend,
+      activeAdminRoleRecords: registryResult.roles.filter(
+        (r) => r.status === 'active'
+      ),
+      adminRoleAuditTrail: registryResult.auditEvents,
       moderationEscalationTasks: listModerationEscalationTasks(),
     },
     { requestId, cacheStatus: 'BYPASS' }
@@ -66,10 +77,52 @@ export async function POST(req: NextRequest) {
     return jsonError(parsed.code, parsed.message, { requestId });
   }
 
-  // Role changes must be durable; the previous in-memory bootstrap and mutation
-  // are disabled until the canonical admin registry workflow is implemented.
-  if (parsed.data.action === 'bootstrap_super_admin' || parsed.data.action === 'mutate_admin_role') {
-    return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Administrative roles must be provisioned through the trusted role registry. In-memory role changes are disabled.', { requestId });
+  if (parsed.data.action === 'bootstrap_super_admin') {
+    return jsonError(
+      'FORBIDDEN',
+      'Runtime Super Admin secret bootstrapping is disabled. Legacy admin migrations must be executed via the documented migration procedure.',
+      { requestId }
+    );
+  }
+
+  if (parsed.data.action === 'mutate_admin_role') {
+    const permCheck = requireServerAdminPermission(
+      authResult,
+      'manage_admin_roles'
+    );
+    if (!permCheck.allowed) {
+      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+    }
+
+    const mutation = await mutateDurableAdminRole({
+      actor: permCheck.identity,
+      targetUid: parsed.data.targetUid || '',
+      targetEmail: parsed.data.targetEmail || '',
+      targetDisplayName: parsed.data.targetDisplayName,
+      newRole: parsed.data.newRole || 'none',
+      reason: parsed.data.reason || '',
+    });
+
+    if (!mutation.ok) {
+      const apiErrorCode =
+        mutation.errorCode === 'ROLE_STORAGE_UNAVAILABLE'
+          ? 'EXTERNAL_PROVIDER_UNCONFIGURED'
+          : mutation.errorCode === 'ROLE_PERSISTENCE_FAILED'
+            ? 'INTERNAL_SERVER_ERROR'
+            : mutation.errorCode;
+      return jsonError(apiErrorCode, mutation.message, {
+        status: mutation.statusCode,
+        requestId,
+      });
+    }
+
+    return jsonSuccess(
+      {
+        record: mutation.record,
+        audit: mutation.audit,
+      },
+      { requestId, cacheStatus: 'BYPASS' }
+    );
   }
 
   // Action 3: Invalidate server-side public caches on moderation approval/publication

@@ -55,6 +55,8 @@ export interface VerifiedServerIdentity {
   expiresAtSec: number;
   adminRole: AdminRole;
   adminRecordId: string | null;
+  adminPermissions?: AdminPermission[];
+  roleStorageAvailable?: boolean;
   customClaims?: Record<string, unknown>;
 }
 
@@ -130,6 +132,15 @@ export function provisionOrMigrateSuperAdmin(params: {
   record: ServerAdminRoleRecord | null;
   reason: string;
 } {
+  if (process.env.NODE_ENV !== 'test') {
+    return {
+      provisioned: false,
+      migratedFromLegacy: false,
+      record: null,
+      reason:
+        'In-memory Super Admin bootstrap is disabled outside test environments. Use the durable admin role registry.',
+    };
+  }
   const nowIso = params.nowIso || new Date().toISOString();
   const normalizedEmail = (params.email || '').trim().toLowerCase();
 
@@ -227,6 +238,14 @@ export function mutateAdminRoleRecord(params: {
 }):
   | { ok: true; record: ServerAdminRoleRecord | null; audit: AdminRoleAuditRecord }
   | { ok: false; errorCode: 'FORBIDDEN' | 'CONFLICT' | 'VALIDATION_ERROR'; message: string } {
+  if (process.env.NODE_ENV !== 'test') {
+    return {
+      ok: false,
+      errorCode: 'FORBIDDEN',
+      message:
+        'In-memory admin role mutation is disabled outside test environments. Use mutateDurableAdminRole.',
+    };
+  }
   const nowIso = params.nowIso || new Date().toISOString();
 
   if (params.actor.adminRole !== 'super_admin') {
@@ -325,16 +344,19 @@ export function mutateAdminRoleRecord(params: {
 }
 
 export function getServerAdminRoleRecord(uid: string): ServerAdminRoleRecord | null {
+  if (process.env.NODE_ENV !== 'test') return null;
   const rec = adminRoleRegistry.get(uid);
   if (!rec || rec.status !== 'active') return null;
   return rec;
 }
 
 export function listActiveServerAdminRoleRecords(): ServerAdminRoleRecord[] {
+  if (process.env.NODE_ENV !== 'test') return [];
   return Array.from(adminRoleRegistry.values()).filter((r) => r.status === 'active');
 }
 
 export function getAdminRoleAuditTrail(): AdminRoleAuditRecord[] {
+  if (process.env.NODE_ENV !== 'test') return [];
   return [...adminRoleAuditTrail];
 }
 
@@ -600,17 +622,10 @@ export function verifyServerAuthToken(
     });
   }
 
-  // Resolve server-verified AdminRole from canonical `/admins/{uid}` store (or verified custom claim)
+  // Resolve test-only AdminRole strictly from the test registry record (never from custom claims).
   const roleRecord = getServerAdminRoleRecord(uid);
-  let resolvedAdminRole: AdminRole = 'none';
-  if (roleRecord && roleRecord.status === 'active') {
-    resolvedAdminRole = roleRecord.role;
-  } else if (
-    payload.adminRole &&
-    ['super_admin', 'admin', 'moderator', 'viewer'].includes(String(payload.adminRole))
-  ) {
-    resolvedAdminRole = payload.adminRole as AdminRole;
-  }
+  const resolvedAdminRole: AdminRole =
+    roleRecord && roleRecord.status === 'active' ? roleRecord.role : 'none';
 
   return {
     authenticated: true,
@@ -658,6 +673,15 @@ export function requireServerAdminPermission(
   }
 
   const { identity } = authResult;
+  if (identity.roleStorageAvailable === false) {
+    return {
+      allowed: false,
+      errorCode: 'EXTERNAL_PROVIDER_UNCONFIGURED',
+      message:
+        'Administrative role registry storage is unavailable. Failing closed.',
+    };
+  }
+
   if (identity.adminRole === 'none') {
     return {
       allowed: false,

@@ -2,6 +2,7 @@ export * from '@/lib/backend/config/env';
 export * from '@/lib/backend/firebase-admin';
 export * from '@/lib/backend/core/api-utils';
 export * from '@/lib/backend/auth/auth-service';
+export * from '@/lib/backend/auth/admin-role-registry';
 export * from '@/lib/backend/storage/storage-service';
 export * from '@/lib/backend/notifications/notification-service';
 export * from '@/lib/backend/analytics/analytics-service';

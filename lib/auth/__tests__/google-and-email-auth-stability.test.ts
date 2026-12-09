@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  applyAllSqlMigrations,
-  createIsolatedPostgresInstance,
-} from '@/lib/database';
 import { AuthFlowController } from '@/lib/auth/auth-state-machine';
 import { normalizeAuthError } from '@/lib/auth/auth-errors';
 import {
@@ -18,9 +14,11 @@ import {
 import {
   requestEmailOtpServer,
   resetServerAuthMemoryState,
+  setAuthPersistenceOverrideForTesting,
   setSupabaseAuthProviderOverride,
   verifyEmailOtpServer,
 } from '@/lib/auth/supabase-auth-server';
+import { createDeterministicAuthPersistenceRepository } from './test-auth-persistence';
 
 function makeVerifiedUser(
   overrides?: Partial<AuthenticatedUserSummary>
@@ -92,6 +90,9 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
   beforeEach(() => {
     resetServerAuthMemoryState();
     setSupabaseAuthProviderOverride(null);
+    setAuthPersistenceOverrideForTesting(
+      createDeterministicAuthPersistenceRepository()
+    );
   });
 
   afterEach(() => {
@@ -331,8 +332,8 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
   });
 
   it('never blocks email authentication when transactional email env vars are missing and preserves OTP attempts on 503', async () => {
-    const db = await createIsolatedPostgresInstance();
-    await applyAllSqlMigrations(db);
+    const persistence = createDeterministicAuthPersistenceRepository();
+    setAuthPersistenceOverrideForTesting(persistence);
     const validSupaUuid = '770e8400-e29b-41d4-a716-446655440999';
 
     setSupabaseAuthProviderOverride({
@@ -364,8 +365,8 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
       async verifyEmailTokenHash() {
         return { verified: false };
       },
-      async initiateGoogleOAuth() {
-        return { authorizationUrl: null };
+      async getGoogleOAuthUrl() {
+        return {};
       },
       async exchangeOAuthCode() {
         return { verified: false };
@@ -373,6 +374,10 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
       async refreshSession() {
         return { refreshed: false };
       },
+      async verifyAccessToken() {
+        return { valid: false };
+      },
+      async signOut() {},
     });
 
     const envWithoutTransactionalEmail: Record<string, string | undefined> = {
@@ -406,7 +411,6 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
           SUPABASE_ANON_KEY: '',
           NEXT_PUBLIC_SUPABASE_ANON_KEY: '',
         },
-        customDb: db,
         nowMs: 5_010_000 + i * 1000,
       });
       expect(unconfiguredRes.status).toBe(503);
@@ -439,8 +443,8 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
       async verifyEmailTokenHash() {
         return { verified: false };
       },
-      async initiateGoogleOAuth() {
-        return { authorizationUrl: null };
+      async getGoogleOAuthUrl() {
+        return {};
       },
       async exchangeOAuthCode() {
         return { verified: false };
@@ -448,6 +452,10 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
       async refreshSession() {
         return { refreshed: false };
       },
+      async verifyAccessToken() {
+        return { valid: false };
+      },
+      async signOut() {},
     });
 
     const verifiedRes = await verifyEmailOtpServer({
@@ -455,7 +463,6 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
       token: '654321',
       ipKey: 'test-ip-verify-ok',
       customEnv: envWithoutTransactionalEmail,
-      customDb: db,
       nowMs: 5_030_000,
     });
     expect(verifiedRes.status).toBe(200);

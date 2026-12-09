@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -15,13 +15,11 @@ import {
   AuthenticatedUserSummary,
 } from '@/lib/auth/auth-types';
 import {
-  applyAllSqlMigrations,
-  createIsolatedPostgresInstance,
-  executeWithRLSContext,
-} from '@/lib/database';
-import {
+  resetServerAuthMemoryState,
   resolveOrLinkUserIdentity,
+  setAuthPersistenceOverrideForTesting,
 } from '@/lib/auth/supabase-auth-server';
+import { createDeterministicAuthPersistenceRepository } from './test-auth-persistence';
 import {
   executeGuestToAccountMigration,
 } from '@/lib/auth/guest-migration';
@@ -219,112 +217,102 @@ describe('Canonical Application Identity Model', () => {
 });
 
 describe('Server Identity Linking Consistency & Duplicate Prevention', () => {
-  test('preserves verified identity mappings, blocks unsafe unverified email linking, and prevents provider ID mismatches & duplicates', async () => {
-    const db = await createIsolatedPostgresInstance();
-    await applyAllSqlMigrations(db);
+  afterEach(() => {
+    resetServerAuthMemoryState();
+  });
 
-    await executeWithRLSContext(db, { role: 'service_role' }, async (q) => {
-      await q(
-        `INSERT INTO public.profiles (firebase_uid, email, email_verified, display_name, primary_role, account_status)
-         VALUES
-           ('legacy_verified_uid', 'verified@iitk.ac.in', TRUE, 'Verified Student', 'student', 'active'),
-           ('legacy_unverified_uid', 'unverified@iitk.ac.in', FALSE, 'Unverified Legacy', 'student', 'active'),
-           ('legacy_suspended_uid', 'suspended@iitk.ac.in', TRUE, 'Suspended Account', 'student', 'suspended')`
-      );
+  test('preserves verified identity mappings, blocks unsafe unverified email linking, and prevents provider ID mismatches & duplicates', async () => {
+    const persistence = createDeterministicAuthPersistenceRepository();
+    persistence.seedProfile({
+      firebase_uid: 'legacy_verified_uid',
+      email: 'verified@iitk.ac.in',
+      email_verified: true,
+      display_name: 'Verified Student',
+      primary_role: 'student',
+      account_status: 'active',
     });
+    persistence.seedProfile({
+      firebase_uid: 'legacy_unverified_uid',
+      email: 'unverified@iitk.ac.in',
+      email_verified: false,
+      display_name: 'Unverified Legacy',
+      primary_role: 'student',
+      account_status: 'active',
+    });
+    persistence.seedProfile({
+      firebase_uid: 'legacy_suspended_uid',
+      email: 'suspended@iitk.ac.in',
+      email_verified: true,
+      display_name: 'Suspended Account',
+      primary_role: 'student',
+      account_status: 'suspended',
+    });
+    setAuthPersistenceOverrideForTesting(persistence);
 
     // 1. Linking verified incoming Supabase user to an existing VERIFIED active profile preserves UID & display name
-    const linkedVerified = await resolveOrLinkUserIdentity(
-      {
-        supabaseUserId: SUPA_UUID_A,
-        email: 'verified@iitk.ac.in',
-        emailVerified: true,
-        authMethod: 'email_otp',
-      },
-      db
-    );
+    const linkedVerified = await resolveOrLinkUserIdentity({
+      supabaseUserId: SUPA_UUID_A,
+      email: 'verified@iitk.ac.in',
+      emailVerified: true,
+      authMethod: 'email_otp',
+    });
     expect(linkedVerified.isNewProfile).toBe(false);
     expect(linkedVerified.profile.firebase_uid).toBe('legacy_verified_uid');
     expect(linkedVerified.profile.display_name).toBe('Verified Student');
     expect(linkedVerified.identityLink.link_method).toBe('server_verified_email_match');
 
     // Repeat login with another auth method (google) for the SAME Supabase UUID does not create duplicate profiles
-    const repeatLogin = await resolveOrLinkUserIdentity(
-      {
-        supabaseUserId: SUPA_UUID_A,
-        email: 'verified@iitk.ac.in',
-        emailVerified: true,
-        authMethod: 'google',
-      },
-      db
-    );
+    const repeatLogin = await resolveOrLinkUserIdentity({
+      supabaseUserId: SUPA_UUID_A,
+      email: 'verified@iitk.ac.in',
+      emailVerified: true,
+      authMethod: 'google',
+    });
     expect(repeatLogin.isNewProfile).toBe(false);
     expect(repeatLogin.profile.firebase_uid).toBe('legacy_verified_uid');
 
     // 2. Unsafe email-based linking to an existing UNVERIFIED profile MUST be blocked (no linking, no duplicate)
     await expect(
-      resolveOrLinkUserIdentity(
-        {
-          supabaseUserId: SUPA_UUID_B,
-          email: 'unverified@iitk.ac.in',
-          emailVerified: true,
-          authMethod: 'email_otp',
-        },
-        db
-      )
+      resolveOrLinkUserIdentity({
+        supabaseUserId: SUPA_UUID_B,
+        email: 'unverified@iitk.ac.in',
+        emailVerified: true,
+        authMethod: 'email_otp',
+      })
     ).rejects.toThrow(/Unsafe account linking blocked/);
 
     // Confirm no duplicate profile was created for unverified@iitk.ac.in
-    const unverifiedCount = await executeWithRLSContext(
-      db,
-      { role: 'service_role' },
-      async (q) => {
-        const res = await q<{ count: string }>(
-          `SELECT count(*)::text AS count FROM public.profiles WHERE lower(email) = 'unverified@iitk.ac.in'`
-        );
-        return Number(res.rows[0]?.count ?? 0);
-      }
-    );
-    expect(unverifiedCount).toBe(1);
+    expect(persistence.countProfilesByEmail('unverified@iitk.ac.in')).toBe(1);
 
     // 3. Linking to a suspended/inactive profile MUST be blocked
     await expect(
-      resolveOrLinkUserIdentity(
-        {
-          supabaseUserId: SUPA_UUID_C,
-          email: 'suspended@iitk.ac.in',
-          emailVerified: true,
-          authMethod: 'email_otp',
-        },
-        db
-      )
+      resolveOrLinkUserIdentity({
+        supabaseUserId: SUPA_UUID_C,
+        email: 'suspended@iitk.ac.in',
+        emailVerified: true,
+        authMethod: 'email_otp',
+      })
     ).rejects.toThrow(/not active/);
 
     // 4. Provider identifier mismatch: passing a verifiedLegacyFirebaseUid whose profile has a DIFFERENT email MUST fail
     await expect(
-      resolveOrLinkUserIdentity(
-        {
-          supabaseUserId: SUPA_UUID_D,
-          email: 'attacker@example.com',
-          emailVerified: true,
-          authMethod: 'google',
-          verifiedLegacyFirebaseUid: 'legacy_verified_uid',
-        },
-        db
-      )
+      resolveOrLinkUserIdentity({
+        supabaseUserId: SUPA_UUID_D,
+        email: 'attacker@example.com',
+        emailVerified: true,
+        authMethod: 'google',
+        verifiedLegacyFirebaseUid: 'legacy_verified_uid',
+      })
     ).rejects.toThrow(/Identity conflict/);
 
     // 5. Unverified incoming email MUST always fail
     await expect(
-      resolveOrLinkUserIdentity(
-        {
-          supabaseUserId: SUPA_UUID_D,
-          email: 'brandnew@iitk.ac.in',
-          emailVerified: false,
-          authMethod: 'email_otp',
-        },
-        db
-      )
+      resolveOrLinkUserIdentity({
+        supabaseUserId: SUPA_UUID_D,
+        email: 'brandnew@iitk.ac.in',
+        emailVerified: false,
+        authMethod: 'email_otp',
+      })
     ).rejects.toThrow(/verified email/i);
   });
 });

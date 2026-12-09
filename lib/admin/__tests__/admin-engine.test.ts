@@ -219,6 +219,58 @@ describe('Prompt 16 — 14.1 Authorization & RBAC Security Tests', () => {
       existingRoleRecords: existingRoles,
     });
     expect(validAssign.valid).toBe(true);
+
+    // Hardcoded PRIMARY_SUPER_ADMIN_EMAIL no longer grants privileges without an active role record
+    const missingRecord = resolveAdminRole({
+      user: {
+        uid: 'uid-no-record',
+        email: PRIMARY_SUPER_ADMIN_EMAIL,
+        emailVerified: true,
+      },
+      roleRecords: [],
+    });
+    expect(missingRecord.role).toBe('none');
+
+    // A revoked UID record blocks any email-based match
+    const revokedUid = resolveAdminRole({
+      user: {
+        uid: 'uid-revoked-super',
+        email: PRIMARY_SUPER_ADMIN_EMAIL,
+        emailVerified: true,
+      },
+      roleRecords: [
+        {
+          ...existingRoles[0],
+          uid: 'uid-revoked-super',
+          status: 'revoked',
+        },
+        existingRoles[0],
+      ],
+    });
+    expect(revokedUid.role).toBe('none');
+
+    // Last active Super Admin protection applies regardless of email address
+    const nonPrimaryOnlySuper: AdminRoleRecord[] = [
+      {
+        uid: 'uid-other-super',
+        email: 'other-super@eligibleiq.in',
+        displayName: 'Other Super',
+        role: 'super_admin',
+        assignedByUid: 'system',
+        assignedByEmail: 'system@eligibleiq.in',
+        assignedAt: '2026-10-01',
+        updatedAt: '2026-10-01',
+        status: 'active',
+      },
+    ];
+    const demoteLastNonPrimary = validateRoleAssignmentChange({
+      actor: SUPER_ADMIN_ACTOR,
+      targetUid: 'uid-other-super',
+      targetEmail: 'other-super@eligibleiq.in',
+      newRole: 'admin',
+      existingRoleRecords: nonPrimaryOnlySuper,
+    });
+    expect(demoteLastNonPrimary.valid).toBe(false);
   });
 });
 

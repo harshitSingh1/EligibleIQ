@@ -309,6 +309,50 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       fetchSupabaseSession: fetchSupabaseServerSessionDetailed,
       refreshSupabaseSession: refreshSupabaseServerSession,
       getCurrentFirebaseUser: () => auth.currentUser,
+      resolveFirebaseAdminRole: async (fbUser) => {
+        try {
+          const token = await fbUser.getIdToken(false);
+          if (!token) return 'none';
+          const res = await fetch('/api/v1/admin/roles?self=1', {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: 'no-store',
+            credentials: 'same-origin',
+          });
+          if (!res.ok) {
+            return 'none';
+          }
+          const payload = (await res.json()) as {
+            success?: boolean;
+            data?: {
+              role?: string;
+              storageAvailable?: boolean;
+              failedClosed?: boolean;
+            };
+          };
+          if (
+            !payload?.success ||
+            payload.data?.storageAvailable === false ||
+            payload.data?.failedClosed === true
+          ) {
+            return 'none';
+          }
+          const role = payload.data?.role;
+          if (
+            role === 'super_admin' ||
+            role === 'admin' ||
+            role === 'moderator' ||
+            role === 'viewer'
+          ) {
+            return role;
+          }
+          return 'none';
+        } catch {
+          return 'none';
+        }
+      },
       tabId: AUTH_SYNC_TAB_ID,
     });
     sessionCoordinatorRef.current = coordinator;

@@ -5,6 +5,7 @@ import type {
 
 export type VerifiedFirebaseAdminRole =
   | 'super_admin'
+  | 'admin'
   | 'moderator'
   | 'content_reviewer'
   | 'viewer'
@@ -12,7 +13,7 @@ export type VerifiedFirebaseAdminRole =
 
 const ALLOWED_FIREBASE_ADMIN_ROLES = new Set<
   Exclude<VerifiedFirebaseAdminRole, 'none'>
->(['super_admin', 'moderator', 'content_reviewer', 'viewer']);
+>(['super_admin', 'admin', 'moderator', 'content_reviewer', 'viewer']);
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

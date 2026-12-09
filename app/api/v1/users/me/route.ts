@@ -41,6 +41,8 @@ export async function GET(req: NextRequest) {
         emailVerified: identity.emailVerified,
         displayName: identity.displayName,
         adminRole: identity.adminRole,
+        adminPermissions: identity.adminPermissions || [],
+        roleStorageAvailable: identity.roleStorageAvailable !== false,
       },
       firestoreWhitelistedDoc: partitioned.firestoreWhitelistedDoc,
       extendedLocalPassportFields: partitioned.extendedLocalPassportFields,

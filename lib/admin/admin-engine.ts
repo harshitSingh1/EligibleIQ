@@ -80,7 +80,7 @@ export const ADMIN_ROLE_DESCRIPTIONS: Record<AdminRole, string> = {
   none: 'Standard student or guest session with zero administrative permissions.',
 };
 
-const ROLE_PERMISSIONS_MAP: Record<AdminRole, AdminPermission[]> = {
+export const ROLE_PERMISSIONS_MAP: Record<AdminRole, AdminPermission[]> = {
   super_admin: [
     'view_admin_dashboard',
     'view_opportunities_cms',
@@ -162,9 +162,10 @@ export interface AdminActorIdentity {
 }
 
 /**
- * Resolves a user's administrative role from trusted server/Firestore role records.
+ * Resolves a user's administrative role strictly from authoritative role records.
  * - Guests (`!user`) or unverified accounts (`!user.emailVerified`) ALWAYS resolve to `'none'`.
- * - Never reads roles from localStorage, URL parameters, or editable student profile fields.
+ * - Never grants roles from email literals, localStorage, URL parameters, custom claim hints alone, or editable student profiles.
+ * - Revoked UID/email records ALWAYS resolve to `'none'`.
  */
 export function resolveAdminRole(params: {
   user: {
@@ -188,24 +189,36 @@ export function resolveAdminRole(params: {
 
   const normalizedEmail = user.email.trim().toLowerCase();
 
-  // Primary provisioned Super Admin (matches firestore.rules isAdmin() bootstrap)
-  if (normalizedEmail === PRIMARY_SUPER_ADMIN_EMAIL) {
+  // Check authoritative UID record first; revoked UID record can never be bypassed
+  const uidRecord = roleRecords.find((r) => r.uid === user.uid);
+  if (uidRecord) {
+    if (uidRecord.status !== 'active' || (uidRecord.role as AdminRole) === 'none') {
+      return {
+        uid: user.uid,
+        email: normalizedEmail,
+        displayName: user.displayName || 'Student',
+        emailVerified: true,
+        role: 'none',
+      };
+    }
     return {
       uid: user.uid,
       email: normalizedEmail,
-      displayName: user.displayName || 'Super Admin',
+      displayName: user.displayName || uidRecord.displayName || 'Admin User',
       emailVerified: true,
-      role: 'super_admin',
+      role: uidRecord.role,
     };
   }
 
-  const matchedRecord = roleRecords.find(
-    (r) =>
-      r.status === 'active' &&
-      (r.uid === user.uid || r.email.trim().toLowerCase() === normalizedEmail)
+  // Fallback by verified email only if no UID record exists and no revoked email record blocks it
+  const emailRecord = roleRecords.find(
+    (r) => r.email.trim().toLowerCase() === normalizedEmail
   );
-
-  if (!matchedRecord) {
+  if (
+    !emailRecord ||
+    emailRecord.status !== 'active' ||
+    (emailRecord.role as AdminRole) === 'none'
+  ) {
     return {
       uid: user.uid,
       email: normalizedEmail,
@@ -218,9 +231,9 @@ export function resolveAdminRole(params: {
   return {
     uid: user.uid,
     email: normalizedEmail,
-    displayName: user.displayName || matchedRecord.displayName || 'Admin User',
+    displayName: user.displayName || emailRecord.displayName || 'Admin User',
     emailVerified: true,
-    role: matchedRecord.role,
+    role: emailRecord.role,
   };
 }
 
@@ -291,18 +304,7 @@ export function validateRoleAssignmentChange(params: {
     };
   }
 
-  if (
-    cleanTargetEmail === PRIMARY_SUPER_ADMIN_EMAIL &&
-    newRole !== 'super_admin'
-  ) {
-    return {
-      valid: false,
-      error:
-        'Security policy violation: The primary provisioned Super Admin account cannot be demoted or revoked.',
-    };
-  }
-
-  // Prevent removing the last Super Admin
+  // Prevent removing the last active Super Admin
   const activeSuperAdmins = existingRoleRecords.filter(
     (r) => r.status === 'active' && r.role === 'super_admin'
   );
@@ -314,8 +316,7 @@ export function validateRoleAssignmentChange(params: {
   if (
     isTargetSuperAdmin &&
     newRole !== 'super_admin' &&
-    activeSuperAdmins.length <= 1 &&
-    cleanTargetEmail === PRIMARY_SUPER_ADMIN_EMAIL
+    activeSuperAdmins.length <= 1
   ) {
     return {
       valid: false,

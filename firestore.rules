@@ -30,26 +30,17 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.adminRole == 'super_admin' ||
-        (
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin' &&
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
-        ) ||
-        request.auth.token.email == 'sharshitsingh007@gmail.com'
-      );
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin' &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active';
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.adminRole in ['super_admin', 'admin', 'moderator', 'viewer'] ||
-        (
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
-        ) ||
-        request.auth.token.email == 'sharshitsingh007@gmail.com'
-      );
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'moderator', 'viewer'];
     }
 
     // Entity Validation Blueprints (Pillar 2)

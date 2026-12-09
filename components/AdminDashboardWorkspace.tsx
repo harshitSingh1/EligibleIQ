@@ -55,7 +55,6 @@ import {
   doc,
   setDoc,
   updateDoc,
-  deleteDoc,
   onSnapshot,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -115,7 +114,6 @@ import {
   OPPORTUNITY_LIFECYCLE_LABELS,
   OpportunityCmsInput,
   OpportunityLifecycleStatus,
-  PRIMARY_SUPER_ADMIN_EMAIL,
   resolveAdminRole,
   SourceReliabilityState,
   upsertOpportunityFromCms,
@@ -168,12 +166,13 @@ const ADMIN_STORAGE_KEYS = {
   SOURCES: 'maukaloop_v2_admin_sources',
   REVIEWS: 'maukaloop_v2_admin_reviews',
   AUDIT_LOGS: 'maukaloop_v2_admin_audit_logs',
-  ROLES: 'maukaloop_v2_admin_roles',
   CATEGORIES: 'maukaloop_v2_admin_categories',
   ORGANIZATIONS: 'maukaloop_v2_admin_organizations',
   TAGS: 'maukaloop_v2_admin_tags',
   SETTINGS: 'maukaloop_v2_admin_settings',
 };
+
+const LEGACY_REMOVED_ROLE_STORAGE_KEY = 'maukaloop_v2_admin_roles';
 
 const ACADEMIC_STAGES_LIST: AcademicStage[] = [
   'First Year',
@@ -259,20 +258,9 @@ export function AdminDashboardWorkspace({
   const [reports, setReports] = useState<IssueReportRecord[]>([]);
   const [reviews, setReviews] = useState<ModerationReviewRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditEvent[]>([]);
-  const [roleRecords, setRoleRecords] = useState<AdminRoleRecord[]>([
-    {
-      uid: 'super-admin-bootstrap',
-      email: PRIMARY_SUPER_ADMIN_EMAIL,
-      displayName: 'Primary Super Admin (Provisioned)',
-      role: 'super_admin',
-      assignedByUid: 'system-bootstrap',
-      assignedByEmail: PRIMARY_SUPER_ADMIN_EMAIL,
-      assignedAt: '2026-10-01T00:00:00.000Z',
-      updatedAt: '2026-10-01T00:00:00.000Z',
-      status: 'active',
-      notes: 'Provisioned in firestore.rules and platform bootstrap.',
-    },
-  ]);
+  const [roleRecords, setRoleRecords] = useState<AdminRoleRecord[]>([]);
+  const [roleRegistryLoading, setRoleRegistryLoading] = useState<boolean>(false);
+  const [roleRegistryError, setRoleRegistryError] = useState<string | null>(null);
   const [categories, setCategories] = useState<AdminCategoryRecord[]>(
     INITIAL_ADMIN_CATEGORIES
   );
@@ -376,6 +364,9 @@ export function AdminDashboardWorkspace({
         setReports([]);
         setReviews([]);
         setAuditLogs([]);
+        setRoleRecords([]);
+        setRoleRegistryLoading(false);
+        setRoleRegistryError(null);
         setOrgDecisionReasons({});
         setOrgInternalNotes({});
         setOrgSubmissionFeedback({});
@@ -390,6 +381,7 @@ export function AdminDashboardWorkspace({
         setOrgSubmissions(buildInitialOrganizationSubmissions());
         setOrgCampaigns(buildInitialOrganizationCampaigns());
         try {
+          localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
           for (const key of Object.values(ADMIN_STORAGE_KEYS)) {
             if (key !== ADMIN_STORAGE_KEYS.OPPORTUNITIES) {
               localStorage.removeItem(key);
@@ -436,10 +428,8 @@ export function AdminDashboardWorkspace({
           setAuditLogs(JSON.parse(savedAudit) as AdminAuditEvent[]);
         }
 
-        const savedRoles = localStorage.getItem(ADMIN_STORAGE_KEYS.ROLES);
-        if (savedRoles) {
-          setRoleRecords(JSON.parse(savedRoles) as AdminRoleRecord[]);
-        }
+        // Scrub any legacy browser-cached role fixtures; admin roles must come strictly from server storage.
+        localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
 
         const savedCats = localStorage.getItem(ADMIN_STORAGE_KEYS.CATEGORIES);
         if (savedCats) {
@@ -485,12 +475,12 @@ export function AdminDashboardWorkspace({
     });
   }, [isAuthReady, user, isAdmin, overrideRoleForTest, contextOpportunities, contextReports]);
 
-  // Resolve actor RBAC identity — never elevate from client UI summary or email alone
+  // Resolve actor RBAC identity — strictly from durable authoritative role records (never client fixtures/claims)
   const actor = useMemo(() => {
     if (overrideRoleForTest) {
       return {
         uid: user?.uid || 'test-admin-uid',
-        email: user?.email || PRIMARY_SUPER_ADMIN_EMAIL,
+        email: user?.email || 'test-admin@eligibleiq.in',
         displayName: user?.displayName || 'Test Admin',
         emailVerified: true,
         role: overrideRoleForTest,
@@ -511,31 +501,66 @@ export function AdminDashboardWorkspace({
     });
   }, [user, isAdmin, roleRecords, overrideRoleForTest]);
 
-  // Attach Firestore listeners for admin collections ONLY when backed by verified Firebase admin authorization
+  // Fetch authoritative admin role records from the server role registry API (fails closed if unavailable)
+  useEffect(() => {
+    if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) return;
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setRoleRegistryLoading(true);
+      setRoleRegistryError(null);
+      try {
+        const token = await user.getIdToken(false);
+        const res = await fetch('/api/v1/admin/roles', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        const payload = (await res.json()) as {
+          success?: boolean;
+          error?: { message?: string };
+          data?: {
+            roles?: AdminRoleRecord[];
+          };
+        };
+        if (cancelled) return;
+        if (!res.ok || !payload?.success || !Array.isArray(payload.data?.roles)) {
+          setRoleRecords([]);
+          setRoleRegistryError(
+            payload?.error?.message ||
+              'Authoritative administrative role registry is unavailable. Failing closed.'
+          );
+          return;
+        }
+        setRoleRecords(payload.data.roles);
+      } catch {
+        if (!cancelled) {
+          setRoleRecords([]);
+          setRoleRegistryError(
+            'Failed to reach authoritative administrative role registry. Failing closed.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setRoleRegistryLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthReady, user, isAdmin, overrideRoleForTest]);
+
+  // Attach Firestore listeners for immutable audit logs ONLY when backed by verified admin authorization
   useEffect(() => {
     if (!isAuthReady || !db || !user || !isAdmin || actor.role === 'none') return;
 
     let cancelled = false;
-    const unsubRoles = onSnapshot(
-      collection(db, 'admins'),
-      (snap) => {
-        if (cancelled) return;
-        if (!snap.empty) {
-          const remoteRoles: AdminRoleRecord[] = [];
-          snap.forEach((d) => remoteRoles.push(d.data() as AdminRoleRecord));
-          setRoleRecords((prev) => {
-            const map = new Map<string, AdminRoleRecord>();
-            prev.forEach((r) => map.set(r.email.toLowerCase(), r));
-            remoteRoles.forEach((r) => map.set(r.email.toLowerCase(), r));
-            return Array.from(map.values());
-          });
-        }
-      },
-      () => {
-        // Non-fatal if collection empty
-      }
-    );
-
     const unsubAudit = onSnapshot(
       collection(db, 'adminAuditLogs'),
       (snap) => {
@@ -560,7 +585,6 @@ export function AdminDashboardWorkspace({
 
     return () => {
       cancelled = true;
-      unsubRoles();
       unsubAudit();
     };
   }, [isAuthReady, db, user, isAdmin, actor.role]);
@@ -1370,7 +1394,12 @@ export function AdminDashboardWorkspace({
       return;
     }
 
-    const nowIso = new Date().toISOString();
+    if (!user || !isAdmin) {
+      notify('error', 'Verified Firebase Super Admin authentication is required.');
+      setPendingRoleModal(null);
+      return;
+    }
+
     const cleanEmail = pendingRoleModal.email.trim().toLowerCase();
     const existing = roleRecords.find(
       (r) =>
@@ -1378,101 +1407,95 @@ export function AdminDashboardWorkspace({
         r.email.trim().toLowerCase() === cleanEmail
     );
 
-    let nextRoles: AdminRoleRecord[];
-    if (pendingRoleModal.newRole === 'none') {
-      nextRoles = roleRecords.map((r) =>
-        r.uid === pendingRoleModal.uid ||
-        r.email.trim().toLowerCase() === cleanEmail
-          ? { ...r, status: 'revoked', updatedAt: nowIso }
-          : r
-      );
-      if (db && user && isAdmin) {
-        try {
-          await deleteDoc(doc(db, 'admins', pendingRoleModal.uid));
-        } catch {
-          // ignore
-        }
-      }
-    } else {
-      const updatedRec: AdminRoleRecord = {
-        uid: pendingRoleModal.uid.trim(),
-        email: cleanEmail,
-        displayName: pendingRoleModal.displayName.trim() || cleanEmail,
-        role: pendingRoleModal.newRole,
-        assignedByUid: actor.uid,
-        assignedByEmail: actor.email,
-        assignedAt: existing?.assignedAt || nowIso,
-        updatedAt: nowIso,
-        status: 'active',
-        notes: pendingRoleModal.notes,
-      };
-      nextRoles = existing
-        ? roleRecords.map((r) =>
-            r.uid === pendingRoleModal.uid ||
-            r.email.trim().toLowerCase() === cleanEmail
-              ? updatedRec
-              : r
-          )
-        : [updatedRec, ...roleRecords];
-
-      if (db && user && isAdmin) {
-        try {
-          await setDoc(doc(db, 'admins', updatedRec.uid), {
-            uid: updatedRec.uid,
-            email: updatedRec.email,
-            displayName: updatedRec.displayName,
-            role: updatedRec.role,
-            assignedByUid: updatedRec.assignedByUid,
-            assignedByEmail: updatedRec.assignedByEmail,
-            status: updatedRec.status,
-            updatedAt: nowIso,
-          });
-        } catch {
-          // local role registry already updated
-        }
-      }
-    }
-
-    setRoleRecords(nextRoles);
     try {
-      localStorage.setItem(
-        ADMIN_STORAGE_KEYS.ROLES,
-        JSON.stringify(nextRoles)
+      const token = await user.getIdToken(false);
+      const res = await fetch('/api/v1/admin/roles', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        cache: 'no-store',
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          targetUid: pendingRoleModal.uid.trim(),
+          targetEmail: cleanEmail,
+          targetDisplayName: pendingRoleModal.displayName.trim() || cleanEmail,
+          newRole: pendingRoleModal.newRole,
+          reason:
+            pendingRoleModal.notes?.trim() ||
+            (pendingRoleModal.newRole === 'none'
+              ? 'Administrative privileges revoked.'
+              : `Assigned ${pendingRoleModal.newRole} role.`),
+        }),
+      });
+
+      const payload = (await res.json()) as {
+        success?: boolean;
+        error?: { message?: string };
+        data?: {
+          record?: AdminRoleRecord;
+        };
+      };
+
+      if (!res.ok || !payload?.success || !payload.data?.record) {
+        notify(
+          'error',
+          payload?.error?.message ||
+            'Failed to persist administrative role change to durable storage. No privileges were modified.'
+        );
+        setPendingRoleModal(null);
+        return;
+      }
+
+      const persistedRecord = payload.data.record;
+      setRoleRecords((prev) => {
+        const idx = prev.findIndex((r) => r.uid === persistedRecord.uid);
+        if (idx >= 0) {
+          return prev.map((r) =>
+            r.uid === persistedRecord.uid ? persistedRecord : r
+          );
+        }
+        return [persistedRecord, ...prev];
+      });
+
+      await appendAuditEvent(
+        createAdminAuditEvent({
+          actor,
+          action:
+            pendingRoleModal.newRole === 'none'
+              ? 'role_revoked'
+              : 'role_assigned',
+          targetEntityType: 'role',
+          targetEntityId: persistedRecord.uid,
+          targetLabel: `${persistedRecord.email} (${ADMIN_ROLE_LABELS[pendingRoleModal.newRole]})`,
+          previousState: existing?.role || 'none',
+          newState: pendingRoleModal.newRole,
+          reason: pendingRoleModal.notes,
+        })
       );
+
+      notify(
+        'success',
+        pendingRoleModal.newRole === 'none'
+          ? `Revoked administrative privileges for ${persistedRecord.email}.`
+          : `Assigned ${ADMIN_ROLE_LABELS[pendingRoleModal.newRole]} role to ${persistedRecord.email}.`
+      );
+      setPendingRoleModal(null);
+      setRoleForm({
+        uid: '',
+        email: '',
+        displayName: '',
+        role: 'moderator',
+        notes: '',
+      });
     } catch {
-      // ignore
+      notify(
+        'error',
+        'Failed to reach durable role registry. Administrative role change was not saved.'
+      );
+      setPendingRoleModal(null);
     }
-
-    await appendAuditEvent(
-      createAdminAuditEvent({
-        actor,
-        action:
-          pendingRoleModal.newRole === 'none'
-            ? 'role_revoked'
-            : 'role_assigned',
-        targetEntityType: 'role',
-        targetEntityId: pendingRoleModal.uid,
-        targetLabel: `${pendingRoleModal.email} (${ADMIN_ROLE_LABELS[pendingRoleModal.newRole]})`,
-        previousState: existing?.role || 'none',
-        newState: pendingRoleModal.newRole,
-        reason: pendingRoleModal.notes,
-      })
-    );
-
-    notify(
-      'success',
-      pendingRoleModal.newRole === 'none'
-        ? `Revoked administrative privileges for ${pendingRoleModal.email}.`
-        : `Assigned ${ADMIN_ROLE_LABELS[pendingRoleModal.newRole]} role to ${pendingRoleModal.email}.`
-    );
-    setPendingRoleModal(null);
-    setRoleForm({
-      uid: '',
-      email: '',
-      displayName: '',
-      role: 'moderator',
-      notes: '',
-    });
   };
 
   // ============================================================================
@@ -1501,7 +1524,7 @@ export function AdminDashboardWorkspace({
         totalRegisteredOrgsCount: organizations.length,
         totalVerifiedOrgsCount: organizations.filter((o) => o.verificationState === 'Verified').length,
       }),
-    [analyticsPreset, roleRecords, organizations]
+    [analyticsPreset, organizations]
   );
 
   const systemMonitoring: SystemMonitoringReport = useMemo(
@@ -1588,7 +1611,7 @@ export function AdminDashboardWorkspace({
   // ROUTE PROTECTION & 403 GATE (PHASE 2.4)
   // ============================================================================
 
-  if (!isAuthReady && !overrideRoleForTest) {
+  if ((!isAuthReady || (isAdmin && roleRegistryLoading)) && !overrideRoleForTest) {
     return (
       <div
         className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex items-center justify-center p-6"
@@ -1603,7 +1626,7 @@ export function AdminDashboardWorkspace({
             Verifying Administrative Authorization
           </h1>
           <p className="text-xs text-[#A7B4CC]">
-            Checking role permissions and Firestore security credentials...
+            Checking authoritative role registry and security credentials...
           </p>
         </div>
       </div>
@@ -1654,6 +1677,11 @@ export function AdminDashboardWorkspace({
               <strong className="text-[#F8FAFC]">Resolved Admin Role:</strong>{' '}
               {ADMIN_ROLE_LABELS[actor.role]}
             </div>
+            {roleRegistryError && (
+              <div className="text-rose-300 font-medium">
+                {roleRegistryError}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -4882,8 +4910,14 @@ export function AdminDashboardWorkspace({
                         </div>
                       </div>
                       {hasAdminPermission(actor.role, 'manage_admin_roles') &&
-                        rec.email.toLowerCase() !== PRIMARY_SUPER_ADMIN_EMAIL &&
-                        rec.status === 'active' && (
+                        rec.uid !== actor.uid &&
+                        rec.status === 'active' &&
+                        !(
+                          rec.role === 'super_admin' &&
+                          roleRecords.filter(
+                            (r) => r.status === 'active' && r.role === 'super_admin'
+                          ).length <= 1
+                        ) && (
                           <Button
                             variant="danger"
                             size="sm"
@@ -5068,20 +5102,20 @@ export function AdminDashboardWorkspace({
                   signup, URL parameters, or editable student profiles.
                 </p>
                 <p>
-                  2. The primary Super Admin account (
-                  <code className="font-mono text-[#F8FAFC]">
-                    {PRIMARY_SUPER_ADMIN_EMAIL}
-                  </code>
-                  ) is enforced in <code className="font-mono">firestore.rules</code>{' '}
-                  with <code className="font-mono">email_verified == true</code>.
+                  2. Runtime authorization resolves roles strictly from the
+                  canonical durable role registry (
+                  <code className="font-mono">/admins/&#123;uid&#125;</code> /{' '}
+                  <code className="font-mono">public.platform_admins</code>) with{' '}
+                  <code className="font-mono">email_verified == true</code> and{' '}
+                  <code className="font-mono">status == &apos;active&apos;</code>.
                 </p>
                 <p>
                   3. Additional administrators and moderators are provisioned by
-                  a Super Admin writing a validated role document to{' '}
-                  <code className="font-mono">/admins/&#123;uid&#125;</code>,
-                  which Firestore security rules restrict exclusively to{' '}
-                  <code className="font-mono">isSuperAdmin()</code> while
-                  blocking self-promotion.
+                  an active Super Admin through{' '}
+                  <code className="font-mono">/api/v1/admin/roles</code>,
+                  which persists durable role records and audit logs while
+                  blocking self-promotion and failing closed when storage is
+                  unavailable.
                 </p>
               </div>
             </div>

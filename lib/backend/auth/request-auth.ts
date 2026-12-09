@@ -14,24 +14,17 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
-import {
-  getFirebaseAdminAuth,
-  getFirebaseAdminFirestore,
-} from '@/lib/backend/firebase-admin';
+import { getFirebaseAdminAuth } from '@/lib/backend/firebase-admin';
 import { isNonPlaceholderSecret } from '@/lib/backend/config/env';
-import type { AdminRole } from '@/lib/admin/admin-engine';
+import {
+  resolveAuthoritativeAdminRole,
+  type AdminRoleRegistryRepository,
+} from './admin-role-registry';
 import {
   isServerTokenRevoked,
   type TokenVerificationResult,
   type VerifiedServerIdentity,
 } from './auth-service';
-
-const VALID_ADMIN_ROLES = new Set<AdminRole>([
-  'super_admin',
-  'admin',
-  'moderator',
-  'viewer',
-]);
 
 const MAX_BEARER_TOKEN_LENGTH = 16384;
 const STRICT_JWT_FORMAT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
@@ -114,6 +107,8 @@ export interface VerifyRequestAuthOptions {
   firebaseAuth?: Pick<Auth, 'verifyIdToken'> | null;
   /** Optional Firebase Admin Firestore override for isolated server tests. */
   firebaseFirestore?: Pick<Firestore, 'collection'> | null;
+  /** Optional durable admin role registry override for isolated server tests. */
+  roleRegistryRepository?: AdminRoleRegistryRepository | null;
   /** Optional Supabase Auth verifier override for isolated server tests. */
   supabaseAuth?: SupabaseAuthVerifier | null;
   /** Optional Supabase identity bridge resolver override for isolated server tests. */
@@ -384,38 +379,26 @@ function classifySupabaseAuthError(error: {
   return 'invalid';
 }
 
-async function resolveAdminRole(
-  uid: string,
-  emailVerified: boolean,
-  signedFirebaseCustomClaim?: unknown,
-  options?: Pick<VerifyRequestAuthOptions, 'customEnv' | 'firebaseFirestore'>
-): Promise<AdminRole> {
-  if (!emailVerified) return 'none';
-  try {
-    const db =
-      options?.firebaseFirestore !== undefined
-        ? options.firebaseFirestore
-        : getFirebaseAdminFirestore(options?.customEnv);
-    if (!db) return 'none';
-    const doc = await db.collection('admins').doc(uid).get();
-    if (doc.exists) {
-      const role = doc.get('role');
-      return doc.get('status') === 'active' &&
-        typeof role === 'string' &&
-        VALID_ADMIN_ROLES.has(role as AdminRole)
-        ? (role as AdminRole)
-        : 'none';
-    }
-    // Only a cryptographically verified Firebase Admin custom claim can grant a role
-    // when the server-owned admin registry has no record for this identity.
-    // Never accept user-editable Supabase user_metadata or unverified JWT claims.
-    return typeof signedFirebaseCustomClaim === 'string' &&
-      VALID_ADMIN_ROLES.has(signedFirebaseCustomClaim as AdminRole)
-      ? (signedFirebaseCustomClaim as AdminRole)
-      : 'none';
-  } catch {
-    return 'none';
+// Authoritative admin role resolution delegates exclusively to the durable role registry
+// (`resolveAuthoritativeAdminRole`). Custom claims and metadata are strictly non-authoritative hints.
+
+let testRequestAuthOverrides: Pick<
+  VerifyRequestAuthOptions,
+  'firebaseAuth' | 'supabaseAuth' | 'resolveSupabaseSession' | 'nowSec'
+> | null = null;
+
+export function setRequestAuthOverridesForTesting(
+  overrides: Pick<
+    VerifyRequestAuthOptions,
+    'firebaseAuth' | 'supabaseAuth' | 'resolveSupabaseSession' | 'nowSec'
+  > | null
+): void {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error(
+      'setRequestAuthOverridesForTesting cannot be called outside NODE_ENV=test.'
+    );
   }
+  testRequestAuthOverrides = overrides;
 }
 
 function getConfiguredSupabaseAuth(
@@ -430,6 +413,15 @@ function getConfiguredSupabaseAuth(
   if (options?.supabaseAuth !== undefined) {
     return options.supabaseAuth
       ? { verifier: options.supabaseAuth, issuerPrefix }
+      : null;
+  }
+
+  if (
+    process.env.NODE_ENV === 'test' &&
+    testRequestAuthOverrides?.supabaseAuth !== undefined
+  ) {
+    return testRequestAuthOverrides.supabaseAuth
+      ? { verifier: testRequestAuthOverrides.supabaseAuth, issuerPrefix }
       : null;
   }
 
@@ -457,6 +449,12 @@ function getConfiguredFirebaseAuth(
 ): Pick<Auth, 'verifyIdToken'> | null {
   if (options?.firebaseAuth !== undefined) {
     return options.firebaseAuth;
+  }
+  if (
+    process.env.NODE_ENV === 'test' &&
+    testRequestAuthOverrides?.firebaseAuth !== undefined
+  ) {
+    return testRequestAuthOverrides.firebaseAuth;
   }
   return getFirebaseAdminAuth(options?.customEnv);
 }
@@ -509,12 +507,12 @@ async function verifyWithFirebaseProvider(
     }
 
     const emailVerified = verified.email_verified === true;
-    const role = await resolveAdminRole(
-      verified.uid,
+    const roleResolution = await resolveAuthoritativeAdminRole({
+      uid: verified.uid,
       emailVerified,
-      verified.adminRole,
-      options
-    );
+      customClaimHint: verified.adminRole,
+      options,
+    });
 
     return {
       kind: 'accepted',
@@ -525,8 +523,11 @@ async function verifyWithFirebaseProvider(
         displayName: typeof verified.name === 'string' ? verified.name : null,
         issuedAtSec,
         expiresAtSec,
-        adminRole: role,
-        adminRecordId: role === 'none' ? null : verified.uid,
+        adminRole: roleResolution.role,
+        adminRecordId:
+          roleResolution.role === 'none' ? null : roleResolution.record?.uid ?? verified.uid,
+        adminPermissions: roleResolution.permissions,
+        roleStorageAvailable: roleResolution.storageAvailable,
       }),
     };
   } catch (error) {
@@ -647,7 +648,12 @@ async function verifyWithSupabaseProvider(
     }
 
     // Never derive admin role from user-editable Supabase user_metadata or app_metadata.
-    const role = await resolveAdminRole(uid, true, undefined, options);
+    const roleResolution = await resolveAuthoritativeAdminRole({
+      uid,
+      emailVerified: true,
+      customClaimHint: undefined,
+      options,
+    });
 
     return {
       kind: 'accepted',
@@ -658,8 +664,11 @@ async function verifyWithSupabaseProvider(
         displayName: bridge.displayName ?? null,
         issuedAtSec,
         expiresAtSec,
-        adminRole: role,
-        adminRecordId: role === 'none' ? null : uid,
+        adminRole: roleResolution.role,
+        adminRecordId:
+          roleResolution.role === 'none' ? null : roleResolution.record?.uid ?? uid,
+        adminPermissions: roleResolution.permissions,
+        roleStorageAvailable: roleResolution.storageAvailable,
       }),
     };
   } catch (error) {
@@ -700,7 +709,10 @@ export async function verifyRequestAuthToken(
     return reject('revoked_token');
   }
 
-  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  const nowSec =
+    options?.nowSec ??
+    (process.env.NODE_ENV === 'test' ? testRequestAuthOverrides?.nowSec : undefined) ??
+    Math.floor(Date.now() / 1000);
   const firebaseAuth = getConfiguredFirebaseAuth(options);
   const supabaseConfig = getConfiguredSupabaseAuth(options);
 

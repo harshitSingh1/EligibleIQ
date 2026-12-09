@@ -17,6 +17,48 @@ CI run 48118222310: frozen install and lint passed; 335 tests passed, typecheck 
 CI run 48119122927: strict validation exposed three additional type errors and three outdated analytics assertions (332 passed / 3 failed). Follow-up corrections are committed. Inspect the latest workflow run for the actual final status; no production smoke test or remote database connectivity test has been performed.
 https://github.com/harshitSingh1/EligibleIQ/actions
 
+## Authentication Hardening Checkpoint (Prompts 01B.02A–02G)
+
+### Implemented Authentication Changes
+- **Canonical Identity & Token Verification (`01B.02A`–`01B.02B`)**:
+  - Established `CanonicalIdentity` (`guest` | `firebase` | `supabase`), removed synthetic `User` casting, removed hardcoded bootstrap admin emails, and removed unsafe `emailVerified ?? true` defaults.
+  - Enforced server-side bearer verification (`verifyRequestAuthToken`) via Firebase Admin (`checkRevoked: true`) and live Supabase `getUser()`, ignoring untrusted client/JWT metadata claims and distinguishing unconfigured/unavailable providers (`503`/`502`) from invalid/expired/revoked credentials (`401`).
+  - Blocked unsafe account linking to unverified or inactive profiles and rejected identity conflicts (`AUTH_IDENTITY_CONFLICT`) in `resolveOrLinkUserIdentity`.
+- **Google Sign-In & Passwordless Email Stability (`01B.02C`)**:
+  - Stabilized Google OAuth initiation and passwordless email verification links + 6-digit OTP flows in `AuthenticationModal.tsx`, `firebase-auth-adapter.ts`, `auth-state-machine.ts`, and `supabase-auth-server.ts`.
+  - Preserved email authentication regardless of missing optional transactional email env vars (`RESEND_*`/`SENDGRID_*`), enforced per-email resend cooldowns synced with server `429` limits, deduplicated concurrent submissions, prevented OTP attempt consumption on `503`, discarded cancelled in-flight completions, and retained guest browsing without passwords/SMS/WhatsApp.
+- **OAuth Callback & Redirect Security (`01B.02D`)**:
+  - Hardened `app/auth/callback/route.ts`, `lib/auth/callback-security.ts`, `lib/auth/oauth-popup-bridge.ts`, and `handleSupabaseAuthCallbackServer` with PKCE (`S256` verifier forwarding), constant-time CSRF `state` validation, callback/code replay protection, verified-session establishment before redirect, strict open-redirect/scheme/encoded-bypass prevention, `Cache-Control: no-store` / `Referrer-Policy: no-referrer`, nonce CSP + safe inline JSON escaping, and exact-origin + `event.source` `postMessage` validation emitting zero tokens or PII.
+  - Isolated server callback persistence behind an injectable `AuthCallbackPersistenceRepository` (`NODE_ENV=test`-only override) so test suites never hang on PGlite WASM while production uses PostgreSQL repositories.
+- **Session Restoration & Refresh Lifecycle (`01B.02E`)**:
+  - Coordinated authoritative session restoration across `FirebaseProvider.tsx`, `AuthSessionCoordinator`, `session-lifecycle.ts`, and `app/api/v1/auth/session/route.ts` with single-flight refresh deduplication, provider-specific refresh handling, anti-loop cooldowns, stale async response cancellation, credential-free cross-tab sync, CSRF origin checks on mutations, clamped `HttpOnly; Secure; SameSite=None` cookie `Max-Age` bounds, and `503` vs `401` distinction (preserving valid sessions on transient outages).
+- **Guest-to-Account Migration Hardening (`01B.02F`)**:
+  - Hardened `lib/auth/guest-migration.ts` to migrate guest profile, Eligibility Passport, saved opportunities, collections, tracker applications, personal/scheduled reminders, and preferences idempotently only after verified authentication.
+  - Enforced deterministic conflict resolution preserving newer cloud records, two-phase confirm-before-delete semantics on partial failure, single-flight coalescing across concurrent sign-ins, previous-user cache isolation, and explicit pending retention (`syncAvailable: false`) for Supabase-only sessions lacking a Firestore bridge.
+- **Logout & Cross-Account Isolation (`01B.02G`)**:
+  - Hardened logout across `revokeServerSession`, `DELETE /api/v1/auth/session`, `FirebaseProvider.tsx`, `OpportunityRadarApp.tsx`, `AdminDashboardWorkspace.tsx`, and `OrganizationPortalWorkspace.tsx` to block local private access immediately, unsubscribe private listeners, clear account-scoped caches/state, isolate retained per-UID pending migration vaults from subsequent users and anonymous guest data, broadcast credential-free `AUTH_SIGNED_OUT` cross-tab signals, and fail closed with retry recovery if remote provider sign-out errors.
+  - Cleaned up an unused `roleRecords` dependency from `firstPartyMetrics` `useMemo` in `components/AdminDashboardWorkspace.tsx`.
+
+### Authentication Verification Results (Mocked / Deterministic Only)
+**Important Scope Note:** All test runs below used `NODE_ENV=test` with **deterministic in-memory persistence (`AuthCallbackPersistenceRepository` / `localStorage` mocks) and mocked Firebase/Supabase authentication adapters**. Neither live Firebase/Supabase provider APIs nor embedded PGlite / remote PostgreSQL SQL migrations were executed during these test runs (older suites that previously initialized PGlite were isolated behind deterministic mocks to avoid PGlite WASM deadlocks and external dependencies).
+
+Sequential test suite runs (`NODE_ENV=test timeout -k 2 20 bun test <file>`):
+1. `lib/auth/__tests__/identity-consistency.test.ts` — 6 pass, 0 fail (74 assertions)
+2. `lib/auth/__tests__/google-and-email-auth-stability.test.ts` — 8 pass, 0 fail (108 assertions)
+3. `lib/auth/__tests__/oauth-callback-redirect-security.test.ts` — 5 pass, 0 fail (125 assertions)
+4. `lib/auth/__tests__/session-restoration-refresh.test.ts` — 4 pass, 0 fail (63 assertions)
+5. `lib/auth/__tests__/guest-migration-hardening.test.ts` — 6 pass, 0 fail (103 assertions)
+6. `lib/auth/__tests__/logout-cross-account-isolation.test.ts` — 5 pass, 0 fail (75 assertions)
+7. `lib/auth/__tests__/prompt36-email-auth-fix.test.ts` — 7 pass, 0 fail (91 assertions)
+8. `lib/auth/__tests__/supabase-auth-session.test.ts` — 8 pass, 0 fail (145 assertions; includes static SQL RLS migration assertions alongside mocked RLS checks)
+9. `lib/auth/__tests__/authentication.test.ts` — 30 pass, 0 fail (140 assertions)
+10. `lib/backend/__tests__/request-auth-verification.test.ts` — 6 pass, 0 fail (73 assertions)
+
+- **Total auth regression coverage**: **10 suites, 85 passed, 0 failed, 997 assertions**.
+- **TypeScript (`timeout -k 2 60 bun run typecheck`)**: Passed (`tsc --noEmit`, 0 errors).
+- **Scoped ESLint (`timeout -k 2 60 bunx eslint ...`)**: Passed with 0 errors and 0 warnings across `components/AdminDashboardWorkspace.tsx`, `components/FirebaseProvider.tsx`, `components/OpportunityRadarApp.tsx`, `components/OrganizationPortalWorkspace.tsx`, `components/AuthenticationModal.tsx`, `app/auth/callback/route.ts`, `app/api/v1/auth`, `lib/auth`, and `lib/backend/auth`.
+- **Full repository test suite & production build**: Intentionally NOT executed in this verification checkpoint.
+
 ## Owner configuration
 - Review and restrict/rotate the flagged Firebase Web API key if necessary. Configure the replacement NEXT_PUBLIC_FIREBASE_API_KEY at build time before deploying.
 - Confirm Firebase Web App ID and named Firestore database (ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11) in the maukaloop project.
@@ -24,7 +66,9 @@ https://github.com/harshitSingh1/EligibleIQ/actions
 - Verify Supabase project availability, correct SUPABASE_DB_URL, opaque key compatibility in remaining legacy adapters and remote migration status.
 - Verify storage bucket provisioning. Email and Web Push remain optional and unverified.
 
-## Remaining work
-Complete canonical data ownership and modular route/domain refactor, persistent role and tenant authorization, database/RLS and Firestore rules audit/deployment, account export/deletion persistence, live organization records, safe outbound transport and background-worker security, dependency-version alignment, and end-to-end provider/browser smoke tests. Some legacy client/rules authorization still uses email-based roles and must be migrated without locking out legitimate administrators. No cloud settings, billing, or database migrations were changed. No production user data was deleted.
+## Unresolved Dependencies & Pending Verification
+- **Cross-provider Firestore persistence bridge**: Supabase-only authenticated sessions (`bridgeStatus: supabase_session_no_firebase_bridge`) cannot yet write directly to Firestore; guest data remains safely queued until a server persistence bridge or Firebase custom-token bridge is implemented.
+- **Persistent RBAC & admin provisioning**: Server-owned RBAC authorization, Firebase custom claims provisioning, and Firestore rules alignment remain pending implementation (intentionally out of scope for this auth checkpoint).
+- **Live integration & PostgreSQL RLS runtime tests**: Live Supabase Google OAuth / Email OTP delivery, live Firebase Auth ID token issuance, live PostgreSQL SQL migration + RLS query execution (replacing mocked persistence), production `next build`, and browser end-to-end smoke tests remain pending with real credentials.
 
-Phase 02 readiness: NOT READY for a verified production foundation until the remaining critical gates pass.
+Phase 02 readiness: **NOT READY for production** until live provider/database verification, persistent RBAC, and remaining Phase 01 domain/infrastructure gates pass.
