@@ -6,7 +6,7 @@ const stringArrays = ['eligibleStages','eligibleDegrees','requiredSkills'] as co
 
 /** Reject malformed catalogue records rather than filling gaps with sample data. */
 export function readCatalogueRecord(id: string, raw: Record<string, unknown>): OpportunityRecord | null {
-  if (!id || !requiredStrings.every(k => typeof raw[k] === 'string')) return null;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || !requiredStrings.every(k => typeof raw[k] === 'string' && (raw[k] as string).trim().length > 0)) return null;
   if (!stringArrays.every(k => Array.isArray(raw[k]) && (raw[k] as unknown[]).every(v => typeof v === 'string'))) return null;
   if (!Array.isArray(raw.eligibleBatches) || !raw.eligibleBatches.every(v => typeof v === 'number' && Number.isFinite(v))) return null;
   if (typeof raw.maxExperienceMonths !== 'number' || !Number.isFinite(raw.maxExperienceMonths)) return null;
@@ -15,13 +15,19 @@ export function readCatalogueRecord(id: string, raw: Record<string, unknown>): O
   try {
     const url = new URL(String(raw.officialUrl));
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    for (const field of ['canonicalUrl', 'applicationUrl'] as const) {
+      if (raw[field] === undefined) continue;
+      if (typeof raw[field] !== 'string') return null;
+      const link = new URL(raw[field]);
+      if (!['https:', 'http:'].includes(link.protocol) || link.username || link.password) return null;
+    }
   } catch { return null; }
   return { ...raw, id, createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '' } as unknown as OpportunityRecord;
 }
 
 /** Previously auto-seeded IDs require recorded verification evidence to re-enter public discovery. */
 export function isLivePublicRecord(opp: OpportunityRecord): boolean {
-  if (opp.status !== 'published' || opp.isDemoData || opp.verificationStatus === 'rejected') return false;
+  if (opp.status !== 'published' || opp.isDemoData || ['rejected', 'needs_review', 'community_unverified'].includes(opp.verificationStatus ?? '')) return false;
   if (opp.lifecycleState && !['published','verified'].includes(opp.lifecycleState)) return false;
   if (fixtureIds.has(opp.id) && (!opp.lastVerifiedAt || !['officially_verified','verified_third_party'].includes(opp.verificationStatus ?? ''))) return false;
   return true;
