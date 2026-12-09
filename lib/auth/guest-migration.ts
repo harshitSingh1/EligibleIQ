@@ -981,9 +981,11 @@ export function clearGuestDataFromStorage(options?: {
     try {
       if (domainsToClear.has('profile')) {
         window.localStorage.removeItem(GUEST_PROFILE_STORAGE_KEY);
+        window.localStorage.removeItem('maukaloop_v2_guest_profile');
       }
       if (domainsToClear.has('applications')) {
         window.localStorage.removeItem(GUEST_APPS_STORAGE_KEY);
+        window.localStorage.removeItem('maukaloop_v2_guest_applications');
       }
       if (domainsToClear.has('collections')) {
         window.localStorage.removeItem(GUEST_COLLECTIONS_STORAGE_KEY);
@@ -996,6 +998,7 @@ export function clearGuestDataFromStorage(options?: {
       }
       if (domainsToClear.has('preferences')) {
         window.localStorage.removeItem(GUEST_PREFERENCES_STORAGE_KEY);
+        window.localStorage.removeItem('maukaloop_v2_notif_read_state');
       }
       if (clearAll) {
         window.localStorage.removeItem(GUEST_STORAGE_OWNERSHIP_KEY);
@@ -1150,6 +1153,203 @@ export function clearPendingMigrationRecordsForUser(uid: string): void {
     delete vault[cleanUid];
     savePendingMigrationVaultMap(vault);
   }
+}
+
+/**
+ * Evicts a deleted application from all local guest/account caches and pending migration
+ * vault entries so stale local state cannot resurrect a deleted application.
+ */
+export function evictDeletedApplicationFromLocalCaches(
+  uid: string | null,
+  opportunityId: string
+): void {
+  const cleanOppId = sanitizeId(opportunityId);
+  if (!cleanOppId) return;
+
+  memoryGuestApps = memoryGuestApps.filter(
+    (app) => sanitizeId(app.opportunityId) !== cleanOppId
+  );
+
+  if (uid && uid.trim() && uid.trim() !== 'guest') {
+    const cleanUid = uid.trim();
+    const vault = getPendingMigrationVaultMap();
+    const entry = vault[cleanUid];
+    if (entry && Array.isArray(entry.apps)) {
+      entry.apps = entry.apps.filter(
+        (app) => sanitizeId(app.opportunityId) !== cleanOppId
+      );
+      savePendingMigrationVaultMap(vault);
+    }
+  }
+
+  if (hasLocalStorage()) {
+    try {
+      for (const storageKey of [
+        GUEST_APPS_STORAGE_KEY,
+        'maukaloop_v2_guest_applications',
+      ]) {
+        const raw = window.localStorage.getItem(storageKey);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const filtered = parsed.filter(
+            (item) =>
+              item &&
+              typeof item.opportunityId === 'string' &&
+              sanitizeId(item.opportunityId) !== cleanOppId
+          );
+          window.localStorage.setItem(storageKey, JSON.stringify(filtered));
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
+
+/**
+ * Reads guest local domains across both legacy `or_*_v1` keys and workspace
+ * `maukaloop_v2_*` keys while strictly excluding foreign authenticated caches.
+ */
+export function loadGuestDomainsForMigration(targetUid: string): {
+  profile: StudentProfile;
+  applications: TrackedApplication[];
+  collections: GuestSavedCollection[];
+  personalReminders: PersonalReminder[];
+  scheduledReminders: ScheduledOpportunityReminder[];
+  preferences: GuestUserPreferences | null;
+} {
+  const ownership = getGuestStorageOwnership();
+  const isForeignCache = Boolean(
+    ownership?.ownerType === 'authenticated_cache' &&
+      isForeignOwnerUid(ownership.ownerUid, targetUid)
+  );
+  if (isForeignCache) {
+    return {
+      profile: { ...DEFAULT_STUDENT_PROFILE },
+      applications: [],
+      collections: [],
+      personalReminders: [],
+      scheduledReminders: [],
+      preferences: null,
+    };
+  }
+
+  let profile = loadGuestProfileFromStorage();
+  const appsByOpp = new Map<string, TrackedApplication>();
+  for (const app of loadGuestApplicationsFromStorage()) {
+    if (!app?.opportunityId || isForeignOwnerUid(app.userId, targetUid)) continue;
+    appsByOpp.set(sanitizeId(app.opportunityId), app);
+  }
+  const collections = loadGuestCollectionsFromStorage().filter(
+    (c) => !isForeignOwnerUid(c.ownerUid, targetUid)
+  );
+  const personalReminders = loadGuestPersonalRemindersFromStorage().filter(
+    (r) => !isForeignOwnerUid(r.userId, targetUid)
+  );
+  const scheduledReminders = loadGuestScheduledRemindersFromStorage().filter(
+    (r) => !isForeignOwnerUid(r.studentUid, targetUid)
+  );
+  let preferences = loadGuestPreferencesFromStorage();
+  if (preferences && isForeignOwnerUid(preferences.ownerUid, targetUid)) {
+    preferences = null;
+  }
+
+  if (hasLocalStorage()) {
+    try {
+      const rawV2Profile = window.localStorage.getItem('maukaloop_v2_guest_profile');
+      if (rawV2Profile) {
+        const parsedV2Profile = JSON.parse(rawV2Profile) as Partial<StudentProfile>;
+        if (
+          parsedV2Profile &&
+          !isForeignOwnerUid(parsedV2Profile.uid, targetUid)
+        ) {
+          const normalizedV2: StudentProfile = {
+            ...DEFAULT_STUDENT_PROFILE,
+            ...parsedV2Profile,
+            ...sanitizeExtendedPassportFields(parsedV2Profile),
+          };
+          const v1Custom = isGuestProfileCustomized(profile);
+          const v2Custom = isGuestProfileCustomized(normalizedV2);
+          const v1Ts = parseTimestampMs(profile.lastUpdatedAt);
+          const v2Ts = parseTimestampMs(normalizedV2.lastUpdatedAt);
+          if ((!v1Custom && v2Custom) || (v2Custom && v2Ts > v1Ts)) {
+            profile = normalizedV2;
+          }
+        }
+      }
+
+      const rawV2Apps = window.localStorage.getItem('maukaloop_v2_guest_applications');
+      if (rawV2Apps) {
+        const parsedV2Apps = JSON.parse(rawV2Apps);
+        if (Array.isArray(parsedV2Apps)) {
+          for (const item of parsedV2Apps) {
+            if (
+              !item ||
+              typeof item.opportunityId !== 'string' ||
+              isForeignOwnerUid(item.userId, targetUid)
+            ) {
+              continue;
+            }
+            const cleanOppId = sanitizeId(item.opportunityId);
+            const prev = appsByOpp.get(cleanOppId);
+            if (!prev) {
+              appsByOpp.set(cleanOppId, item as TrackedApplication);
+            } else {
+              const prevTs = parseTimestampMs(
+                prev.updatedAt,
+                prev.lastClientModifiedMs,
+                prev.savedAt
+              );
+              const nextTs = parseTimestampMs(
+                item.updatedAt,
+                item.lastClientModifiedMs,
+                item.savedAt
+              );
+              if (nextTs > prevTs) {
+                appsByOpp.set(cleanOppId, item as TrackedApplication);
+              }
+            }
+          }
+        }
+      }
+
+      const rawV2NotifState = window.localStorage.getItem(
+        'maukaloop_v2_notif_read_state'
+      );
+      if (rawV2NotifState) {
+        const parsedReadState = JSON.parse(rawV2NotifState) as Record<
+          string,
+          NotificationReadStateEntry
+        >;
+        if (
+          parsedReadState &&
+          typeof parsedReadState === 'object' &&
+          !Array.isArray(parsedReadState) &&
+          Object.keys(parsedReadState).length > 0
+        ) {
+          preferences = {
+            ...(preferences ?? { ownerUid: 'guest' }),
+            notificationReadState: {
+              ...parsedReadState,
+              ...(preferences?.notificationReadState ?? {}),
+            },
+          };
+        }
+      }
+    } catch {
+      // Ignore malformed storage entries
+    }
+  }
+
+  return {
+    profile,
+    applications: Array.from(appsByOpp.values()),
+    collections,
+    personalReminders,
+    scheduledReminders,
+    preferences,
+  };
 }
 
 /**
@@ -1813,12 +2013,24 @@ export function mergeGuestAndAccountProfile(
 export function mergeGuestAndAccountApplications(
   guestApps: TrackedApplication[],
   accountApps: TrackedApplication[],
-  uid: string
+  uid: string,
+  deletedAppTombstones?: Array<{ opportunityId: string; deletedAtMs: number }>
 ): {
   mergedApps: TrackedApplication[];
   toUpsert: TrackedApplication[];
   conflictsResolved: number;
 } {
+  const tombstoneByOppId = new Map<string, number>();
+  for (const t of deletedAppTombstones || []) {
+    if (!t || !t.opportunityId) continue;
+    const cleanOppId = sanitizeId(t.opportunityId);
+    const ts = typeof t.deletedAtMs === 'number' && Number.isFinite(t.deletedAtMs) ? t.deletedAtMs : 0;
+    const prev = tombstoneByOppId.get(cleanOppId);
+    if (prev === undefined || ts > prev) {
+      tombstoneByOppId.set(cleanOppId, ts);
+    }
+  }
+
   const accountByOppId = new Map<string, TrackedApplication>();
   for (const app of accountApps || []) {
     if (!app || !app.opportunityId) continue;
@@ -1863,6 +2075,20 @@ export function mergeGuestAndAccountApplications(
   for (const [cleanOppId, guestItem] of dedupedGuestByOppId.entries()) {
     const canonicalId = sanitizeId(`${uid}_${cleanOppId}`);
     const existingAccountApp = accountByOppId.get(cleanOppId);
+
+    // Server deletion tombstone check: never resurrect a deleted app from stale local caches
+    if (!existingAccountApp && tombstoneByOppId.has(cleanOppId)) {
+      const tombstoneMs = tombstoneByOppId.get(cleanOppId)!;
+      const guestTs = parseTimestampMs(
+        guestItem.updatedAt,
+        guestItem.lastClientModifiedMs,
+        guestItem.savedAt
+      );
+      if (tombstoneMs === 0 || guestTs === 0 || guestTs <= tombstoneMs) {
+        conflictsResolved += 1;
+        continue;
+      }
+    }
 
     if (!existingAccountApp) {
       const migratedApp: TrackedApplication = {
@@ -2533,6 +2759,8 @@ export interface GuestMigrationExecutionParams {
   guestApps: TrackedApplication[];
   accountProfile: StudentProfile | null;
   accountApps: TrackedApplication[];
+  /** Optional server deletion tombstones preventing stale local caches from resurrecting deleted items */
+  accountDeletedAppTombstones?: Array<{ opportunityId: string; deletedAtMs: number }>;
   /** Optional timestamps for deterministic newer-cloud-wins conflict resolution */
   guestProfileUpdatedAtMs?: number | null;
   accountProfileUpdatedAtMs?: number | null;
@@ -2574,6 +2802,11 @@ function resolveSyncBridgeAvailability(
   >
 ): boolean {
   if (params.syncBridgeAvailable === false) return false;
+  // When an explicit working bridge (such as the verified server API bridge) is confirmed,
+  // allow both verified Firebase and verified Supabase sessions to migrate cleanly.
+  if (params.syncBridgeAvailable === true) {
+    return Boolean(params.authUser?.emailVerified);
+  }
   if (params.canonicalIdentity) {
     if (params.canonicalIdentity.bridgeStatus === 'supabase_session_no_firebase_bridge') {
       return false;
@@ -2840,7 +3073,8 @@ async function executeGuestToAccountMigrationInternal(
   const appsMerge = mergeGuestAndAccountApplications(
     effectiveGuestApps,
     accountApps,
-    targetUid
+    targetUid,
+    params.accountDeletedAppTombstones
   );
   const collectionsMerge = mergeGuestAndAccountCollections(
     effectiveGuestCollections,

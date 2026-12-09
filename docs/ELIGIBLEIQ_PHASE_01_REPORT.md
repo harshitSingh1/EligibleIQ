@@ -113,3 +113,39 @@ Verification: GitHub Actions is the independent code check; do not infer cloud r
 Implemented in repository: durable Supabase identity/session RPC migration 0021, hash-based ledger and rotation/revocation; isolated embedded DB runtime guard; transactional tenant-scoped organization profile, verification-response, campaign and opportunity draft writes; canonical server-owned student profile and application routes, extended private profile/metadata sidecars, legacy nested tracker read reconciliation and account-scoped API integration. See [data ownership and cutover guide](ELIGIBLEIQ_DATA_OWNERSHIP_AND_CUTOVER.md).
 
 No live migration, cloud provisioning, remote rule deployment or existing user data deletion has occurred. Supabase email sign-in now requires the reviewed durable migration on the configured project. Firestore remains authoritative for application domains pending migration inventory and reconciliation. Prior CI checkpoint 354c6ccd9b5419b1521681224c5142f7baf999c4 passed 402 tests / 3300 assertions, strict typecheck, lint and production build; subsequent workspace integration has its own CI run. Private verification document persistence, organization analytics, personal reminders/collections, complete export/deletion, remaining provider migration paths and moderator publication integration remain incomplete. Do not declare production readiness.
+
+### Remaining `01B.04` Student Persistence Consolidation Checkpoint
+
+#### Implemented Changes
+- **Authoritative Server Student Writes & Client Path Consolidation**:
+  - Updated `components/FirebaseProvider.tsx` to route student profile updates (`saveProfile`), tracker updates (`saveOrUpdateApplication`), deletions (`removeApplication`), and initial hydration through `/api/v1/users/me` and `/api/v1/users/me/applications` for both verified Firebase Bearer sessions and verified Supabase `HttpOnly` cookie sessions. Removed direct client `users/{uid}` and `applications` snapshot listeners, client `users/{uid}/applications` write references, direct client `applications/{id}` mutations, and client `opportunities/{id}` writes during bookmarking while keeping legacy nested `users/{uid}/applications` reads untouched server-side.
+- **Timestamp Reconciliation, Deletion Tombstones & Non-Resurrection**:
+  - Updated `lib/backend/services/student-persistence.ts` and `/app/api/v1/users/me/applications/route.ts` (`listStudentApplicationsWithTombstones`, `saveStudentApplication`, `removeStudentApplication`) to reconcile legacy nested `users/{uid}/applications` and root `applications` deterministically by timestamp + note/history merge without deleting legacy records, record `studentApplicationDetails` `{ deleted: true, deletedAtMs }` tombstones on delete, return `deletedApplicationTombstones`, and prevent `fromGuestMigration: true` replays from resurrecting deleted items while still allowing explicit interactive re-bookmarks.
+  - Updated `lib/auth/guest-migration.ts` (`evictDeletedApplicationFromLocalCaches`, `clearGuestDataFromStorage`, tombstone-aware `mergeGuestAndAccountApplications`) and `components/OpportunityRadarApp.tsx` (`deletedTombstonesRef`, unified hydration from `FirebaseProvider`) so deleted applications cannot reappear from `or_apps_v1`, `maukaloop_v2_guest_applications`, or `maukaloop_pending_migration_vault_v1`.
+- **Verified Supabase & Firebase Guest Sync + Durable Workspace Domains**:
+  - Extended `lib/backend/services/student-persistence.ts` and `/app/api/v1/users/me/route.ts` to validate and store `personalReminders`, `scheduledReminders`, `savedCollections`, and `notificationReadState` (re-keying `::guest::` / `guest::` keys and dropping foreign-UID keys) in `studentPrivateState/{uid}`, alongside `digestFrequency`, `quietHours*`, `notificationCategories`, `dateFormat`, `timeFormat`, and `timezone`.
+  - Updated `lib/auth/guest-migration.ts` (`loadGuestDomainsForMigration`, `resolveSyncBridgeAvailability`) and `components/FirebaseProvider.tsx` to consolidate `or_*_v1` and `maukaloop_v2_*` guest domains for verified Firebase and verified Supabase sessions via `/api/v1/users/me` and `/api/v1/users/me/applications`, retain pending records intact until durable confirmation completes, and isolate `savedCollections` and local workspace caches across logout and account switches.
+  - Updated `lib/backend/auth/request-auth.ts` (`verifyWithSupabaseProvider`) so `setRequestAuthOverridesForTesting({ resolveSupabaseSession })` is honored in `NODE_ENV=test` when route handlers call `verifyStudentRequest`.
+
+#### Verification Results (Mocked / Deterministic Only)
+**Important Scope Note:** All checks ran sequentially with `NODE_ENV=test`, mocked Firebase Admin Auth, transactional `MockFirestore`, mocked Supabase Auth + bridge overrides, and `MockLocalStorage`. No PGlite WASM, remote SQL migrations (`0021`), live Firebase/Supabase provider APIs, Firestore Security Rules Emulator/deployments, or production `next build` were executed.
+1. `lib/backend/__tests__/student-persistence.test.ts` — 4 pass, 0 fail (12 assertions)
+2. `lib/backend/__tests__/student-persistence-integration-01b04.test.ts` — 5 pass, 0 fail (89 assertions)
+3. `lib/auth/__tests__/guest-migration-hardening.test.ts` — 6 pass, 0 fail (103 assertions)
+4. `lib/auth/__tests__/logout-cross-account-isolation.test.ts` — 5 pass, 0 fail (75 assertions)
+5. `lib/auth/__tests__/session-restoration-refresh.test.ts` — 4 pass, 0 fail (63 assertions)
+6. `lib/auth/__tests__/identity-consistency.test.ts` — 6 pass, 0 fail (74 assertions)
+7. `lib/auth/__tests__/authentication.test.ts` — 30 pass, 0 fail (140 assertions)
+8. `lib/backend/__tests__/request-auth-verification.test.ts` — 6 pass, 0 fail (73 assertions)
+9. `lib/settings/__tests__/settings-engine.test.ts` — 12 pass, 0 fail (84 assertions)
+10. `lib/__tests__/ui-overhaul.test.ts` — 4 pass, 0 fail (44 assertions)
+11. `lib/__tests__/prompt35-navbar-navigation-redesign.test.ts` — 6 pass, 0 fail (40 assertions)
+- **Total focused `01B.04` verification**: **11 suites, 88 passed, 0 failed, 797 assertions**.
+- **TypeScript (`bun run typecheck`)**: Passed (`tsc --noEmit`, 0 errors).
+- **Scoped ESLint**: Passed with 0 errors and 0 warnings across `lib/backend/auth/request-auth.ts`, `lib/backend/services/student-persistence.ts`, `app/api/v1/users/me/route.ts`, `app/api/v1/users/me/applications/route.ts`, `lib/auth/guest-migration.ts`, `components/FirebaseProvider.tsx`, `components/OpportunityRadarApp.tsx`, and `lib/backend/__tests__/student-persistence-integration-01b04.test.ts`.
+
+#### Remaining Unverified Live Dependencies
+- Live Firestore reads/writes/transactions and deployed `firestore.rules` against database `ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11`.
+- Live Supabase `0021` RPC execution against PostgreSQL and live Supabase `HttpOnly` cookie session bridging in real browsers.
+- `01B.05`+ scope items intentionally excluded from this pass (organization verification document binary storage, organization analytics backend aggregation, full account export/deletion workflows, and moderator publication integration).
+

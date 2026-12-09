@@ -75,10 +75,15 @@ import AuthenticationModal from './AuthenticationModal';
 import { EligibleIQHomepage } from './EligibleIQHomepage';
 import { AuthFlowMode, AuthMethodTab } from '@/lib/auth/auth-types';
 import {
+  evictDeletedApplicationFromLocalCaches,
   getGuestStorageOwnership,
+  GuestSavedCollection,
   isolateAccountCachesOnLogout,
   loadGuestApplicationsFromStorage,
+  loadGuestCollectionsFromStorage,
   loadGuestProfileFromStorage,
+  NotificationReadStateEntry,
+  saveGuestCollectionsToStorage,
   setGuestStorageOwnership,
 } from '@/lib/auth/guest-migration';
 import { ThemeToggle } from './ThemeToggle';
@@ -155,6 +160,11 @@ export default function OpportunityRadarApp({
     providerCapabilities,
     migrationReport,
     opportunities,
+    profile: contextProfile,
+    applications: contextApplications,
+    workspace: contextWorkspace,
+    deletedAppTombstones,
+    studentSyncStatus,
     submitOpportunity,
     submitIssueReport,
   } = useFirebase();
@@ -248,6 +258,7 @@ export default function OpportunityRadarApp({
       }
     >
   >({});
+  const [savedCollections, setSavedCollections] = useState<GuestSavedCollection[]>([]);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] =
     useState(false);
   const [digestOutboxStatusLabel, setDigestOutboxStatusLabel] = useState<
@@ -267,6 +278,7 @@ export default function OpportunityRadarApp({
   const previousAuthUidRef = useRef<string | null>(null);
   const liveIdentityRef = useRef(canonicalIdentity);
   const studentCacheReadyUidRef = useRef<string | null>(null);
+  const deletedTombstonesRef = useRef<Map<string, number>>(new Map());
   const initialOwnedCacheRef = useRef<{uid:string;profile:StudentProfile|null;applications:TrackedApplication[]}|null>(null);
   useEffect(() => { liveIdentityRef.current = canonicalIdentity; }, [canonicalIdentity]);
 
@@ -336,6 +348,10 @@ export default function OpportunityRadarApp({
         const savedNotifReadState = guestCache ? localStorage.getItem(LOCAL_STORAGE_KEYS.NOTIFICATION_READ_STATE) : null;
         if (savedNotifReadState) {
           setNotificationReadState(JSON.parse(savedNotifReadState));
+        }
+
+        if (guestCache) {
+          setSavedCollections(loadGuestCollectionsFromStorage());
         }
 
         const savedNotifPref = guestCache ? localStorage.getItem(LOCAL_STORAGE_KEYS.BROWSER_NOTIFICATIONS) : null;
@@ -602,6 +618,7 @@ export default function OpportunityRadarApp({
     ) {
       authEpochRef.current += 1;
       studentCacheReadyUidRef.current = null;
+      deletedTombstonesRef.current.clear();
       const uidToIsolate = priorUid ?? ownership?.ownerUid ?? null;
       if (expiredAuthenticatedCachePresent) {
         isolateAccountCachesOnLogout(uidToIsolate, {
@@ -613,6 +630,7 @@ export default function OpportunityRadarApp({
         setApplications(loadGuestApplicationsFromStorage());
         setReminders([]);
         setScheduledReminders([]);
+        setSavedCollections(currentOwnerUid ? [] : loadGuestCollectionsFromStorage());
         setNotificationReadState({});
         setBrowserNotificationsEnabled(false);
         setReports([]);
@@ -668,6 +686,12 @@ export default function OpportunityRadarApp({
         LOCAL_STORAGE_KEYS.REPORTS,
         JSON.stringify(reports)
       );
+      if (savedCollections.length > 0 || !activeOwnerUid) {
+        saveGuestCollectionsToStorage(savedCollections, {
+          ownerType: activeOwnerType,
+          ownerUid: activeOwnerUid,
+        });
+      }
       setGuestStorageOwnership({
         ownerType: activeOwnerType,
         ownerUid: activeOwnerUid,
@@ -681,6 +705,7 @@ export default function OpportunityRadarApp({
     applications,
     reminders,
     scheduledReminders,
+    savedCollections,
     notificationReadState,
     opportunities,
     reports,
@@ -751,46 +776,106 @@ export default function OpportunityRadarApp({
     };
   }, [isAuthReady, canonicalIdentity]);
 
-  // The server-owned root profile and tracker repositories are authoritative for
-  // both provider identities. Never read competing nested client collections.
+  // Synchronize authenticated student profile, tracker, workspace domains, and deletion
+  // tombstones from FirebaseProvider's authoritative server API & guest-migration pipeline.
   useEffect(() => {
-    if (!hasHydratedClient || !isAuthReady || !canonicalIdentity.authenticated || !canonicalIdentity.emailVerified || !canonicalIdentity.canonicalUid) return;
-    const controller = new AbortController();
+    if (
+      !hasHydratedClient ||
+      !isAuthReady ||
+      !canonicalIdentity.authenticated ||
+      !canonicalIdentity.canonicalUid
+    ) {
+      return;
+    }
+
     const uid = canonicalIdentity.canonicalUid;
+    if (studentSyncStatus.syncing || studentSyncStatus.syncedUid !== uid) {
+      return;
+    }
+
     const epoch = authEpochRef.current;
-    const active = () => !controller.signal.aborted && authEpochRef.current === epoch && liveIdentityRef.current.canonicalUid === uid;
-    void (async () => {
-      try {
-        const [account, tracker] = await Promise.all([
-          studentApiRequest<{profile:Partial<StudentProfile>;exists:boolean;identity:{uid:string}}>(canonicalIdentity,'/api/v1/users/me','GET',undefined,controller.signal),
-          studentApiRequest<{applications:TrackedApplication[];uid:string}>(canonicalIdentity,'/api/v1/users/me/applications','GET',undefined,controller.signal),
-        ]);
-        if(!active()||account.identity.uid!==uid||tracker.uid!==uid)return;
-        const ownCache=initialOwnedCacheRef.current?.uid===uid?initialOwnedCacheRef.current:null;
-        studentCacheReadyUidRef.current=uid;
-        setProfile(prev=>({...(ownCache?.profile??(prev.uid===uid?prev:{...DEFAULT_STUDENT_PROFILE,displayName:'',email:'',degree:'',branch:'',institution:'',skills:[],interests:[],preferredLocations:[],preferredWorkModes:[],qualifiedExams:[],followedPrograms:[],hiddenOpportunityIds:[],onboardingCompleted:false})),...account.profile,uid}));
-        // Preserve locally pending records only for their verified owner. Server
-        // records take precedence; never overwrite them with stale guest fields.
-        setApplications(prev=>{
-          const remote=tracker.applications.filter(app=>app.userId===uid);
-          const seen=new Set(remote.map(app=>app.opportunityId));
-          const pending=new Map<string,TrackedApplication>();
-          for(const app of [...(ownCache?.applications??[]),...prev])if(app.userId===uid&&!seen.has(app.opportunityId))pending.set(app.opportunityId,app);
-          return [...remote,...pending.values()];
-        });
-        setTrackerPersistenceError(null);
-      } catch {
-        if(active()){
-          const ownCache=initialOwnedCacheRef.current?.uid===uid?initialOwnedCacheRef.current:null;
-          if(ownCache?.profile)setProfile(ownCache.profile);
-          if(ownCache?.applications.length)setApplications(prev=>[...new Map([...ownCache.applications,...prev.filter(a=>a.userId===uid)].map(a=>[a.opportunityId,a])).values()]);
-          studentCacheReadyUidRef.current=uid;
-          setTrackerPersistenceError('Cloud data could not be loaded. Local changes are not confirmed synced.');
+    queueMicrotask(() => {
+      if (
+        authEpochRef.current !== epoch ||
+        liveIdentityRef.current.canonicalUid !== uid
+      ) {
+        return;
+      }
+
+      const nextTombstones = new Map<string, number>();
+      for (const t of deletedAppTombstones) {
+        if (t?.opportunityId) {
+          nextTombstones.set(t.opportunityId, t.deletedAtMs || 0);
         }
       }
-    })();
-    return ()=>controller.abort();
-  }, [hasHydratedClient,isAuthReady,canonicalIdentity]);
+      deletedTombstonesRef.current = nextTombstones;
+
+      if (studentSyncStatus.error) {
+        const ownCache =
+          initialOwnedCacheRef.current?.uid === uid
+            ? initialOwnedCacheRef.current
+            : null;
+        if (ownCache?.profile) {
+          setProfile(ownCache.profile);
+        }
+        if (ownCache?.applications.length) {
+          setApplications((prev) => {
+            const combined = [...ownCache.applications, ...prev].filter(
+              (a) =>
+                a.userId === uid && !nextTombstones.has(a.opportunityId)
+            );
+            return [
+              ...new Map(combined.map((a) => [a.opportunityId, a])).values(),
+            ];
+          });
+        }
+        studentCacheReadyUidRef.current = uid;
+        setTrackerPersistenceError(
+          'Cloud data could not be loaded. Local changes are not confirmed synced.'
+        );
+        return;
+      }
+
+      studentCacheReadyUidRef.current = uid;
+      setProfile({
+        ...DEFAULT_STUDENT_PROFILE,
+        ...contextProfile,
+        uid,
+      });
+      setApplications(
+        contextApplications.filter(
+          (app) =>
+            app.userId === uid && !nextTombstones.has(app.opportunityId)
+        )
+      );
+      setReminders(
+        (contextWorkspace.personalReminders || []).filter(
+          (r) => !r.userId || r.userId === 'guest' || r.userId === uid
+        )
+      );
+      setScheduledReminders(
+        (contextWorkspace.scheduledReminders || []).filter(
+          (r) => !r.studentUid || r.studentUid === 'guest' || r.studentUid === uid
+        )
+      );
+      setSavedCollections(
+        (contextWorkspace.savedCollections || []).filter(
+          (c) => !c.ownerUid || c.ownerUid === 'guest' || c.ownerUid === uid
+        )
+      );
+      setNotificationReadState(contextWorkspace.notificationReadState || {});
+      setTrackerPersistenceError(null);
+    });
+  }, [
+    hasHydratedClient,
+    isAuthReady,
+    canonicalIdentity,
+    studentSyncStatus,
+    contextProfile,
+    contextApplications,
+    contextWorkspace,
+    deletedAppTombstones,
+  ]);
 
   const isProfileIncomplete = useMemo(() => !profile.onboardingCompleted || !profile.degree || !profile.branch || !profile.graduationYear || profile.skills.length === 0, [profile]);
 
@@ -803,13 +888,17 @@ export default function OpportunityRadarApp({
   // A guest can save locally. An authenticated write is confirmed only by the API.
   const persistApplicationToCloud = useCallback(async (updatedApp:TrackedApplication):Promise<boolean>=>{
     const identity=canonicalIdentity;
-    if(!identity.authenticated)return true;
+    if(!identity.authenticated||!identity.emailVerified)return true;
     const uid=identity.canonicalUid;
     const epoch=authEpochRef.current;
     try {
-      const result=await studentApiRequest<{application:TrackedApplication}>(identity,'/api/v1/users/me/applications','POST',updatedApp);
+      const result=await studentApiRequest<{application:TrackedApplication|null}>(identity,'/api/v1/users/me/applications','POST',{...updatedApp,clientUpdatedAtMs:Date.now()});
       if(authEpochRef.current!==epoch||liveIdentityRef.current.canonicalUid!==uid||result.application?.userId!==uid)return false;
-      setApplications(prev=>[result.application,...prev.filter(a=>a.opportunityId!==result.application.opportunityId)]);
+      const savedApp = result.application;
+      if(savedApp){
+        deletedTombstonesRef.current.delete(savedApp.opportunityId);
+        setApplications(prev=>[savedApp,...prev.filter(a=>a.opportunityId!==savedApp.opportunityId)]);
+      }
       setTrackerPersistenceError(null);
       return true;
     }catch{
@@ -817,6 +906,50 @@ export default function OpportunityRadarApp({
       return false;
     }
   },[canonicalIdentity]);
+
+  const persistWorkspaceToCloud = useCallback(
+    async (patch: {
+      personalReminders?: PersonalReminder[];
+      scheduledReminders?: ScheduledOpportunityReminder[];
+      savedCollections?: GuestSavedCollection[];
+      notificationReadState?: Record<string, NotificationReadStateEntry>;
+    }): Promise<boolean> => {
+      const identity = canonicalIdentity;
+      if (
+        !identity.authenticated ||
+        !identity.emailVerified ||
+        !identity.canonicalUid
+      ) {
+        return true;
+      }
+      const uid = identity.canonicalUid;
+      const epoch = authEpochRef.current;
+      try {
+        await studentApiRequest(identity, '/api/v1/users/me', 'PATCH', {
+          workspace: patch,
+        });
+        if (
+          authEpochRef.current !== epoch ||
+          liveIdentityRef.current.canonicalUid !== uid
+        ) {
+          return false;
+        }
+        setTrackerPersistenceError(null);
+        return true;
+      } catch {
+        if (
+          authEpochRef.current === epoch &&
+          liveIdentityRef.current.canonicalUid === uid
+        ) {
+          setTrackerPersistenceError(
+            'Saved on this device only. Cloud sync failed; retry when available.'
+          );
+        }
+        return false;
+      }
+    },
+    [canonicalIdentity]
+  );
 
   // Save or Update Application Stage (from Opportunity Cards, Detail Drawer, or Tracker)
   const handleSaveOrUpdateApplication = async (
@@ -894,16 +1027,32 @@ export default function OpportunityRadarApp({
 
     const identity=canonicalIdentity;
     const epoch=authEpochRef.current;
-    if(identity.authenticated){
+    if(identity.authenticated&&identity.emailVerified){
       try {
-        await studentApiRequest(identity,'/api/v1/users/me/applications?opportunityId='+encodeURIComponent(oppId),'DELETE');
+        const res = await studentApiRequest<{
+          removed: boolean;
+          tombstone?: { opportunityId: string; deletedAtMs: number };
+        }>(identity,'/api/v1/users/me/applications?opportunityId='+encodeURIComponent(oppId),'DELETE');
+        if(authEpochRef.current!==epoch||liveIdentityRef.current.canonicalUid!==identity.canonicalUid)return;
+        if(res.tombstone){
+          deletedTombstonesRef.current.set(res.tombstone.opportunityId,res.tombstone.deletedAtMs);
+        }else{
+          deletedTombstonesRef.current.set(oppId,Date.now());
+        }
       } catch {
         if(authEpochRef.current===epoch)setTrackerPersistenceError('Cloud removal failed. Your application has been retained.');
         return;
       }
-      if(authEpochRef.current!==epoch||liveIdentityRef.current.canonicalUid!==identity.canonicalUid)return;
     }
+    if(initialOwnedCacheRef.current){
+      initialOwnedCacheRef.current = {
+        ...initialOwnedCacheRef.current,
+        applications: initialOwnedCacheRef.current.applications.filter(a=>a.opportunityId!==oppId),
+      };
+    }
+    evictDeletedApplicationFromLocalCaches(identity.canonicalUid,oppId);
     setApplications(prev=>prev.filter(a=>a.opportunityId!==oppId));
+    setTrackerPersistenceError(null);
     showToast('Removed from your Application Tracker.');
   };
 
@@ -916,6 +1065,7 @@ export default function OpportunityRadarApp({
       });
       if (outcome.valid) {
         setReminders(outcome.reminders);
+        void persistWorkspaceToCloud({ personalReminders: outcome.reminders });
         showToast(
           outcome.wasDuplicateMerged
             ? 'Updated existing matching reminder.'
@@ -929,25 +1079,31 @@ export default function OpportunityRadarApp({
         errors: outcome.errors,
       };
     },
-    [reminders, canonicalIdentity.canonicalUid, showToast]
+    [reminders, canonicalIdentity.canonicalUid, persistWorkspaceToCloud, showToast]
   );
 
   const handleToggleReminderComplete = useCallback(
     (reminderId: string, completed: boolean) => {
-      setReminders((prev) =>
-        togglePersonalReminderCompletion(prev, reminderId, completed)
+      const next = togglePersonalReminderCompletion(
+        reminders,
+        reminderId,
+        completed
       );
+      setReminders(next);
+      void persistWorkspaceToCloud({ personalReminders: next });
       showToast(completed ? 'Reminder marked complete.' : 'Reminder reopened.');
     },
-    [showToast]
+    [reminders, persistWorkspaceToCloud, showToast]
   );
 
   const handleDeleteReminder = useCallback(
     (reminderId: string) => {
-      setReminders((prev) => deletePersonalReminder(prev, reminderId));
+      const next = deletePersonalReminder(reminders, reminderId);
+      setReminders(next);
+      void persistWorkspaceToCloud({ personalReminders: next });
       showToast('Reminder deleted.');
     },
-    [showToast]
+    [reminders, persistWorkspaceToCloud, showToast]
   );
 
   // Prompt 25: Scheduled Opportunity Offset Reminders & Notification Center State
@@ -957,70 +1113,83 @@ export default function OpportunityRadarApp({
       offsetKey: Exclude<ReminderOffsetKey, 'custom'>
     ) => {
       const studentUid = canonicalIdentity.canonicalUid || 'guest';
-      setScheduledReminders((prev) => {
-        const existing = prev.find(
-          (r) =>
-            r.opportunityId === opp.id &&
-            r.offsetKey === offsetKey &&
-            r.status !== 'superseded_by_deadline_change' &&
-            r.status !== 'dismissed' &&
-            r.status !== 'cancelled_stage_terminal'
-        );
-        if (existing) {
-          const next = toggleScheduledReminderEnabled(
-            prev,
+      const existing = scheduledReminders.find(
+        (r) =>
+          r.opportunityId === opp.id &&
+          r.offsetKey === offsetKey &&
+          r.status !== 'superseded_by_deadline_change' &&
+          r.status !== 'dismissed' &&
+          r.status !== 'cancelled_stage_terminal'
+      );
+      const next = existing
+        ? toggleScheduledReminderEnabled(
+            scheduledReminders,
             existing.id,
             !existing.enabled
-          );
-          showToast(
-            !existing.enabled
-              ? `Enabled ${existing.offsetKey} reminder for "${opp.title}".`
-              : `Disabled ${existing.offsetKey} reminder.`
-          );
-          return next;
-        }
-        const generated = generateDeterministicOpportunityReminders({
-          opportunity: opp,
-          studentUid,
-          selectedOffsets: [offsetKey],
-          existingScheduledReminders: prev,
-          referenceDateKey: '2026-11-01',
-        });
-        showToast(`Scheduled reminder (${offsetKey}) for "${opp.title}".`);
-        return generated.allReminders;
-      });
+          )
+        : generateDeterministicOpportunityReminders({
+            opportunity: opp,
+            studentUid,
+            selectedOffsets: [offsetKey],
+            existingScheduledReminders: scheduledReminders,
+            referenceDateKey: '2026-11-01',
+          }).allReminders;
+
+      setScheduledReminders(next);
+      void persistWorkspaceToCloud({ scheduledReminders: next });
+      showToast(
+        existing
+          ? !existing.enabled
+            ? `Enabled ${existing.offsetKey} reminder for "${opp.title}".`
+            : `Disabled ${existing.offsetKey} reminder.`
+          : `Scheduled reminder (${offsetKey}) for "${opp.title}".`
+      );
     },
-    [canonicalIdentity.canonicalUid, showToast]
+    [
+      canonicalIdentity.canonicalUid,
+      scheduledReminders,
+      persistWorkspaceToCloud,
+      showToast,
+    ]
   );
 
   const handleToggleScheduledReminderEnabled = useCallback(
     (reminderId: string, enabled: boolean) => {
-      setScheduledReminders((prev) =>
-        toggleScheduledReminderEnabled(prev, reminderId, enabled)
+      const next = toggleScheduledReminderEnabled(
+        scheduledReminders,
+        reminderId,
+        enabled
       );
+      setScheduledReminders(next);
+      void persistWorkspaceToCloud({ scheduledReminders: next });
       showToast(enabled ? 'Scheduled reminder enabled.' : 'Scheduled reminder paused.');
     },
-    [showToast]
+    [scheduledReminders, persistWorkspaceToCloud, showToast]
   );
 
   const handleSnoozeScheduledReminder = useCallback(
     (reminderId: string) => {
-      setScheduledReminders((prev) =>
-        snoozeScheduledReminder(prev, reminderId, '2026-11-02', '09:00')
+      const next = snoozeScheduledReminder(
+        scheduledReminders,
+        reminderId,
+        '2026-11-02',
+        '09:00'
       );
+      setScheduledReminders(next);
+      void persistWorkspaceToCloud({ scheduledReminders: next });
       showToast('Reminder snoozed for 24 hours.');
     },
-    [showToast]
+    [scheduledReminders, persistWorkspaceToCloud, showToast]
   );
 
   const handleDismissScheduledReminder = useCallback(
     (reminderId: string) => {
-      setScheduledReminders((prev) =>
-        dismissScheduledReminder(prev, reminderId)
-      );
+      const next = dismissScheduledReminder(scheduledReminders, reminderId);
+      setScheduledReminders(next);
+      void persistWorkspaceToCloud({ scheduledReminders: next });
       showToast('Scheduled reminder dismissed.');
     },
-    [showToast]
+    [scheduledReminders, persistWorkspaceToCloud, showToast]
   );
 
   // Close dropdowns on outside click or Escape key, and lock body scroll when mobile drawer is open
@@ -1144,47 +1313,58 @@ export default function OpportunityRadarApp({
   const handleMarkNotificationRead = useCallback(
     (idempotencyKey: string, isRead: boolean) => {
       const nowIso = new Date().toISOString();
-      setNotificationReadState((prev) => ({
-        ...prev,
+      const next = {
+        ...notificationReadState,
         [idempotencyKey]: {
-          ...prev[idempotencyKey],
+          ...notificationReadState[idempotencyKey],
           isRead,
           readAtIso: isRead ? nowIso : null,
         },
-      }));
+      };
+      setNotificationReadState(next);
+      void persistWorkspaceToCloud({ notificationReadState: next });
     },
-    []
+    [notificationReadState, persistWorkspaceToCloud]
   );
 
-  const handleDismissNotification = useCallback((idempotencyKey: string) => {
-    const nowIso = new Date().toISOString();
-    setNotificationReadState((prev) => ({
-      ...prev,
-      [idempotencyKey]: {
-        ...prev[idempotencyKey],
-        isDismissed: true,
-        dismissedAtIso: nowIso,
-      },
-    }));
-  }, []);
+  const handleDismissNotification = useCallback(
+    (idempotencyKey: string) => {
+      const nowIso = new Date().toISOString();
+      const next = {
+        ...notificationReadState,
+        [idempotencyKey]: {
+          ...notificationReadState[idempotencyKey],
+          isDismissed: true,
+          dismissedAtIso: nowIso,
+        },
+      };
+      setNotificationReadState(next);
+      void persistWorkspaceToCloud({ notificationReadState: next });
+    },
+    [notificationReadState, persistWorkspaceToCloud]
+  );
 
   const handleMarkAllNotificationsRead = useCallback(() => {
     const nowIso = new Date().toISOString();
-    setNotificationReadState((prev) => {
-      const next = { ...prev };
-      for (const notif of prioritizedNotificationResult.notifications) {
-        if (!notif.isDismissed) {
-          next[notif.idempotencyKey] = {
-            ...next[notif.idempotencyKey],
-            isRead: true,
-            readAtIso: nowIso,
-          };
-        }
+    const next = { ...notificationReadState };
+    for (const notif of prioritizedNotificationResult.notifications) {
+      if (!notif.isDismissed) {
+        next[notif.idempotencyKey] = {
+          ...next[notif.idempotencyKey],
+          isRead: true,
+          readAtIso: nowIso,
+        };
       }
-      return next;
-    });
+    }
+    setNotificationReadState(next);
+    void persistWorkspaceToCloud({ notificationReadState: next });
     showToast('All notifications marked as read.');
-  }, [prioritizedNotificationResult.notifications, showToast]);
+  }, [
+    notificationReadState,
+    prioritizedNotificationResult.notifications,
+    persistWorkspaceToCloud,
+    showToast,
+  ]);
 
   const handleEnqueueDigestToOutbox = useCallback(() => {
     const outcome = enqueueStudentDigestToOutbox({
@@ -1263,10 +1443,13 @@ export default function OpportunityRadarApp({
       // Ignore storage quota errors
     }
 
-    if(canonicalIdentity.authenticated){
+    if(canonicalIdentity.authenticated&&canonicalIdentity.emailVerified){
       const identity=canonicalIdentity;
       try {
-        const result=await studentApiRequest<{profile:Partial<StudentProfile>}>(identity,'/api/v1/users/me','PATCH',{profile:nextProfile});
+        const { uid: _dropUid, email: _dropEmail, ...sanitizedProfilePatch } = nextProfile;
+        void _dropUid;
+        void _dropEmail;
+        const result=await studentApiRequest<{profile:Partial<StudentProfile>}>(identity,'/api/v1/users/me','PATCH',{profile:sanitizedProfilePatch});
         if(authEpochRef.current!==saveEpoch||liveIdentityRef.current.canonicalUid!==identity.canonicalUid)return;
         if(result.profile.uid!==identity.canonicalUid)throw new Error('Profile owner mismatch.');
         setProfile(prev=>({...prev,...result.profile}));
@@ -1302,6 +1485,7 @@ export default function OpportunityRadarApp({
     }
     setReminders([]);
     setScheduledReminders([]);
+    setSavedCollections([]);
     setNotificationReadState({});
     setBrowserNotificationsEnabled(false);
     showToast('Local browser data cleared for this device.');
@@ -1323,6 +1507,7 @@ export default function OpportunityRadarApp({
     setApplications([]);
     setReminders([]);
     setScheduledReminders([]);
+    setSavedCollections([]);
     setNotificationReadState({});
     setBrowserNotificationsEnabled(false);
     await signOutUser();

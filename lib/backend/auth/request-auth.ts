@@ -591,6 +591,9 @@ async function verifyWithSupabaseProvider(
 
     const bridgeResolver: SupabaseSessionBridgeResolver =
       options?.resolveSupabaseSession ??
+      (process.env.NODE_ENV === 'test'
+        ? testRequestAuthOverrides?.resolveSupabaseSession
+        : undefined) ??
       (async (bridgeInput) => {
         const { resolveVerifiedSupabaseSessionBridge } = await import(
           '@/lib/auth/supabase-auth-server'
