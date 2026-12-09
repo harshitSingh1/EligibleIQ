@@ -32,7 +32,7 @@ import {
   FirestorePaths,
 } from './FirebaseProvider';
 import { auth } from '@/lib/firebase';
-import { fetchSupabaseServerSession } from '@/lib/auth/firebase-auth-adapter';
+import { fetchSupabaseServerSessionDetailed } from '@/lib/auth/firebase-auth-adapter';
 import {
   doc,
   setDoc,
@@ -84,6 +84,13 @@ import OpportunityDetailDrawer from './OpportunityDetailDrawer';
 import AuthenticationModal from './AuthenticationModal';
 import { EligibleIQHomepage } from './EligibleIQHomepage';
 import { AuthFlowMode, AuthMethodTab } from '@/lib/auth/auth-types';
+import {
+  getGuestStorageOwnership,
+  isolateAccountCachesOnLogout,
+  loadGuestApplicationsFromStorage,
+  loadGuestProfileFromStorage,
+  setGuestStorageOwnership,
+} from '@/lib/auth/guest-migration';
 import { ThemeToggle } from './ThemeToggle';
 import { EligibilityPassportWorkspace } from './EligibilityPassportWorkspace';
 import { PassportSectionId } from '@/lib/passport/passport-engine';
@@ -113,7 +120,10 @@ import {
   handleDeadlineLifecycleEvent,
 } from '@/lib/tracker/tracker-calendar-engine';
 import { SettingsWorkspace } from './SettingsWorkspace';
-import { clearMaukaLoopLocalData } from '@/lib/settings/settings-engine';
+import {
+  clearMaukaLoopLocalData,
+  isClientWebPushConfigured,
+} from '@/lib/settings/settings-engine';
 import { filterPublicPublishedOpportunities } from '@/lib/admin/admin-engine';
 import { NotificationCenterDrawer } from './NotificationCenterDrawer';
 
@@ -147,6 +157,7 @@ export default function OpportunityRadarApp({
 } = {}) {
   const {
     user,
+    canonicalIdentity,
     isAdmin,
     db,
     isAuthReady,
@@ -263,6 +274,9 @@ export default function OpportunityRadarApp({
   >(null);
   const [reports, setReports] = useState<IssueReportRecord[]>([]);
   const [hasHydratedClient, setHasHydratedClient] = useState(false);
+  const authEpochRef = useRef(0);
+  const lastSyncedOwnerUidRef = useRef<string | null>(null);
+  const previousAuthUidRef = useRef<string | null>(null);
 
   // Submit Opportunity Form
   const [newOppForm, setNewOppForm] = useState({
@@ -398,13 +412,44 @@ export default function OpportunityRadarApp({
 
         if (authStatusParam || authErrorParam) {
           if (authStatusParam === 'verified') {
-            void fetchSupabaseServerSession().then((sessionUser) => {
-              authController.handleEmailCallbackOutcome({
-                status: 'verified',
-                code: authCodeParam,
-                user: sessionUser,
-              });
-              setAuthModalOptions({ mode: 'verification_success' });
+            void fetchSupabaseServerSessionDetailed().then((sessionRes) => {
+              const sessionUser =
+                sessionRes.status === 'authenticated' ? sessionRes.user : null;
+              const hasVerifiedSession = Boolean(
+                sessionUser &&
+                  sessionUser.uid &&
+                  sessionUser.emailVerified === true
+              );
+              if (hasVerifiedSession && sessionUser) {
+                authController.handleEmailCallbackOutcome({
+                  status: 'verified',
+                  code: authCodeParam,
+                  user: sessionUser,
+                });
+                setAuthModalOptions({ mode: 'verification_success' });
+              } else if (sessionRes.status === 'provider_unavailable') {
+                authController.handleEmailCallbackOutcome({
+                  status: 'error',
+                  code: sessionRes.code || 'AUTH_PROVIDER_UNAVAILABLE',
+                  email: authEmailParam,
+                  user: null,
+                });
+                setAuthModalOptions({
+                  mode: 'login',
+                  method: 'otp',
+                });
+              } else {
+                authController.handleEmailCallbackOutcome({
+                  status: 'error',
+                  code: 'AUTH_SESSION_NOT_ESTABLISHED',
+                  email: authEmailParam,
+                  user: null,
+                });
+                setAuthModalOptions({
+                  mode: 'link_expired',
+                  method: 'otp',
+                });
+              }
               setIsAuthModalOpen(true);
             });
           } else {
@@ -413,15 +458,23 @@ export default function OpportunityRadarApp({
               authErrorParam === 'AUTH_EMAIL_LINK_EXPIRED' ||
               authErrorParam === 'AUTH_EMAIL_LINK_ALREADY_USED' ||
               authErrorParam === 'AUTH_OTP_EXPIRED';
+            const isGoogleCallbackError = Boolean(
+              authErrorParam &&
+                (authErrorParam === 'AUTH_GOOGLE_CANCELLED' ||
+                  authErrorParam === 'AUTH_GOOGLE_PROVIDER_ERROR' ||
+                  authErrorParam === 'OAUTH_INIT_FAILED' ||
+                  authErrorParam.startsWith('AUTH_OAUTH_'))
+            );
             authController.handleEmailCallbackOutcome({
               status: isExpired ? 'expired' : 'error',
               code: authErrorParam,
               email: authEmailParam,
             });
-            setAuthModalOptions({
-              mode: 'link_expired',
-              method: 'otp',
-            });
+            setAuthModalOptions(
+              isGoogleCallbackError
+                ? { mode: 'login', method: 'google' }
+                : { mode: 'link_expired', method: 'otp' }
+            );
             setIsAuthModalOpen(true);
           }
 
@@ -536,14 +589,74 @@ export default function OpportunityRadarApp({
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // Reset account-scoped React state immediately when canonical identity signs out or switches accounts
+  useEffect(() => {
+    if (!isAuthReady) return;
+    const currentOwnerUid =
+      canonicalIdentity.authenticated && canonicalIdentity.canonicalUid
+        ? canonicalIdentity.canonicalUid
+        : null;
+    const priorUid = previousAuthUidRef.current;
+    const ownership = getGuestStorageOwnership();
+    const expiredAuthenticatedCachePresent =
+      !currentOwnerUid &&
+      ownership?.ownerType === 'authenticated_cache' &&
+      Boolean(ownership.ownerUid);
+
+    if (
+      (priorUid !== null && priorUid !== currentOwnerUid) ||
+      expiredAuthenticatedCachePresent
+    ) {
+      authEpochRef.current += 1;
+      const uidToIsolate = priorUid ?? ownership?.ownerUid ?? null;
+      if (expiredAuthenticatedCachePresent) {
+        isolateAccountCachesOnLogout(uidToIsolate, {
+          preserveAnonymousGuestData: true,
+        });
+      }
+      queueMicrotask(() => {
+        setProfile(loadGuestProfileFromStorage());
+        setApplications(loadGuestApplicationsFromStorage());
+        setReminders([]);
+        setScheduledReminders([]);
+        setNotificationReadState({});
+        setBrowserNotificationsEnabled(false);
+        setReports([]);
+        setActiveCollectionId(null);
+        setDigestOutboxStatusLabel(null);
+        setTrackerPersistenceError(null);
+        lastSyncedOwnerUidRef.current = currentOwnerUid;
+        previousAuthUidRef.current = currentOwnerUid;
+      });
+      return;
+    }
+
+    previousAuthUidRef.current = currentOwnerUid;
+    lastSyncedOwnerUidRef.current = currentOwnerUid;
+  }, [isAuthReady, canonicalIdentity]);
+
   // Persist local state and extended tracker/reminder records after initial client hydration
   useEffect(() => {
-    if (!hasHydratedClient || typeof window === 'undefined') return;
+    if (!hasHydratedClient || !isAuthReady || typeof window === 'undefined') return;
+    const activeOwnerUid =
+      canonicalIdentity.authenticated && canonicalIdentity.canonicalUid
+        ? canonicalIdentity.canonicalUid
+        : null;
+
+    // Never persist stale User A React state into guest or User B storage during an identity transition
+    if (lastSyncedOwnerUidRef.current !== activeOwnerUid) {
+      return;
+    }
+
     try {
-      if (!user) {
+      const activeOwnerType = activeOwnerUid
+        ? 'authenticated_cache'
+        : 'anonymous_guest';
+
+      if (!canonicalIdentity.authenticated) {
         localStorage.setItem(
           LOCAL_STORAGE_KEYS.PROFILE,
-          JSON.stringify(profile)
+          JSON.stringify({ ...profile, uid: 'guest' })
         );
       }
       localStorage.setItem(
@@ -566,6 +679,11 @@ export default function OpportunityRadarApp({
         LOCAL_STORAGE_KEYS.REPORTS,
         JSON.stringify(reports)
       );
+      setGuestStorageOwnership({
+        ownerType: activeOwnerType,
+        ownerUid: activeOwnerUid,
+        updatedAtMs: Date.now(),
+      });
     } catch {
       // Ignore storage quota errors
     }
@@ -578,27 +696,99 @@ export default function OpportunityRadarApp({
     opportunities,
     reports,
     user,
+    canonicalIdentity,
     hasHydratedClient,
+    isAuthReady,
   ]);
+
+  // Isolate private local reminders & notification read state across different authenticated users
+  useEffect(() => {
+    if (!isAuthReady || !canonicalIdentity.authenticated || !canonicalIdentity.canonicalUid) {
+      return;
+    }
+    let cancelled = false;
+    const targetUid = canonicalIdentity.canonicalUid;
+    const ownership = getGuestStorageOwnership();
+    const isForeignCache =
+      ownership?.ownerType === 'authenticated_cache' &&
+      Boolean(ownership.ownerUid && ownership.ownerUid !== targetUid);
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+
+      setReminders((prev) => {
+        if (isForeignCache) return [];
+        const filtered = prev.filter(
+          (r) => !r.userId || r.userId === 'guest' || r.userId === targetUid
+        );
+        return filtered.map((r) =>
+          r.userId === 'guest' || !r.userId ? { ...r, userId: targetUid } : r
+        );
+      });
+
+      setScheduledReminders((prev) => {
+        if (isForeignCache) return [];
+        const safeOnly = prev.filter(
+          (r) =>
+            !r.studentUid || r.studentUid === 'guest' || r.studentUid === targetUid
+        );
+        if (safeOnly.length === 0) return [];
+        const reconciled = reconcileGuestRemindersAndNotifications({
+          guestScheduledReminders: safeOnly,
+          cloudScheduledReminders: [],
+          guestNotificationState: {},
+          cloudNotificationState: {},
+          authenticatedUid: targetUid,
+        });
+        return reconciled.mergedReminders;
+      });
+
+      setNotificationReadState((prev) => {
+        if (isForeignCache) return {};
+        const next: typeof prev = {};
+        for (const [k, v] of Object.entries(prev)) {
+          const match = k.match(/::([^:]+)::/);
+          if (match && match[1] && match[1] !== 'guest' && match[1] !== targetUid) {
+            continue;
+          }
+          next[k.replace('::guest::', `::${targetUid}::`)] = v;
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthReady, canonicalIdentity]);
 
   // Firestore Real-Time Listeners
   useEffect(() => {
     if (!isAuthReady || !db) return;
 
+    let cancelled = false;
     let unsubProfile: (() => void) | undefined;
     let unsubApps: (() => void) | undefined;
 
-    if (user && auth.currentUser) {
+    if (user && auth.currentUser && auth.currentUser.uid === user.uid) {
+      const listenerEpoch = authEpochRef.current;
+      const listenerUid = user.uid;
+      const isStaleSnapshot = () =>
+        cancelled ||
+        authEpochRef.current !== listenerEpoch ||
+        auth.currentUser?.uid !== listenerUid;
+
       unsubProfile = onSnapshot(
-        doc(db, FirestorePaths.userProfile(user.uid)),
+        doc(db, FirestorePaths.userProfile(listenerUid)),
         (docSnap) => {
+          if (isStaleSnapshot()) return;
           if (docSnap.exists()) {
             const cloudData = docSnap.data() as Partial<StudentProfile>;
             setProfile((prev) => {
               const merged = mergeCloudAndLocalProfile(
                 cloudData,
                 prev,
-                user.uid
+                listenerUid
               );
               try {
                 if (typeof window !== 'undefined') {
@@ -615,19 +805,21 @@ export default function OpportunityRadarApp({
           }
         },
         (error) => {
+          if (isStaleSnapshot()) return;
           console.warn('Profile sync warning:', error);
         }
       );
 
       unsubApps = onSnapshot(
-        collection(db, FirestorePaths.userApplications(user.uid)),
+        collection(db, FirestorePaths.userApplications(listenerUid)),
         (snapshot) => {
+          if (isStaleSnapshot()) return;
           const remoteApps: TrackedApplication[] = [];
           snapshot.forEach((docSnap) => {
             remoteApps.push(docSnap.data() as TrackedApplication);
           });
           setApplications((prev) =>
-            mergeCloudAndLocalApplications(remoteApps, prev, user.uid)
+            mergeCloudAndLocalApplications(remoteApps, prev, listenerUid)
           );
           // Reconcile guest scheduled reminders to authenticated student identity inside snapshot callback
           setScheduledReminders((prev) => {
@@ -637,18 +829,20 @@ export default function OpportunityRadarApp({
               cloudScheduledReminders: [],
               guestNotificationState: {},
               cloudNotificationState: {},
-              authenticatedUid: user.uid,
+              authenticatedUid: listenerUid,
             });
             return reconciled.mergedReminders;
           });
         },
         (error) => {
+          if (isStaleSnapshot()) return;
           console.warn('Applications sync warning:', error);
         }
       );
     }
 
     return () => {
+      cancelled = true;
       if (unsubProfile) unsubProfile();
       if (unsubApps) unsubApps();
     };
@@ -683,12 +877,15 @@ export default function OpportunityRadarApp({
   // Sync helper for Firestore application writes
   const persistApplicationToCloud = useCallback(
     async (updatedApp: TrackedApplication) => {
-      if (!user || !db || !auth.currentUser) return;
+      if (!user || !db || !auth.currentUser || auth.currentUser.uid !== user.uid) return;
+      const writeEpoch = authEpochRef.current;
       const path = `${FirestorePaths.userApplications(user.uid)}/${updatedApp.id}`;
       try {
         await setDoc(doc(db, path), updatedApp);
+        if (authEpochRef.current !== writeEpoch) return;
         setTrackerPersistenceError(null);
       } catch (error) {
+        if (authEpochRef.current !== writeEpoch) return;
         console.warn('Cloud application sync deferred to local storage:', error);
       }
     },
@@ -947,7 +1144,7 @@ export default function OpportunityRadarApp({
 
   const prioritizedNotificationResult = useMemo(() => {
     // Strictly require an authenticated user before computing or showing any notifications
-    if (!user) {
+    if (!canonicalIdentity.authenticated || !canonicalIdentity.canonicalUid) {
       return {
         notifications: [],
         unreadCount: 0,
@@ -971,7 +1168,7 @@ export default function OpportunityRadarApp({
         );
 
     return buildPrioritizedStudentNotifications({
-      profile: { ...profile, uid: user.uid },
+      profile: { ...profile, uid: canonicalIdentity.canonicalUid },
       opportunities: relevantOpportunitiesForNotifications,
       applications,
       personalReminders: reminders,
@@ -983,7 +1180,8 @@ export default function OpportunityRadarApp({
         browserNotificationPermission === 'granted',
     });
   }, [
-    user,
+    canonicalIdentity.authenticated,
+    canonicalIdentity.canonicalUid,
     profile,
     activePublicOpportunities,
     applications,
@@ -997,13 +1195,22 @@ export default function OpportunityRadarApp({
   const personalizedDigest = useMemo(
     () =>
       generatePersonalizedStudentDigest({
-        profile: { ...profile, uid: user?.uid || profile.uid || 'guest' },
+        profile: {
+          ...profile,
+          uid: canonicalIdentity.canonicalUid || profile.uid || 'guest',
+        },
         opportunities: activePublicOpportunities,
         applications,
         personalReminders: reminders,
         referenceDateKey: '2026-11-01',
       }),
-    [user, profile, activePublicOpportunities, applications, reminders]
+    [
+      canonicalIdentity.canonicalUid,
+      profile,
+      activePublicOpportunities,
+      applications,
+      reminders,
+    ]
   );
 
   const handleMarkNotificationRead = useCallback(
@@ -1056,15 +1263,25 @@ export default function OpportunityRadarApp({
       digest: personalizedDigest,
       profile: {
         ...profile,
-        email: profile.email || user?.email || 'student@campus.ac.in',
+        email:
+          profile.email ||
+          authenticatedUserSummary?.email ||
+          'student@campus.ac.in',
       },
     });
     setDigestOutboxStatusLabel(outcome.honestStatusLabel);
     showToast(outcome.honestStatusLabel);
-  }, [personalizedDigest, profile, user, showToast]);
+  }, [personalizedDigest, profile, authenticatedUserSummary?.email, showToast]);
 
-  // Opt-In Browser Notification Handlers
+  // Opt-In Browser Notification Handlers (guarded by optional VAPID configuration)
   const handleRequestBrowserNotifications = useCallback(async () => {
+    if (!isClientWebPushConfigured()) {
+      setBrowserNotificationsEnabled(false);
+      showToast(
+        'Browser Web Push is not configured in this environment. In-app notifications remain active.'
+      );
+      return;
+    }
     if (typeof window === 'undefined' || typeof Notification === 'undefined') {
       setBrowserNotificationPermission('unsupported');
       showToast('Browser notifications are not supported in this environment.');
@@ -1097,6 +1314,7 @@ export default function OpportunityRadarApp({
 
   const handleSaveProfile = async (updatedProfile: StudentProfile) => {
     setIsSavingProfile(true);
+    const saveEpoch = authEpochRef.current;
     const nextProfile: StudentProfile = {
       ...updatedProfile,
       onboardingCompleted: true,
@@ -1105,17 +1323,17 @@ export default function OpportunityRadarApp({
     setProfile(nextProfile);
 
     try {
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && !canonicalIdentity.authenticated) {
         localStorage.setItem(
           LOCAL_STORAGE_KEYS.PROFILE,
-          JSON.stringify(nextProfile)
+          JSON.stringify({ ...nextProfile, uid: 'guest' })
         );
       }
     } catch {
       // Ignore storage quota errors
     }
 
-    if (user && db && auth.currentUser) {
+    if (user && db && auth.currentUser && auth.currentUser.uid === user.uid) {
       const path = FirestorePaths.userProfile(user.uid);
       try {
         const firestoreProfilePayload = {
@@ -1164,11 +1382,15 @@ export default function OpportunityRadarApp({
         };
         await setDoc(doc(db, path), firestoreProfilePayload);
       } catch (error) {
-        console.warn('Profile cloud sync warning:', error);
+        if (authEpochRef.current === saveEpoch) {
+          console.warn('Profile cloud sync warning:', error);
+        }
       }
     }
     setIsSavingProfile(false);
-    showToast('Opportunity Passport updated.');
+    if (authEpochRef.current === saveEpoch) {
+      showToast('Opportunity Passport updated.');
+    }
   };
 
   const handleToggleFollowProgram = async (programId: string) => {
@@ -1185,7 +1407,7 @@ export default function OpportunityRadarApp({
 
   const handleClearLocalData = useCallback(() => {
     clearMaukaLoopLocalData();
-    if (!user) {
+    if (!canonicalIdentity.authenticated) {
       setProfile(DEFAULT_STUDENT_PROFILE);
       setApplications([]);
     }
@@ -1194,12 +1416,15 @@ export default function OpportunityRadarApp({
     setNotificationReadState({});
     setBrowserNotificationsEnabled(false);
     showToast('Local browser data cleared for this device.');
-  }, [user, showToast]);
+  }, [canonicalIdentity.authenticated, showToast]);
 
   const handleAccountDeleted = useCallback(async () => {
-    if (user?.uid) {
+    if (canonicalIdentity.canonicalUid) {
       handleDeadlineLifecycleEvent({
-        event: { type: 'account_deleted', studentUid: user.uid },
+        event: {
+          type: 'account_deleted',
+          studentUid: canonicalIdentity.canonicalUid,
+        },
         scheduledReminders,
         personalReminders: reminders,
       });
@@ -1218,7 +1443,13 @@ export default function OpportunityRadarApp({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     showToast('Your account and personal data have been permanently deleted.');
-  }, [user, scheduledReminders, reminders, signOutUser, showToast]);
+  }, [
+    canonicalIdentity.canonicalUid,
+    scheduledReminders,
+    reminders,
+    signOutUser,
+    showToast,
+  ]);
 
   // Report Inaccurate / Expired Opportunity
   const handleReportSubmit = async (e: React.FormEvent) => {
@@ -1358,7 +1589,7 @@ export default function OpportunityRadarApp({
           </div>
 
           {/* ZONE 2 (CENTER): Auth-Aware Primary Navigation (Desktop & Tablet) */}
-          {user ? (
+          {canonicalIdentity.authenticated ? (
             <nav
               aria-label="Primary student navigation"
               data-testid="authenticated-desktop-nav"
@@ -1648,7 +1879,7 @@ export default function OpportunityRadarApp({
                 <div className="h-9 w-20 rounded-xl bg-slate-200/70 dark:bg-[#18233B] animate-pulse" />
                 <div className="h-9 w-24 rounded-xl bg-slate-200/70 dark:bg-[#18233B] animate-pulse" />
               </div>
-            ) : user ? (
+            ) : canonicalIdentity.authenticated ? (
               <>
                 {/* Notification Bell — Shown ONLY when user is logged in */}
                 <button
@@ -1695,7 +1926,7 @@ export default function OpportunityRadarApp({
                     >
                       {(
                         authenticatedUserSummary?.displayName ||
-                        user.email ||
+                        authenticatedUserSummary?.email ||
                         'S'
                       )
                         .charAt(0)
@@ -1703,7 +1934,7 @@ export default function OpportunityRadarApp({
                     </span>
                     <span className="max-w-[120px] truncate hidden lg:inline">
                       {authenticatedUserSummary?.displayName ||
-                        user.email ||
+                        authenticatedUserSummary?.email ||
                         'Account'}
                     </span>
                     <ChevronDown
@@ -1728,7 +1959,9 @@ export default function OpportunityRadarApp({
                             'EligibleIQ Student'}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-[#A7B4CC] truncate">
-                          {user.email || profile.email || 'Synced session'}
+                          {authenticatedUserSummary?.email ||
+                            profile.email ||
+                            'Verified session'}
                         </div>
                       </div>
 
@@ -1949,14 +2182,14 @@ export default function OpportunityRadarApp({
               data-testid="mobile-navigation-drawer"
               className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto bg-white dark:bg-[#0B1020] border-l border-slate-200 dark:border-[#293650] p-5 flex flex-col justify-between gap-6 shadow-2xl"
             >
-              {user ? (
+              {canonicalIdentity.authenticated ? (
                 <div className="space-y-5">
                   {/* User Identity Card */}
                   <div className="p-3.5 rounded-2xl bg-slate-100/90 dark:bg-[#121A2F] border border-slate-200 dark:border-[#293650] flex items-center gap-3">
                     <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6D4AFF] to-[#0891B2] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
                       {(
                         authenticatedUserSummary?.displayName ||
-                        user.email ||
+                        authenticatedUserSummary?.email ||
                         'S'
                       )
                         .charAt(0)
@@ -1969,7 +2202,9 @@ export default function OpportunityRadarApp({
                           'EligibleIQ Student'}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-[#A7B4CC] truncate">
-                        {user.email || profile.email || 'Synced session'}
+                        {authenticatedUserSummary?.email ||
+                          profile.email ||
+                          'Verified session'}
                       </div>
                     </div>
                   </div>
@@ -2146,7 +2381,7 @@ export default function OpportunityRadarApp({
 
               {/* Bottom Drawer Action Area */}
               <div className="pt-4 border-t border-slate-200 dark:border-[#293650] space-y-2.5">
-                {user ? (
+                {canonicalIdentity.authenticated ? (
                   <Button
                     variant="danger"
                     size="md"
@@ -2277,7 +2512,7 @@ export default function OpportunityRadarApp({
             profile={profile}
             applications={applications}
             reminders={reminders}
-            isAuthenticated={Boolean(user)}
+            isAuthenticated={canonicalIdentity.authenticated}
             onUpdateStage={(oppId, stage) => {
               if (stage === 'Remove') {
                 handleRemoveApplication(oppId);
@@ -2479,7 +2714,7 @@ export default function OpportunityRadarApp({
             profile={profile}
             applications={applications}
             reminders={reminders}
-            isAuthenticated={Boolean(user)}
+            isAuthenticated={canonicalIdentity.authenticated}
             activeSubTab={trackerSubTab}
             onChangeSubTab={(nextTab) => setTrackerSubTab(nextTab)}
             onInspectOpportunity={(id) => setInspectedOppId(id)}
@@ -2532,7 +2767,7 @@ export default function OpportunityRadarApp({
             key={`passport-${profile.lastUpdatedAt || 'init'}-${focusedPassportSection || 'none'}`}
             profile={profile}
             opportunities={activePublicOpportunities}
-            isAuthenticated={Boolean(user)}
+            isAuthenticated={canonicalIdentity.authenticated}
             isSavingProfile={isSavingProfile}
             initialFocusedSection={focusedPassportSection}
             onSaveProfile={handleSaveProfile}
@@ -2556,7 +2791,7 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {activeTab === 'settings' && (
           <SettingsWorkspace
-            key={`settings-${profile.lastUpdatedAt || 'init'}-${user?.uid || 'guest'}`}
+            key={`settings-${profile.lastUpdatedAt || 'init'}-${canonicalIdentity.canonicalUid || 'guest'}`}
             profile={profile}
             applications={applications}
             reminders={reminders}
@@ -2841,7 +3076,7 @@ export default function OpportunityRadarApp({
         }}
         onCreatePersonalReminder={(opp, remDate, notes) => {
           handleSaveReminder({
-            userId: user?.uid || 'guest',
+            userId: canonicalIdentity.canonicalUid || 'guest',
             opportunityId: opp.id,
             opportunityTitle: opp.title,
             organization: opp.organization,

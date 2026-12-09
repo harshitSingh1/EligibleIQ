@@ -99,25 +99,31 @@ export default function AuthenticationModal({
   );
 
   // Controlled form inputs for strictly Email confirmation link + OTP (no password or phone fields)
-  const [emailInput, setEmailInput] = useState('');
+  const [emailInput, setEmailInput] = useState(
+    () => controller.getState().email || ''
+  );
   const [otpCodeInput, setOtpCodeInput] = useState('');
   const [cooldownLeft, setCooldownLeft] = useState(0);
 
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
+  const prevMachineEmailRef = useRef<string>(controller.getState().email || '');
+  const prevIsOpenRef = useRef<boolean>(false);
+  const prevInitialModeRef = useRef<AuthViewMode | undefined>(initialMode);
 
-  // Subscribe to AuthFlowController state updates
+  // Subscribe to AuthFlowController state updates once per controller instance
   useEffect(() => {
     const unsubscribe = controller.subscribe((next) => {
       setMachineState(next);
-      if (next.email && !emailInput) {
+      if (next.email && next.email !== prevMachineEmailRef.current) {
+        prevMachineEmailRef.current = next.email;
         setEmailInput(next.email);
       }
     });
     return () => {
       unsubscribe();
     };
-  }, [controller, emailInput]);
+  }, [controller]);
 
   // Sync external user changes
   useEffect(() => {
@@ -129,9 +135,14 @@ export default function AuthenticationModal({
     controller.setReturnContext(returnContext);
   }, [controller, returnContext]);
 
-  // Sync modal mode when opened/closed
+  // Sync modal mode on open/close transitions and explicit initialMode changes
   useEffect(() => {
-    if (isOpen) {
+    const wasOpen = prevIsOpenRef.current;
+    const prevInitialMode = prevInitialModeRef.current;
+    prevIsOpenRef.current = isOpen;
+    prevInitialModeRef.current = initialMode;
+
+    if (isOpen && !wasOpen) {
       if (initialMode) {
         controller.setMode(initialMode);
       } else if (currentUser) {
@@ -145,7 +156,9 @@ export default function AuthenticationModal({
           controller.setMode('login');
         }
       }
-    } else {
+    } else if (isOpen && initialMode && initialMode !== prevInitialMode) {
+      controller.setMode(initialMode);
+    } else if (!isOpen && wasOpen) {
       controller.cancelCurrentOperation();
     }
   }, [isOpen, currentUser, initialMode, controller]);
@@ -190,17 +203,20 @@ export default function AuthenticationModal({
     };
   }, [machineState.resendAvailableAt]);
 
-  // Close on Escape key when not busy
+  // Close on Escape key — also cancels any in-flight authentication safely
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isAuthStateBusy(machineState.status)) {
+      if (e.key === 'Escape') {
+        if (isAuthStateBusy(controller.getState().status)) {
+          controller.cancelCurrentOperation();
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, machineState.status, onClose]);
+  }, [isOpen, controller, onClose]);
 
   const isBusy = isAuthStateBusy(machineState.status);
 
@@ -213,15 +229,28 @@ export default function AuthenticationModal({
 
   if (!isOpen) return null;
 
+  const handleDismissModal = () => {
+    if (isAuthStateBusy(controller.getState().status)) {
+      controller.cancelCurrentOperation();
+    }
+    onClose();
+  };
+
+  const handleCancelInFlight = () => {
+    controller.cancelCurrentOperation();
+  };
+
   const handleGoogleSignIn = async () => {
+    if (isBusy) return;
     const user = await controller.signInWithGoogle();
-    if (user) {
+    if (user && user.uid && user.emailVerified === true) {
       await onUserAuthenticated?.(user, returnContext);
     }
   };
 
   const handleSendEmailOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBusy) return;
     setOtpCodeInput('');
     await controller.requestEmailOtp(emailInput || machineState.email);
   };
@@ -234,8 +263,9 @@ export default function AuthenticationModal({
 
   const handleVerifyEmailOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBusy) return;
     const user = await controller.verifyEmailOtp(otpCodeInput);
-    if (user) {
+    if (user && user.uid && user.emailVerified === true) {
       await onUserAuthenticated?.(user, returnContext);
     }
   };
@@ -246,10 +276,14 @@ export default function AuthenticationModal({
     if (digitsOnly.length > 0) {
       e.preventDefault();
       setOtpCodeInput(digitsOnly);
+      if (machineState.error) {
+        controller.clearError();
+      }
     }
   };
 
   const handleSignOut = async () => {
+    if (isBusy) return;
     const ok = await controller.signOut();
     if (ok) {
       await (onUserSignedOut ?? onSignOut)?.();
@@ -313,10 +347,9 @@ export default function AuthenticationModal({
 
           <button
             type="button"
-            onClick={onClose}
-            disabled={isBusy}
+            onClick={handleDismissModal}
             aria-label="Close authentication dialog"
-            className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors disabled:opacity-50"
+            className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -387,7 +420,9 @@ export default function AuthenticationModal({
                     Verification Successful
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Your EligibleIQ identity is verified and your Opportunity Passport, saved collections, and application tracker are synced.
+                    {machineState.user.canAccessFirestoreDirectly
+                      ? 'Your EligibleIQ identity is verified and your Opportunity Passport, saved collections, and application tracker are synced.'
+                      : 'Your EligibleIQ identity is verified and your authenticated session is active.'}
                   </p>
                 </div>
               </div>
@@ -559,17 +594,32 @@ export default function AuthenticationModal({
                       type="email"
                       autoComplete="email"
                       value={emailInput}
-                      onChange={(e) => setEmailInput(e.target.value)}
+                      onChange={(e) => {
+                        setEmailInput(e.target.value);
+                        if (machineState.error) {
+                          controller.clearError();
+                        }
+                      }}
                       disabled={isBusy}
                       placeholder="you@university.edu.in"
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
+                  {machineState.error?.fieldErrors?.email && (
+                    <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                      {machineState.error.fieldErrors.email}
+                    </p>
+                  )}
                 </div>
 
                 <button
                   type="submit"
-                  disabled={isBusy || cooldownLeft > 0}
+                  disabled={
+                    isBusy ||
+                    (cooldownLeft > 0 &&
+                      emailInput.trim().toLowerCase() ===
+                        machineState.email.trim().toLowerCase())
+                  }
                   className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
                 >
                   {machineState.status === 'requesting_otp' ? (
@@ -673,11 +723,14 @@ export default function AuthenticationModal({
                   autoComplete="one-time-code"
                   maxLength={6}
                   value={otpCodeInput}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setOtpCodeInput(
                       e.target.value.replace(/\D/g, '').slice(0, 6)
-                    )
-                  }
+                    );
+                    if (machineState.error) {
+                      controller.clearError();
+                    }
+                  }}
                   onPaste={handleOtpPaste}
                   disabled={isBusy}
                   placeholder="000000"
@@ -793,7 +846,12 @@ export default function AuthenticationModal({
                       type="email"
                       autoComplete="email"
                       value={emailInput}
-                      onChange={(e) => setEmailInput(e.target.value)}
+                      onChange={(e) => {
+                        setEmailInput(e.target.value);
+                        if (machineState.error) {
+                          controller.clearError();
+                        }
+                      }}
                       disabled={isBusy}
                       placeholder="you@university.edu.in"
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
@@ -827,6 +885,18 @@ export default function AuthenticationModal({
             </div>
           )}
 
+          {isBusy && !isVerifiedAccountView && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={handleCancelInFlight}
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white underline underline-offset-2"
+              >
+                Cancel sign-in attempt
+              </button>
+            </div>
+          )}
+
           {/* Footer — Guest Browsing Continuity Guarantee */}
           {!isVerifiedAccountView && (
             <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
@@ -836,8 +906,7 @@ export default function AuthenticationModal({
               </span>
               <button
                 type="button"
-                onClick={onClose}
-                disabled={isBusy}
+                onClick={handleDismissModal}
                 className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium underline underline-offset-2"
               >
                 Continue browsing without signing in

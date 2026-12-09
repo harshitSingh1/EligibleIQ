@@ -26,9 +26,29 @@ export type InfrastructureReadinessStatus =
   | 'Implemented and locally tested'
   | 'Implemented and deployed'
   | 'Configured but awaiting credentials'
+  | 'Not configured'
   | 'Not implemented'
   | 'Requires external provisioning'
   | 'Configured but not verified';
+
+export type OptionalIntegrationStatus =
+  | 'not_configured'
+  | 'configured_unverified'
+  | 'verified';
+
+export const OPTIONAL_INFRASTRUCTURE_ENV_VARS = [
+  'PRIVATE_STORAGE_ACCESS_KEY_ID',
+  'PRIVATE_STORAGE_SECRET_ACCESS_KEY',
+  'RESEND_API_KEY',
+  'RESEND_WEBHOOK_SECRET',
+  'SENDGRID_API_KEY',
+  'NEXT_PUBLIC_VAPID_PUBLIC_KEY',
+  'VAPID_PRIVATE_KEY',
+  'VAPID_SUBJECT',
+] as const;
+
+export type OptionalInfrastructureEnvVar =
+  (typeof OPTIONAL_INFRASTRUCTURE_ENV_VARS)[number];
 
 export type StorageProviderType =
   | 'firebase'
@@ -72,11 +92,26 @@ export interface BackendEnvConfig {
     readinessStatus: InfrastructureReadinessStatus;
   };
   email: {
+    optional: true;
+    enabled: boolean;
     provider: 'resend' | 'sendgrid' | 'unconfigured';
     fromAddress: string;
     apiKeyConfigured: boolean;
+    webhookSecretConfigured: boolean;
+    status: OptionalIntegrationStatus;
     maxRetries: number;
     baseBackoffMs: number;
+    readinessStatus: InfrastructureReadinessStatus;
+  };
+  webPush: {
+    optional: true;
+    enabled: boolean;
+    configured: boolean;
+    publicKeyConfigured: boolean;
+    privateKeyConfigured: boolean;
+    subjectConfigured: boolean;
+    subject: string | null;
+    status: OptionalIntegrationStatus;
     readinessStatus: InfrastructureReadinessStatus;
   };
   workers: {
@@ -108,14 +143,29 @@ export interface BackendEnvConfig {
 export interface EnvValidationWarning {
   variable: string;
   severity: 'info' | 'warning' | 'critical';
+  scope?: 'essential' | 'optional';
   message: string;
   impact: string;
 }
 
 export interface EnvValidationReport {
   valid: boolean;
+  essentialValid: boolean;
   environment: AppEnvironment;
   config: BackendEnvConfig;
+  optionalIntegrations: {
+    storage: {
+      provider: StorageProviderType;
+      status: OptionalIntegrationStatus;
+    };
+    transactionalEmail: {
+      provider: 'resend' | 'sendgrid' | 'unconfigured';
+      status: OptionalIntegrationStatus;
+    };
+    webPush: {
+      status: OptionalIntegrationStatus;
+    };
+  };
   warnings: EnvValidationWarning[];
 }
 
@@ -183,6 +233,7 @@ function findExposedPublicAdminSecrets(
     /CRON_WORKER_SECRET/i,
     /RESEND_API_KEY/i,
     /SENDGRID_API_KEY/i,
+    /WEBHOOK_SECRET/i,
   ];
 
   const exposed: string[] = [];
@@ -217,6 +268,7 @@ export function loadBackendEnvConfig(
     warnings.push({
       variable: exposedAdminVars.join(', '),
       severity: 'critical',
+      scope: 'essential',
       message:
         'Server-only Admin, Supabase service_role, or signing credentials must NEVER be prefixed with NEXT_PUBLIC_.',
       impact:
@@ -367,9 +419,10 @@ export function loadBackendEnvConfig(
         variable:
           'FIREBASE_SERVICE_ACCOUNT_KEY (for maukaloop.firebasestorage.app)',
         severity: 'info',
-        message: `Firebase Storage provider is configured for bucket "${storageBucket}", awaiting Firebase Admin Service Account credentials and bucket initialization in the maukaloop Firebase project.`,
+        scope: 'optional',
+        message: `Firebase Storage is unavailable for bucket "${storageBucket}" without Firebase Admin Service Account credentials.`,
         impact:
-          'Binary verification documents are validated (MIME + magic-byte signature) and stored in the server binary object store with live RBAC download checks; cloud bucket persistence in maukaloop.firebasestorage.app reports "Configured but awaiting credentials" until service account credentials and the Firebase Storage bucket are active.',
+          'Verification document upload and document management are disabled until Firebase Storage is provisioned and reachable. Other application workflows remain active.',
       });
     }
   } else {
@@ -388,37 +441,79 @@ export function loadBackendEnvConfig(
       warnings.push({
         variable:
           'PRIVATE_STORAGE_ACCESS_KEY_ID / PRIVATE_STORAGE_SECRET_ACCESS_KEY',
-        severity: 'info',
+        severity: 'warning',
+        scope: 'optional',
         message:
-          'S3-compatible storage provider was selected, but S3 access keys are not configured.',
+          'PRIVATE_STORAGE_PROVIDER is explicitly set to "s3_compatible", but S3 access keys are missing.',
         impact:
-          'Switch PRIVATE_STORAGE_PROVIDER to "firebase" (recommended for maukaloop.firebasestorage.app) or provide S3 access keys.',
+          'Verification document upload is disabled. Switch PRIVATE_STORAGE_PROVIDER to "firebase" (default) or configure S3 credentials.',
       });
     }
   }
 
-  // 5. Transactional Email Configuration (Requirement 7: either Resend OR SendGrid, both optional)
+  // 5. Optional Transactional Email Notifications (Resend or SendGrid — distinct from Auth email verification)
+  // Validated only when configured; absence never blocks startup or emits credential requests.
   const hasResendKey = isNonPlaceholderSecret(env.RESEND_API_KEY);
   const hasSendgridKey = isNonPlaceholderSecret(env.SENDGRID_API_KEY);
+  const resendWebhookSecretConfigured = isNonPlaceholderSecret(
+    env.RESEND_WEBHOOK_SECRET
+  );
   const emailProvider: BackendEnvConfig['email']['provider'] = hasResendKey
     ? 'resend'
     : hasSendgridKey
       ? 'sendgrid'
       : 'unconfigured';
 
-  const emailReadiness: InfrastructureReadinessStatus =
-    emailProvider !== 'unconfigured'
-      ? 'Configured but not verified'
-      : 'Configured but awaiting credentials';
+  const emailConfigured = emailProvider !== 'unconfigured';
+  const emailStatus: OptionalIntegrationStatus = emailConfigured
+    ? 'configured_unverified'
+    : 'not_configured';
+  const emailReadiness: InfrastructureReadinessStatus = emailConfigured
+    ? 'Configured but not verified'
+    : 'Configured but awaiting credentials';
 
-  if (emailProvider === 'unconfigured') {
+  if (resendWebhookSecretConfigured && !hasResendKey) {
     warnings.push({
-      variable: 'RESEND_API_KEY or SENDGRID_API_KEY (optional)',
+      variable: 'RESEND_WEBHOOK_SECRET',
       severity: 'info',
+      scope: 'optional',
       message:
-        'Neither RESEND_API_KEY nor SENDGRID_API_KEY is configured (either one is supported; both are optional).',
+        'RESEND_WEBHOOK_SECRET is set while RESEND_API_KEY is not configured.',
       impact:
-        'Transactional outbox queueing, template rendering, quiet-hours deferral, and retry scheduling operate locally; external email delivery is reported as "Configured but awaiting credentials".',
+        'Outbound transactional email via Resend remains disabled until RESEND_API_KEY is also configured. In-app notifications and authentication emails are unaffected.',
+    });
+  }
+
+  // 5b. Optional Browser Web Push (VAPID)
+  // Validated only when partially configured; absence never blocks startup or triggers permission prompts.
+  const vapidPublicKeyConfigured = isNonPlaceholderSecret(
+    env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+  );
+  const vapidPrivateKeyConfigured = isNonPlaceholderSecret(
+    env.VAPID_PRIVATE_KEY
+  );
+  const vapidSubjectValue = isNonPlaceholderSecret(env.VAPID_SUBJECT)
+    ? env.VAPID_SUBJECT!.trim()
+    : null;
+  const vapidSubjectConfigured = Boolean(vapidSubjectValue);
+  const webPushConfigured =
+    vapidPublicKeyConfigured && vapidPrivateKeyConfigured;
+  const webPushStatus: OptionalIntegrationStatus = webPushConfigured
+    ? 'configured_unverified'
+    : 'not_configured';
+  const webPushReadiness: InfrastructureReadinessStatus = webPushConfigured
+    ? 'Configured but not verified'
+    : 'Not configured';
+
+  if (vapidPublicKeyConfigured !== vapidPrivateKeyConfigured) {
+    warnings.push({
+      variable: 'NEXT_PUBLIC_VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY',
+      severity: 'warning',
+      scope: 'optional',
+      message:
+        'Browser Web Push is partially configured (only one of NEXT_PUBLIC_VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is set).',
+      impact:
+        'External Web Push delivery remains disabled and reported as not configured until both VAPID keys are provided. In-app notifications remain active.',
     });
   }
 
@@ -523,13 +618,30 @@ export function loadBackendEnvConfig(
       readinessStatus: storageReadiness,
     },
     email: {
+      optional: true,
+      enabled: emailConfigured,
       provider: emailProvider,
       fromAddress:
-        env.TRANSACTIONAL_EMAIL_FROM || 'notifications@maukaloop.in',
-      apiKeyConfigured: emailProvider !== 'unconfigured',
+        (isNonPlaceholderSecret(env.TRANSACTIONAL_EMAIL_FROM) &&
+          env.TRANSACTIONAL_EMAIL_FROM!.trim()) ||
+        'notifications@maukaloop.in',
+      apiKeyConfigured: emailConfigured,
+      webhookSecretConfigured: resendWebhookSecretConfigured,
+      status: emailStatus,
       maxRetries: parsePositiveInt(env.NOTIFICATION_MAX_RETRIES, 4),
       baseBackoffMs: parsePositiveInt(env.NOTIFICATION_BASE_BACKOFF_MS, 2000),
       readinessStatus: emailReadiness,
+    },
+    webPush: {
+      optional: true,
+      enabled: webPushConfigured,
+      configured: webPushConfigured,
+      publicKeyConfigured: vapidPublicKeyConfigured,
+      privateKeyConfigured: vapidPrivateKeyConfigured,
+      subjectConfigured: vapidSubjectConfigured,
+      subject: vapidSubjectValue,
+      status: webPushStatus,
+      readinessStatus: webPushReadiness,
     },
     workers: {
       schedulerSecretConfigured,
@@ -571,10 +683,32 @@ export function loadBackendEnvConfig(
     },
   };
 
+  const storageStatus: OptionalIntegrationStatus =
+    storageProvider === 'unconfigured'
+      ? 'not_configured'
+      : firebaseStorageLiveRoundtripVerified
+        ? 'verified'
+        : 'configured_unverified';
+  const essentialValid = warnings.every((w) => w.severity !== 'critical');
+
   return {
-    valid: warnings.every((w) => w.severity !== 'critical'),
+    valid: essentialValid,
+    essentialValid,
     environment,
     config,
+    optionalIntegrations: {
+      storage: {
+        provider: storageProvider,
+        status: storageStatus,
+      },
+      transactionalEmail: {
+        provider: emailProvider,
+        status: emailStatus,
+      },
+      webPush: {
+        status: webPushStatus,
+      },
+    },
     warnings,
   };
 }

@@ -312,14 +312,43 @@ export function applyAccountPersonalInfoUpdate(
 export interface NotificationChannelCapability {
   id: 'in_app' | 'browser_web' | 'email';
   label: string;
-  status: 'active' | 'opt_in_supported' | 'awaiting_credentials';
+  status: 'active' | 'opt_in_supported' | 'not_configured' | 'awaiting_credentials';
   statusBadge: string;
   summary: string;
   limitationNote: string;
 }
 
-export const NOTIFICATION_CHANNEL_CAPABILITIES: NotificationChannelCapability[] =
-  [
+/**
+ * Checks whether optional Browser Web Push (VAPID public key) is configured in client env.
+ * When absent, browser notification permission prompts are skipped and Web Push is reported as not configured.
+ */
+export function isClientWebPushConfigured(
+  vapidPublicKey: string | undefined = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+): boolean {
+  if (!vapidPublicKey) return false;
+  const trimmed = vapidPublicKey.trim();
+  if (!trimmed) return false;
+  if (
+    trimmed.startsWith('MY_') ||
+    trimmed.startsWith('YOUR_') ||
+    trimmed.startsWith('REPLACE_') ||
+    trimmed === 'placeholder' ||
+    trimmed === 'changeme'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function getNotificationChannelCapabilities(options?: {
+  webPushConfigured?: boolean;
+  emailConfigured?: boolean;
+}): NotificationChannelCapability[] {
+  const webPushConfigured =
+    options?.webPushConfigured ?? isClientWebPushConfigured();
+  const emailConfigured = options?.emailConfigured ?? false;
+
+  return [
     {
       id: 'in_app',
       label: 'In-App Notification Center & Timeline',
@@ -333,24 +362,32 @@ export const NOTIFICATION_CHANNEL_CAPABILITIES: NotificationChannelCapability[] 
     {
       id: 'browser_web',
       label: 'Web Push Notifications (VAPID)',
-      status: 'opt_in_supported',
-      statusBadge: 'Opt-In Supported',
+      status: webPushConfigured ? 'opt_in_supported' : 'not_configured',
+      statusBadge: webPushConfigured ? 'Opt-In Supported' : 'Not Configured',
       summary:
-        'Uses VAPID push subscriptions and background service workers to display alerts even when the browser tab is closed.',
-      limitationNote:
-        'Requires explicit user browser permission and VAPID server configuration.',
+        'Optional browser push alerts for opted-in students using VAPID subscriptions.',
+      limitationNote: webPushConfigured
+        ? 'Requires explicit user browser permission and an active push subscription.'
+        : 'Optional Web Push is not configured in this environment. In-app notifications and your saved preferences remain active.',
     },
     {
       id: 'email',
-      label: 'Transactional Email (Resend / SendGrid)',
-      status: 'awaiting_credentials',
-      statusBadge: 'Adapter Ready — Awaiting Key',
+      label: 'Transactional Email Notifications (Optional)',
+      status: emailConfigured ? 'active' : 'not_configured',
+      statusBadge: emailConfigured
+        ? 'Configured (Unverified)'
+        : 'Not Configured',
       summary:
-        'Dispatches deadline digests and critical updates through Resend or SendGrid with cryptographic webhook delivery receipts.',
-      limitationNote:
-        'Durable outbox queues messages safely. Delivery active when RESEND_API_KEY or SENDGRID_API_KEY is provisioned.',
+        'Optional external reminder and digest emails via Resend or SendGrid (separate from passwordless sign-in verification emails).',
+      limitationNote: emailConfigured
+        ? 'External transactional email provider is configured; delivery verification depends on provider setup.'
+        : 'External transactional email dispatch is disabled when no provider is configured. In-app notifications and account sign-in emails remain active.',
     },
   ];
+}
+
+export const NOTIFICATION_CHANNEL_CAPABILITIES: NotificationChannelCapability[] =
+  getNotificationChannelCapabilities();
 
 export interface NotificationCategoryPreferences {
   applicationDeadlines: boolean;

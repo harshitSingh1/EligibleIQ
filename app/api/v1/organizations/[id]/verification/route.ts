@@ -6,6 +6,7 @@ import {
   downloadVerificationDocumentWithFirebaseBucketSync,
   generateAuthorizedDownloadLink,
   generateRequestId,
+  getVerificationStorageAvailability,
   jsonError,
   jsonSuccess,
   listOrganizationVerificationDocuments,
@@ -97,8 +98,13 @@ export async function GET(
     return jsonError(listRes.errorCode, listRes.message, { requestId });
   }
 
+  const storageAvailability = getVerificationStorageAvailability();
   return jsonSuccess(
-    { documents: listRes.documents },
+    {
+      documents: listRes.documents,
+      storageAvailable: storageAvailability.available,
+      storageAvailability,
+    },
     { requestId, cacheStatus: 'BYPASS' }
   );
 }

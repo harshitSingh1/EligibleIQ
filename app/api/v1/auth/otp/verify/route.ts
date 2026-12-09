@@ -35,7 +35,10 @@ export async function POST(req: NextRequest) {
         message: result.message,
         session: result.session,
       },
-      { status: result.status }
+      {
+        status: result.status,
+        headers: { 'Cache-Control': 'no-store' },
+      }
     );
 
     if (result.setCookieHeaders) {
@@ -55,7 +58,10 @@ export async function POST(req: NextRequest) {
             ? error.message
             : 'Unable to verify code right now.',
       },
-      { status: 500 }
+      {
+        status: 500,
+        headers: { 'Cache-Control': 'no-store' },
+      }
     );
   }
 }

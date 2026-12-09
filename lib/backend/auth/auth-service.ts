@@ -42,7 +42,9 @@ export type TokenVerificationStatus =
   | 'missing_token'
   | 'invalid_token'
   | 'expired_token'
-  | 'revoked_token';
+  | 'revoked_token'
+  | 'provider_unconfigured'
+  | 'provider_unavailable';
 
 export interface VerifiedServerIdentity {
   uid: string;
@@ -60,7 +62,12 @@ export interface TokenVerificationResult {
   authenticated: boolean;
   status: TokenVerificationStatus;
   identity: VerifiedServerIdentity | null;
-  errorCode?: 'UNAUTHENTICATED' | 'TOKEN_EXPIRED' | 'TOKEN_REVOKED';
+  errorCode?:
+    | 'UNAUTHENTICATED'
+    | 'TOKEN_EXPIRED'
+    | 'TOKEN_REVOKED'
+    | 'EXTERNAL_PROVIDER_UNCONFIGURED'
+    | 'UPSTREAM_UNAVAILABLE';
   errorMessage?: string;
 }
 
@@ -350,6 +357,32 @@ export function revokeUserSessionsBefore(uid: string, timestampSec: number): voi
   userTokensRevokedBeforeSec.set(uid, timestampSec);
 }
 
+export function isServerTokenRevoked(params: {
+  token?: string | null;
+  jti?: string | null;
+  uid?: string | null;
+  issuedAtSec?: number | null;
+}): boolean {
+  if (params.token && revokedTokenIds.has(params.token)) {
+    return true;
+  }
+  if (params.jti && revokedTokenIds.has(params.jti)) {
+    return true;
+  }
+  if (params.uid) {
+    const revokedBefore = userTokensRevokedBeforeSec.get(params.uid);
+    if (
+      typeof revokedBefore === 'number' &&
+      typeof params.issuedAtSec === 'number' &&
+      params.issuedAtSec > 0 &&
+      params.issuedAtSec < revokedBefore
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 interface DecodedJwtPayload {
   sub?: string;
   user_id?: string;
@@ -607,7 +640,13 @@ export function requireServerAdminPermission(
   | { allowed: true; identity: VerifiedServerIdentity }
   | {
       allowed: false;
-      errorCode: 'UNAUTHENTICATED' | 'TOKEN_EXPIRED' | 'TOKEN_REVOKED' | 'FORBIDDEN';
+      errorCode:
+        | 'UNAUTHENTICATED'
+        | 'TOKEN_EXPIRED'
+        | 'TOKEN_REVOKED'
+        | 'EXTERNAL_PROVIDER_UNCONFIGURED'
+        | 'UPSTREAM_UNAVAILABLE'
+        | 'FORBIDDEN';
       message: string;
     } {
   if (!authResult.authenticated || !authResult.identity) {
@@ -740,6 +779,8 @@ export function verifyOrganizationResourceAccess(params: {
         | 'UNAUTHENTICATED'
         | 'TOKEN_EXPIRED'
         | 'TOKEN_REVOKED'
+        | 'EXTERNAL_PROVIDER_UNCONFIGURED'
+        | 'UPSTREAM_UNAVAILABLE'
         | 'FORBIDDEN'
         | 'TENANT_ISOLATION_VIOLATION';
       message: string;

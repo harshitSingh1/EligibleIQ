@@ -16,7 +16,28 @@ export function validateEmailInput(rawEmail: string): {
     };
   }
   const normalized = trimmed.toLowerCase();
-  if (normalized.length > 150 || !EMAIL_REGEX.test(normalized)) {
+  if (
+    normalized.length > 150 ||
+    /[\u0000-\u001f\u007f]/.test(normalized) ||
+    !EMAIL_REGEX.test(normalized)
+  ) {
+    return {
+      valid: false,
+      normalized,
+      error: 'Enter a valid email address.',
+    };
+  }
+  const [localPart, domainPart] = normalized.split('@');
+  if (
+    !localPart ||
+    !domainPart ||
+    localPart.startsWith('.') ||
+    localPart.endsWith('.') ||
+    localPart.includes('..') ||
+    domainPart.startsWith('.') ||
+    domainPart.endsWith('.') ||
+    domainPart.includes('..')
+  ) {
     return {
       valid: false,
       normalized,

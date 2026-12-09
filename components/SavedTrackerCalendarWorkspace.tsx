@@ -76,6 +76,7 @@ import {
   TextareaInput,
   getCategoryVisualMeta,
 } from '@/components/ui/design-system';
+import { isClientWebPushConfigured } from '@/lib/settings/settings-engine';
 
 export interface SavedTrackerCalendarWorkspaceProps {
   opportunities: OpportunityRecord[];
@@ -2081,60 +2082,78 @@ export function SavedTrackerCalendarWorkspace({
                 </p>
 
                 <div className="rounded-xl border border-[#293650] bg-[#0B1020] p-3.5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#F8FAFC]">
-                      Browser Notifications
-                    </span>
-                    <span
-                      className={`text-[11px] font-mono px-2 py-0.5 rounded ${
-                        browserNotificationsEnabled &&
-                        browserNotificationPermission === 'granted'
-                          ? 'bg-[#34D399]/15 text-[#34D399]'
-                          : 'bg-[#18233B] text-[#A7B4CC]'
-                      }`}
-                    >
-                      {browserNotificationPermission === 'unsupported'
-                        ? 'Unsupported in Browser'
-                        : browserNotificationsEnabled &&
-                          browserNotificationPermission === 'granted'
-                        ? 'Enabled'
-                        : browserNotificationPermission === 'denied'
-                        ? 'Blocked in Browser'
-                        : 'Off'}
-                    </span>
-                  </div>
+                  {(() => {
+                    const webPushConfigured = isClientWebPushConfigured();
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#F8FAFC]">
+                            Browser Web Push
+                          </span>
+                          <span
+                            className={`text-[11px] font-mono px-2 py-0.5 rounded ${
+                              webPushConfigured &&
+                              browserNotificationsEnabled &&
+                              browserNotificationPermission === 'granted'
+                                ? 'bg-[#34D399]/15 text-[#34D399]'
+                                : 'bg-[#18233B] text-[#A7B4CC]'
+                            }`}
+                          >
+                            {!webPushConfigured
+                              ? 'Not Configured'
+                              : browserNotificationPermission === 'unsupported'
+                                ? 'Unsupported in Browser'
+                                : browserNotificationsEnabled &&
+                                    browserNotificationPermission === 'granted'
+                                  ? 'Enabled'
+                                  : browserNotificationPermission === 'denied'
+                                    ? 'Blocked in Browser'
+                                    : 'Off'}
+                          </span>
+                        </div>
 
-                  <p className="text-[11px] text-[#A7B4CC] leading-relaxed">
-                    Requests permission only when you click enable. Delivers
-                    alerts for due-today reminders while EligibleIQ is open in
-                    your browser. (Background push when the browser is closed and
-                    email delivery require external server push/email providers.)
-                  </p>
+                        <p className="text-[11px] text-[#A7B4CC] leading-relaxed">
+                          {webPushConfigured
+                            ? 'Requests permission only when you click enable. In-app reminders remain active regardless of browser push status.'
+                            : 'Optional Browser Web Push is not configured in this environment. Browser permission is not requested, and your in-app reminders and preferences remain fully active.'}
+                        </p>
 
-                  {browserNotificationsEnabled &&
-                  browserNotificationPermission === 'granted' ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={onDisableBrowserNotifications}
-                      iconLeft={<BellOff className="w-3.5 h-3.5" />}
-                    >
-                      Disable Browser Notifications
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={
-                        browserNotificationPermission === 'unsupported' ||
-                        browserNotificationPermission === 'denied'
-                      }
-                      onClick={onRequestBrowserNotifications}
-                      iconLeft={<Bell className="w-3.5 h-3.5" />}
-                    >
-                      Enable Browser Notifications
-                    </Button>
-                  )}
+                        {!webPushConfigured ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled
+                            iconLeft={<BellOff className="w-3.5 h-3.5" />}
+                          >
+                            Web Push Not Configured
+                          </Button>
+                        ) : browserNotificationsEnabled &&
+                          browserNotificationPermission === 'granted' ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={onDisableBrowserNotifications}
+                            iconLeft={<BellOff className="w-3.5 h-3.5" />}
+                          >
+                            Disable Browser Notifications
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={
+                              browserNotificationPermission === 'unsupported' ||
+                              browserNotificationPermission === 'denied'
+                            }
+                            onClick={onRequestBrowserNotifications}
+                            iconLeft={<Bell className="w-3.5 h-3.5" />}
+                          >
+                            Enable Browser Notifications
+                          </Button>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="pt-3 border-t border-[#293650] space-y-3">

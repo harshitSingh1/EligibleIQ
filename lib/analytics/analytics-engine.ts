@@ -898,13 +898,34 @@ export function computeSystemMonitoringReport(params: {
     (i) => i.status === 'permanently_failed' || (i.attempts_count || 0) >= 4
   ).length;
 
-  const resendKey = process.env.RESEND_API_KEY;
-  const sendgridKey = process.env.SENDGRID_API_KEY;
-  const emailConfigured = Boolean(resendKey || sendgridKey);
-  const emailProvider = resendKey ? 'resend' : sendgridKey ? 'sendgrid' : 'unconfigured';
+  const isConfiguredVal = (val: string | undefined): boolean => {
+    if (!val) return false;
+    const trimmed = val.trim();
+    if (!trimmed) return false;
+    if (
+      trimmed.startsWith('MY_') ||
+      trimmed.startsWith('YOUR_') ||
+      trimmed.startsWith('REPLACE_') ||
+      trimmed === 'placeholder' ||
+      trimmed === 'changeme'
+    ) {
+      return false;
+    }
+    return true;
+  };
 
-  const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const pushConfigured = Boolean(vapidKey);
+  const hasResendKey = isConfiguredVal(process.env.RESEND_API_KEY);
+  const hasSendgridKey = isConfiguredVal(process.env.SENDGRID_API_KEY);
+  const emailConfigured = hasResendKey || hasSendgridKey;
+  const emailProvider = hasResendKey
+    ? 'resend'
+    : hasSendgridKey
+      ? 'sendgrid'
+      : 'unconfigured';
+
+  const hasVapidPublic = isConfiguredVal(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  const hasVapidPrivate = isConfiguredVal(process.env.VAPID_PRIVATE_KEY);
+  const pushConfigured = hasVapidPublic && hasVapidPrivate;
 
   return {
     timestampIso: new Date(nowMs).toISOString(),
@@ -929,8 +950,15 @@ export function computeSystemMonitoringReport(params: {
     emailChannel: {
       channel: 'email',
       status: emailConfigured ? 'active' : 'awaiting_credentials',
-      statusLabel: emailConfigured ? 'Configured (delivery unverified)' : 'Awaiting RESEND_API_KEY',
-      activeProvider: emailProvider === 'resend' ? 'Resend API' : emailProvider === 'sendgrid' ? 'SendGrid v3' : 'Unconfigured',
+      statusLabel: emailConfigured
+        ? 'Configured (delivery unverified)'
+        : 'Not configured',
+      activeProvider:
+        emailProvider === 'resend'
+          ? 'Resend API'
+          : emailProvider === 'sendgrid'
+            ? 'SendGrid v3'
+            : 'Not configured',
       queuedCount: emailTally.queued,
       acceptedCount: emailTally.accepted,
       deliveredCount: emailTally.delivered,
@@ -941,9 +969,13 @@ export function computeSystemMonitoringReport(params: {
     },
     webPushChannel: {
       channel: 'push',
-      status: 'opt_in_supported',
-      statusLabel: pushConfigured ? 'VAPID Configured' : 'Browser Opt-In Ready',
-      activeProvider: 'Browser Service Worker (VAPID)',
+      status: pushConfigured ? 'opt_in_supported' : 'awaiting_credentials',
+      statusLabel: pushConfigured
+        ? 'Configured (delivery unverified)'
+        : 'Not configured',
+      activeProvider: pushConfigured
+        ? 'Browser Service Worker (VAPID)'
+        : 'Not configured',
       queuedCount: pushTally.queued,
       acceptedCount: pushTally.accepted,
       deliveredCount: pushTally.delivered,
@@ -969,7 +1001,10 @@ export function computeSystemMonitoringReport(params: {
     emailProviderAvailability: {
       configured: emailConfigured,
       provider: emailProvider,
-      fromEmail: process.env.TRANSACTIONAL_EMAIL_FROM || 'notifications@maukaloop.in',
+      fromEmail:
+        (isConfiguredVal(process.env.TRANSACTIONAL_EMAIL_FROM) &&
+          process.env.TRANSACTIONAL_EMAIL_FROM!.trim()) ||
+        'notifications@maukaloop.in',
     },
     webPushAvailability: {
       configured: pushConfigured,

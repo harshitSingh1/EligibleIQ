@@ -4,7 +4,17 @@ import firebaseRulesPlugin from "@firebase/eslint-plugin-security-rules";
 
 export default defineConfig([
   {
-    ignores: ["dist/**/*", ".next/**/*", "node_modules/**/*"],
+    ignores: [
+      "dist/**/*",
+      ".next/**/*",
+      "node_modules/**/*",
+      ".aistudio/**/*",
+      "coverage/**/*",
+      "docs/**/*",
+      "public/**/*",
+      "scripts/**/*",
+      "supabase/**/*",
+    ],
   },
   {
     extends: [...next],

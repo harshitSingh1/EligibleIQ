@@ -6,6 +6,7 @@ import {
   jsonError,
   jsonSuccess,
   listNotificationOutboxRecords,
+  loadBackendEnvConfig,
   parseBoundedJsonBody,
   TRANSACTIONAL_TEMPLATE_TYPES,
   TransactionalTemplateType,
@@ -29,10 +30,17 @@ export async function GET(req: NextRequest) {
     ? listNotificationOutboxRecords()
     : listNotificationOutboxRecords({ recipientUid: identity.uid });
 
+  const envReport = loadBackendEnvConfig();
+
   return jsonSuccess(
     {
       outboxRecords: records,
       totalCount: records.length,
+      channelStatus: {
+        inApp: 'active',
+        transactionalEmail: envReport.config.email.status,
+        webPush: envReport.config.webPush.status,
+      },
     },
     { requestId, cacheStatus: 'BYPASS' }
   );
@@ -93,11 +101,18 @@ export async function POST(req: NextRequest) {
     variables: parsed.data.variables || {},
   });
 
+  const envReport = loadBackendEnvConfig();
+
   return jsonSuccess(
     {
       enqueued: result.enqueued,
       deduplicated: result.deduplicated,
       outboxRecord: result.record,
+      channelStatus: {
+        inApp: 'active',
+        transactionalEmail: envReport.config.email.status,
+        webPush: envReport.config.webPush.status,
+      },
     },
     {
       status: result.deduplicated ? 200 : 202,

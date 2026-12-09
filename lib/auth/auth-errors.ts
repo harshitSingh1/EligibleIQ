@@ -54,6 +54,7 @@ export function normalizeAuthError(
 
   switch (code) {
     case 'auth/invalid-email':
+    case 'AUTH_INVALID_EMAIL':
       return {
         code,
         category: 'field_validation',
@@ -137,10 +138,83 @@ export function normalizeAuthError(
           'Redirect to the Supabase dashboard was blocked for security. Please use the EligibleIQ verification link.',
       };
 
+    case 'AUTH_SESSION_NOT_ESTABLISHED':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'We could not confirm an active verified session. Please request a fresh confirmation link or try signing in again.',
+      };
+
+    case 'AUTH_UNVERIFIED_EMAIL':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'Your email address must be verified before signing in. Please confirm your email and try again.',
+      };
+
+    case 'AUTH_IDENTITY_CONFLICT':
+    case 'AUTH_UNVERIFIED_EXISTING_ACCOUNT_LINK_BLOCKED':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'This email could not be automatically linked to an existing account. Sign in using your original sign-in method.',
+      };
+
+    case 'AUTH_ACCOUNT_INACTIVE':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'This account is not currently active. Contact support if you need assistance.',
+      };
+
+    case 'AUTH_OTP_DELIVERY_FAILED':
+    case 'SUPABASE_OTP_SEND_FAILED':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'Unable to send the verification email right now. Please try again shortly or continue with Google.',
+      };
+
+    case 'OAUTH_INIT_FAILED':
+    case 'AUTH_GOOGLE_PROVIDER_ERROR':
+    case 'AUTH_OAUTH_EXCHANGE_FAILED':
+    case 'AUTH_OAUTH_MISSING_CODE':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'Google sign-in could not be completed right now. Please try again or continue with your email.',
+      };
+
+    case 'AUTH_OAUTH_STATE_MISMATCH':
+    case 'AUTH_OAUTH_STATE_EXPIRED':
+    case 'AUTH_OAUTH_CODE_REPLAYED':
+      return {
+        code,
+        category: 'auth_failure',
+        message:
+          'Your Google sign-in session expired or was already used. Please try signing in again.',
+      };
+
+    case 'AUTH_LOGOUT_REMOTE_FAILED':
+    case 'AUTH_LOGOUT_PERSISTENCE_FAILED':
+      return {
+        code,
+        category: 'network_failure',
+        message:
+          'Local private access was blocked, but remote sign-out could not be confirmed. Please retry signing out once connected.',
+      };
+
     case 'auth/code-expired':
     case 'auth/session-expired':
     case 'AUTH_OTP_EXPIRED':
     case 'AUTH_OTP_ALREADY_USED':
+    case 'otp_expired':
       return {
         code,
         category: 'auth_failure',
@@ -237,6 +311,9 @@ export function normalizeAuthError(
     case 'auth/unauthorized-domain':
     case 'auth/billing-not-enabled':
     case 'auth/invalid-app-credential':
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+    case 'auth/web-storage-unsupported':
     case 'auth/captcha-check-failed':
     case 'auth/missing-client-identifier':
     case 'auth/provider-not-configured':
@@ -247,7 +324,9 @@ export function normalizeAuthError(
         message:
           code === 'AUTH_PROVIDER_AWAITING_CREDENTIALS'
             ? 'Email verification code delivery is configured and awaiting Supabase Auth credentials. You can continue with Google right now.'
-            : "This sign-in method isn't configured yet. Choose another available option.",
+            : method === 'google'
+              ? 'Google Sign-In is not configured for this environment yet. You can continue with passwordless email or browse as a guest.'
+              : "This sign-in method isn't configured yet. Choose another available option.",
         configGuidance: configForMethod,
       };
 

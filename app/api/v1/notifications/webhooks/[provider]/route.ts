@@ -37,7 +37,15 @@ export async function POST(
     req.headers.get('x-webhook-signature');
 
   const signingSecret =
-    process.env[`${provider.toUpperCase()}_WEBHOOK_SECRET`] || '';
+    (process.env[`${provider.toUpperCase()}_WEBHOOK_SECRET`] || '').trim();
+
+  if (!signingSecret) {
+    return jsonError(
+      'EXTERNAL_PROVIDER_UNCONFIGURED',
+      `Optional ${provider} transactional email webhook is not configured.`,
+      { requestId, status: 503 }
+    );
+  }
 
   const verification = verifyProviderWebhookSignature({
     provider: provider as 'resend' | 'sendgrid' | 'whatsapp' | 'sms_gateway',

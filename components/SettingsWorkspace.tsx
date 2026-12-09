@@ -78,6 +78,7 @@ import {
   validateAccountPersonalInfo,
   applyAccountPersonalInfoUpdate,
   NOTIFICATION_CHANNEL_CAPABILITIES,
+  isClientWebPushConfigured,
   DEFAULT_NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_META,
   NotificationCategoryPreferences,
@@ -1636,103 +1637,136 @@ export function SettingsWorkspace({
 
               {/* 4.2 Browser Notification Controls & 4.6 Test Notification */}
               <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h3 className="font-display font-bold text-base text-[#F8FAFC]">
-                      Browser Web Notification Controls
-                    </h3>
-                    <p className="text-xs text-[#A7B4CC]">
-                      Current Browser Permission:{' '}
-                      <strong className="font-mono text-[#22D3EE]">
-                        {browserNotificationPermission}
-                      </strong>{' '}
-                      · Alert Status:{' '}
-                      <strong className="text-[#F8FAFC]">
-                        {browserNotificationsEnabled
-                          ? profile.browserAlertsState === 'paused'
-                            ? 'Paused'
-                            : 'Enabled'
-                          : 'Disabled'}
-                      </strong>
-                    </p>
-                  </div>
+                {(() => {
+                  const webPushConfigured = isClientWebPushConfigured();
+                  return (
+                    <>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <h3 className="font-display font-bold text-base text-[#F8FAFC]">
+                            Browser Web Push Controls
+                          </h3>
+                          <p className="text-xs text-[#A7B4CC]">
+                            Web Push Status:{' '}
+                            <strong className="font-mono text-[#22D3EE]">
+                              {webPushConfigured ? 'Configured' : 'Not Configured'}
+                            </strong>{' '}
+                            {webPushConfigured && (
+                              <>
+                                · Permission:{' '}
+                                <strong className="font-mono text-[#22D3EE]">
+                                  {browserNotificationPermission}
+                                </strong>{' '}
+                                · Alert Status:{' '}
+                                <strong className="text-[#F8FAFC]">
+                                  {browserNotificationsEnabled
+                                    ? profile.browserAlertsState === 'paused'
+                                      ? 'Paused'
+                                      : 'Enabled'
+                                    : 'Disabled'}
+                                </strong>
+                              </>
+                            )}
+                          </p>
+                        </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {!browserNotificationsEnabled ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={onRequestBrowserNotifications}
-                        iconLeft={<BellRing className="w-3.5 h-3.5" />}
-                      >
-                        Enable Browser Alerts
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={async () => {
-                            const nextState =
-                              profile.browserAlertsState === 'paused'
-                                ? 'enabled'
-                                : 'paused';
-                            await onSaveProfile({
-                              ...profile,
-                              browserAlertsState: nextState,
-                            });
-                            if (onPauseBrowserNotifications) {
-                              onPauseBrowserNotifications();
-                            }
-                            onShowToast(
-                              nextState === 'paused'
-                                ? 'Browser alerts paused temporarily.'
-                                : 'Browser alerts resumed.'
-                            );
-                          }}
-                          iconLeft={<PauseCircle className="w-3.5 h-3.5" />}
-                        >
-                          {profile.browserAlertsState === 'paused'
-                            ? 'Resume Alerts'
-                            : 'Pause Alerts'}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={onDisableBrowserNotifications}
-                          iconLeft={<BellOff className="w-3.5 h-3.5" />}
-                        >
-                          Disable Alerts
-                        </Button>
-                      </>
-                    )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!webPushConfigured ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled
+                              iconLeft={<BellOff className="w-3.5 h-3.5" />}
+                            >
+                              Web Push Not Configured
+                            </Button>
+                          ) : !browserNotificationsEnabled ? (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={onRequestBrowserNotifications}
+                              iconLeft={<BellRing className="w-3.5 h-3.5" />}
+                            >
+                              Enable Browser Alerts
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={async () => {
+                                  const nextState =
+                                    profile.browserAlertsState === 'paused'
+                                      ? 'enabled'
+                                      : 'paused';
+                                  await onSaveProfile({
+                                    ...profile,
+                                    browserAlertsState: nextState,
+                                  });
+                                  if (onPauseBrowserNotifications) {
+                                    onPauseBrowserNotifications();
+                                  }
+                                  onShowToast(
+                                    nextState === 'paused'
+                                      ? 'Browser alerts paused temporarily.'
+                                      : 'Browser alerts resumed.'
+                                  );
+                                }}
+                                iconLeft={<PauseCircle className="w-3.5 h-3.5" />}
+                              >
+                                {profile.browserAlertsState === 'paused'
+                                  ? 'Resume Alerts'
+                                  : 'Pause Alerts'}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={onDisableBrowserNotifications}
+                                iconLeft={<BellOff className="w-3.5 h-3.5" />}
+                              >
+                                Disable Alerts
+                              </Button>
+                            </>
+                          )}
 
-                    {browserNotificationPermission === 'granted' && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={handleSendTestBrowserNotification}
-                      >
-                        Send Test Alert
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                          {webPushConfigured &&
+                            browserNotificationPermission === 'granted' && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={handleSendTestBrowserNotification}
+                              >
+                                Send Test Alert
+                              </Button>
+                            )}
+                        </div>
+                      </div>
 
-                {browserNotificationPermission === 'denied' && (
-                  <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 p-3.5 text-xs text-[#FBBF24]">
-                    Notifications are currently blocked by your browser settings
-                    for this site. To enable them, click the lock/tune icon next
-                    to the address bar, set Notifications to &ldquo;Allow&rdquo;,
-                    and click <strong>Enable Browser Alerts</strong>.
-                  </div>
-                )}
+                      {webPushConfigured &&
+                        browserNotificationPermission === 'denied' && (
+                          <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 p-3.5 text-xs text-[#FBBF24]">
+                            Notifications are currently blocked by your browser
+                            settings for this site. To enable them, click the
+                            lock/tune icon next to the address bar, set
+                            Notifications to &ldquo;Allow&rdquo;, and click{' '}
+                            <strong>Enable Browser Alerts</strong>.
+                          </div>
+                        )}
 
-                <p className="text-xs text-[#A7B4CC]">
-                  Browser permission is requested only when you click{' '}
-                  <strong>Enable Browser Alerts</strong>. Alerts fire while
-                  EligibleIQ is open in your browser.
-                </p>
+                      <p className="text-xs text-[#A7B4CC]">
+                        {webPushConfigured ? (
+                          <>
+                            Browser permission is requested only when you click{' '}
+                            <strong>Enable Browser Alerts</strong>. Alerts fire
+                            while EligibleIQ is open in your browser.
+                          </>
+                        ) : (
+                          'Optional Browser Web Push is not configured in this environment, so browser notification permission is not requested. Your notification preferences and in-app reminders remain fully active.'
+                        )}
+                      </p>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* 4.3 Notification Categories */}

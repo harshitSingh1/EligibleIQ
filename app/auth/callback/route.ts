@@ -20,9 +20,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   AUTH_COOKIE_NAMES,
   handleSupabaseAuthCallbackServer,
-  resolveCanonicalAuthAppOrigin,
   validateSafeRedirectDestination,
 } from '@/lib/auth/supabase-auth-server';
+import {
+  buildClearOAuthTransientCookieHeaders,
+  buildPopupCallbackResponseData,
+  resolveTrustedRequestOrigin,
+  sanitizeCallbackCode,
+} from '@/lib/auth/callback-security';
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
@@ -43,6 +48,8 @@ export async function GET(req: NextRequest) {
     '/';
   const expectedStateCookie =
     req.cookies.get(AUTH_COOKIE_NAMES.oauthState)?.value || null;
+  const pkceCodeVerifier =
+    req.cookies.get(AUTH_COOKIE_NAMES.oauthPkceVerifier)?.value || null;
   const existingAccessTokenCookie =
     req.cookies.get(AUTH_COOKIE_NAMES.accessToken)?.value || null;
   const existingSessionIdCookie =
@@ -60,6 +67,8 @@ export async function GET(req: NextRequest) {
     type,
     state,
     expectedStateCookie,
+    pkceCodeVerifier,
+    requireOAuthStateForGoogle: true,
     existingAccessTokenCookie,
     existingSessionIdCookie,
     providerError,
@@ -69,47 +78,60 @@ export async function GET(req: NextRequest) {
     ipKey,
   });
 
-  const canonicalOrigin = new URL(resolveCanonicalAuthAppOrigin(req.nextUrl.origin)).origin;
-  const safePath = validateSafeRedirectDestination(result.redirectTo, '/').sanitizedPath;
-  const targetUrl = new URL(safePath, canonicalOrigin);
-  // Defensive origin check even after validation (URL parsers normalize backslashes).
-  const safeTargetUrl = targetUrl.origin === canonicalOrigin ? targetUrl : new URL('/', canonicalOrigin);
-  // The opener receives only a completion signal; the server-managed cookies establish the session.
-  if (isPopup) {
-    const html = `<!DOCTYPE html>
-<html lang="en">
-  <head><meta charset="utf-8" /><title>EligibleIQ Authentication</title></head>
-  <body style="font-family: system-ui, sans-serif; background: #0B1020; color: #F8FAFC; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
-    <script>
-      (function() {
-        var payload = ${JSON.stringify({
-          type: result.success ? 'OAUTH_AUTH_SUCCESS' : 'OAUTH_AUTH_ERROR',
-          code: result.code,
-          redirectTo: safeTargetUrl.href,
-        }).replace(/</g, '\\u003c')};
-        var trustedOrigin = ${JSON.stringify(canonicalOrigin).replace(/</g, '\\u003c')};
-        if (window.opener) {
-          window.opener.postMessage(payload, trustedOrigin);
-          window.close();
-        } else {
-          window.location.replace(payload.redirectTo || '/');
-        }
-      })();
-    </script>
-    <p>${result.success ? 'Verification complete. Closing window...' : 'Returning to EligibleIQ...'}</p>
-  </body>
-</html>`;
+  const canonicalOrigin = new URL(
+    resolveTrustedRequestOrigin({
+      nextUrlOrigin: req.nextUrl.origin,
+      forwardedProto: req.headers.get('x-forwarded-proto'),
+      forwardedHost: req.headers.get('x-forwarded-host'),
+      hostHeader: req.headers.get('host'),
+    })
+  ).origin;
 
-    const response = new NextResponse(html, {
-      status: result.success ? 200 : result.status,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Referrer-Policy': 'no-referrer',
-        'X-Content-Type-Options': 'nosniff',
-      },
+  // Verify a real session was established (or verified as already active) before signaling success
+  const hasEstablishedSession = Boolean(
+    result.success &&
+      result.session?.sessionId &&
+      (result.code === 'AUTH_ALREADY_VERIFIED' ||
+        (result.setCookieHeaders && result.setCookieHeaders.length > 0))
+  );
+  const effectiveCode = hasEstablishedSession
+    ? sanitizeCallbackCode(result.code, 'AUTH_VERIFIED')
+    : sanitizeCallbackCode(
+        result.success ? 'AUTH_SESSION_NOT_ESTABLISHED' : result.code,
+        'AUTH_CALLBACK_ERROR'
+      );
+
+  const safePath = validateSafeRedirectDestination(
+    result.redirectTo,
+    '/'
+  ).sanitizedPath;
+  const targetUrl = new URL(safePath, canonicalOrigin);
+  // Defensive origin check even after validation
+  const safeTargetUrl =
+    targetUrl.origin === canonicalOrigin
+      ? targetUrl
+      : new URL('/', canonicalOrigin);
+
+  const clearTransientCookies = buildClearOAuthTransientCookieHeaders();
+
+  // Popup completion flow: sends only a completion signal to the exact trusted opener origin
+  // (never tokens, session IDs, or private user fields) while HttpOnly cookies hold the session.
+  if (isPopup) {
+    const popupDoc = buildPopupCallbackResponseData({
+      success: hasEstablishedSession,
+      code: effectiveCode,
+      canonicalOrigin,
+      safePath: `${safeTargetUrl.pathname}${safeTargetUrl.search}`,
     });
-    if (result.setCookieHeaders) {
+
+    const response = new NextResponse(popupDoc.html, {
+      status: hasEstablishedSession ? 200 : result.status || 400,
+      headers: popupDoc.headers,
+    });
+    for (const cookieHeader of clearTransientCookies) {
+      response.headers.append('Set-Cookie', cookieHeader);
+    }
+    if (hasEstablishedSession && result.setCookieHeaders) {
       for (const cookieHeader of result.setCookieHeaders) {
         response.headers.append('Set-Cookie', cookieHeader);
       }
@@ -118,26 +140,33 @@ export async function GET(req: NextRequest) {
   }
 
   // Standard full-page redirect back to validated destination on canonical origin (never Supabase dashboard)
-
-  if (result.success) {
+  if (hasEstablishedSession) {
     safeTargetUrl.searchParams.set('auth_status', 'verified');
-    safeTargetUrl.searchParams.set('auth_code', result.code);
+    safeTargetUrl.searchParams.set('auth_code', effectiveCode);
   } else {
     const isExpiredOrUsed =
-      result.code === 'AUTH_EMAIL_LINK_EXPIRED' ||
-      result.code === 'AUTH_EMAIL_LINK_ALREADY_USED' ||
-      result.code === 'AUTH_OTP_EXPIRED';
+      effectiveCode === 'AUTH_EMAIL_LINK_EXPIRED' ||
+      effectiveCode === 'AUTH_EMAIL_LINK_ALREADY_USED' ||
+      effectiveCode === 'AUTH_OTP_EXPIRED';
     safeTargetUrl.searchParams.set(
       'auth_status',
       isExpiredOrUsed ? 'expired' : 'error'
     );
-    safeTargetUrl.searchParams.set('auth_error', result.code);
+    safeTargetUrl.searchParams.set('auth_error', effectiveCode);
   }
 
   const response = NextResponse.redirect(safeTargetUrl);
-  response.headers.set('Cache-Control', 'no-store');
+  response.headers.set(
+    'Cache-Control',
+    'no-store, no-cache, must-revalidate, private'
+  );
+  response.headers.set('Pragma', 'no-cache');
   response.headers.set('Referrer-Policy', 'no-referrer');
-  if (result.setCookieHeaders) {
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  for (const cookieHeader of clearTransientCookies) {
+    response.headers.append('Set-Cookie', cookieHeader);
+  }
+  if (hasEstablishedSession && result.setCookieHeaders) {
     for (const cookieHeader of result.setCookieHeaders) {
       response.headers.append('Set-Cookie', cookieHeader);
     }

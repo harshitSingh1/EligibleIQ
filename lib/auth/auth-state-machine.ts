@@ -64,6 +64,7 @@ export class AuthFlowController {
   private listeners = new Set<(state: AuthMachineState) => void>();
   private verificationSessionId: string | undefined;
   private disposed = false;
+  private isSigningOut = false;
   private cooldownDurationSeconds: number;
 
   constructor(
@@ -97,10 +98,26 @@ export class AuthFlowController {
     this.listeners.clear();
   }
 
+  public clearError(): void {
+    if (this.disposed || !this.state.error) return;
+    this.updateState({
+      status: this.state.user
+        ? 'authenticated'
+        : this.state.mode === 'otp_entry'
+          ? 'otp_sent'
+          : 'idle',
+      error: null,
+    });
+  }
+
   public cancelCurrentOperation(): void {
     const nextOpId = this.state.operationId + 1;
     this.updateState({
-      status: this.state.user ? 'authenticated' : 'idle',
+      status: this.state.user
+        ? 'authenticated'
+        : this.state.mode === 'otp_entry'
+          ? 'otp_sent'
+          : 'idle',
       operationId: nextOpId,
       error: null,
       infoMessage: null,
@@ -145,8 +162,18 @@ export class AuthFlowController {
     });
   }
 
-  public syncExternalAuthUser(user: AuthenticatedUserSummary | null): void {
+  public syncExternalAuthUser(
+    user: AuthenticatedUserSummary | null,
+    options?: { force?: boolean }
+  ): void {
     if (this.disposed) return;
+    if (this.isSigningOut && !options?.force) {
+      return;
+    }
+    // Never let a background null restore overwrite an in-flight interactive authentication attempt
+    if (!user && isAuthStateBusy(this.state.status) && !options?.force) {
+      return;
+    }
     const preserveVerificationSuccess =
       user && this.state.mode === 'verification_success';
     this.updateState({
@@ -164,7 +191,8 @@ export class AuthFlowController {
   }
 
   /**
-   * Transitions the state machine when returning from `/auth/callback` (Prompt 36)
+   * Transitions the state machine when returning from `/auth/callback` (Prompt 36).
+   * Strictly requires a verified user session before reporting `authenticated`.
    */
   public handleEmailCallbackOutcome(params: {
     status: 'verified' | 'expired' | 'error';
@@ -174,10 +202,27 @@ export class AuthFlowController {
   }): void {
     if (this.disposed) return;
     if (params.status === 'verified') {
+      const verifiedUser = params.user ?? this.state.user;
+      if (!verifiedUser || !verifiedUser.uid || verifiedUser.emailVerified !== true) {
+        const normalized = normalizeAuthError(
+          { code: 'AUTH_SESSION_NOT_ESTABLISHED' },
+          'otp'
+        );
+        this.updateState({
+          status: 'error',
+          mode: 'link_expired',
+          activeMethod: 'otp',
+          user: null,
+          error: normalized,
+          infoMessage: null,
+        });
+        return;
+      }
+
       this.updateState({
         status: 'authenticated',
         mode: 'verification_success',
-        user: params.user ?? this.state.user,
+        user: verifiedUser,
         error: null,
         infoMessage:
           params.code === 'AUTH_ALREADY_VERIFIED'
@@ -192,13 +237,23 @@ export class AuthFlowController {
       (params.status === 'expired'
         ? 'AUTH_EMAIL_LINK_EXPIRED'
         : 'AUTH_EMAIL_LINK_INVALID');
-    const normalized = normalizeAuthError({ code: errorCode }, 'otp');
+
+    const isGoogleCallbackError =
+      errorCode === 'AUTH_GOOGLE_CANCELLED' ||
+      errorCode === 'AUTH_GOOGLE_PROVIDER_ERROR' ||
+      errorCode === 'OAUTH_INIT_FAILED' ||
+      errorCode.startsWith('AUTH_OAUTH_');
+
+    const normalized = normalizeAuthError(
+      { code: errorCode },
+      isGoogleCallbackError ? 'google' : 'otp'
+    );
     const cleanEmail = (params.email || this.state.email || '').trim();
 
     this.updateState({
       status: 'error',
-      mode: 'link_expired',
-      activeMethod: 'otp',
+      mode: isGoogleCallbackError ? 'login' : 'link_expired',
+      activeMethod: isGoogleCallbackError ? 'google' : 'otp',
       email: cleanEmail,
       identifier: cleanEmail,
       error: normalized,
@@ -210,7 +265,7 @@ export class AuthFlowController {
    * 1. Google OAuth Flow
    */
   public async signInWithGoogle(): Promise<AuthenticatedUserSummary | null> {
-    if (isAuthStateBusy(this.state.status)) {
+    if (isAuthStateBusy(this.state.status) || this.isSigningOut) {
       return null;
     }
 
@@ -225,6 +280,22 @@ export class AuthFlowController {
     try {
       const user = await this.adapter.signInWithGoogle();
       if (!this.isCurrentOperation(opId)) return null;
+
+      if (!user || !user.uid) {
+        const err = new Error('Google sign-in did not return a verified session.') as Error & {
+          code: string;
+        };
+        err.code = 'AUTH_SESSION_NOT_ESTABLISHED';
+        throw err;
+      }
+
+      if (user.emailVerified !== true) {
+        const err = new Error('Google account email is not verified.') as Error & {
+          code: string;
+        };
+        err.code = 'AUTH_UNVERIFIED_EMAIL';
+        throw err;
+      }
 
       this.updateState({
         status: 'authenticated',
@@ -438,54 +509,26 @@ export class AuthFlowController {
   }
 
   /**
-   * 3A. Request Passwordless 6-Digit Email OTP (Prompt 20)
+   * 3A. Request Passwordless 6-Digit Email OTP & Verification Link (Prompt 20)
    */
   public async requestEmailOtp(
     rawEmail?: string,
     nowMs = Date.now()
   ): Promise<boolean> {
-    if (isAuthStateBusy(this.state.status)) {
+    if (isAuthStateBusy(this.state.status) || this.isSigningOut) {
       return false;
     }
 
     const inputEmail =
       rawEmail !== undefined ? rawEmail : this.state.email || this.state.identifier;
 
-    // Enforce resend cooldown if user is trying to resend for the same email before cooldown expires
-    if (
-      this.state.resendAvailableAt &&
-      nowMs < this.state.resendAvailableAt &&
-      this.state.maskedIdentifier
-    ) {
-      const remaining = Math.max(
-        1,
-        Math.ceil((this.state.resendAvailableAt - nowMs) / 1000)
-      );
-      this.updateState({
-        status: 'error',
-        resendCooldownSeconds: remaining,
-        error: {
-          code: 'AUTH_OTP_COOLDOWN_ACTIVE',
-          category: 'rate_limit',
-          message: `Please wait ${remaining}s before requesting another verification code.`,
-        },
-        infoMessage: null,
-      });
-      return false;
-    }
-
-    this.updateState({
-      activeMethod: 'otp',
-      email: inputEmail,
-      identifier: inputEmail,
-      status: 'validating',
-      error: null,
-      infoMessage: null,
-    });
-
+    // Validate email format first so malformed addresses get immediate field validation feedback
     const validation = validateEmailInput(inputEmail);
     if (!validation.valid) {
       this.updateState({
+        activeMethod: 'otp',
+        email: inputEmail,
+        identifier: inputEmail,
         status: 'error',
         error: {
           code: 'auth/invalid-email',
@@ -501,6 +544,30 @@ export class AuthFlowController {
       return false;
     }
 
+    // Enforce resend cooldown ONLY when requesting again for the same normalized email address
+    const isSameEmailCooldown =
+      this.state.email.trim().toLowerCase() === validation.normalized &&
+      Boolean(this.state.resendAvailableAt) &&
+      nowMs < (this.state.resendAvailableAt ?? 0);
+
+    if (isSameEmailCooldown && this.state.resendAvailableAt) {
+      const remaining = Math.max(
+        1,
+        Math.ceil((this.state.resendAvailableAt - nowMs) / 1000)
+      );
+      this.updateState({
+        status: 'error',
+        resendCooldownSeconds: remaining,
+        error: {
+          code: 'AUTH_OTP_COOLDOWN_ACTIVE',
+          category: 'rate_limit',
+          message: `Please wait ${remaining}s before requesting another verification link or code.`,
+        },
+        infoMessage: null,
+      });
+      return false;
+    }
+
     const opId = this.nextOperationId();
     const localPart = validation.normalized.split('@')[0] || '';
     const domainPart = validation.normalized.split('@')[1] || '';
@@ -510,6 +577,7 @@ export class AuthFlowController {
         : `${localPart.slice(0, 2)}***@${domainPart}`;
 
     this.updateState({
+      activeMethod: 'otp',
       status: 'requesting_otp',
       email: validation.normalized,
       identifier: validation.normalized,
@@ -532,7 +600,7 @@ export class AuthFlowController {
 
       const cooldownSec =
         result.resendCooldownSeconds ?? this.cooldownDurationSeconds;
-      const resendAvailableAt = Date.now() + cooldownSec * 1000;
+      const resendAvailableAt = nowMs + cooldownSec * 1000;
       const maskedDisplay = result.maskedEmail || fallbackMask;
 
       this.updateState({
@@ -545,16 +613,36 @@ export class AuthFlowController {
         resendCooldownSeconds: cooldownSec,
         resendAvailableAt,
         error: null,
-        infoMessage: `We sent a 6-digit verification code to ${maskedDisplay}.`,
+        infoMessage: `We sent a confirmation link and 6-digit verification code to ${maskedDisplay}.`,
       });
       return true;
     } catch (err) {
       if (!this.isCurrentOperation(opId)) return false;
       const normalized = normalizeAuthError(err, 'otp');
+      const serverCooldown =
+        typeof err === 'object' &&
+        err !== null &&
+        'resendCooldownSeconds' in err &&
+        typeof (err as { resendCooldownSeconds?: unknown }).resendCooldownSeconds ===
+          'number'
+          ? Math.max(
+              1,
+              Math.ceil(
+                (err as { resendCooldownSeconds: number }).resendCooldownSeconds
+              )
+            )
+          : null;
+
       this.updateState({
         status: 'error',
         error: normalized,
         infoMessage: null,
+        ...(serverCooldown
+          ? {
+              resendCooldownSeconds: serverCooldown,
+              resendAvailableAt: nowMs + serverCooldown * 1000,
+            }
+          : {}),
       });
       return false;
     }
@@ -566,7 +654,7 @@ export class AuthFlowController {
   public async verifyEmailOtp(
     rawCode: string
   ): Promise<AuthenticatedUserSummary | null> {
-    if (isAuthStateBusy(this.state.status)) {
+    if (isAuthStateBusy(this.state.status) || this.isSigningOut) {
       return null;
     }
 
@@ -637,6 +725,22 @@ export class AuthFlowController {
         validation.sanitized
       );
       if (!this.isCurrentOperation(opId)) return null;
+
+      if (!user || !user.uid) {
+        const missingErr = new Error(
+          'Verification did not return a confirmed session.'
+        ) as Error & { code: string };
+        missingErr.code = 'AUTH_SESSION_NOT_ESTABLISHED';
+        throw missingErr;
+      }
+
+      if (user.emailVerified !== true) {
+        const unverifiedErr = new Error(
+          'Email verification could not be confirmed by the authentication server.'
+        ) as Error & { code: string };
+        unverifiedErr.code = 'AUTH_UNVERIFIED_EMAIL';
+        throw unverifiedErr;
+      }
 
       this.updateState({
         status: 'authenticated',
@@ -835,18 +939,38 @@ export class AuthFlowController {
 
   /**
    * 6. Sign Out
+   * Immediately clears local authenticated user state (`user: null`) so private access
+   * is blocked right away, even if remote provider termination fails.
    */
   public async signOut(): Promise<boolean> {
+    if (this.isSigningOut) {
+      return false;
+    }
+    this.isSigningOut = true;
     const opId = this.nextOperationId();
+    this.verificationSessionId = undefined;
+
+    // Block local private access immediately before awaiting remote session termination
+    this.updateState({
+      status: 'idle',
+      mode: 'login',
+      user: null,
+      resendCooldownSeconds: 0,
+      resendAvailableAt: null,
+      error: null,
+      infoMessage: null,
+    });
+
     try {
       await this.adapter.signOut();
       if (!this.isCurrentOperation(opId)) return false;
 
-      this.verificationSessionId = undefined;
       this.updateState({
         status: 'idle',
         mode: 'login',
         user: null,
+        resendCooldownSeconds: 0,
+        resendAvailableAt: null,
         error: null,
         infoMessage: 'Signed out. Browsing in public mode.',
       });
@@ -854,12 +978,17 @@ export class AuthFlowController {
     } catch (err) {
       if (!this.isCurrentOperation(opId)) return false;
       const normalized = normalizeAuthError(err, 'google');
+      // Never retain local user summary or report complete logout on remote termination failure
       this.updateState({
         status: 'error',
+        mode: 'login',
+        user: null,
         error: normalized,
         infoMessage: null,
       });
       return false;
+    } finally {
+      this.isSigningOut = false;
     }
   }
 

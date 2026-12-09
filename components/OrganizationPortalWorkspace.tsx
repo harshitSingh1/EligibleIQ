@@ -231,9 +231,34 @@ export function OrganizationPortalWorkspace({
     useState<OpportunityRecord[]>(INITIAL_OPPORTUNITIES);
   const [activeOrgId, setActiveOrgId] = useState<string>('');
 
-  // Load persisted data from localStorage + Firestore
+  // Load persisted data ONLY for an authenticated user; clear tenant-private state & caches on sign-out or account switch
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isAuthReady) return;
+    if (!user) {
+      queueMicrotask(() => {
+        setOrganizations(INITIAL_ORGANIZATION_ACCOUNTS);
+        setMemberships(INITIAL_ORGANIZATION_MEMBERSHIPS);
+        setInvitations([]);
+        setSubmissions(buildInitialOrganizationSubmissions());
+        setCampaigns(buildInitialOrganizationCampaigns());
+        setVerificationDocs([]);
+        setNotifications([]);
+        setActivities([]);
+        setActiveOrgId('');
+        setBanner(null);
+        try {
+          for (const key of Object.values(ORG_STORAGE_KEYS)) {
+            if (key !== ORG_STORAGE_KEYS.OPPORTUNITIES) {
+              localStorage.removeItem(key);
+            }
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      });
+      return;
+    }
+
     queueMicrotask(() => {
       try {
         const rawOrgs = localStorage.getItem(ORG_STORAGE_KEYS.ORGANIZATIONS);
@@ -289,7 +314,7 @@ export function OrganizationPortalWorkspace({
         // Fallback to seed state
       }
     });
-  }, []);
+  }, [isAuthReady, user]);
 
   useEffect(() => {
     if (contextOpportunities && contextOpportunities.length > 0) {
@@ -309,9 +334,11 @@ export function OrganizationPortalWorkspace({
   // Real-time Firestore listener for organizations when signed in
   useEffect(() => {
     if (!db || !isAuthReady || !user) return;
+    let cancelled = false;
     const unsubOrgs = onSnapshot(
       collection(db, 'organizations'),
       (snap) => {
+        if (cancelled) return;
         if (!snap.empty) {
           const cloudOrgs = snap.docs.map(
             (d) => ({ ...d.data(), id: d.id }) as OrganizationAccount
@@ -328,7 +355,10 @@ export function OrganizationPortalWorkspace({
         // Fallback to local state if rules restrict listing
       }
     );
-    return () => unsubOrgs();
+    return () => {
+      cancelled = true;
+      unsubOrgs();
+    };
   }, [db, isAuthReady, user]);
 
   // Determine the authenticated user's active organization memberships

@@ -289,8 +289,24 @@ export interface INotificationProviderAdapter {
   deliver(payload: MultiChannelDispatchPayload): Promise<ProviderDeliveryResponse>;
 }
 
+function isConfiguredOptionalSecret(value?: string): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (trimmed.length <= 5) return false;
+  if (
+    trimmed.startsWith('MY_') ||
+    trimmed.startsWith('YOUR_') ||
+    trimmed.startsWith('REPLACE_') ||
+    trimmed === 'placeholder' ||
+    trimmed === 'changeme'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /**
- * 3.1 Email Adapter (Resend / SendGrid / SMTP / Awaiting Credentials)
+ * 3.1 Email Adapter (Resend / SendGrid / SMTP / Optional)
  */
 export class EmailNotificationAdapter implements INotificationProviderAdapter {
   public readonly channel: DeliveryChannel = 'email';
@@ -300,19 +316,18 @@ export class EmailNotificationAdapter implements INotificationProviderAdapter {
   getReadinessStatus() {
     const isConfigured = Boolean(
       (this.config.provider === 'resend' || this.config.provider === 'sendgrid') &&
-        this.config.apiKey &&
-        this.config.apiKey.length > 5
+        isConfiguredOptionalSecret(this.config.apiKey)
     );
 
     return {
       configured: isConfigured,
-      providerName: this.config.provider,
+      providerName: isConfigured ? this.config.provider : 'unconfigured',
       statusLabel: isConfigured
         ? 'Configured and active'
-        : 'Configured but awaiting provider credentials',
+        : 'Not configured',
       details: isConfigured
         ? `Dispatching via ${this.config.provider} from ${this.config.fromEmail}`
-        : 'External email provider API key (RESEND_API_KEY or SENDGRID_API_KEY) is not provisioned.',
+        : 'Optional transactional email provider is not configured. External email dispatch is disabled; in-app notifications remain active.',
     };
   }
 
@@ -337,7 +352,9 @@ export class EmailNotificationAdapter implements INotificationProviderAdapter {
         channel: 'email',
         provider: 'unconfigured',
         status: 'awaiting_credentials',
-        errorMessage: 'Email delivery enqueued in durable outbox: awaiting RESEND_API_KEY or SENDGRID_API_KEY.',
+        errorCode: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+        errorMessage:
+          'Optional transactional email provider is not configured. External email dispatch is disabled; in-app notifications remain active.',
         isRetryable: true,
         dispatchedAtIso: nowIso,
       };
@@ -487,7 +504,8 @@ export class WebPushNotificationAdapter implements INotificationProviderAdapter 
 
   getReadinessStatus() {
     const isConfigured = Boolean(
-      this.config.vapidPublicKey && this.config.vapidPrivateKey
+      isConfiguredOptionalSecret(this.config.vapidPublicKey) &&
+        isConfiguredOptionalSecret(this.config.vapidPrivateKey)
     );
 
     return {
@@ -495,16 +513,29 @@ export class WebPushNotificationAdapter implements INotificationProviderAdapter 
       providerName: 'web_push',
       statusLabel: isConfigured
         ? 'VAPID Push Keys Configured'
-        : 'Configured but awaiting VAPID keys',
+        : 'Not configured',
       details: isConfigured
         ? 'Browser Web Push active for opted-in students with registered service worker subscriptions'
-        : 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be generated and configured.',
+        : 'Optional Browser Web Push is not configured. External push delivery is disabled; in-app notifications remain active.',
     };
   }
 
   async deliver(payload: MultiChannelDispatchPayload): Promise<ProviderDeliveryResponse> {
     const nowIso = new Date().toISOString();
     const status = this.getReadinessStatus();
+
+    if (!status.configured) {
+      return {
+        channel: 'push',
+        provider: 'unconfigured',
+        status: 'awaiting_credentials',
+        errorCode: 'WEB_PUSH_NOT_CONFIGURED',
+        errorMessage:
+          'Optional Browser Web Push is not configured. External push delivery is disabled; in-app notifications remain active.',
+        isRetryable: false,
+        dispatchedAtIso: nowIso,
+      };
+    }
 
     if (!payload.pushSubscription || !payload.pushSubscription.endpoint) {
       return {
@@ -514,17 +545,6 @@ export class WebPushNotificationAdapter implements INotificationProviderAdapter 
         errorCode: 'NO_PUSH_SUBSCRIPTION',
         errorMessage: 'Student has not registered an active browser push subscription endpoint.',
         isRetryable: false,
-        dispatchedAtIso: nowIso,
-      };
-    }
-
-    if (!status.configured) {
-      return {
-        channel: 'push',
-        provider: 'unconfigured',
-        status: 'awaiting_credentials',
-        errorMessage: 'Push delivery enqueued: awaiting VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.',
-        isRetryable: true,
         dispatchedAtIso: nowIso,
       };
     }

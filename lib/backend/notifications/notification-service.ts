@@ -407,8 +407,8 @@ export function enqueueTransactionalNotification(params: {
     deliveryAttempts: [],
     providerReadinessNote:
       envReport.config.email.provider === 'unconfigured'
-        ? 'External email provider is "Configured but awaiting credentials" (RESEND_API_KEY / SENDGRID_API_KEY not set). Item is safely retained in the transactional outbox.'
-        : `Configured with provider "${envReport.config.email.provider}".`,
+        ? 'Optional transactional email provider is not configured. External email dispatch is disabled; in-app notifications remain active.'
+        : `Configured with provider "${envReport.config.email.provider}" (delivery unverified).`,
   };
 
   outboxStore.set(outboxId, record);
@@ -463,7 +463,7 @@ export function processNotificationOutboxItem(params: {
       outcome: 'awaiting_credentials',
       providerMessageId: null,
       errorDetail:
-        'External email provider credentials (RESEND_API_KEY / SENDGRID_API_KEY) are not configured. Retained in transactional outbox.',
+        'Optional transactional email provider is not configured. External email dispatch is disabled; in-app notifications remain active.',
     };
 
     const updated: NotificationOutboxRecord = {

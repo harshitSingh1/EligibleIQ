@@ -72,6 +72,51 @@ export interface AuthReturnContext {
   onSuccessCallback?: () => Promise<void> | void;
 }
 
+export type AuthIdentityKind = 'guest' | 'firebase' | 'supabase';
+
+export type CrossProviderBridgeStatus =
+  | 'not_applicable'
+  | 'firebase_native'
+  | 'supabase_session_no_firebase_bridge';
+
+export interface CanonicalIdentityCapabilities {
+  /** True ONLY when backed by a genuine Firebase Client SDK User session */
+  hasFirebaseAuth: boolean;
+  /** True ONLY when backed by a verified server-side Supabase Auth session */
+  hasSupabaseSession: boolean;
+  /** True ONLY when direct client-side Firestore access is backed by a genuine verified Firebase Auth session */
+  canAccessFirestoreDirectly: boolean;
+  /** True ONLY when backed by a genuine verified Firebase Auth session with verified server/token admin claims */
+  canPerformAdminFirestoreActions: boolean;
+}
+
+/**
+ * Single canonical client-side application identity model.
+ * Strictly separates guests, genuine Firebase Auth users, and verified Supabase Auth sessions.
+ * UI summaries derived from this model cannot grant Firestore access or administrative privileges.
+ */
+export interface CanonicalAppIdentity {
+  kind: AuthIdentityKind;
+  authenticated: boolean;
+  /** Canonical application UID (Firebase Auth UID or server-bridged canonical UID); null for guests */
+  canonicalUid: string | null;
+  /** Genuine Firebase Auth UID ONLY when authenticated via Firebase Auth; null for guests and Supabase-only sessions */
+  firebaseAuthUid: string | null;
+  /** Verified Supabase Auth user UUID ONLY when authenticated via Supabase Auth; null otherwise */
+  supabaseUserId: string | null;
+  email: string | null;
+  displayName: string | null;
+  phoneNumber: string | null;
+  emailVerified: boolean;
+  providerIds: string[];
+  capabilities: CanonicalIdentityCapabilities;
+  bridgeStatus: CrossProviderBridgeStatus;
+}
+
+/**
+ * UI-only authentication summary for presentation and client UX flows.
+ * NEVER treat this summary as proof of Firebase Auth, database access, or admin authorization.
+ */
 export interface AuthenticatedUserSummary {
   uid: string;
   supabaseUserId?: string | null;
@@ -80,6 +125,10 @@ export interface AuthenticatedUserSummary {
   phoneNumber: string | null;
   emailVerified: boolean;
   providerIds: string[];
+  authProvider?: Exclude<AuthIdentityKind, 'guest'>;
+  hasFirebaseAuth?: boolean;
+  hasSupabaseSession?: boolean;
+  canAccessFirestoreDirectly?: boolean;
 }
 
 export interface GuestMigrationReport {
@@ -92,6 +141,20 @@ export interface GuestMigrationReport {
   syncStatusMessage: string;
   timestamp: string;
   error?: string;
+  /** True when guest data could not be durably persisted yet and remains safely queued on this device */
+  pendingSync?: boolean;
+  /** True when a subset of guest items succeeded while other items failed and remain pending retry */
+  partialFailure?: boolean;
+  /** Number of guest collections merged and confirmed */
+  collectionsMergedCount?: number;
+  /** Number of personal & scheduled reminders merged and confirmed */
+  remindersMergedCount?: number;
+  /** True when guest notification/display preferences were merged and confirmed */
+  preferencesMerged?: boolean;
+  /** True when local data belonging to a different authenticated user was detected and blocked from import */
+  skippedForeignUserData?: boolean;
+  /** Count of pending items still retained locally awaiting durable cloud persistence */
+  remainingPendingCount?: number;
 }
 
 export interface AuthMachineState {

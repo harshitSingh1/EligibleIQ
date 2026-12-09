@@ -559,62 +559,260 @@ export function uploadVerificationDocument(params: {
   };
 }
 
+export interface VerificationStorageAvailability {
+  available: boolean;
+  provider: 'firebase' | 'gcs_signed' | 's3_compatible' | 'unconfigured';
+  bucketName: string;
+  liveRoundtripVerified: boolean;
+  reason?: string;
+}
+
 /**
- * Asynchronous wrapper that both stores the binary object locally and attempts live persistence
- * + roundtrip verification against the Firebase Storage bucket `maukaloop.firebasestorage.app`
- * via Firebase Admin SDK when service account credentials are provided.
+ * Reports whether private verification document binary upload is currently configured.
+ * Reuses the existing Firebase Storage integration without requiring S3/AWS/R2.
+ */
+export function getVerificationStorageAvailability(
+  customEnv?: Record<string, string | undefined>
+): VerificationStorageAvailability {
+  const envReport = loadBackendEnvConfig(customEnv);
+  const { storage, firebase } = envReport.config;
+
+  if (
+    storage.selectedProvider === 'firebase' ||
+    storage.selectedProvider === 'gcs_signed'
+  ) {
+    if (!firebase.hasAdminServiceAccountCredentials || !storage.bucketName) {
+      return {
+        available: false,
+        provider: 'unconfigured',
+        bucketName: storage.bucketName,
+        liveRoundtripVerified: false,
+        reason:
+          'Verification document upload is disabled because Firebase Storage server credentials are not available in this environment.',
+      };
+    }
+
+    return {
+      available: true,
+      provider: storage.provider,
+      bucketName: storage.bucketName,
+      liveRoundtripVerified: storage.liveRoundtripVerified,
+    };
+  }
+
+  if (storage.provider === 's3_compatible') {
+    return {
+      available: true,
+      provider: 's3_compatible',
+      bucketName: storage.bucketName,
+      liveRoundtripVerified: storage.liveRoundtripVerified,
+    };
+  }
+
+  return {
+    available: false,
+    provider: 'unconfigured',
+    bucketName: storage.bucketName,
+    liveRoundtripVerified: false,
+    reason:
+      'Verification document upload is disabled because the selected storage provider is not configured.',
+  };
+}
+
+/**
+ * Asynchronous upload workflow that validates RBAC and file payload, then persists
+ * and verifies the binary object in Firebase Storage (`maukaloop.firebasestorage.app`).
+ * Never simulates a successful upload when Firebase Storage is unavailable.
  */
 export async function uploadVerificationDocumentWithFirebaseBucketSync(
   params: Parameters<typeof uploadVerificationDocument>[0]
-) {
-  const syncRes = uploadVerificationDocument(params);
-  if (!syncRes.ok) {
-    return syncRes;
+): Promise<
+  | {
+      ok: true;
+      document: VerificationDocumentMetadata;
+      storageStatusNote: string;
+    }
+  | {
+      ok: false;
+      errorCode:
+        | 'UNAUTHENTICATED'
+        | 'FORBIDDEN'
+        | 'TENANT_ISOLATION_VIOLATION'
+        | 'VALIDATION_ERROR'
+        | 'PAYLOAD_TOO_LARGE'
+        | 'EXTERNAL_PROVIDER_UNCONFIGURED'
+        | 'UPSTREAM_UNAVAILABLE';
+      message: string;
+    }
+> {
+  const nowIso = params.nowIso || new Date().toISOString();
+  const access = canActorAccessVerificationDocument({
+    authResult: params.authResult,
+    organizationId: params.organizationId,
+    memberships: params.memberships,
+    requireWritePermission: true,
+  });
+
+  if (!access.allowed) {
+    storageAuditTrail.unshift({
+      id: `st_aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: nowIso,
+      action: 'DOCUMENT_UPLOAD_REJECTED',
+      documentId: null,
+      organizationId: params.organizationId,
+      actorUid: params.authResult.identity?.uid || null,
+      actorRoleSummary: 'unauthorized',
+      reason: access.message,
+    });
+    return {
+      ok: false,
+      errorCode: access.errorCode,
+      message: access.message,
+    };
   }
 
-  const envReport = loadBackendEnvConfig(params.customEnv);
-  if (envReport.config.firebase.hasAdminServiceAccountCredentials) {
-    const cloudUpload = await uploadAndVerifyFirebaseStorageObject({
-      storagePath: syncRes.document.storagePath,
-      contentBytes: params.contentBytes,
-      mimeType: syncRes.document.mimeType,
-      metadata: {
-        documentId: syncRes.document.documentId,
-        organizationId: syncRes.document.organizationId,
-        uploadedByUid: syncRes.document.uploadedByUid,
-        contentFingerprint: syncRes.document.contentFingerprint,
-      },
-      customEnv: params.customEnv,
-    });
+  const fileCheck = validateVerificationFilePayload({
+    originalFileName: params.originalFileName,
+    declaredMimeType: params.declaredMimeType,
+    sizeBytes: params.sizeBytes,
+    contentBytes: params.contentBytes,
+  });
 
-    if (cloudUpload.ok) {
-      markFirebaseStorageLiveRoundtripVerified(true);
-      const updatedDoc: VerificationDocumentMetadata = {
-        ...syncRes.document,
-        storageBackendMode: 'firebase_storage_bucket_persisted',
-      };
-      documentMetadataStore.set(updatedDoc.documentId, updatedDoc);
-      return {
-        ok: true as const,
-        document: updatedDoc,
-        storageStatusNote: `Binary object (${cloudUpload.persistedByteLength} bytes) uploaded and verified in Firebase Storage bucket "${cloudUpload.bucketName}" at "${cloudUpload.storagePath}".`,
-      };
-    } else {
-      const fallbackDoc: VerificationDocumentMetadata = {
-        ...syncRes.document,
-        storageBackendMode:
-          'server_binary_store_awaiting_firebase_admin_credentials',
-      };
-      documentMetadataStore.set(fallbackDoc.documentId, fallbackDoc);
-      return {
-        ok: true as const,
-        document: fallbackDoc,
-        storageStatusNote: `Binary object stored in server binary store; Firebase Storage bucket "${envReport.config.storage.bucketName}" returned: ${cloudUpload.message}`,
-      };
+  if (!fileCheck.valid) {
+    storageAuditTrail.unshift({
+      id: `st_aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: nowIso,
+      action: 'DOCUMENT_UPLOAD_REJECTED',
+      documentId: null,
+      organizationId: params.organizationId,
+      actorUid: access.identity.uid,
+      actorRoleSummary: access.actorRoleSummary,
+      reason: `${fileCheck.errorCode}: ${fileCheck.message}`,
+    });
+    return {
+      ok: false,
+      errorCode:
+        fileCheck.errorCode === 'FILE_TOO_LARGE'
+          ? 'PAYLOAD_TOO_LARGE'
+          : 'VALIDATION_ERROR',
+      message: fileCheck.message,
+    };
+  }
+
+  const availability = getVerificationStorageAvailability(params.customEnv);
+  if (!availability.available) {
+    markFirebaseStorageLiveRoundtripVerified(false);
+    return {
+      ok: false,
+      errorCode: 'EXTERNAL_PROVIDER_UNCONFIGURED',
+      message:
+        availability.reason ||
+        'Verification document uploads are currently unavailable because Firebase Storage is not provisioned. Other workspace features remain available.',
+    };
+  }
+
+  const storagePath = generateRandomizedStoragePath(
+    params.organizationId,
+    fileCheck.verifiedMimeType
+  );
+  const documentId = `vdoc_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+  const cloudUpload = await uploadAndVerifyFirebaseStorageObject({
+    storagePath,
+    contentBytes: params.contentBytes,
+    mimeType: fileCheck.verifiedMimeType,
+    metadata: {
+      documentId,
+      organizationId: params.organizationId,
+      uploadedByUid: access.identity.uid,
+      contentFingerprint: fileCheck.contentFingerprint,
+    },
+    customEnv: params.customEnv,
+  });
+
+  if (!cloudUpload.ok) {
+    markFirebaseStorageLiveRoundtripVerified(false);
+    storageAuditTrail.unshift({
+      id: `st_aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: nowIso,
+      action: 'DOCUMENT_UPLOAD_REJECTED',
+      documentId: null,
+      organizationId: params.organizationId,
+      actorUid: access.identity.uid,
+      actorRoleSummary: access.actorRoleSummary,
+      reason: `Firebase Storage unavailable (${cloudUpload.reason}): ${cloudUpload.message}`,
+    });
+    return {
+      ok: false,
+      errorCode:
+        cloudUpload.reason === 'awaiting_service_account_credentials'
+          ? 'EXTERNAL_PROVIDER_UNCONFIGURED'
+          : 'UPSTREAM_UNAVAILABLE',
+      message:
+        'Verification document upload is currently unavailable because Firebase Storage is not provisioned or reachable. Other workspace features remain active.',
+    };
+  }
+
+  markFirebaseStorageLiveRoundtripVerified(true);
+
+  if (params.replaceDocumentId) {
+    const existingDoc = documentMetadataStore.get(params.replaceDocumentId);
+    if (
+      existingDoc &&
+      existingDoc.organizationId === params.organizationId &&
+      existingDoc.status === 'active'
+    ) {
+      binaryObjectStore.delete(existingDoc.storagePath);
+      documentMetadataStore.set(existingDoc.documentId, {
+        ...existingDoc,
+        status: 'replaced',
+        binaryObjectStored: false,
+        replacedByDocumentId: documentId,
+      });
     }
   }
 
-  return syncRes;
+  const binaryCopy = new Uint8Array(params.contentBytes.byteLength);
+  binaryCopy.set(params.contentBytes);
+  binaryObjectStore.set(storagePath, binaryCopy);
+
+  const document: VerificationDocumentMetadata = {
+    documentId,
+    organizationId: params.organizationId,
+    uploadedByUid: access.identity.uid,
+    originalFileName: fileCheck.sanitizedFileName,
+    mimeType: fileCheck.verifiedMimeType,
+    sizeBytes: binaryCopy.byteLength,
+    storageBucket: cloudUpload.bucketName,
+    storagePath,
+    uploadedAt: nowIso,
+    verificationRequestId: params.verificationRequestId,
+    status: 'active',
+    contentFingerprint: fileCheck.contentFingerprint,
+    binaryObjectStored: true,
+    storageBackendMode: 'firebase_storage_bucket_persisted',
+    replacedByDocumentId: null,
+    deletedAt: null,
+    deletedByUid: null,
+  };
+
+  documentMetadataStore.set(documentId, document);
+  storageAuditTrail.unshift({
+    id: `st_aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: nowIso,
+    action: 'DOCUMENT_UPLOAD_VALIDATED',
+    documentId,
+    organizationId: params.organizationId,
+    actorUid: access.identity.uid,
+    actorRoleSummary: access.actorRoleSummary,
+    reason: `Uploaded and verified binary object ${document.originalFileName} (${document.sizeBytes} bytes) in Firebase Storage bucket "${cloudUpload.bucketName}".`,
+  });
+
+  return {
+    ok: true,
+    document,
+    storageStatusNote: `Binary object (${cloudUpload.persistedByteLength} bytes) uploaded and verified in Firebase Storage bucket "${cloudUpload.bucketName}" at "${cloudUpload.storagePath}".`,
+  };
 }
 
 export interface SignedDownloadTokenPayload {

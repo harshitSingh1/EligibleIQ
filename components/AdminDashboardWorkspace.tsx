@@ -225,6 +225,7 @@ export function AdminDashboardWorkspace({
 }: AdminDashboardWorkspaceProps) {
   const {
     user,
+    isAdmin,
     db,
     isAuthReady,
     opportunities: contextOpportunities,
@@ -365,9 +366,42 @@ export function AdminDashboardWorkspace({
     reasons: string[];
   } | null>(null);
 
-  // Hydrate from localStorage & Firestore
+  // Hydrate admin stores ONLY for verified admin sessions; clear admin-scoped state & caches on logout/non-admin switch
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isAuthReady) return;
+    const hasVerifiedAdminAccess = Boolean(overrideRoleForTest || (user && isAdmin));
+
+    if (!hasVerifiedAdminAccess) {
+      queueMicrotask(() => {
+        setReports([]);
+        setReviews([]);
+        setAuditLogs([]);
+        setOrgDecisionReasons({});
+        setOrgInternalNotes({});
+        setOrgSubmissionFeedback({});
+        setCampaignModReasons({});
+        setBannerMessage(null);
+        setOpportunities(INITIAL_OPPORTUNITIES);
+        setSources(buildInitialAdminSources());
+        setCategories(INITIAL_ADMIN_CATEGORIES);
+        setOrganizations(buildInitialOrganizations(INITIAL_OPPORTUNITIES));
+        setTags(INITIAL_ADMIN_TAGS);
+        setOrgAccounts(INITIAL_ORGANIZATION_ACCOUNTS);
+        setOrgSubmissions(buildInitialOrganizationSubmissions());
+        setOrgCampaigns(buildInitialOrganizationCampaigns());
+        try {
+          for (const key of Object.values(ADMIN_STORAGE_KEYS)) {
+            if (key !== ADMIN_STORAGE_KEYS.OPPORTUNITIES) {
+              localStorage.removeItem(key);
+            }
+          }
+        } catch {
+          // Ignore storage cleanup errors
+        }
+      });
+      return;
+    }
+
     queueMicrotask(() => {
       try {
         const savedOpps = localStorage.getItem(ADMIN_STORAGE_KEYS.OPPORTUNITIES);
@@ -449,9 +483,9 @@ export function AdminDashboardWorkspace({
         // Ignore storage read errors
       }
     });
-  }, [contextOpportunities, contextReports]);
+  }, [isAuthReady, user, isAdmin, overrideRoleForTest, contextOpportunities, contextReports]);
 
-  // Resolve actor RBAC identity
+  // Resolve actor RBAC identity — never elevate from client UI summary or email alone
   const actor = useMemo(() => {
     if (overrideRoleForTest) {
       return {
@@ -462,19 +496,30 @@ export function AdminDashboardWorkspace({
         role: overrideRoleForTest,
       };
     }
+    if (!user || !isAdmin) {
+      return {
+        uid: user?.uid || 'anonymous',
+        email: user?.email || '',
+        displayName: user?.displayName || 'Guest',
+        emailVerified: Boolean(user?.emailVerified),
+        role: 'none' as AdminRole,
+      };
+    }
     return resolveAdminRole({
       user,
       roleRecords,
     });
-  }, [user, roleRecords, overrideRoleForTest]);
+  }, [user, isAdmin, roleRecords, overrideRoleForTest]);
 
-  // Attach Firestore listeners for admin collections when authorized
+  // Attach Firestore listeners for admin collections ONLY when backed by verified Firebase admin authorization
   useEffect(() => {
-    if (!isAuthReady || !db || actor.role === 'none') return;
+    if (!isAuthReady || !db || !user || !isAdmin || actor.role === 'none') return;
 
+    let cancelled = false;
     const unsubRoles = onSnapshot(
       collection(db, 'admins'),
       (snap) => {
+        if (cancelled) return;
         if (!snap.empty) {
           const remoteRoles: AdminRoleRecord[] = [];
           snap.forEach((d) => remoteRoles.push(d.data() as AdminRoleRecord));
@@ -494,6 +539,7 @@ export function AdminDashboardWorkspace({
     const unsubAudit = onSnapshot(
       collection(db, 'adminAuditLogs'),
       (snap) => {
+        if (cancelled) return;
         if (!snap.empty) {
           const remoteLogs: AdminAuditEvent[] = [];
           snap.forEach((d) => remoteLogs.push(d.data() as AdminAuditEvent));
@@ -513,10 +559,11 @@ export function AdminDashboardWorkspace({
     );
 
     return () => {
+      cancelled = true;
       unsubRoles();
       unsubAudit();
     };
-  }, [isAuthReady, db, actor.role]);
+  }, [isAuthReady, db, user, isAdmin, actor.role]);
 
   const notify = useCallback(
     (type: 'success' | 'error', text: string) => {
@@ -539,7 +586,7 @@ export function AdminDashboardWorkspace({
         }
         return next;
       });
-      if (db && user && actor.role !== 'none' && actor.role !== 'viewer') {
+      if (db && user && isAdmin && actor.role !== 'none' && actor.role !== 'viewer') {
         try {
           await setDoc(doc(db, 'adminAuditLogs', event.id), {
             actorUid: event.actorUid,
@@ -559,7 +606,7 @@ export function AdminDashboardWorkspace({
         }
       }
     },
-    [db, user, actor.role]
+    [db, user, isAdmin, actor.role]
   );
 
   const persistOpportunities = useCallback(
@@ -578,7 +625,7 @@ export function AdminDashboardWorkspace({
         // ignore
       }
 
-      if (changedOpp && db && user && actor.role !== 'none') {
+      if (changedOpp && db && user && isAdmin && actor.role !== 'none') {
         try {
           const payload = {
             title: changedOpp.title.slice(0, 160),
@@ -620,7 +667,7 @@ export function AdminDashboardWorkspace({
         }
       }
     },
-    [db, user, actor.role]
+    [db, user, isAdmin, actor.role]
   );
 
   // ============================================================================
@@ -1339,7 +1386,7 @@ export function AdminDashboardWorkspace({
           ? { ...r, status: 'revoked', updatedAt: nowIso }
           : r
       );
-      if (db && user) {
+      if (db && user && isAdmin) {
         try {
           await deleteDoc(doc(db, 'admins', pendingRoleModal.uid));
         } catch {
@@ -1368,7 +1415,7 @@ export function AdminDashboardWorkspace({
           )
         : [updatedRec, ...roleRecords];
 
-      if (db && user) {
+      if (db && user && isAdmin) {
         try {
           await setDoc(doc(db, 'admins', updatedRec.uid), {
             uid: updatedRec.uid,
@@ -1598,8 +1645,10 @@ export function AdminDashboardWorkspace({
             <div>
               <strong className="text-[#F8FAFC]">Current Session:</strong>{' '}
               {user
-                ? `${user.email} (${user.emailVerified ? 'Verified Student Account' : 'Unverified Email'})`
-                : 'Unauthenticated Guest Session'}
+                ? `${user.email} (${user.emailVerified ? 'Verified Firebase Account' : 'Unverified Email'})`
+                : authenticatedUserSummary
+                  ? `${authenticatedUserSummary.email} (Supabase Session — Firebase Admin Token Required)`
+                  : 'Unauthenticated Guest Session'}
             </div>
             <div>
               <strong className="text-[#F8FAFC]">Resolved Admin Role:</strong>{' '}
@@ -3971,18 +4020,24 @@ export function AdminDashboardWorkspace({
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                             systemMonitoring.emailChannel.status === 'active'
                               ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-amber-500/15 text-amber-300'
+                              : 'bg-slate-500/15 text-slate-300'
                           }`}
                         >
-                          {systemMonitoring.emailChannel.status === 'active' ? 'Active' : 'Awaiting Key'}
+                          {systemMonitoring.emailChannel.status === 'active'
+                            ? 'Configured (Unverified)'
+                            : 'Not Configured'}
                         </span>
                       </div>
                       <p className="text-xs text-[#A7B4CC]">
-                        {systemMonitoring.emailChannel.activeProvider}. Dispatches digests and deadline reminders with HMAC webhooks.
+                        {systemMonitoring.emailChannel.status === 'active'
+                          ? `${systemMonitoring.emailChannel.activeProvider}. Optional external digests and reminders (separate from sign-in auth emails).`
+                          : 'Optional external email dispatch is disabled. In-app notifications and authentication emails remain active.'}
                       </p>
                       <div className="pt-2 border-t border-[#293650]/40 flex justify-between text-xs font-mono">
-                        <span className="text-[#A7B4CC]">Sender:</span>
-                        <span className="text-[#22D3EE]">{systemMonitoring.emailProviderAvailability.fromEmail}</span>
+                        <span className="text-[#A7B4CC]">Provider:</span>
+                        <span className="text-[#22D3EE]">
+                          {systemMonitoring.emailChannel.activeProvider}
+                        </span>
                       </div>
                     </div>
 
@@ -3992,16 +4047,30 @@ export function AdminDashboardWorkspace({
                         <span className="font-display font-bold text-sm text-[#F8FAFC]">
                           Browser Web Push
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300">
-                          VAPID Ready
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                            systemMonitoring.webPushAvailability.configured
+                              ? 'bg-sky-500/15 text-sky-300'
+                              : 'bg-slate-500/15 text-slate-300'
+                          }`}
+                        >
+                          {systemMonitoring.webPushAvailability.configured
+                            ? 'Configured (Unverified)'
+                            : 'Not Configured'}
                         </span>
                       </div>
                       <p className="text-xs text-[#A7B4CC]">
-                        Browser service worker delivery for opt-in students even when tab is closed.
+                        {systemMonitoring.webPushAvailability.configured
+                          ? 'Optional VAPID browser push configured for opted-in students.'
+                          : 'Optional Web Push is not configured. External push delivery is disabled while in-app notifications remain active.'}
                       </p>
                       <div className="pt-2 border-t border-[#293650]/40 flex justify-between text-xs font-mono">
-                        <span className="text-[#A7B4CC]">Service Worker:</span>
-                        <span className="text-sky-300">Registered</span>
+                        <span className="text-[#A7B4CC]">VAPID Status:</span>
+                        <span className="text-sky-300">
+                          {systemMonitoring.webPushAvailability.configured
+                            ? 'Configured'
+                            : 'Not Configured'}
+                        </span>
                       </div>
                     </div>
                   </div>

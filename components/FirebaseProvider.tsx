@@ -9,7 +9,7 @@ import React, {
   useMemo,
   useRef,
 } from 'react';
-import { User, onAuthStateChanged } from 'firebase/auth';
+import { User, onIdTokenChanged } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -50,47 +50,40 @@ import {
   AuthMethodTab,
   AuthReturnContext,
   AuthViewMode,
+  CanonicalAppIdentity,
   GuestMigrationReport,
   ProviderConfigurationRequirement,
 } from '@/lib/auth/auth-types';
+import {
+  canPerformAdminFirestoreWrite,
+  canPerformDirectFirestoreWrite,
+  CROSS_PROVIDER_BRIDGE_UNAVAILABLE_MESSAGE,
+  resolveCanonicalIdentity,
+  toUiUserSummary,
+  VerifiedFirebaseAdminRole,
+} from '@/lib/auth/canonical-identity';
 import { inspectProviderCapabilities } from '@/lib/auth/auth-validation';
 import { AuthFlowController } from '@/lib/auth/auth-state-machine';
 import {
   AUTH_SYNC_CHANNEL_NAME,
-  fetchSupabaseServerSession,
+  AUTH_SYNC_TAB_ID,
+  fetchSupabaseServerSessionDetailed,
   firebaseAuthAdapter,
+  invalidatePendingAuthNetworkRequests,
+  refreshSupabaseServerSession,
   toAuthenticatedUserSummary,
 } from '@/lib/auth/firebase-auth-adapter';
+import { AuthSessionCoordinator } from '@/lib/auth/session-lifecycle';
 import {
-  clearGuestDataFromStorage,
   executeGuestToAccountMigration,
+  GuestMigrationPersistConfirmation,
+  isolateAccountCachesOnLogout,
   loadGuestApplicationsFromStorage,
   loadGuestProfileFromStorage,
+  MigrationPartialFailureError,
   saveGuestApplicationsToStorage,
   saveGuestProfileToStorage,
-  setLastAuthenticatedUid,
 } from '@/lib/auth/guest-migration';
-
-const ADMIN_EMAIL = 'sharshitsingh007@gmail.com';
-
-function toSyntheticFirebaseUser(summary: AuthenticatedUserSummary): User {
-  return {
-    uid: summary.uid,
-    email: summary.email,
-    displayName: summary.displayName,
-    phoneNumber: summary.phoneNumber,
-    emailVerified: summary.emailVerified,
-    isAnonymous: false,
-    providerData: (summary.providerIds || ['email_otp']).map((providerId) => ({
-      providerId,
-      uid: summary.uid,
-      displayName: summary.displayName,
-      email: summary.email,
-      phoneNumber: summary.phoneNumber,
-      photoURL: null,
-    })),
-  } as unknown as User;
-}
 
 export interface OpenAuthModalOptions {
   mode?: AuthViewMode;
@@ -108,11 +101,18 @@ export const FirestorePaths = {
 };
 
 interface FirebaseContextValue {
+  /** Genuine Firebase Client SDK User ONLY. Never populated with synthetic/Supabase sessions. */
   user: User | null;
+  /** Explicit alias for the genuine Firebase Client SDK User (null for guests and Supabase-only sessions). */
+  firebaseUser: User | null;
+  /** Single canonical application identity distinguishing guests, Firebase users, and Supabase sessions. */
+  canonicalIdentity: CanonicalAppIdentity;
   db: typeof db;
+  /** Non-authoritative UI summary for display/UX only. Never grants Firestore or admin privileges. */
   authenticatedUserSummary: AuthenticatedUserSummary | null;
   authReady: boolean;
   isAuthReady: boolean;
+  /** True ONLY for genuine verified Firebase users with verified Firebase ID token admin claims. */
   isAdmin: boolean;
   authError: string | null;
   profile: StudentProfile;
@@ -192,7 +192,12 @@ interface FirebaseContextValue {
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
 export function FirebaseProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  // Strictly separated auth sources: never synthesize a Firebase User from a Supabase session
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [supabaseSessionSummary, setSupabaseSessionSummary] =
+    useState<AuthenticatedUserSummary | null>(null);
+  const [verifiedFirebaseAdminRole, setVerifiedFirebaseAdminRole] =
+    useState<VerifiedFirebaseAdminRole>('none');
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [profile, setProfile] = useState<StudentProfile>(DEFAULT_STUDENT_PROFILE);
@@ -210,20 +215,55 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [authController] = useState(
     () => new AuthFlowController(firebaseAuthAdapter)
   );
+  const sessionCoordinatorRef = useRef<AuthSessionCoordinator | null>(null);
+  const authEpochRef = useRef(0);
+  const activePrivateUnsubscribersRef = useRef<Set<() => void>>(new Set());
+  const previousIdentityRef = useRef<{
+    uid: string | null;
+    kind: CanonicalAppIdentity['kind'];
+    hadPendingSync: boolean;
+  }>({ uid: null, kind: 'guest', hadPendingSync: false });
+
+  const teardownPrivateListeners = useCallback(() => {
+    for (const unsub of activePrivateUnsubscribersRef.current) {
+      try {
+        unsub();
+      } catch {
+        // Ignore unsubscribe errors
+      }
+    }
+    activePrivateUnsubscribersRef.current.clear();
+  }, []);
 
   const providerCapabilities = useMemo(
     () => inspectProviderCapabilities({ ...firebaseConfig, ...resolvedFirebaseClientConfig }),
     []
   );
 
-  const authenticatedUserSummary = useMemo(
-    () => (user ? toAuthenticatedUserSummary(user) : null),
-    [user]
+  const canonicalIdentity = useMemo(
+    () =>
+      resolveCanonicalIdentity({
+        firebaseUser,
+        supabaseSession: supabaseSessionSummary,
+        verifiedFirebaseAdminRole,
+      }),
+    [firebaseUser, supabaseSessionSummary, verifiedFirebaseAdminRole]
   );
 
-  const isAdmin = Boolean(
-    user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL
+  const authenticatedUserSummary = useMemo(
+    () => toUiUserSummary(canonicalIdentity),
+    [canonicalIdentity]
   );
+
+  const isAdmin = canonicalIdentity.capabilities.canPerformAdminFirestoreActions;
+
+  useEffect(() => {
+    previousIdentityRef.current = {
+      uid: canonicalIdentity.authenticated ? canonicalIdentity.canonicalUid : null,
+      kind: canonicalIdentity.kind,
+      hadPendingSync: Boolean(migrationReport?.pendingSync),
+    };
+  }, [canonicalIdentity, migrationReport]);
 
   const isProfileIncomplete = useMemo(() => {
     return (
@@ -257,18 +297,107 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [toastMessage]);
 
-  // 1. Test Firestore connection on initial boot + listen to Firebase & Supabase SSR Auth state
+  // 1. Test Firestore connection on initial boot + coordinate authoritative Firebase & Supabase SSR session lifecycle
   useEffect(() => {
     testFirestoreConnection();
 
     let isMounted = true;
+    let lastSyncedIdentityKey: string | null = null;
+    let guestStorageLoadedForEmptySession = false;
+
+    const coordinator = new AuthSessionCoordinator({
+      fetchSupabaseSession: fetchSupabaseServerSessionDetailed,
+      refreshSupabaseSession: refreshSupabaseServerSession,
+      getCurrentFirebaseUser: () => auth.currentUser,
+      tabId: AUTH_SYNC_TAB_ID,
+    });
+    sessionCoordinatorRef.current = coordinator;
+
+    const unsubscribeCoordinator = coordinator.subscribe((snap) => {
+      if (!isMounted) return;
+
+      const resolvedSummary = snap.firebaseUser
+        ? toAuthenticatedUserSummary(snap.firebaseUser)
+        : snap.supabaseSession;
+
+      const nextAuthUid = resolvedSummary?.uid ?? null;
+      const prevIdentity = previousIdentityRef.current;
+      const isCrossTabSignOut = snap.lastStatusCode === 'AUTH_CROSS_TAB_SIGNED_OUT';
+      const didSignOutOrSwitchAccount =
+        isCrossTabSignOut ||
+        (prevIdentity.uid !== null && prevIdentity.uid !== nextAuthUid);
+
+      if (didSignOutOrSwitchAccount) {
+        authEpochRef.current += 1;
+        teardownPrivateListeners();
+        invalidatePendingAuthNetworkRequests();
+        isolateAccountCachesOnLogout(prevIdentity.uid, {
+          preserveAnonymousGuestData: true,
+          vaultPendingRecords:
+            prevIdentity.hadPendingSync || prevIdentity.kind === 'supabase',
+        });
+        setMigrationReport(null);
+        setReports([]);
+        setOpportunities((prev) => prev.filter(isLivePublicRecord));
+        guestStorageLoadedForEmptySession = false;
+      }
+
+      setFirebaseUser(snap.firebaseUser);
+      setSupabaseSessionSummary(snap.supabaseSession);
+      setVerifiedFirebaseAdminRole(snap.verifiedFirebaseAdminRole);
+      setAuthReady(snap.authReady);
+
+      const identityKey = resolvedSummary
+        ? `${resolvedSummary.authProvider ?? 'firebase'}:${resolvedSummary.uid}:${resolvedSummary.emailVerified}`
+        : snap.providerUnavailable
+          ? 'provider_unavailable'
+          : 'guest';
+
+      if (snap.authReady && identityKey !== lastSyncedIdentityKey) {
+        lastSyncedIdentityKey = identityKey;
+        if (!snap.providerUnavailable || resolvedSummary) {
+          authController.syncExternalAuthUser(resolvedSummary);
+        }
+      }
+
+      if (
+        snap.authReady &&
+        !snap.firebaseUser &&
+        !snap.supabaseSession &&
+        !snap.providerUnavailable
+      ) {
+        if (!guestStorageLoadedForEmptySession) {
+          guestStorageLoadedForEmptySession = true;
+          setProfile(loadGuestProfileFromStorage());
+          setApplications(loadGuestApplicationsFromStorage());
+          setReports([]);
+        }
+      } else if (snap.firebaseUser || snap.supabaseSession) {
+        guestStorageLoadedForEmptySession = false;
+      }
+    });
 
     const unsubscribeController = authController.subscribe((st) => {
       if (!isMounted) return;
-      if (st.user && !auth.currentUser) {
-        setUser(toSyntheticFirebaseUser(st.user));
-      } else if (!st.user && !auth.currentUser) {
-        setUser(null);
+      if (st.status === 'authenticated' && st.user && st.user.emailVerified === true) {
+        coordinator.clearLogoutLock();
+      }
+      if (auth.currentUser) return;
+      if (
+        st.status === 'authenticated' &&
+        st.user &&
+        st.user.authProvider === 'supabase' &&
+        st.user.supabaseUserId &&
+        st.user.emailVerified === true
+      ) {
+        const currentSupa = coordinator.getSnapshot().supabaseSession;
+        if (
+          !currentSupa ||
+          currentSupa.uid !== st.user.uid ||
+          currentSupa.supabaseUserId !== st.user.supabaseUserId
+        ) {
+          coordinator.applyVerifiedSupabaseSession(st.user);
+        }
       }
     });
 
@@ -278,57 +407,47 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         syncChannel = new BroadcastChannel(AUTH_SYNC_CHANNEL_NAME);
         syncChannel.onmessage = (event) => {
           if (!isMounted) return;
-          const data = event.data as {
-            type?: 'AUTH_SIGNED_IN' | 'AUTH_SIGNED_OUT';
-            user?: AuthenticatedUserSummary | null;
-          } | null;
-          if (data?.type === 'AUTH_SIGNED_IN' && data.user) {
-            setUser(toSyntheticFirebaseUser(data.user));
-            authController.syncExternalAuthUser(data.user);
-          } else if (data?.type === 'AUTH_SIGNED_OUT' && !auth.currentUser) {
-            setUser(null);
-            authController.syncExternalAuthUser(null);
-          }
+          void coordinator.handleCrossTabSignal(event.data);
         };
       } catch {
         // Ignore BroadcastChannel errors
       }
     }
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
-      if (!isMounted) return;
-
-      if (currentUser) {
-        setUser(currentUser);
-        setAuthReady(true);
-        authController.syncExternalAuthUser(toAuthenticatedUserSummary(currentUser));
-      } else {
-        // Check for an active server-side Supabase session (from Email Confirmation Link or 6-digit OTP)
-        const serverSessionUser = await fetchSupabaseServerSession();
-        if (!isMounted) return;
-
-        if (serverSessionUser) {
-          const syntheticUser = toSyntheticFirebaseUser(serverSessionUser);
-          setUser(syntheticUser);
-          setAuthReady(true);
-          authController.syncExternalAuthUser(serverSessionUser);
-        } else {
-          setUser(null);
-          setAuthReady(true);
-          authController.syncExternalAuthUser(null);
-          setProfile(loadGuestProfileFromStorage());
-          setApplications(loadGuestApplicationsFromStorage());
-          setReports([]);
-        }
+    const handleStorageSync = (event: StorageEvent) => {
+      if (!isMounted || event.key !== AUTH_SYNC_CHANNEL_NAME || !event.newValue) {
+        return;
       }
+      try {
+        const parsed = JSON.parse(event.newValue) as unknown;
+        void coordinator.handleCrossTabSignal(parsed);
+      } catch {
+        // Ignore malformed cross-tab storage payloads
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleStorageSync);
+    }
 
-      // Sign-in must not insert catalogue fixtures into Firestore.
+    // Single authoritative Firebase listener covering sign-in, sign-out, and ID token refresh
+    const unsubscribeAuth = onIdTokenChanged(auth, (currentUser) => {
+      if (!isMounted) return;
+      void coordinator.handleFirebaseAuthEvent(currentUser);
     });
 
     return () => {
       isMounted = false;
       unsubscribeAuth();
       unsubscribeController();
+      unsubscribeCoordinator();
+      teardownPrivateListeners();
+      coordinator.dispose();
+      if (sessionCoordinatorRef.current === coordinator) {
+        sessionCoordinatorRef.current = null;
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', handleStorageSync);
+      }
       if (syncChannel) {
         try {
           syncChannel.close();
@@ -337,13 +456,22 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
     };
-  }, [authController]);
+  }, [authController, teardownPrivateListeners]);
 
-  // 2. Listen to public published opportunities (or all opportunities if Admin with Firebase client token)
+  // 2. Listen to public published opportunities (or all opportunities if verified Firebase Admin)
   useEffect(() => {
     if (!authReady) return;
 
-    const canQueryAllAsAdmin = Boolean(isAdmin && auth.currentUser);
+    const canQueryAllAsAdmin = canPerformAdminFirestoreWrite(
+      canonicalIdentity,
+      auth.currentUser?.uid ?? null
+    );
+    if (!canQueryAllAsAdmin) {
+      queueMicrotask(() => {
+        setOpportunities((prev) => prev.filter(isLivePublicRecord));
+      });
+    }
+
     const oppsQuery = canQueryAllAsAdmin
       ? query(collection(db, 'opportunities'))
       : query(collection(db, 'opportunities'), where('status', '==', 'published'));
@@ -366,40 +494,94 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => unsubscribeOpps();
-  }, [authReady, isAdmin]);
+  }, [authReady, canonicalIdentity, showToast]);
 
-  // 3. Safe Guest-to-Account Migration + Real-Time Account Listeners (Prompt 10 Section 8 & 9)
+  // 3. Safe Guest-to-Account Migration + Real-Time Account Listeners (Prompt 10 & Prompt 01B.02F)
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !canonicalIdentity.authenticated || !authenticatedUserSummary) {
+      return;
+    }
 
-    const summary = toAuthenticatedUserSummary(user);
-    const hasFirebaseClientToken = Boolean(auth.currentUser);
+    const extractFirestoreTimestampMs = (value: unknown): number | null => {
+      if (!value) return null;
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+      if (typeof value === 'string') {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'toMillis' in value &&
+        typeof (value as { toMillis?: unknown }).toMillis === 'function'
+      ) {
+        try {
+          const ms = (value as { toMillis: () => number }).toMillis();
+          return Number.isFinite(ms) ? ms : null;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    };
 
-    // If user signed in via Supabase Email (no Firebase client SDK token) or unverified email, evaluate local merge without failing Firestore rules
-    if (!user.emailVerified || !hasFirebaseClientToken) {
+    const canAccessFirestore =
+      canPerformDirectFirestoreWrite(
+        canonicalIdentity,
+        auth.currentUser?.uid ?? null
+      ) && Boolean(firebaseUser);
+
+    // If user signed in via Supabase Email (no Firebase client SDK bridge) or unverified email,
+    // retain ALL pending guest data untouched and report cloud synchronization as unavailable.
+    // Never simulate successful cloud migration or delete pending guest data.
+    const runEpoch = authEpochRef.current;
+
+    if (!canAccessFirestore || !firebaseUser) {
+      let cancelledNoBridge = false;
+      const targetUid = authenticatedUserSummary.uid;
       const guestProf = loadGuestProfileFromStorage();
       const guestApps = loadGuestApplicationsFromStorage();
       void executeGuestToAccountMigration({
-        authUser: summary,
+        authUser: authenticatedUserSummary,
+        canonicalIdentity,
+        syncBridgeAvailable: false,
         guestProfile: guestProf,
         guestApps,
         accountProfile: null,
         accountApps: [],
-        persistAccountData: async () => {},
+        persistAccountData: async () => {
+          throw new Error(CROSS_PROVIDER_BRIDGE_UNAVAILABLE_MESSAGE);
+        },
       }).then((res) => {
+        if (
+          cancelledNoBridge ||
+          authEpochRef.current !== runEpoch ||
+          previousIdentityRef.current.uid !== targetUid
+        ) {
+          return;
+        }
         setProfile(res.mergedProfile);
         setApplications(res.mergedApps);
         setMigrationReport(res.report);
       });
-      return;
+      return () => {
+        cancelledNoBridge = true;
+      };
     }
 
+    const activeFirebaseUser = firebaseUser;
+    const summary = authenticatedUserSummary;
     let cancelled = false;
-    const userDocRef = doc(db, 'users', user.uid);
+    const userDocRef = doc(db, 'users', activeFirebaseUser.uid);
     const appsQuery = query(
       collection(db, 'applications'),
-      where('userId', '==', user.uid)
+      where('userId', '==', activeFirebaseUser.uid)
     );
+
+    const isStaleRun = () =>
+      cancelled ||
+      authEpochRef.current !== runEpoch ||
+      auth.currentUser?.uid !== activeFirebaseUser.uid;
 
     // Run one-time safe migration check before attaching live listeners
     const runInitialMigration = async () => {
@@ -408,38 +590,44 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           getDoc(userDocRef),
           getDocs(appsQuery),
         ]);
-        if (cancelled) return;
+        if (isStaleRun()) return;
 
-        const existingAccountProfile: StudentProfile | null = userSnap.exists()
-          ? (() => {
-              const d = userSnap.data();
-              return {
-                uid: d.uid,
-                displayName: d.displayName,
-                email: d.email,
-                academicStage: d.academicStage,
-                degree: d.degree,
-                branch: d.branch,
-                institution: d.institution,
-                graduationYear: d.graduationYear,
-                experienceMonths: d.experienceMonths,
-                skills: d.skills || [],
-                interests: d.interests || [],
-                preferredLocations: d.preferredLocations || [],
-                preferredWorkModes: d.preferredWorkModes || [],
-                qualifiedExams: d.qualifiedExams || [],
-                digestFrequency: d.digestFrequency || 'Daily',
-                quietHours: d.quietHours || '22:00 - 08:00 IST',
-                followedPrograms: d.followedPrograms || [],
-                hiddenOpportunityIds: d.hiddenOpportunityIds || [],
-                onboardingCompleted: Boolean(d.onboardingCompleted),
-              };
-            })()
+        const userDocData = userSnap.exists() ? userSnap.data() : null;
+        const accountProfileUpdatedAtMs = userDocData
+          ? extractFirestoreTimestampMs(userDocData.updatedAt)
+          : null;
+
+        const existingAccountProfile: StudentProfile | null = userDocData
+          ? {
+              uid: userDocData.uid,
+              displayName: userDocData.displayName,
+              email: userDocData.email,
+              academicStage: userDocData.academicStage,
+              degree: userDocData.degree,
+              branch: userDocData.branch,
+              institution: userDocData.institution,
+              graduationYear: userDocData.graduationYear,
+              experienceMonths: userDocData.experienceMonths,
+              skills: userDocData.skills || [],
+              interests: userDocData.interests || [],
+              preferredLocations: userDocData.preferredLocations || [],
+              preferredWorkModes: userDocData.preferredWorkModes || [],
+              qualifiedExams: userDocData.qualifiedExams || [],
+              digestFrequency: userDocData.digestFrequency || 'Daily',
+              quietHours: userDocData.quietHours || '22:00 - 08:00 IST',
+              followedPrograms: userDocData.followedPrograms || [],
+              hiddenOpportunityIds: userDocData.hiddenOpportunityIds || [],
+              onboardingCompleted: Boolean(userDocData.onboardingCompleted),
+              ...(accountProfileUpdatedAtMs
+                ? { lastUpdatedAt: new Date(accountProfileUpdatedAtMs).toISOString() }
+                : {}),
+            }
           : null;
 
         const existingAccountApps: TrackedApplication[] = [];
         appsSnap.forEach((docSnap) => {
           const d = docSnap.data();
+          const appUpdatedMs = extractFirestoreTimestampMs(d.updatedAt);
           existingAccountApps.push({
             id: docSnap.id,
             userId: d.userId,
@@ -452,6 +640,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             stage: d.stage,
             notes: d.notes,
             reminderDate: d.reminderDate,
+            ...(appUpdatedMs ? { updatedAt: new Date(appUpdatedMs).toISOString() } : {}),
           });
         });
 
@@ -460,23 +649,32 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
         const migrationOutcome = await executeGuestToAccountMigration({
           authUser: summary,
+          canonicalIdentity,
+          syncBridgeAvailable: true,
           guestProfile: guestProf,
           guestApps,
           accountProfile: existingAccountProfile,
           accountApps: existingAccountApps,
+          accountProfileUpdatedAtMs,
           persistAccountData: async ({
             mergedProfile,
             shouldWriteProfile,
             appsToUpsert,
-          }) => {
+          }): Promise<GuestMigrationPersistConfirmation> => {
+            const confirmation: GuestMigrationPersistConfirmation = {
+              profilePersisted: !shouldWriteProfile,
+              persistedApplicationIds: [],
+              partialErrors: [],
+            };
+
             if (shouldWriteProfile) {
               const profilePayload = {
-                uid: user.uid,
+                uid: activeFirebaseUser.uid,
                 displayName: sanitizeString(mergedProfile.displayName, 100, 'Student'),
                 email: sanitizeString(
                   mergedProfile.email,
                   150,
-                  user.email || 'student@campus.ac.in'
+                  activeFirebaseUser.email || 'student@campus.ac.in'
                 ),
                 academicStage: mergedProfile.academicStage,
                 degree: sanitizeString(mergedProfile.degree, 60, 'B.Tech / B.E.'),
@@ -527,80 +725,106 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
                 updatedAt: serverTimestamp(),
               };
 
-              if (userSnap.exists()) {
-                await updateDoc(userDocRef, {
-                  displayName: profilePayload.displayName,
-                  academicStage: profilePayload.academicStage,
-                  degree: profilePayload.degree,
-                  branch: profilePayload.branch,
-                  institution: profilePayload.institution,
-                  graduationYear: profilePayload.graduationYear,
-                  experienceMonths: profilePayload.experienceMonths,
-                  skills: profilePayload.skills,
-                  interests: profilePayload.interests,
-                  preferredLocations: profilePayload.preferredLocations,
-                  preferredWorkModes: profilePayload.preferredWorkModes,
-                  qualifiedExams: profilePayload.qualifiedExams,
-                  digestFrequency: profilePayload.digestFrequency,
-                  quietHours: profilePayload.quietHours,
-                  followedPrograms: profilePayload.followedPrograms,
-                  hiddenOpportunityIds: profilePayload.hiddenOpportunityIds,
-                  onboardingCompleted: true,
-                  updatedAt: serverTimestamp(),
-                });
-              } else {
-                await setDoc(userDocRef, profilePayload);
+              try {
+                if (userSnap.exists()) {
+                  await updateDoc(userDocRef, {
+                    displayName: profilePayload.displayName,
+                    academicStage: profilePayload.academicStage,
+                    degree: profilePayload.degree,
+                    branch: profilePayload.branch,
+                    institution: profilePayload.institution,
+                    graduationYear: profilePayload.graduationYear,
+                    experienceMonths: profilePayload.experienceMonths,
+                    skills: profilePayload.skills,
+                    interests: profilePayload.interests,
+                    preferredLocations: profilePayload.preferredLocations,
+                    preferredWorkModes: profilePayload.preferredWorkModes,
+                    qualifiedExams: profilePayload.qualifiedExams,
+                    digestFrequency: profilePayload.digestFrequency,
+                    quietHours: profilePayload.quietHours,
+                    followedPrograms: profilePayload.followedPrograms,
+                    hiddenOpportunityIds: profilePayload.hiddenOpportunityIds,
+                    onboardingCompleted: true,
+                    updatedAt: serverTimestamp(),
+                  });
+                } else {
+                  await setDoc(userDocRef, profilePayload);
+                }
+                confirmation.profilePersisted = true;
+              } catch (profileErr) {
+                const msg =
+                  profileErr instanceof Error
+                    ? profileErr.message
+                    : 'Profile cloud persistence failed.';
+                confirmation.partialErrors?.push(msg);
+                throw new MigrationPartialFailureError(msg, confirmation);
               }
             }
 
             for (const appItem of appsToUpsert) {
-              const appId = sanitizeId(`${user.uid}_${appItem.opportunityId}`);
+              const appId = sanitizeId(`${activeFirebaseUser.uid}_${appItem.opportunityId}`);
               const appRef = doc(db, 'applications', appId);
               const existingAppDoc = appsSnap.docs.find((d) => d.id === appId);
-              if (existingAppDoc) {
-                await updateDoc(appRef, {
-                  stage: appItem.stage,
-                  notes: sanitizeString(appItem.notes, 1000, ''),
-                  reminderDate: sanitizeString(appItem.reminderDate, 40, ''),
-                  updatedAt: serverTimestamp(),
-                });
-              } else {
-                const oppRef = doc(db, 'opportunities', appItem.opportunityId);
-                const oppSnap = await getDoc(oppRef);
-                if (oppSnap.exists()) {
-                  await setDoc(appRef, {
-                    userId: user.uid,
-                    opportunityId: sanitizeId(appItem.opportunityId),
-                    opportunityTitle: sanitizeString(
-                      appItem.opportunityTitle,
-                      160,
-                      'Opportunity'
-                    ),
-                    organization: sanitizeString(
-                      appItem.organization,
-                      120,
-                      'Organization'
-                    ),
-                    category: sanitizeString(appItem.category, 40, 'Internships'),
-                    deadline: sanitizeString(appItem.deadline, 40, 'Rolling'),
-                    officialUrl: sanitizeString(
-                      appItem.officialUrl,
-                      300,
-                      'https://india.gov.in'
-                    ),
+              try {
+                if (existingAppDoc) {
+                  await updateDoc(appRef, {
                     stage: appItem.stage,
                     notes: sanitizeString(appItem.notes, 1000, ''),
                     reminderDate: sanitizeString(appItem.reminderDate, 40, ''),
-                    createdAt: serverTimestamp(),
                     updatedAt: serverTimestamp(),
                   });
+                  confirmation.persistedApplicationIds?.push(appItem.opportunityId);
+                } else {
+                  const oppRef = doc(db, 'opportunities', appItem.opportunityId);
+                  const oppSnap = await getDoc(oppRef);
+                  if (oppSnap.exists()) {
+                    await setDoc(appRef, {
+                      userId: activeFirebaseUser.uid,
+                      opportunityId: sanitizeId(appItem.opportunityId),
+                      opportunityTitle: sanitizeString(
+                        appItem.opportunityTitle,
+                        160,
+                        'Opportunity'
+                      ),
+                      organization: sanitizeString(
+                        appItem.organization,
+                        120,
+                        'Organization'
+                      ),
+                      category: sanitizeString(appItem.category, 40, 'Internships'),
+                      deadline: sanitizeString(appItem.deadline, 40, 'Rolling'),
+                      officialUrl: sanitizeString(
+                        appItem.officialUrl,
+                        300,
+                        'https://india.gov.in'
+                      ),
+                      stage: appItem.stage,
+                      notes: sanitizeString(appItem.notes, 1000, ''),
+                      reminderDate: sanitizeString(appItem.reminderDate, 40, ''),
+                      createdAt: serverTimestamp(),
+                      updatedAt: serverTimestamp(),
+                    });
+                    confirmation.persistedApplicationIds?.push(appItem.opportunityId);
+                  } else {
+                    confirmation.partialErrors?.push(
+                      `Opportunity ${appItem.opportunityId} is not yet available in cloud catalogue.`
+                    );
+                  }
                 }
+              } catch (appErr) {
+                const msg =
+                  appErr instanceof Error
+                    ? appErr.message
+                    : `Failed to sync application ${appItem.opportunityId}.`;
+                confirmation.partialErrors?.push(msg);
               }
             }
+
+            return confirmation;
           },
         });
 
-        if (!cancelled) {
+        if (!isStaleRun()) {
           setProfile(migrationOutcome.mergedProfile);
           setApplications(migrationOutcome.mergedApps);
           setMigrationReport(migrationOutcome.report);
@@ -615,6 +839,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     const unsubscribeProfile = onSnapshot(
       userDocRef,
       (snap) => {
+        if (isStaleRun()) return;
         if (snap.exists()) {
           const d = snap.data();
           setProfile({
@@ -641,13 +866,15 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+        if (isStaleRun()) return;
+        handleFirestoreError(error, OperationType.GET, `users/${activeFirebaseUser.uid}`);
       }
     );
 
     const unsubscribeApps = onSnapshot(
       appsQuery,
       (snapshot) => {
+        if (isStaleRun()) return;
         const list: TrackedApplication[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
@@ -668,17 +895,26 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         setApplications(list);
       },
       (error) => {
+        if (isStaleRun()) return;
         handleFirestoreError(error, OperationType.LIST, 'applications');
       }
     );
 
-    const reportsQuery = isAdmin
+    const canQueryAllReports = canPerformAdminFirestoreWrite(
+      canonicalIdentity,
+      auth.currentUser?.uid ?? null
+    );
+    const reportsQuery = canQueryAllReports
       ? query(collection(db, 'reports'))
-      : query(collection(db, 'reports'), where('reporterId', '==', user.uid));
+      : query(
+          collection(db, 'reports'),
+          where('reporterId', '==', activeFirebaseUser.uid)
+        );
 
     const unsubscribeReports = onSnapshot(
       reportsQuery,
       (snapshot) => {
+        if (isStaleRun()) return;
         const list: IssueReportRecord[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
@@ -696,22 +932,32 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         setReports(list);
       },
       (error) => {
+        if (isStaleRun()) return;
         handleFirestoreError(error, OperationType.LIST, 'reports');
       }
     );
 
+    const privateUnsubscribers = activePrivateUnsubscribersRef.current;
+    privateUnsubscribers.add(unsubscribeProfile);
+    privateUnsubscribers.add(unsubscribeApps);
+    privateUnsubscribers.add(unsubscribeReports);
+
     return () => {
       cancelled = true;
+      privateUnsubscribers.delete(unsubscribeProfile);
+      privateUnsubscribers.delete(unsubscribeApps);
+      privateUnsubscribers.delete(unsubscribeReports);
       unsubscribeProfile();
       unsubscribeApps();
       unsubscribeReports();
     };
-  }, [authReady, user, isAdmin]);
+  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     const result = await authController.signInWithGoogle();
     if (result) {
+      sessionCoordinatorRef.current?.clearLogoutLock();
       showToast('Signed in with Google. Your Opportunity Passport is active.');
     } else {
       const st = authController.getState();
@@ -722,23 +968,59 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   }, [authController, showToast]);
 
   const signOutUser = useCallback(async () => {
+    const priorUid = canonicalIdentity.authenticated
+      ? canonicalIdentity.canonicalUid
+      : null;
+    const priorFirebaseUid = firebaseUser?.uid ?? auth.currentUser?.uid ?? null;
+    const shouldVaultPending =
+      canonicalIdentity.kind === 'supabase' || Boolean(migrationReport?.pendingSync);
+
+    // 1. Immediately invalidate pending requests, tear down private listeners,
+    //    lock local access, and isolate account caches BEFORE awaiting remote termination.
+    authEpochRef.current += 1;
+    teardownPrivateListeners();
+    invalidatePendingAuthNetworkRequests();
+    sessionCoordinatorRef.current?.beginLogout(priorFirebaseUid);
+
+    isolateAccountCachesOnLogout(priorUid, {
+      preserveAnonymousGuestData: true,
+      vaultPendingRecords: shouldVaultPending,
+    });
+
+    setSupabaseSessionSummary(null);
+    setVerifiedFirebaseAdminRole('none');
+    setMigrationReport(null);
+    setProfile(loadGuestProfileFromStorage());
+    setApplications(loadGuestApplicationsFromStorage());
+    setReports([]);
+    setOpportunities((prev) => prev.filter(isLivePublicRecord));
+
+    // 2. Terminate remote provider & server sessions; never report full logout if remote fails
     const ok = await authController.signOut();
     if (ok) {
-      // Clear previous user's private state and reset to clean guest state to prevent shared-browser data leakage
-      clearGuestDataFromStorage();
-      setLastAuthenticatedUid(null);
-      setMigrationReport(null);
-      setProfile({ ...DEFAULT_STUDENT_PROFILE });
-      setApplications([]);
-      setReports([]);
+      sessionCoordinatorRef.current?.markSignedOut();
+      setAuthError(null);
       showToast('Signed out. Browsing in public mode.');
     } else {
       const st = authController.getState();
-      if (st.error) {
-        setAuthError(st.error.message);
-      }
+      const errCode = st.error?.code || 'AUTH_LOGOUT_REMOTE_FAILED';
+      const errMsg =
+        st.error?.message ||
+        'Local private access was blocked, but remote sign-out could not be confirmed. Please retry signing out.';
+      sessionCoordinatorRef.current?.markLogoutFailed(errCode);
+      setAuthError(errMsg);
+      showToast(errMsg);
     }
-  }, [authController, showToast]);
+  }, [
+    authController,
+    canonicalIdentity.authenticated,
+    canonicalIdentity.canonicalUid,
+    canonicalIdentity.kind,
+    firebaseUser?.uid,
+    migrationReport?.pendingSync,
+    showToast,
+    teardownPrivateListeners,
+  ]);
 
   const saveProfile = useCallback(
     async (updates: Partial<StudentProfile>) => {
@@ -804,17 +1086,30 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
       setProfile(merged);
 
-      if (!user || !user.emailVerified || !auth.currentUser) {
-        saveGuestProfileToStorage(merged);
+      const hasDirectFirestore =
+        canPerformDirectFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        ) && Boolean(firebaseUser);
+
+      if (!hasDirectFirestore || !firebaseUser) {
+        saveGuestProfileToStorage(merged, {
+          ownerType:
+            canonicalIdentity.authenticated && canonicalIdentity.canonicalUid
+              ? 'authenticated_cache'
+              : 'anonymous_guest',
+          ownerUid: canonicalIdentity.canonicalUid,
+        });
         showToast(
-          user && user.emailVerified
-            ? 'Opportunity Passport saved to your verified account.'
+          canonicalIdentity.kind === 'supabase'
+            ? 'Opportunity Passport saved on this device. Sign in with Google (Firebase) to enable direct cloud sync.'
             : 'Opportunity Passport saved on this device (sign in to sync across devices).'
         );
         return;
       }
 
-      const userRef = doc(db, 'users', user.uid);
+      const writeEpoch = authEpochRef.current;
+      const userRef = doc(db, 'users', firebaseUser.uid);
       try {
         await updateDoc(userRef, {
           displayName: merged.displayName,
@@ -836,12 +1131,14 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           onboardingCompleted: true,
           updatedAt: serverTimestamp(),
         });
+        if (authEpochRef.current !== writeEpoch) return;
         showToast('Opportunity Passport synced to your account.');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+        if (authEpochRef.current !== writeEpoch) return;
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
       }
     },
-    [profile, user, showToast]
+    [profile, firebaseUser, canonicalIdentity, showToast]
   );
 
   const saveOrUpdateApplication = useCallback(
@@ -851,7 +1148,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       notes?: string,
       reminderDate?: string
     ) => {
-      const appId = sanitizeId(`${user?.uid || 'guest'}_${opp.id}`);
+      const ownerUid = canonicalIdentity.canonicalUid || 'guest';
+      const appId = sanitizeId(`${ownerUid}_${opp.id}`);
       const existingApp = applications.find((a) => a.opportunityId === opp.id);
 
       const cleanNotes = sanitizeString(
@@ -868,11 +1166,17 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         ''
       );
 
-      if (!user || !user.emailVerified || !auth.currentUser) {
-        // Local session + localStorage persistence for anonymous visitors or Supabase Email sessions
+      const hasDirectFirestore =
+        canPerformDirectFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        ) && Boolean(firebaseUser);
+
+      if (!hasDirectFirestore || !firebaseUser) {
+        // Local session + localStorage persistence for guests or Supabase-only sessions without Firebase bridge
         const record: TrackedApplication = {
           id: appId,
-          userId: user?.uid || 'guest',
+          userId: ownerUid,
           opportunityId: opp.id,
           opportunityTitle: opp.title,
           organization: opp.organization,
@@ -889,17 +1193,24 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             idx >= 0
               ? prev.map((item, i) => (i === idx ? record : item))
               : [record, ...prev];
-          saveGuestApplicationsToStorage(next);
+          saveGuestApplicationsToStorage(next, {
+            ownerType:
+              canonicalIdentity.authenticated && canonicalIdentity.canonicalUid
+                ? 'authenticated_cache'
+                : 'anonymous_guest',
+            ownerUid: canonicalIdentity.canonicalUid,
+          });
           return next;
         });
         showToast(
-          user && user.emailVerified
-            ? `Saved "${opp.title}" under ${stage}.`
+          canonicalIdentity.kind === 'supabase'
+            ? `Saved "${opp.title}" under ${stage} on this device (direct cloud sync requires Firebase sign-in).`
             : `"${opp.title}" updated to ${stage} (sign in to sync across devices).`
         );
         return;
       }
 
+      const writeEpoch = authEpochRef.current;
       const appRef = doc(db, 'applications', appId);
       try {
         if (existingApp) {
@@ -913,6 +1224,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           // Ensure parent opportunity exists in Firestore first
           const oppRef = doc(db, 'opportunities', opp.id);
           const oppSnap = await getDoc(oppRef);
+          if (authEpochRef.current !== writeEpoch) return;
           if (!oppSnap.exists()) {
             await setDoc(oppRef, {
               title: sanitizeString(opp.title, 160, 'Opportunity'),
@@ -945,14 +1257,15 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
               sourceName: sanitizeString(opp.sourceName, 100, 'Official Portal'),
               lastChecked: sanitizeString(opp.lastChecked, 40, '2026-11-01 IST'),
               status: opp.status,
-              createdBy: user.uid,
+              createdBy: firebaseUser.uid,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
+            if (authEpochRef.current !== writeEpoch) return;
           }
 
           await setDoc(appRef, {
-            userId: user.uid,
+            userId: firebaseUser.uid,
             opportunityId: sanitizeId(opp.id),
             opportunityTitle: sanitizeString(opp.title, 160, 'Opportunity'),
             organization: sanitizeString(opp.organization, 120, 'Organization'),
@@ -966,33 +1279,50 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             updatedAt: serverTimestamp(),
           });
         }
+        if (authEpochRef.current !== writeEpoch) return;
         showToast(`Saved "${opp.title}" under ${stage}.`);
       } catch (err) {
+        if (authEpochRef.current !== writeEpoch) return;
         handleFirestoreError(err, OperationType.WRITE, `applications/${appId}`);
       }
     },
-    [applications, user, showToast]
+    [applications, firebaseUser, canonicalIdentity, showToast]
   );
 
   const removeApplication = useCallback(
     async (applicationId: string) => {
-      if (!user || !user.emailVerified || !auth.currentUser) {
+      const hasDirectFirestore =
+        canPerformDirectFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        ) && Boolean(firebaseUser);
+
+      if (!hasDirectFirestore || !firebaseUser) {
         setApplications((prev) => {
           const next = prev.filter((a) => a.id !== applicationId);
-          saveGuestApplicationsToStorage(next);
+          saveGuestApplicationsToStorage(next, {
+            ownerType:
+              canonicalIdentity.authenticated && canonicalIdentity.canonicalUid
+                ? 'authenticated_cache'
+                : 'anonymous_guest',
+            ownerUid: canonicalIdentity.canonicalUid,
+          });
           return next;
         });
         showToast('Removed from tracker.');
         return;
       }
+      const writeEpoch = authEpochRef.current;
       try {
         await deleteDoc(doc(db, 'applications', applicationId));
+        if (authEpochRef.current !== writeEpoch) return;
         showToast('Removed from your Application Tracker.');
       } catch (err) {
+        if (authEpochRef.current !== writeEpoch) return;
         handleFirestoreError(err, OperationType.DELETE, `applications/${applicationId}`);
       }
     },
-    [user, showToast]
+    [firebaseUser, canonicalIdentity, showToast]
   );
 
   const submitOpportunity = useCallback(
@@ -1021,21 +1351,37 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       },
       publishDirectly = false
     ) => {
-      if (!user || !user.emailVerified) {
+      const canWrite =
+        canPerformDirectFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        ) && Boolean(firebaseUser);
+
+      if (!canWrite || !firebaseUser) {
         openAuthModal({
           mode: 'login',
           method: 'google',
           context: {
             intentLabel:
-              'Sign in with a verified account to submit or publish an opportunity to the verification queue.',
+              canonicalIdentity.kind === 'supabase'
+                ? CROSS_PROVIDER_BRIDGE_UNAVAILABLE_MESSAGE
+                : 'Sign in with a verified Firebase account to submit or publish an opportunity to the verification queue.',
           },
         });
-        showToast('Sign in with a verified account to submit or publish an opportunity.');
+        showToast(
+          canonicalIdentity.kind === 'supabase'
+            ? CROSS_PROVIDER_BRIDGE_UNAVAILABLE_MESSAGE
+            : 'Sign in with a verified Firebase account to submit or publish an opportunity.'
+        );
         return;
       }
 
       const oppId = sanitizeId(`opp-${Date.now()}`);
-      const status = isAdmin && publishDirectly ? 'published' : 'pending_review';
+      const canPublishAsAdmin = canPerformAdminFirestoreWrite(
+        canonicalIdentity,
+        auth.currentUser?.uid ?? null
+      );
+      const status = canPublishAsAdmin && publishDirectly ? 'published' : 'pending_review';
       const nowLabel = '2026-11-01 IST';
 
       const payload = {
@@ -1061,64 +1407,88 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         sourceName: sanitizeString(input.sourceName, 100, 'Official Portal'),
         lastChecked: nowLabel,
         status,
-        createdBy: user.uid,
+        createdBy: firebaseUser.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
+      const writeEpoch = authEpochRef.current;
       try {
         await setDoc(doc(db, 'opportunities', oppId), payload);
+        if (authEpochRef.current !== writeEpoch) return;
         showToast(
           status === 'published'
             ? `Published "${payload.title}" to public Opportunity Radar.`
             : `Submitted "${payload.title}" to the verification queue.`
         );
       } catch (err) {
+        if (authEpochRef.current !== writeEpoch) return;
         handleFirestoreError(err, OperationType.CREATE, `opportunities/${oppId}`);
       }
     },
-    [user, isAdmin, openAuthModal, showToast]
+    [firebaseUser, canonicalIdentity, openAuthModal, showToast]
   );
 
   const moderateOpportunity = useCallback(
     async (oppId: string, newStatus: 'published' | 'pending_review' | 'expired') => {
-      if (!user || !isAdmin) {
-        showToast('Only authorized administrators can change publication status.');
+      if (
+        !canPerformAdminFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        )
+      ) {
+        showToast('Only verified Firebase administrators can change publication status.');
         return;
       }
 
+      const writeEpoch = authEpochRef.current;
       try {
         await updateDoc(doc(db, 'opportunities', oppId), {
           status: newStatus,
           lastChecked: '2026-11-01 Verified',
           updatedAt: serverTimestamp(),
         });
+        if (authEpochRef.current !== writeEpoch) return;
         showToast(`Opportunity status updated to ${newStatus}.`);
       } catch (err) {
+        if (authEpochRef.current !== writeEpoch) return;
         handleFirestoreError(err, OperationType.UPDATE, `opportunities/${oppId}`);
       }
     },
-    [user, isAdmin, showToast]
+    [canonicalIdentity, showToast]
   );
 
   const submitIssueReport = useCallback(
     async (opp: OpportunityRecord, reason: ReportReason, details: string) => {
-      if (!user || !user.emailVerified) {
+      const canWrite =
+        canPerformDirectFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        ) && Boolean(firebaseUser);
+
+      if (!canWrite || !firebaseUser) {
         openAuthModal({
           mode: 'login',
           method: 'google',
           context: {
-            intentLabel: `Sign in to submit a verification report for "${opp.title}".`,
+            intentLabel:
+              canonicalIdentity.kind === 'supabase'
+                ? CROSS_PROVIDER_BRIDGE_UNAVAILABLE_MESSAGE
+                : `Sign in with a verified Firebase account to submit a verification report for "${opp.title}".`,
           },
         });
-        showToast('Sign in to submit a verification report.');
+        showToast(
+          canonicalIdentity.kind === 'supabase'
+            ? CROSS_PROVIDER_BRIDGE_UNAVAILABLE_MESSAGE
+            : 'Sign in with a verified Firebase account to submit a verification report.'
+        );
         return;
       }
 
       const reportId = sanitizeId(`rep-${Date.now()}`);
       try {
         await setDoc(doc(db, 'reports', reportId), {
-          reporterId: user.uid,
+          reporterId: firebaseUser.uid,
           opportunityId: sanitizeId(opp.id),
           opportunityTitle: sanitizeString(opp.title, 160, 'Opportunity'),
           reason,
@@ -1133,7 +1503,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.CREATE, `reports/${reportId}`);
       }
     },
-    [user, openAuthModal, showToast]
+    [firebaseUser, canonicalIdentity, openAuthModal, showToast]
   );
 
   const resolveIssueReport = useCallback(
@@ -1142,8 +1512,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       status: 'resolved' | 'dismissed',
       resolutionNotes: string
     ) => {
-      if (!user || !isAdmin) {
-        showToast('Administrator privileges required to resolve reports.');
+      if (
+        !canPerformAdminFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        )
+      ) {
+        showToast('Verified Firebase administrator privileges required to resolve reports.');
         return;
       }
 
@@ -1158,7 +1533,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `reports/${reportId}`);
       }
     },
-    [user, isAdmin, showToast]
+    [canonicalIdentity, showToast]
   );
 
   const upsertOpportunityFromGovernance = useCallback(
@@ -1181,7 +1556,15 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (!persistToFirestore || !user || !isAdmin) {
+      const canPersistAsAdmin =
+        persistToFirestore &&
+        Boolean(firebaseUser) &&
+        canPerformAdminFirestoreWrite(
+          canonicalIdentity,
+          auth.currentUser?.uid ?? null
+        );
+
+      if (!canPersistAsAdmin || !firebaseUser) {
         showToast(`Updated "${opp.title}" in workspace state.`);
         return;
       }
@@ -1240,7 +1623,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             sourceName: sanitizeString(opp.sourceName, 100, 'Official Portal'),
             lastChecked: sanitizeString(opp.lastChecked, 40, '2026-11-01 Verified'),
             status: opp.status,
-            createdBy: user.uid,
+            createdBy: firebaseUser.uid,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -1250,7 +1633,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `opportunities/${oppId}`);
       }
     },
-    [user, isAdmin, showToast]
+    [firebaseUser, canonicalIdentity, showToast]
   );
 
   const removeDemoOpportunitiesFromRadar = useCallback(() => {
@@ -1261,7 +1644,9 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   return (
     <FirebaseContext.Provider
       value={{
-        user,
+        user: firebaseUser,
+        firebaseUser,
+        canonicalIdentity,
         db,
         authenticatedUserSummary,
         authReady,

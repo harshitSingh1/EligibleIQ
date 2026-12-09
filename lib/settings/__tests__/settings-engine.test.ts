@@ -15,6 +15,7 @@ import {
   DEFAULT_NOTIFICATION_CATEGORIES,
   DEFAULT_PUBLIC_PROFILE_FIELDS,
   formatQuietHoursString,
+  getNotificationChannelCapabilities,
   inspectAccountAuthCapabilities,
   isTimeWithinQuietHours,
   MAUKALOOP_LOCAL_STORAGE_KEYS,
@@ -277,10 +278,19 @@ describe('Settings Engine — 3. Notification Channels & Overnight Quiet Hours',
     );
 
     expect(inApp?.status).toBe('active');
-    expect(browser?.status).toBe('opt_in_supported');
-    expect(email?.status).toBe('awaiting_credentials');
+    expect(browser?.status).toBe('not_configured');
+    expect(email?.status).toBe('not_configured');
     expect(sms).toBeUndefined();
     expect(whatsapp).toBeUndefined();
+
+    const configured = getNotificationChannelCapabilities({
+      webPushConfigured: true,
+      emailConfigured: true,
+    });
+    expect(configured.find((c) => c.id === 'browser_web')?.status).toBe(
+      'opt_in_supported'
+    );
+    expect(configured.find((c) => c.id === 'email')?.status).toBe('active');
   });
 
   it('validates Quiet Hours and accurately evaluates overnight and daytime windows', () => {

@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('hlth');
   const report = loadBackendEnvConfig();
-  const { firebase, supabase, storage, email, workers } = report.config;
+  const { firebase, supabase, storage, email, webPush, workers } = report.config;
   const supabaseConfigured = Boolean(supabase.url) &&
     (supabase.serviceRoleKeyConfigured || supabase.dbUrlConfigured);
   const authConfigured = firebase.hasAdminServiceAccountCredentials ||
@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
     readiness: 'not_verified',
     subsystems: {
       applicationRuntime: { status: 'up' },
+      inAppNotifications: { status: 'up' },
       firestoreAndSecurityRules: {
         status: 'not_verified',
       },
@@ -41,16 +42,24 @@ export async function GET(req: NextRequest) {
       },
       scheduledFreshnessWorkers: {
         status: workers.schedulerSecretConfigured ? 'not_verified' : 'not_configured',
+        optional: true,
       },
       privateVerificationStorage: {
         status: storage.liveRoundtripVerified ? 'previously_verified' :
           storage.provider === 'unconfigured' ? 'not_configured' : 'not_verified',
+        optional: true,
       },
       transactionalEmailOutbox: {
         status: email.apiKeyConfigured ? 'not_verified' : 'not_configured',
+        optional: true,
+      },
+      webPushNotifications: {
+        status: webPush.configured ? 'not_verified' : 'not_configured',
+        optional: true,
       },
     },
     configurationValid: report.valid,
+    essentialConfigurationValid: report.essentialValid,
     configurationWarningCount: report.warnings.length,
   }, { requestId, cacheStatus: 'BYPASS', headers: { 'Cache-Control': 'no-store' } });
 }

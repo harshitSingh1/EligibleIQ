@@ -81,6 +81,7 @@ export const AUTH_COOKIE_NAMES = {
   sessionId: 'maukaloop_session_id',
   oauthState: 'maukaloop_oauth_state',
   oauthReturnTo: 'maukaloop_oauth_return_to',
+  oauthPkceVerifier: 'maukaloop_oauth_pkce_verifier',
 } as const;
 
 export const ALLOWED_RUNTIME_ORIGINS = [
@@ -186,12 +187,18 @@ export interface SupabaseAuthProviderAdapter {
   getGoogleOAuthUrl(options: {
     redirectTo: string;
     state: string;
+    codeChallenge?: string;
+    codeChallengeMethod?: 'S256';
   }): Promise<{
     url?: string;
+    pkceCodeVerifier?: string;
     errorCode?: string;
     errorMessage?: string;
   }>;
-  exchangeOAuthCode(code: string): Promise<{
+  exchangeOAuthCode(
+    code: string,
+    pkceCodeVerifier?: string | null
+  ): Promise<{
     verified: boolean;
     identity?: VerifiedSupabaseIdentity;
     errorCode?: string;
@@ -231,6 +238,7 @@ interface OtpChallengeState {
 interface OAuthStateEntry {
   state: string;
   returnTo: string;
+  pkceCodeVerifier?: string;
   createdAtMs: number;
   expiresAtMs: number;
   consumed: boolean;
@@ -267,7 +275,116 @@ const serverSessionTokens = new Map<
   }
 >();
 
+export interface AuthCallbackPersistenceRepository {
+  resolveOrLinkUserIdentity(input: {
+    supabaseUserId: string;
+    normalizedEmail: string;
+    displayName?: string | null;
+    authMethod: SupportedAuthMethod;
+    verifiedLegacyFirebaseUid?: string | null;
+    untrustedMetadata?: Record<string, unknown>;
+  }): Promise<{
+    profile: ProfileRow;
+    identityLink: UserIdentityBridgeRecord;
+    isNewProfile: boolean;
+    effectiveRoles: {
+      primaryRole: ProfileRow['primary_role'];
+      organizationIds: string[];
+      adminRole: string | null;
+    };
+  }>;
+  createSessionRecord(params: {
+    sessionId: string;
+    supabaseUserId: string;
+    firebaseUid: string;
+    email: string;
+    authMethod: SupportedAuthMethod;
+    accessExpiresAtMs: number;
+  }): Promise<void>;
+  inspectCachedSession(params: {
+    sessionId: string;
+    firebaseUid: string;
+    supabaseUserId: string;
+    email: string;
+    authMethod: SupportedAuthMethod;
+  }): Promise<{
+    revokedOrExpired: boolean;
+    emailVerified: boolean;
+    accountActive: boolean;
+    displayName: string;
+    onboardingCompleted: boolean;
+    primaryRole: ProfileRow['primary_role'];
+    organizationIds: string[];
+    adminRole: string | null;
+  }>;
+  revokeSessionRecord?(params: {
+    sessionId: string;
+    reason: string;
+  }): Promise<void>;
+}
+
 let customAuthProviderOverride: SupabaseAuthProviderAdapter | null = null;
+let customAuthPersistenceOverride: AuthCallbackPersistenceRepository | null = null;
+const inFlightRefreshRequests = new Map<
+  string,
+  Promise<{
+    status: number;
+    success: boolean;
+    code: string;
+    message: string;
+    providerUnavailable?: boolean;
+    setCookieHeaders?: string[];
+    accessToken?: string;
+    refreshToken?: string;
+    sessionId?: string;
+    session?: {
+      sessionId: string;
+      supabaseUserId: string;
+      firebaseUid: string;
+      email: string;
+      emailVerified: boolean;
+      displayName: string;
+      onboardingCompleted: boolean;
+      authMethod: SupportedAuthMethod;
+      authProvider: 'supabase';
+      primaryRole: ProfileRow['primary_role'];
+      organizationIds: string[];
+      adminRole: string | null;
+      expiresAtMs: number;
+    };
+  }>
+>();
+
+function isTestRuntimeForAuthPersistenceOverride(): boolean {
+  return typeof process !== 'undefined' && process.env.NODE_ENV === 'test';
+}
+
+function getActiveTestAuthPersistenceOverride(
+  customDb?: PGlite
+): AuthCallbackPersistenceRepository | null {
+  if (customDb || !isTestRuntimeForAuthPersistenceOverride()) {
+    return null;
+  }
+  return customAuthPersistenceOverride;
+}
+
+export function setAuthPersistenceOverrideForTesting(
+  repository: AuthCallbackPersistenceRepository | null
+): void {
+  if (repository === null) {
+    customAuthPersistenceOverride = null;
+    return;
+  }
+  if (!isTestRuntimeForAuthPersistenceOverride()) {
+    const err = new Error(
+      'Test authentication persistence override is strictly forbidden outside NODE_ENV=test.'
+    );
+    (err as Error & { code?: string }).code =
+      'AUTH_TEST_OVERRIDE_FORBIDDEN_IN_PRODUCTION';
+    throw err;
+  }
+  customAuthPersistenceOverride = repository;
+}
 
 export function setSupabaseAuthProviderOverride(
   adapter: SupabaseAuthProviderAdapter | null
@@ -283,7 +400,9 @@ export function resetServerAuthMemoryState(): void {
   serverSessionTokens.clear();
   localRevokedTokens.clear();
   localRateLimitBuckets.clear();
+  inFlightRefreshRequests.clear();
   customAuthProviderOverride = null;
+  customAuthPersistenceOverride = null;
 }
 
 export function maskEmailAddress(email: string): string {
@@ -417,13 +536,31 @@ export function buildEmailConfirmationRedirectUrl(params?: {
   return finalUrl;
 }
 
+function safeTimingEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isForbiddenAuthCallbackPath(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return (
+    lower === '/auth/callback' ||
+    lower.startsWith('/auth/callback/') ||
+    lower.startsWith('/api/v1/auth/')
+  );
+}
+
 /**
  * Validates post-authentication redirect URLs against a strict allowlist of internal paths
- * and approved EligibleIQ runtime origins. Explicitly blocks Supabase Dashboard URLs and open redirects.
+ * and approved EligibleIQ runtime origins. Explicitly blocks Supabase Dashboard URLs,
+ * encoded redirect bypasses, malicious URL schemes, callback loops, and open redirects.
  */
 export function validateSafeRedirectDestination(
   rawTarget: string | null | undefined,
-  fallbackPath = '/'
+  fallbackPath = '/',
+  customEnv?: Record<string, string | undefined>
 ): { valid: boolean; sanitizedPath: string; rejectedReason?: string } {
   if (!rawTarget || typeof rawTarget !== 'string') {
     return { valid: true, sanitizedPath: fallbackPath };
@@ -434,19 +571,91 @@ export function validateSafeRedirectDestination(
     return { valid: true, sanitizedPath: fallbackPath };
   }
 
-  // Explicitly block any redirect targeting the Supabase Dashboard or template editor
-  if (isForbiddenSupabaseDashboardUrl(trimmed)) {
+  if (trimmed.length > 2048) {
     return {
       valid: false,
       sanitizedPath: fallbackPath,
-      rejectedReason: 'SUPABASE_DASHBOARD_REDIRECT_FORBIDDEN',
+      rejectedReason: 'REDIRECT_URL_TOO_LONG',
     };
+  }
+
+  // Reject raw control characters, whitespace injection, or backslashes immediately
+  if (/[\\\u0000-\u001f\u007f\r\n\t]/.test(trimmed)) {
+    return {
+      valid: false,
+      sanitizedPath: fallbackPath,
+      rejectedReason: 'INVALID_RELATIVE_PATH',
+    };
+  }
+
+  // Inspect iterative percent-decoded forms (up to 3 passes) to block encoded bypasses
+  const decodedCandidates: string[] = [trimmed];
+  let current = trimmed;
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      decodedCandidates.push(next);
+      current = next;
+    } catch {
+      return {
+        valid: false,
+        sanitizedPath: fallbackPath,
+        rejectedReason: 'MALFORMED_ENCODED_REDIRECT',
+      };
+    }
+  }
+
+  for (const candidate of decodedCandidates) {
+    const cTrimmed = candidate.trim();
+    if (isForbiddenSupabaseDashboardUrl(cTrimmed)) {
+      return {
+        valid: false,
+        sanitizedPath: fallbackPath,
+        rejectedReason: 'SUPABASE_DASHBOARD_REDIRECT_FORBIDDEN',
+      };
+    }
+    if (/[\\\u0000-\u001f\u007f\r\n\t]/.test(candidate)) {
+      return {
+        valid: false,
+        sanitizedPath: fallbackPath,
+        rejectedReason: 'ENCODED_CONTROL_OR_BACKSLASH',
+      };
+    }
+    if (
+      /^(?:javascript|data|vbscript|file|blob|about):/i.test(cTrimmed) ||
+      /^\/+\s*(?:javascript|data|vbscript):/i.test(cTrimmed)
+    ) {
+      return {
+        valid: false,
+        sanitizedPath: fallbackPath,
+        rejectedReason: 'DISALLOWED_PROTOCOL',
+      };
+    }
+  }
+
+  // Explicitly block any encoded leading protocol-relative slash (e.g. /%2f/evil.com, %2f%2fevil.com)
+  for (const candidate of decodedCandidates.slice(1)) {
+    const cTrimmed = candidate.trim();
+    if (
+      cTrimmed.startsWith('//') ||
+      cTrimmed.startsWith('/\\') ||
+      /^https?:/i.test(cTrimmed)
+    ) {
+      // Only allow if raw input itself was a valid full allowed-origin URL (handled below)
+      if (!/^https?:\/\//i.test(trimmed)) {
+        return {
+          valid: false,
+          sanitizedPath: fallbackPath,
+          rejectedReason: 'ENCODED_OPEN_REDIRECT',
+        };
+      }
+    }
   }
 
   // Block dangerous schemes or protocol-relative URLs
   if (
     trimmed.startsWith('//') ||
-    trimmed.startsWith('\\\\') ||
     /^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(trimmed)
   ) {
     // Check if it is a full URL belonging to an explicitly allowed runtime origin
@@ -459,16 +668,34 @@ export function validateSafeRedirectDestination(
           rejectedReason: 'DISALLOWED_PROTOCOL',
         };
       }
-      if (!isAllowedRuntimeOrigin(parsed.origin)) {
+      if (parsed.username || parsed.password) {
+        return {
+          valid: false,
+          sanitizedPath: fallbackPath,
+          rejectedReason: 'USERINFO_IN_REDIRECT_FORBIDDEN',
+        };
+      }
+      if (!isAllowedRuntimeOrigin(parsed.origin, customEnv)) {
         return {
           valid: false,
           sanitizedPath: fallbackPath,
           rejectedReason: 'EXTERNAL_ORIGIN_NOT_ALLOWED',
         };
       }
+      if (isForbiddenAuthCallbackPath(parsed.pathname)) {
+        return {
+          valid: false,
+          sanitizedPath: fallbackPath,
+          rejectedReason: 'CALLBACK_REDIRECT_LOOP_FORBIDDEN',
+        };
+      }
       const pathWithQuery = `${parsed.pathname}${parsed.search}`;
       if (pathWithQuery.startsWith('//') || pathWithQuery.includes('\\')) {
-        return { valid: false, sanitizedPath: fallbackPath, rejectedReason: 'INVALID_RELATIVE_PATH' };
+        return {
+          valid: false,
+          sanitizedPath: fallbackPath,
+          rejectedReason: 'INVALID_RELATIVE_PATH',
+        };
       }
       return {
         valid: true,
@@ -483,8 +710,7 @@ export function validateSafeRedirectDestination(
     }
   }
 
-  // Reject backslashes and control characters before URL normalization.
-  if (!trimmed.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(trimmed)) {
+  if (!trimmed.startsWith('/')) {
     return {
       valid: false,
       sanitizedPath: fallbackPath,
@@ -492,11 +718,57 @@ export function validateSafeRedirectDestination(
     };
   }
 
-  const normalized = new URL(trimmed, 'https://eligibleiq.invalid');
-  if (normalized.origin !== 'https://eligibleiq.invalid' || normalized.pathname.startsWith('//')) {
-    return { valid: false, sanitizedPath: fallbackPath, rejectedReason: 'INVALID_RELATIVE_PATH' };
+  let normalized: URL;
+  try {
+    normalized = new URL(trimmed, 'https://eligibleiq.invalid');
+  } catch {
+    return {
+      valid: false,
+      sanitizedPath: fallbackPath,
+      rejectedReason: 'MALFORMED_REDIRECT_URL',
+    };
   }
-  return { valid: true, sanitizedPath: trimmed };
+
+  if (
+    normalized.origin !== 'https://eligibleiq.invalid' ||
+    normalized.pathname.startsWith('//')
+  ) {
+    return {
+      valid: false,
+      sanitizedPath: fallbackPath,
+      rejectedReason: 'INVALID_RELATIVE_PATH',
+    };
+  }
+
+  if (isForbiddenAuthCallbackPath(normalized.pathname)) {
+    return {
+      valid: false,
+      sanitizedPath: fallbackPath,
+      rejectedReason: 'CALLBACK_REDIRECT_LOOP_FORBIDDEN',
+    };
+  }
+
+  const decodedPath = (() => {
+    try {
+      return decodeURIComponent(normalized.pathname);
+    } catch {
+      return '';
+    }
+  })();
+  if (
+    !decodedPath ||
+    decodedPath.startsWith('//') ||
+    decodedPath.includes('\\') ||
+    isForbiddenAuthCallbackPath(decodedPath)
+  ) {
+    return {
+      valid: false,
+      sanitizedPath: fallbackPath,
+      rejectedReason: 'ENCODED_OPEN_REDIRECT',
+    };
+  }
+
+  return { valid: true, sanitizedPath: `${normalized.pathname}${normalized.search}` };
 }
 
 /**
@@ -609,10 +881,20 @@ function createLiveSupabaseAuthAdapter(
         },
       });
       if (error) {
+        const lower = (error.message || '').toLowerCase();
+        const isRateLimited =
+          error.code === 'over_email_send_rate_limit' ||
+          error.code === 'over_request_rate_limit' ||
+          lower.includes('rate limit') ||
+          lower.includes('security purposes');
         return {
           sent: false,
-          errorCode: error.code || 'SUPABASE_OTP_SEND_FAILED',
-          errorMessage: error.message,
+          errorCode: isRateLimited
+            ? 'AUTH_OTP_RATE_LIMITED'
+            : error.code || 'SUPABASE_OTP_SEND_FAILED',
+          errorMessage: isRateLimited
+            ? 'Too many verification email requests. Please wait a minute before trying again.'
+            : error.message,
         };
       }
       return { sent: true };
@@ -625,10 +907,25 @@ function createLiveSupabaseAuthAdapter(
         type: 'email',
       });
       if (error || !data.user || !data.session) {
+        const lower = (error?.message || '').toLowerCase();
+        const isExpired =
+          error?.code === 'otp_expired' || lower.includes('expired');
+        const isRateLimited =
+          error?.code === 'over_request_rate_limit' ||
+          lower.includes('rate limit') ||
+          lower.includes('too many');
         return {
           verified: false,
-          errorCode: error?.code || 'AUTH_OTP_INVALID',
-          errorMessage: error?.message || 'Invalid or expired verification code.',
+          errorCode: isExpired
+            ? 'AUTH_OTP_EXPIRED'
+            : isRateLimited
+              ? 'AUTH_OTP_RATE_LIMITED'
+              : error?.code || 'AUTH_OTP_INVALID',
+          errorMessage: isExpired
+            ? 'This verification code has expired. Please request a new 6-digit code.'
+            : isRateLimited
+              ? 'Too many verification attempts. Please wait a minute and try again.'
+              : error?.message || 'Invalid or expired verification code.',
         };
       }
 
@@ -638,7 +935,7 @@ function createLiveSupabaseAuthAdapter(
           supabaseUserId: data.user.id,
           email: (data.user.email || email).toLowerCase(),
           emailVerified: Boolean(
-            data.user.email_confirmed_at || data.user.confirmed_at || true
+            data.user.email_confirmed_at || data.user.confirmed_at
           ),
           displayName:
             (data.user.user_metadata?.full_name as string | undefined) ||
@@ -685,7 +982,7 @@ function createLiveSupabaseAuthAdapter(
           supabaseUserId: data.user.id,
           email: (data.user.email || '').trim().toLowerCase(),
           emailVerified: Boolean(
-            data.user.email_confirmed_at || data.user.confirmed_at || true
+            data.user.email_confirmed_at || data.user.confirmed_at
           ),
           displayName:
             (data.user.user_metadata?.full_name as string | undefined) ||
@@ -700,8 +997,58 @@ function createLiveSupabaseAuthAdapter(
       };
     },
 
-    async getGoogleOAuthUrl({ redirectTo, state }) {
+    async getGoogleOAuthUrl({ redirectTo }) {
       assertNotSupabaseDashboardUrl(redirectTo);
+      const env = customEnv ?? process.env;
+      const report = loadBackendEnvConfig(env);
+      const supabaseUrl = report.config.supabase.url;
+      const supabaseAnonKey =
+        env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+      if (supabaseUrl && supabaseAnonKey) {
+        const { createClient } = await import('@supabase/supabase-js');
+        const pkceStore = new Map<string, string>();
+        const pkceClient = createClient(supabaseUrl, supabaseAnonKey, {
+          auth: {
+            flowType: 'pkce',
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false,
+            storageKey: 'eligibleiq-pkce',
+            storage: {
+              getItem: (k: string) => pkceStore.get(k) ?? null,
+              setItem: (k: string, v: string) => {
+                pkceStore.set(k, v);
+              },
+              removeItem: (k: string) => {
+                pkceStore.delete(k);
+              },
+            },
+          },
+        });
+        const { data, error } = await pkceClient.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo,
+            skipBrowserRedirect: true,
+            queryParams: {
+              access_type: 'offline',
+              prompt: 'select_account',
+            },
+          },
+        });
+        if (error || !data.url) {
+          return {
+            errorCode: error?.code || 'OAUTH_INIT_FAILED',
+            errorMessage:
+              error?.message || 'Unable to initialize Google sign-in.',
+          };
+        }
+        const pkceCodeVerifier =
+          pkceStore.get('eligibleiq-pkce-code-verifier') || undefined;
+        return { url: data.url, pkceCodeVerifier };
+      }
+
       const { data, error } = await client.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -710,7 +1057,6 @@ function createLiveSupabaseAuthAdapter(
           queryParams: {
             access_type: 'offline',
             prompt: 'select_account',
-            state,
           },
         },
       });
@@ -724,8 +1070,41 @@ function createLiveSupabaseAuthAdapter(
       return { url: data.url };
     },
 
-    async exchangeOAuthCode(code: string) {
-      const { data, error } = await client.auth.exchangeCodeForSession(code);
+    async exchangeOAuthCode(code: string, pkceCodeVerifier?: string | null) {
+      let exchangeClient = client;
+      if (pkceCodeVerifier && pkceCodeVerifier.trim()) {
+        const env = customEnv ?? process.env;
+        const report = loadBackendEnvConfig(env);
+        const supabaseUrl = report.config.supabase.url;
+        const supabaseAnonKey =
+          env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (supabaseUrl && supabaseAnonKey) {
+          const { createClient } = await import('@supabase/supabase-js');
+          const pkceStore = new Map<string, string>([
+            ['eligibleiq-pkce-code-verifier', pkceCodeVerifier.trim()],
+          ]);
+          exchangeClient = createClient(supabaseUrl, supabaseAnonKey, {
+            auth: {
+              flowType: 'pkce',
+              persistSession: false,
+              autoRefreshToken: false,
+              detectSessionInUrl: false,
+              storageKey: 'eligibleiq-pkce',
+              storage: {
+                getItem: (k: string) => pkceStore.get(k) ?? null,
+                setItem: (k: string, v: string) => {
+                  pkceStore.set(k, v);
+                },
+                removeItem: (k: string) => {
+                  pkceStore.delete(k);
+                },
+              },
+            },
+          });
+        }
+      }
+
+      const { data, error } = await exchangeClient.auth.exchangeCodeForSession(code);
       if (error || !data.user || !data.session) {
         const classified = classifySupabaseVerificationError(error);
         return {
@@ -785,7 +1164,7 @@ function createLiveSupabaseAuthAdapter(
         identity: {
           supabaseUserId: data.user.id,
           email: (data.user.email || '').toLowerCase(),
-          emailVerified: Boolean(data.user.email_confirmed_at || true),
+          emailVerified: Boolean(data.user.email_confirmed_at),
           displayName:
             (data.user.user_metadata?.full_name as string | undefined) || null,
           authMethod: provider,
@@ -811,13 +1190,16 @@ function createLiveSupabaseAuthAdapter(
         valid: true,
         supabaseUserId: data.user.id,
         email: (data.user.email || '').toLowerCase(),
-        emailVerified: Boolean(data.user.email_confirmed_at || true),
+        emailVerified: Boolean(data.user.email_confirmed_at),
         authMethod: provider,
       };
     },
 
     async signOut() {
-      await client.auth.signOut();
+      const { error } = await client.auth.signOut();
+      if (error) {
+        throw new Error(error.message || 'Upstream Supabase signOut failed');
+      }
     },
   };
 }
@@ -834,9 +1216,17 @@ export function buildSessionSetCookieHeaders(params: {
   accessMaxAgeSeconds?: number;
   refreshMaxAgeSeconds?: number;
 }): string[] {
-  const accessMaxAge = params.accessMaxAgeSeconds ?? ACCESS_TOKEN_TTL_SECONDS;
-  const refreshMaxAge =
+  const rawAccessMaxAge = params.accessMaxAgeSeconds ?? ACCESS_TOKEN_TTL_SECONDS;
+  const rawRefreshMaxAge =
     params.refreshMaxAgeSeconds ?? REFRESH_TOKEN_TTL_SECONDS;
+  const accessMaxAge =
+    Number.isFinite(rawAccessMaxAge) && rawAccessMaxAge > 0
+      ? Math.min(86_400, Math.max(60, Math.floor(rawAccessMaxAge)))
+      : ACCESS_TOKEN_TTL_SECONDS;
+  const refreshMaxAge =
+    Number.isFinite(rawRefreshMaxAge) && rawRefreshMaxAge > 0
+      ? Math.min(30 * 86_400, Math.max(300, Math.floor(rawRefreshMaxAge)))
+      : REFRESH_TOKEN_TTL_SECONDS;
 
   return [
     `${AUTH_COOKIE_NAMES.accessToken}=${encodeURIComponent(params.accessToken)}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${accessMaxAge}`,
@@ -855,6 +1245,7 @@ export function buildClearSessionCookieHeaders(): string[] {
     `${AUTH_COOKIE_NAMES.sessionId}=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
     `${AUTH_COOKIE_NAMES.oauthState}=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
     `${AUTH_COOKIE_NAMES.oauthReturnTo}=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+    `${AUTH_COOKIE_NAMES.oauthPkceVerifier}=; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
   ];
 }
 
@@ -915,6 +1306,18 @@ export async function resolveOrLinkUserIdentity(
     throw err;
   }
 
+  const testPersistence = getActiveTestAuthPersistenceOverride(customDb);
+  if (testPersistence) {
+    return testPersistence.resolveOrLinkUserIdentity({
+      supabaseUserId: input.supabaseUserId,
+      normalizedEmail,
+      displayName: input.displayName,
+      authMethod: input.authMethod,
+      verifiedLegacyFirebaseUid: input.verifiedLegacyFirebaseUid,
+      untrustedMetadata: input.untrustedMetadata,
+    });
+  }
+
   const db = await ensurePostgresReady(customDb);
 
   return executeWithRLSContext(
@@ -954,6 +1357,43 @@ export async function resolveOrLinkUserIdentity(
           (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
           throw err;
         }
+
+        // Guard against duplicate/conflicting email ownership if the provider's verified email changed
+        if (existingLink.verified_email.trim().toLowerCase() !== normalizedEmail) {
+          const conflictingLinkByEmail = await q<{
+            firebase_uid: string;
+            supabase_user_id: string | null;
+          }>(
+            `SELECT firebase_uid, supabase_user_id::text
+             FROM public.user_identity_links
+             WHERE lower(verified_email) = $1 AND firebase_uid <> $2
+             LIMIT 1`,
+            [normalizedEmail, existingLink.firebase_uid]
+          );
+          if (conflictingLinkByEmail.rows[0]) {
+            const err = new Error(
+              'Identity conflict: Verified email is already bound to another MaukaLoop account.'
+            );
+            (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
+            throw err;
+          }
+
+          const conflictingProfileByEmail = await q<{ firebase_uid: string }>(
+            `SELECT firebase_uid
+             FROM public.profiles
+             WHERE lower(email) = $1 AND firebase_uid <> $2
+             LIMIT 1`,
+            [normalizedEmail, existingLink.firebase_uid]
+          );
+          if (conflictingProfileByEmail.rows[0]) {
+            const err = new Error(
+              'Identity conflict: Verified email already belongs to a different MaukaLoop profile.'
+            );
+            (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
+            throw err;
+          }
+        }
+
         targetFirebaseUid = existingLink.firebase_uid;
         linkMethod = existingLink.link_method;
       } else {
@@ -978,23 +1418,128 @@ export async function resolveOrLinkUserIdentity(
             (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
             throw err;
           }
+
+          // Require verified email match and active status if a legacy profile already exists for this Firebase UID
+          const existingLegacyProfile = await q<{
+            firebase_uid: string;
+            email: string;
+            email_verified: boolean;
+            account_status: string;
+          }>(
+            `SELECT firebase_uid, email, email_verified, account_status
+             FROM public.profiles
+             WHERE firebase_uid = $1
+             LIMIT 1`,
+            [input.verifiedLegacyFirebaseUid]
+          );
+          if (existingLegacyProfile.rows[0]) {
+            const legacyRow = existingLegacyProfile.rows[0];
+            if (legacyRow.email.trim().toLowerCase() !== normalizedEmail) {
+              const err = new Error(
+                'Identity conflict: Legacy Firebase UID belongs to a different email address.'
+              );
+              (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
+              throw err;
+            }
+            if (legacyRow.email_verified !== true) {
+              const err = new Error(
+                'Unsafe account linking blocked: Existing legacy profile email is not verified.'
+              );
+              (err as Error & { code?: string }).code =
+                'AUTH_UNVERIFIED_EXISTING_ACCOUNT_LINK_BLOCKED';
+              throw err;
+            }
+            if (legacyRow.account_status !== 'active') {
+              const err = new Error(
+                'Account linking blocked: Existing account is not active.'
+              );
+              (err as Error & { code?: string }).code = 'AUTH_ACCOUNT_INACTIVE';
+              throw err;
+            }
+          }
+
+          // Prevent duplicate accounts: ensure no OTHER profile/link already owns this verified email
+          const otherProfileWithEmail = await q<{ firebase_uid: string }>(
+            `SELECT firebase_uid
+             FROM public.profiles
+             WHERE lower(email) = $1 AND firebase_uid <> $2
+             LIMIT 1`,
+            [normalizedEmail, input.verifiedLegacyFirebaseUid]
+          );
+          if (otherProfileWithEmail.rows[0]) {
+            const err = new Error(
+              'Identity conflict: Another MaukaLoop profile already owns this verified email address.'
+            );
+            (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
+            throw err;
+          }
+
           targetFirebaseUid = input.verifiedLegacyFirebaseUid;
           linkMethod = 'dual_verified_bridge';
         } else {
-          // Check if a profile with the exact same verified email already exists in public.profiles
-          const existingProfileByEmail = await q<{
+          // Check if an existing identity link already binds this verified email to another Supabase UUID
+          const existingLinkByEmail = await q<{
             firebase_uid: string;
-            email_verified: boolean;
+            supabase_user_id: string | null;
           }>(
-            `SELECT firebase_uid, email_verified
-             FROM public.profiles
-             WHERE lower(email) = $1
+            `SELECT firebase_uid, supabase_user_id::text
+             FROM public.user_identity_links
+             WHERE lower(verified_email) = $1
              LIMIT 1`,
             [normalizedEmail]
           );
+          if (
+            existingLinkByEmail.rows[0]?.supabase_user_id &&
+            existingLinkByEmail.rows[0].supabase_user_id !== input.supabaseUserId
+          ) {
+            const err = new Error(
+              'Identity conflict: Verified email is already linked to a different Supabase UUID.'
+            );
+            (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
+            throw err;
+          }
 
-          if (existingProfileByEmail.rows[0]) {
-            const matchedUid = existingProfileByEmail.rows[0].firebase_uid;
+          // Check if a profile with the exact same verified email already exists in public.profiles
+          const existingProfilesByEmail = await q<{
+            firebase_uid: string;
+            email_verified: boolean;
+            account_status: string;
+          }>(
+            `SELECT firebase_uid, email_verified, account_status
+             FROM public.profiles
+             WHERE lower(email) = $1
+             LIMIT 2`,
+            [normalizedEmail]
+          );
+
+          if (existingProfilesByEmail.rows.length > 1) {
+            const err = new Error(
+              'Identity conflict: Multiple profiles exist for this email address and require manual resolution.'
+            );
+            (err as Error & { code?: string }).code = 'AUTH_IDENTITY_CONFLICT';
+            throw err;
+          }
+
+          if (existingProfilesByEmail.rows[0]) {
+            const matchedRow = existingProfilesByEmail.rows[0];
+            // CRITICAL: Never auto-link to an existing unverified profile (prevents pre-hijacking / unsafe email linking)
+            if (matchedRow.email_verified !== true) {
+              const err = new Error(
+                'Unsafe account linking blocked: Existing account with this email has not verified its email address.'
+              );
+              (err as Error & { code?: string }).code =
+                'AUTH_UNVERIFIED_EXISTING_ACCOUNT_LINK_BLOCKED';
+              throw err;
+            }
+            if (matchedRow.account_status !== 'active') {
+              const err = new Error(
+                'Account linking blocked: Existing account for this email is not active.'
+              );
+              (err as Error & { code?: string }).code = 'AUTH_ACCOUNT_INACTIVE';
+              throw err;
+            }
+
+            const matchedUid = matchedRow.firebase_uid;
             // Verify this firebase_uid isn't already bound to a DIFFERENT supabase_user_id
             const conflictCheck = await q<{ supabase_user_id: string | null }>(
               `SELECT supabase_user_id::text
@@ -1072,6 +1617,13 @@ export async function resolveOrLinkUserIdentity(
       } else {
         // Repeat login: preserve existing display_name (unless empty), primary_role, education_level, and passport data!
         const current = existingProfileRes.rows[0];
+        if (current.account_status !== 'active') {
+          const err = new Error(
+            'Account access blocked: This MaukaLoop account is not active.'
+          );
+          (err as Error & { code?: string }).code = 'AUTH_ACCOUNT_INACTIVE';
+          throw err;
+        }
         const preservedDisplayName =
           current.display_name && current.display_name.trim().length > 0
             ? current.display_name
@@ -1367,8 +1919,10 @@ export async function verifyEmailOtpServer(
     supabaseUserId: string;
     firebaseUid: string;
     email: string;
+    emailVerified: boolean;
     displayName: string;
     authMethod: 'email_otp';
+    authProvider: 'supabase';
     primaryRole: ProfileRow['primary_role'];
     isNewProfile: boolean;
     accessToken: string;
@@ -1446,7 +2000,6 @@ export async function verifyEmailOtpServer(
           'Maximum verification attempts reached for this code. Please request a new verification code.',
       };
     }
-    challenge.attemptsUsed += 1;
   }
 
   const adapter = createLiveSupabaseAuthAdapter(input.customEnv);
@@ -1458,6 +2011,10 @@ export async function verifyEmailOtpServer(
       message:
         'Supabase Auth Email OTP verification is configured in code, awaiting SUPABASE_URL and SUPABASE_ANON_KEY credentials.',
     };
+  }
+
+  if (challenge) {
+    challenge.attemptsUsed += 1;
   }
 
   const verification = await adapter.verifyEmailOtp(
@@ -1533,8 +2090,10 @@ export async function verifyEmailOtpServer(
       supabaseUserId: verification.identity.supabaseUserId,
       firebaseUid: bridged.profile.firebase_uid,
       email: bridged.profile.email,
+      emailVerified: Boolean(bridged.profile.email_verified),
       displayName: bridged.profile.display_name,
       authMethod: 'email_otp',
+      authProvider: 'supabase' as const,
       primaryRole: bridged.profile.primary_role,
       isNewProfile: bridged.isNewProfile,
       accessToken: verification.identity.accessToken,
@@ -1551,6 +2110,7 @@ export async function initiateGoogleOAuthServer(
   input: {
     returnTo?: string | null;
     appOrigin?: string | null;
+    popup?: boolean;
     nowMs?: number;
     customEnv?: Record<string, string | undefined>;
   }
@@ -1567,7 +2127,8 @@ export async function initiateGoogleOAuthServer(
   const nowMs = input.nowMs ?? Date.now();
   const redirectValidation = validateSafeRedirectDestination(
     input.returnTo,
-    '/'
+    '/',
+    input.customEnv
   );
   if (!redirectValidation.valid) {
     return {
@@ -1590,16 +2151,32 @@ export async function initiateGoogleOAuthServer(
   }
 
   const state = `st_${crypto.randomBytes(16).toString('hex')}`;
-  const origin =
-    input.appOrigin && isAllowedRuntimeOrigin(input.appOrigin)
-      ? input.appOrigin.trim().replace(/\/+$/, '')
-      : ALLOWED_RUNTIME_ORIGINS[0];
+  const generatedPkceVerifier = crypto.randomBytes(32).toString('base64url');
+  const generatedPkceChallenge = crypto
+    .createHash('sha256')
+    .update(generatedPkceVerifier)
+    .digest('base64url');
 
-  const callbackUrl = `${origin}/auth/callback?state=${encodeURIComponent(state)}&next=${encodeURIComponent(redirectValidation.sanitizedPath)}`;
+  const origin = resolveCanonicalAuthAppOrigin(
+    input.appOrigin,
+    input.customEnv
+  );
+  assertNotSupabaseDashboardUrl(origin);
+
+  const callbackUrlObj = new URL('/auth/callback', origin);
+  callbackUrlObj.searchParams.set('state', state);
+  callbackUrlObj.searchParams.set('next', redirectValidation.sanitizedPath);
+  if (input.popup) {
+    callbackUrlObj.searchParams.set('popup', '1');
+  }
+  const callbackUrl = callbackUrlObj.toString();
+  assertNotSupabaseDashboardUrl(callbackUrl);
 
   const oauthInit = await adapter.getGoogleOAuthUrl({
     redirectTo: callbackUrl,
     state,
+    codeChallenge: generatedPkceChallenge,
+    codeChallengeMethod: 'S256',
   });
 
   if (!oauthInit.url) {
@@ -1613,9 +2190,13 @@ export async function initiateGoogleOAuthServer(
     };
   }
 
+  const effectivePkceVerifier =
+    oauthInit.pkceCodeVerifier || generatedPkceVerifier;
+
   activeOAuthStates.set(state, {
     state,
     returnTo: redirectValidation.sanitizedPath,
+    pkceCodeVerifier: effectivePkceVerifier,
     createdAtMs: nowMs,
     expiresAtMs: nowMs + 10 * 60 * 1000, // 10 minutes
     consumed: false,
@@ -1624,6 +2205,7 @@ export async function initiateGoogleOAuthServer(
   const setCookieHeaders = [
     `${AUTH_COOKIE_NAMES.oauthState}=${encodeURIComponent(state)}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=600`,
     `${AUTH_COOKIE_NAMES.oauthReturnTo}=${encodeURIComponent(redirectValidation.sanitizedPath)}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=600`,
+    `${AUTH_COOKIE_NAMES.oauthPkceVerifier}=${encodeURIComponent(effectivePkceVerifier)}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=600`,
   ];
 
   return {
@@ -1647,6 +2229,7 @@ export async function exchangeGoogleOAuthCallbackServer(
     code?: string | null;
     state?: string | null;
     expectedStateCookie?: string | null;
+    pkceCodeVerifier?: string | null;
     providerError?: string | null;
     providerErrorDescription?: string | null;
     returnTo?: string | null;
@@ -1673,9 +2256,10 @@ export async function exchangeGoogleOAuthCallbackServer(
   };
 }> {
   const nowMs = input.nowMs ?? Date.now();
-  const safeReturnTo = validateSafeRedirectDestination(
+  let safeReturnTo = validateSafeRedirectDestination(
     input.returnTo,
-    '/'
+    '/',
+    input.customEnv
   ).sanitizedPath;
 
   // 1. Check if user canceled or provider returned an error
@@ -1717,11 +2301,13 @@ export async function exchangeGoogleOAuthCallbackServer(
     };
   }
 
-  // 4. Validate CSRF state when state was issued
+  // 4. Symmetric CSRF state validation (constant-time comparison)
+  let effectivePkceVerifier = input.pkceCodeVerifier?.trim() || null;
   if (input.state || input.expectedStateCookie) {
     if (
-      input.expectedStateCookie &&
-      input.state !== input.expectedStateCookie
+      !input.state ||
+      !input.expectedStateCookie ||
+      !safeTimingEqual(input.state, input.expectedStateCookie)
     ) {
       return {
         status: 400,
@@ -1731,19 +2317,28 @@ export async function exchangeGoogleOAuthCallbackServer(
         redirectTo: safeReturnTo,
       };
     }
-    if (input.state) {
-      const storedState = activeOAuthStates.get(input.state);
-      if (storedState) {
-        if (storedState.consumed || nowMs > storedState.expiresAtMs) {
-          return {
-            status: 400,
-            success: false,
-            code: 'AUTH_OAUTH_STATE_EXPIRED',
-            message: 'Google sign-in session expired. Please try again.',
-            redirectTo: safeReturnTo,
-          };
-        }
-        storedState.consumed = true;
+
+    const storedState = activeOAuthStates.get(input.state);
+    if (storedState) {
+      if (storedState.consumed || nowMs > storedState.expiresAtMs) {
+        return {
+          status: 400,
+          success: false,
+          code: 'AUTH_OAUTH_STATE_EXPIRED',
+          message: 'Google sign-in session expired. Please try again.',
+          redirectTo: safeReturnTo,
+        };
+      }
+      storedState.consumed = true;
+      if (!effectivePkceVerifier && storedState.pkceCodeVerifier) {
+        effectivePkceVerifier = storedState.pkceCodeVerifier;
+      }
+      if (safeReturnTo === '/' && storedState.returnTo) {
+        safeReturnTo = validateSafeRedirectDestination(
+          storedState.returnTo,
+          '/',
+          input.customEnv
+        ).sanitizedPath;
       }
     }
   }
@@ -1760,7 +2355,10 @@ export async function exchangeGoogleOAuthCallbackServer(
     };
   }
 
-  const exchange = await adapter.exchangeOAuthCode(normalizedCode);
+  const exchange = await adapter.exchangeOAuthCode(
+    normalizedCode,
+    effectivePkceVerifier
+  );
   if (!exchange.verified || !exchange.identity) {
     return {
       status: 401,
@@ -1775,7 +2373,12 @@ export async function exchangeGoogleOAuthCallbackServer(
 
   consumedOAuthCodes.add(normalizedCode);
 
-  if (!exchange.identity.emailVerified) {
+  if (
+    !exchange.identity.emailVerified ||
+    !exchange.identity.supabaseUserId ||
+    !exchange.identity.email ||
+    !exchange.identity.accessToken
+  ) {
     return {
       status: 403,
       success: false,
@@ -1855,6 +2458,8 @@ export async function handleSupabaseAuthCallbackServer(
     type?: string | null;
     state?: string | null;
     expectedStateCookie?: string | null;
+    pkceCodeVerifier?: string | null;
+    requireOAuthStateForGoogle?: boolean;
     existingAccessTokenCookie?: string | null;
     existingSessionIdCookie?: string | null;
     providerError?: string | null;
@@ -1888,9 +2493,10 @@ export async function handleSupabaseAuthCallbackServer(
   const nowMs = input.nowMs ?? Date.now();
   const redirectValidation = validateSafeRedirectDestination(
     input.returnTo,
-    '/'
+    '/',
+    input.customEnv
   );
-  const safeRequestedReturnTo = redirectValidation.valid
+  let safeRequestedReturnTo = redirectValidation.valid
     ? redirectValidation.sanitizedPath
     : '/';
 
@@ -1985,8 +2591,8 @@ export async function handleSupabaseAuthCallbackServer(
   if (replayKey) {
     const previouslyConsumed = consumedVerificationTokens.get(replayKey);
     if (previouslyConsumed || (trimmedCode && consumedOAuthCodes.has(trimmedCode))) {
-      // Check if the user already has an active authenticated session cookie from the first click!
-      if (input.existingAccessTokenCookie) {
+      // Only allow graceful active-session recognition on repeated email verification clicks (never OAuth code replay)
+      if (isEmailVerificationCallback && input.existingAccessTokenCookie) {
         const activeInspection = await inspectServerSession({
           accessToken: input.existingAccessTokenCookie,
           sessionId: input.existingSessionIdCookie,
@@ -1997,6 +2603,7 @@ export async function handleSupabaseAuthCallbackServer(
         if (
           activeInspection.authenticated &&
           activeInspection.session &&
+          activeInspection.session.emailVerified === true &&
           (!previouslyConsumed ||
             activeInspection.session.firebaseUid ===
               previouslyConsumed.firebaseUid)
@@ -2035,10 +2642,11 @@ export async function handleSupabaseAuthCallbackServer(
         code: isEmailVerificationCallback
           ? 'AUTH_EMAIL_LINK_ALREADY_USED'
           : 'AUTH_OAUTH_CODE_REPLAYED',
-        message:
-          'This confirmation link has already been used. Please request a new sign-in link if you need to sign in again.',
+        message: isEmailVerificationCallback
+          ? 'This confirmation link has already been used. Please request a new sign-in link if you need to sign in again.'
+          : 'This authorization code has already been used. Please start sign-in again.',
         redirectTo: safeRequestedReturnTo,
-        authStatusParam: 'expired',
+        authStatusParam: isEmailVerificationCallback ? 'expired' : 'error',
       };
     }
   }
@@ -2054,7 +2662,12 @@ export async function handleSupabaseAuthCallbackServer(
       customEnv: input.customEnv,
     });
 
-    if (!otpVerified.success || !otpVerified.session) {
+    if (
+      !otpVerified.success ||
+      !otpVerified.session ||
+      !otpVerified.session.emailVerified ||
+      !otpVerified.setCookieHeaders?.length
+    ) {
       const isExpired =
         otpVerified.code === 'AUTH_OTP_EXPIRED' ||
         otpVerified.code === 'AUTH_OTP_ALREADY_USED';
@@ -2136,6 +2749,23 @@ export async function handleSupabaseAuthCallbackServer(
       };
     }
 
+    if (
+      !verifiedHash.identity.emailVerified ||
+      !verifiedHash.identity.supabaseUserId ||
+      !verifiedHash.identity.email ||
+      !verifiedHash.identity.accessToken
+    ) {
+      return {
+        status: 403,
+        success: false,
+        code: 'AUTH_UNVERIFIED_EMAIL',
+        message:
+          'Email verification could not be confirmed by the authentication provider.',
+        redirectTo: safeRequestedReturnTo,
+        authStatusParam: 'error',
+      };
+    }
+
     // Mark any active OTP challenge for this email as consumed as well
     const normalizedEmail = verifiedHash.identity.email.trim().toLowerCase();
     const activeChallenge = activeOtpChallenges.get(normalizedEmail);
@@ -2169,6 +2799,17 @@ export async function handleSupabaseAuthCallbackServer(
       },
       input.customDb
     );
+
+    if (!sessionResult.sessionId || !sessionResult.setCookieHeaders.length) {
+      return {
+        status: 500,
+        success: false,
+        code: 'AUTH_SESSION_NOT_ESTABLISHED',
+        message: 'Could not establish a verified session. Please try again.',
+        redirectTo: safeRequestedReturnTo,
+        authStatusParam: 'error',
+      };
+    }
 
     consumedVerificationTokens.set(replayKey, {
       tokenKey: replayKey,
@@ -2209,11 +2850,15 @@ export async function handleSupabaseAuthCallbackServer(
 
   // 6. Branch C: PKCE `code` exchange (`?code=...`) for Email Confirmation OR Google OAuth
   if (trimmedCode) {
-    // If CSRF state was provided or expected via cookie, validate it first
+    let oauthStateVerified = false;
+    let effectivePkceVerifier = input.pkceCodeVerifier?.trim() || null;
+
+    // Symmetric CSRF state validation when either state query param or state cookie is present
     if (input.state || input.expectedStateCookie) {
       if (
-        input.expectedStateCookie &&
-        input.state !== input.expectedStateCookie
+        !input.state ||
+        !input.expectedStateCookie ||
+        !safeTimingEqual(input.state, input.expectedStateCookie)
       ) {
         return {
           status: 400,
@@ -2225,22 +2870,32 @@ export async function handleSupabaseAuthCallbackServer(
           authStatusParam: 'error',
         };
       }
-      if (input.state) {
-        const storedState = activeOAuthStates.get(input.state);
-        if (storedState) {
-          if (storedState.consumed || nowMs > storedState.expiresAtMs) {
-            return {
-              status: 400,
-              success: false,
-              code: 'AUTH_OAUTH_STATE_EXPIRED',
-              message: 'Sign-in session expired. Please try again.',
-              redirectTo: safeRequestedReturnTo,
-              authStatusParam: 'expired',
-            };
-          }
-          storedState.consumed = true;
+
+      const storedState = activeOAuthStates.get(input.state);
+      if (storedState) {
+        if (storedState.consumed || nowMs > storedState.expiresAtMs) {
+          return {
+            status: 400,
+            success: false,
+            code: 'AUTH_OAUTH_STATE_EXPIRED',
+            message: 'Sign-in session expired. Please try again.',
+            redirectTo: safeRequestedReturnTo,
+            authStatusParam: 'expired',
+          };
+        }
+        storedState.consumed = true;
+        if (!effectivePkceVerifier && storedState.pkceCodeVerifier) {
+          effectivePkceVerifier = storedState.pkceCodeVerifier;
+        }
+        if (safeRequestedReturnTo === '/' && storedState.returnTo) {
+          safeRequestedReturnTo = validateSafeRedirectDestination(
+            storedState.returnTo,
+            '/',
+            input.customEnv
+          ).sanitizedPath;
         }
       }
+      oauthStateVerified = true;
     }
 
     const adapter = createLiveSupabaseAuthAdapter(input.customEnv);
@@ -2256,7 +2911,10 @@ export async function handleSupabaseAuthCallbackServer(
       };
     }
 
-    const exchange = await adapter.exchangeOAuthCode(trimmedCode);
+    const exchange = await adapter.exchangeOAuthCode(
+      trimmedCode,
+      effectivePkceVerifier
+    );
     if (!exchange.verified || !exchange.identity) {
       const classified = classifySupabaseVerificationError({
         code: exchange.errorCode,
@@ -2273,13 +2931,35 @@ export async function handleSupabaseAuthCallbackServer(
           classified.errorMessage ||
           'Could not complete verification. Please request a fresh link.',
         redirectTo: safeRequestedReturnTo,
-        authStatusParam: 'expired',
+        authStatusParam: isEmailVerificationCallback ? 'expired' : 'error',
       };
     }
 
     consumedOAuthCodes.add(trimmedCode);
 
-    if (!exchange.identity.emailVerified) {
+    // Block Login CSRF where an attacker strips state + cookie from a Google OAuth callback
+    if (
+      input.requireOAuthStateForGoogle &&
+      exchange.identity.authMethod === 'google' &&
+      !oauthStateVerified
+    ) {
+      return {
+        status: 400,
+        success: false,
+        code: 'AUTH_OAUTH_STATE_MISMATCH',
+        message:
+          'Missing or invalid security state for Google sign-in. Please start sign-in again.',
+        redirectTo: safeRequestedReturnTo,
+        authStatusParam: 'error',
+      };
+    }
+
+    if (
+      !exchange.identity.emailVerified ||
+      !exchange.identity.supabaseUserId ||
+      !exchange.identity.email ||
+      !exchange.identity.accessToken
+    ) {
       return {
         status: 403,
         success: false,
@@ -2329,6 +3009,17 @@ export async function handleSupabaseAuthCallbackServer(
       },
       input.customDb
     );
+
+    if (!sessionResult.sessionId || !sessionResult.setCookieHeaders.length) {
+      return {
+        status: 500,
+        success: false,
+        code: 'AUTH_SESSION_NOT_ESTABLISHED',
+        message: 'Could not establish a verified session. Please try again.',
+        redirectTo: safeRequestedReturnTo,
+        authStatusParam: 'error',
+      };
+    }
 
     if (replayKey) {
       consumedVerificationTokens.set(replayKey, {
@@ -2415,30 +3106,42 @@ async function createServerAuthSessionRecord(
   const accessExpiresAtMs = nowMs + params.expiresInSeconds * 1000;
   const refreshExpiresAtMs = nowMs + REFRESH_TOKEN_TTL_SECONDS * 1000;
 
-  const db = await ensurePostgresReady(customDb);
-  await executeWithRLSContext(
-    db,
-    {
-      role: 'service_role',
-      firebaseUid: params.firebaseUid,
+  const testPersistence = getActiveTestAuthPersistenceOverride(customDb);
+  if (testPersistence) {
+    await testPersistence.createSessionRecord({
+      sessionId,
       supabaseUserId: params.supabaseUserId,
+      firebaseUid: params.firebaseUid,
       email: params.email,
-    },
-    async (q) => {
-      await q(
-        `INSERT INTO public.auth_session_records (
-          session_id, firebase_uid, supabase_user_id, auth_method, status, expires_at
-        ) VALUES ($1, $2, $3::uuid, $4, 'active', to_timestamp($5 / 1000.0))`,
-        [
-          sessionId,
-          params.firebaseUid,
-          params.supabaseUserId,
-          params.authMethod,
-          accessExpiresAtMs,
-        ]
-      );
-    }
-  );
+      authMethod: params.authMethod,
+      accessExpiresAtMs,
+    });
+  } else {
+    const db = await ensurePostgresReady(customDb);
+    await executeWithRLSContext(
+      db,
+      {
+        role: 'service_role',
+        firebaseUid: params.firebaseUid,
+        supabaseUserId: params.supabaseUserId,
+        email: params.email,
+      },
+      async (q) => {
+        await q(
+          `INSERT INTO public.auth_session_records (
+            session_id, firebase_uid, supabase_user_id, auth_method, status, expires_at
+          ) VALUES ($1, $2, $3::uuid, $4, 'active', to_timestamp($5 / 1000.0))`,
+          [
+            sessionId,
+            params.firebaseUid,
+            params.supabaseUserId,
+            params.authMethod,
+            accessExpiresAtMs,
+          ]
+        );
+      }
+    );
+  }
 
   serverSessionTokens.set(params.accessToken, {
     sessionId,
@@ -2478,17 +3181,21 @@ export async function inspectServerSession(
 ): Promise<{
   authenticated: boolean;
   code: string;
+  providerUnavailable?: boolean;
   session?: {
     sessionId: string;
     supabaseUserId: string;
     firebaseUid: string;
     email: string;
+    emailVerified: boolean;
     displayName?: string;
     onboardingCompleted?: boolean;
     authMethod: SupportedAuthMethod;
+    authProvider: 'supabase';
     primaryRole: ProfileRow['primary_role'];
     organizationIds: string[];
     adminRole: string | null;
+    expiresAtMs?: number;
   };
 }> {
   const nowMs = input.nowMs ?? Date.now();
@@ -2508,6 +3215,44 @@ export async function inspectServerSession(
     }
     if (nowMs >= cached.accessExpiresAtMs) {
       return { authenticated: false, code: 'AUTH_SESSION_EXPIRED' };
+    }
+
+    const testPersistence = getActiveTestAuthPersistenceOverride(input.customDb);
+    if (testPersistence) {
+      const inspected = await testPersistence.inspectCachedSession({
+        sessionId: cached.sessionId,
+        firebaseUid: cached.firebaseUid,
+        supabaseUserId: cached.supabaseUserId,
+        email: cached.email,
+        authMethod: cached.authMethod,
+      });
+      if (inspected.revokedOrExpired) {
+        return { authenticated: false, code: 'AUTH_SESSION_REVOKED' };
+      }
+      if (!inspected.emailVerified) {
+        return { authenticated: false, code: 'AUTH_UNVERIFIED_EMAIL' };
+      }
+      if (!inspected.accountActive) {
+        return { authenticated: false, code: 'AUTH_ACCOUNT_INACTIVE' };
+      }
+      return {
+        authenticated: true,
+        code: 'AUTH_SESSION_VALID',
+        session: {
+          sessionId: cached.sessionId,
+          supabaseUserId: cached.supabaseUserId,
+          firebaseUid: cached.firebaseUid,
+          email: cached.email,
+          emailVerified: inspected.emailVerified,
+          displayName: inspected.displayName,
+          onboardingCompleted: inspected.onboardingCompleted,
+          authMethod: cached.authMethod,
+          authProvider: 'supabase',
+          primaryRole: inspected.primaryRole,
+          organizationIds: inspected.organizationIds,
+          adminRole: inspected.adminRole,
+        },
+      };
     }
 
     const db = await ensurePostgresReady(input.customDb);
@@ -2539,10 +3284,18 @@ export async function inspectServerSession(
           primary_role: ProfileRow['primary_role'];
           display_name: string;
           onboarding_completed: boolean;
+          email_verified: boolean;
+          account_status: string;
         }>(
-          `SELECT primary_role, display_name, onboarding_completed FROM public.profiles WHERE firebase_uid = $1 LIMIT 1`,
+          `SELECT primary_role, display_name, onboarding_completed, email_verified, account_status FROM public.profiles WHERE firebase_uid = $1 LIMIT 1`,
           [cached.firebaseUid]
         );
+        if (profileRes.rows[0] && profileRes.rows[0].email_verified !== true) {
+          return { authenticated: false, code: 'AUTH_UNVERIFIED_EMAIL' };
+        }
+        if (profileRes.rows[0] && profileRes.rows[0].account_status !== 'active') {
+          return { authenticated: false, code: 'AUTH_ACCOUNT_INACTIVE' };
+        }
         const orgRes = await q<{ organization_id: string }>(
           `SELECT organization_id FROM public.organization_memberships WHERE firebase_uid = $1 AND status = 'active'`,
           [cached.firebaseUid]
@@ -2560,11 +3313,15 @@ export async function inspectServerSession(
             supabaseUserId: cached.supabaseUserId,
             firebaseUid: cached.firebaseUid,
             email: cached.email,
+            emailVerified: profileRes.rows[0]
+              ? Boolean(profileRes.rows[0].email_verified)
+              : true,
             displayName: profileRes.rows[0]?.display_name ?? 'EligibleIQ Scholar',
             onboardingCompleted: Boolean(
               profileRes.rows[0]?.onboarding_completed
             ),
             authMethod: cached.authMethod,
+            authProvider: 'supabase',
             primaryRole: profileRes.rows[0]?.primary_role ?? 'student',
             organizationIds: orgRes.rows.map((r) => r.organization_id),
             adminRole: adminRes.rows[0]?.admin_role ?? null,
@@ -2577,14 +3334,40 @@ export async function inspectServerSession(
   // Fallback to live Supabase Auth verification if token wasn't in local memory
   const adapter = createLiveSupabaseAuthAdapter(input.customEnv);
   if (!adapter) {
-    return { authenticated: false, code: 'AUTH_INVALID_TOKEN' };
+    return {
+      authenticated: false,
+      code: 'AUTH_PROVIDER_AWAITING_CREDENTIALS',
+      providerUnavailable: true,
+    };
   }
 
-  const verified = await adapter.verifyAccessToken(token);
+  let verified: Awaited<ReturnType<SupabaseAuthProviderAdapter['verifyAccessToken']>>;
+  try {
+    verified = await adapter.verifyAccessToken(token);
+  } catch {
+    return {
+      authenticated: false,
+      code: 'AUTH_PROVIDER_UNAVAILABLE',
+      providerUnavailable: true,
+    };
+  }
   if (!verified.valid || !verified.supabaseUserId || !verified.email) {
+    const errCode = (verified.errorCode || 'AUTH_INVALID_TOKEN').toUpperCase();
+    const isUnavailable =
+      errCode.includes('UNAVAILABLE') ||
+      errCode.includes('TIMEOUT') ||
+      errCode.includes('NETWORK');
     return {
       authenticated: false,
       code: verified.errorCode || 'AUTH_INVALID_TOKEN',
+      ...(isUnavailable ? { providerUnavailable: true } : {}),
+    };
+  }
+
+  if (verified.emailVerified !== true) {
+    return {
+      authenticated: false,
+      code: 'AUTH_UNVERIFIED_EMAIL',
     };
   }
 
@@ -2592,7 +3375,7 @@ export async function inspectServerSession(
     {
       supabaseUserId: verified.supabaseUserId,
       email: verified.email,
-      emailVerified: verified.emailVerified ?? true,
+      emailVerified: true,
       authMethod: verified.authMethod ?? 'email_otp',
     },
     input.customDb
@@ -2606,9 +3389,11 @@ export async function inspectServerSession(
       supabaseUserId: verified.supabaseUserId,
       firebaseUid: bridged.profile.firebase_uid,
       email: bridged.profile.email,
+      emailVerified: Boolean(bridged.profile.email_verified),
       displayName: bridged.profile.display_name,
       onboardingCompleted: Boolean(bridged.profile.onboarding_completed),
       authMethod: verified.authMethod ?? 'email_otp',
+      authProvider: 'supabase',
       primaryRole: bridged.effectiveRoles.primaryRole,
       organizationIds: bridged.effectiveRoles.organizationIds,
       adminRole: bridged.effectiveRoles.adminRole,
@@ -2617,7 +3402,136 @@ export async function inspectServerSession(
 }
 
 /**
+ * Resolves the canonical MaukaLoop identity bridge and checks local/DB revocation state
+ * ONLY AFTER live Supabase Auth (`client.auth.getUser`) has verified the access token.
+ * Avoids redundant provider roundtrips and exposes tracked session expiry when available.
+ */
+export async function resolveVerifiedSupabaseSessionBridge(input: {
+  accessToken: string;
+  supabaseUserId: string;
+  email: string;
+  emailVerified: boolean;
+  authMethod?: SupportedAuthMethod;
+  nowMs?: number;
+  customDb?: PGlite;
+}): Promise<
+  | {
+      ok: true;
+      firebaseUid: string;
+      displayName: string | null;
+      sessionExpiresAtSec: number | null;
+    }
+  | {
+      ok: false;
+      reason: 'revoked' | 'expired' | 'invalid';
+    }
+> {
+  const nowMs = input.nowMs ?? Date.now();
+  const token = input.accessToken.trim();
+  if (!token || !input.emailVerified) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  if (localRevokedTokens.has(token)) {
+    return { ok: false, reason: 'revoked' };
+  }
+
+  const cached = serverSessionTokens.get(token);
+  if (cached) {
+    if (cached.revoked) {
+      return { ok: false, reason: 'revoked' };
+    }
+    if (cached.supabaseUserId !== input.supabaseUserId) {
+      return { ok: false, reason: 'invalid' };
+    }
+    if (nowMs >= cached.accessExpiresAtMs) {
+      return { ok: false, reason: 'expired' };
+    }
+
+    const db = await ensurePostgresReady(input.customDb);
+    const sessionCheck = await executeWithRLSContext(
+      db,
+      {
+        role: 'service_role',
+        firebaseUid: cached.firebaseUid,
+        supabaseUserId: cached.supabaseUserId,
+        email: cached.email,
+      },
+      async (q) => {
+        const sessRes = await q<AuthSessionRecord>(
+          `SELECT session_id, status, expires_at::text
+           FROM public.auth_session_records
+           WHERE session_id = $1
+           LIMIT 1`,
+          [cached.sessionId]
+        );
+        const status = sessRes.rows[0]?.status;
+        if (status === 'revoked') {
+          return { ok: false as const, reason: 'revoked' as const };
+        }
+        if (status === 'expired') {
+          return { ok: false as const, reason: 'expired' as const };
+        }
+
+        const profileRes = await q<{ display_name: string | null }>(
+          `SELECT display_name FROM public.profiles WHERE firebase_uid = $1 LIMIT 1`,
+          [cached.firebaseUid]
+        );
+
+        return {
+          ok: true as const,
+          firebaseUid: cached.firebaseUid,
+          displayName: profileRes.rows[0]?.display_name ?? null,
+          sessionExpiresAtSec: Math.floor(cached.accessExpiresAtMs / 1000),
+        };
+      }
+    );
+
+    return sessionCheck;
+  }
+
+  const bridged = await resolveOrLinkUserIdentity(
+    {
+      supabaseUserId: input.supabaseUserId,
+      email: input.email,
+      emailVerified: true,
+      authMethod: input.authMethod ?? 'email_otp',
+    },
+    input.customDb
+  );
+
+  return {
+    ok: true,
+    firebaseUid: bridged.profile.firebase_uid,
+    displayName: bridged.profile.display_name ?? null,
+    sessionExpiresAtSec: null,
+  };
+}
+
+function isTransientProviderRefreshError(
+  errorCode?: string,
+  errorMessage?: string
+): boolean {
+  const combined = `${errorCode || ''} ${errorMessage || ''}`.toLowerCase();
+  return (
+    combined.includes('unavailable') ||
+    combined.includes('timeout') ||
+    combined.includes('timed out') ||
+    combined.includes('network') ||
+    combined.includes('fetch failed') ||
+    combined.includes('econnreset') ||
+    combined.includes('econnrefused') ||
+    combined.includes('503') ||
+    combined.includes('502') ||
+    combined.includes('504')
+  );
+}
+
+/**
  * Refreshes an expired or expiring access token using a valid refresh token.
+ * Deduplicates concurrent refresh attempts for the same refresh token to avoid
+ * one-time refresh token rotation races, and distinguishes temporary provider
+ * outages (503, preserving cookies) from invalid/expired tokens (401, clearing cookies).
  */
 export async function refreshServerSession(
   input: {
@@ -2631,10 +3545,26 @@ export async function refreshServerSession(
   success: boolean;
   code: string;
   message: string;
+  providerUnavailable?: boolean;
   setCookieHeaders?: string[];
   accessToken?: string;
   refreshToken?: string;
   sessionId?: string;
+  session?: {
+    sessionId: string;
+    supabaseUserId: string;
+    firebaseUid: string;
+    email: string;
+    emailVerified: boolean;
+    displayName: string;
+    onboardingCompleted: boolean;
+    authMethod: SupportedAuthMethod;
+    authProvider: 'supabase';
+    primaryRole: ProfileRow['primary_role'];
+    organizationIds: string[];
+    adminRole: string | null;
+    expiresAtMs: number;
+  };
 }> {
   const nowMs = input.nowMs ?? Date.now();
   const rawRefresh = input.refreshToken?.trim();
@@ -2648,78 +3578,164 @@ export async function refreshServerSession(
     };
   }
 
-  // Check if refresh token belongs to a revoked or expired local session
-  for (const [, entry] of serverSessionTokens) {
-    if (entry.refreshToken === rawRefresh) {
-      if (entry.revoked || nowMs >= entry.refreshExpiresAtMs) {
-        return {
-          status: 401,
-          success: false,
-          code: 'AUTH_REFRESH_TOKEN_EXPIRED',
-          message: 'Your session has expired. Please sign in again.',
-          setCookieHeaders: buildClearSessionCookieHeaders(),
-        };
+  // Deduplicate concurrent refresh calls sharing the exact same refresh token
+  const refreshDedupKey = crypto
+    .createHash('sha256')
+    .update(rawRefresh)
+    .digest('hex');
+  const existingInFlight = inFlightRefreshRequests.get(refreshDedupKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const runRefresh = async () => {
+    // Check if refresh token belongs to a revoked or expired local session
+    let previousAccessToken: string | null = null;
+    for (const [accessKey, entry] of serverSessionTokens) {
+      if (entry.refreshToken === rawRefresh) {
+        if (entry.revoked || nowMs >= entry.refreshExpiresAtMs) {
+          return {
+            status: 401,
+            success: false,
+            code: 'AUTH_REFRESH_TOKEN_EXPIRED',
+            message: 'Your session has expired. Please sign in again.',
+            setCookieHeaders: buildClearSessionCookieHeaders(),
+          };
+        }
+        previousAccessToken = accessKey;
       }
     }
-  }
 
-  const adapter = createLiveSupabaseAuthAdapter(input.customEnv);
-  if (!adapter) {
+    const adapter = createLiveSupabaseAuthAdapter(input.customEnv);
+    if (!adapter) {
+      return {
+        status: 503,
+        success: false,
+        code: 'AUTH_PROVIDER_AWAITING_CREDENTIALS',
+        message: 'Authentication service is temporarily unavailable.',
+        providerUnavailable: true,
+      };
+    }
+
+    let refreshed: Awaited<ReturnType<SupabaseAuthProviderAdapter['refreshSession']>>;
+    try {
+      refreshed = await adapter.refreshSession(rawRefresh);
+    } catch {
+      return {
+        status: 503,
+        success: false,
+        code: 'AUTH_PROVIDER_UNAVAILABLE',
+        message: 'Authentication service is temporarily unavailable. Your session will retry shortly.',
+        providerUnavailable: true,
+      };
+    }
+
+    if (!refreshed.refreshed || !refreshed.identity) {
+      if (
+        isTransientProviderRefreshError(refreshed.errorCode, refreshed.errorMessage)
+      ) {
+        return {
+          status: 503,
+          success: false,
+          code: refreshed.errorCode || 'AUTH_PROVIDER_UNAVAILABLE',
+          message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+          providerUnavailable: true,
+        };
+      }
+      return {
+        status: 401,
+        success: false,
+        code: refreshed.errorCode || 'AUTH_REFRESH_FAILED',
+        message: 'Your session has expired. Please sign in again.',
+        setCookieHeaders: buildClearSessionCookieHeaders(),
+      };
+    }
+
+    if (
+      !refreshed.identity.emailVerified ||
+      !refreshed.identity.supabaseUserId ||
+      !refreshed.identity.email ||
+      !refreshed.identity.accessToken
+    ) {
+      return {
+        status: 403,
+        success: false,
+        code: 'AUTH_UNVERIFIED_EMAIL',
+        message: 'Your account email must be verified to continue your session.',
+        setCookieHeaders: buildClearSessionCookieHeaders(),
+      };
+    }
+
+    const bridged = await resolveOrLinkUserIdentity(
+      {
+        supabaseUserId: refreshed.identity.supabaseUserId,
+        email: refreshed.identity.email,
+        emailVerified: true,
+        displayName: refreshed.identity.displayName,
+        authMethod: refreshed.identity.authMethod,
+      },
+      input.customDb
+    );
+
+    const expiresInSeconds =
+      refreshed.identity.expiresInSeconds ?? ACCESS_TOKEN_TTL_SECONDS;
+    const created = await createServerAuthSessionRecord(
+      {
+        supabaseUserId: refreshed.identity.supabaseUserId,
+        firebaseUid: bridged.profile.firebase_uid,
+        email: bridged.profile.email,
+        authMethod: refreshed.identity.authMethod,
+        accessToken: refreshed.identity.accessToken,
+        refreshToken: refreshed.identity.refreshToken,
+        expiresInSeconds,
+        nowMs,
+      },
+      input.customDb
+    );
+
+    // Retire superseded cached access token once replacement session is established
+    if (
+      previousAccessToken &&
+      previousAccessToken !== refreshed.identity.accessToken
+    ) {
+      const prevEntry = serverSessionTokens.get(previousAccessToken);
+      if (prevEntry) {
+        prevEntry.revoked = true;
+      }
+    }
+
     return {
-      status: 503,
-      success: false,
-      code: 'AUTH_PROVIDER_AWAITING_CREDENTIALS',
-      message: 'Supabase Auth session refresh awaits credentials.',
-    };
-  }
-
-  const refreshed = await adapter.refreshSession(rawRefresh);
-  if (!refreshed.refreshed || !refreshed.identity) {
-    return {
-      status: 401,
-      success: false,
-      code: refreshed.errorCode || 'AUTH_REFRESH_FAILED',
-      message: 'Your session has expired. Please sign in again.',
-      setCookieHeaders: buildClearSessionCookieHeaders(),
-    };
-  }
-
-  const bridged = await resolveOrLinkUserIdentity(
-    {
-      supabaseUserId: refreshed.identity.supabaseUserId,
-      email: refreshed.identity.email,
-      emailVerified: refreshed.identity.emailVerified,
-      displayName: refreshed.identity.displayName,
-      authMethod: refreshed.identity.authMethod,
-    },
-    input.customDb
-  );
-
-  const created = await createServerAuthSessionRecord(
-    {
-      supabaseUserId: refreshed.identity.supabaseUserId,
-      firebaseUid: bridged.profile.firebase_uid,
-      email: bridged.profile.email,
-      authMethod: refreshed.identity.authMethod,
+      status: 200,
+      success: true,
+      code: 'AUTH_SESSION_REFRESHED',
+      message: 'Session refreshed.',
+      setCookieHeaders: created.setCookieHeaders,
       accessToken: refreshed.identity.accessToken,
       refreshToken: refreshed.identity.refreshToken,
-      expiresInSeconds:
-        refreshed.identity.expiresInSeconds ?? ACCESS_TOKEN_TTL_SECONDS,
-      nowMs,
-    },
-    input.customDb
-  );
-
-  return {
-    status: 200,
-    success: true,
-    code: 'AUTH_SESSION_REFRESHED',
-    message: 'Session refreshed.',
-    setCookieHeaders: created.setCookieHeaders,
-    accessToken: refreshed.identity.accessToken,
-    refreshToken: refreshed.identity.refreshToken,
-    sessionId: created.sessionId,
+      sessionId: created.sessionId,
+      session: {
+        sessionId: created.sessionId,
+        supabaseUserId: refreshed.identity.supabaseUserId,
+        firebaseUid: bridged.profile.firebase_uid,
+        email: bridged.profile.email,
+        emailVerified: Boolean(bridged.profile.email_verified),
+        displayName: bridged.profile.display_name,
+        onboardingCompleted: Boolean(bridged.profile.onboarding_completed),
+        authMethod: refreshed.identity.authMethod,
+        authProvider: 'supabase' as const,
+        primaryRole: bridged.effectiveRoles.primaryRole,
+        organizationIds: bridged.effectiveRoles.organizationIds,
+        adminRole: bridged.effectiveRoles.adminRole,
+        expiresAtMs: nowMs + expiresInSeconds * 1000,
+      },
+    };
   };
+
+  const promise = runRefresh().finally(() => {
+    inFlightRefreshRequests.delete(refreshDedupKey);
+  });
+  inFlightRefreshRequests.set(refreshDedupKey, promise);
+  return promise;
 }
 
 /**
@@ -2737,11 +3753,15 @@ export async function revokeServerSession(
 ): Promise<{
   status: number;
   success: boolean;
+  localRevoked: boolean;
+  remoteRevoked: boolean;
   code: string;
+  message: string;
   setCookieHeaders: string[];
 }> {
   const token = input.accessToken?.trim();
   let resolvedSessionId = input.sessionId?.trim() || null;
+  let localRevoked = true;
 
   if (token) {
     localRevokedTokens.add(token);
@@ -2762,31 +3782,79 @@ export async function revokeServerSession(
       }
     }
 
-    const db = await ensurePostgresReady(input.customDb);
-    await executeWithRLSContext(
-      db,
-      { role: 'service_role' },
-      async (q) => {
-        await q(
-          `UPDATE public.auth_session_records
-           SET status = 'revoked', revoked_at = NOW(), revoke_reason = $2
-           WHERE session_id = $1`,
-          [resolvedSessionId, input.reason || 'user_logout']
+    const testPersistence = getActiveTestAuthPersistenceOverride(input.customDb);
+    try {
+      if (testPersistence) {
+        await testPersistence.revokeSessionRecord?.({
+          sessionId: resolvedSessionId,
+          reason: input.reason || 'user_logout',
+        });
+      } else {
+        const db = await ensurePostgresReady(input.customDb);
+        await executeWithRLSContext(
+          db,
+          { role: 'service_role' },
+          async (q) => {
+            await q(
+              `UPDATE public.auth_session_records
+               SET status = 'revoked', revoked_at = NOW(), revoke_reason = $2
+               WHERE session_id = $1`,
+              [resolvedSessionId, input.reason || 'user_logout']
+            );
+          }
         );
       }
-    );
+    } catch {
+      localRevoked = false;
+    }
   }
 
+  let remoteRevoked = true;
   const adapter = createLiveSupabaseAuthAdapter(input.customEnv);
   if (adapter) {
-    await adapter.signOut(token);
+    try {
+      await adapter.signOut(token);
+    } catch {
+      remoteRevoked = false;
+    }
+  }
+
+  const clearHeaders = buildClearSessionCookieHeaders();
+
+  if (!remoteRevoked) {
+    return {
+      status: 502,
+      success: false,
+      localRevoked,
+      remoteRevoked: false,
+      code: 'AUTH_LOGOUT_REMOTE_FAILED',
+      message:
+        'Local session cleared, but remote provider logout failed. Please retry sign-out.',
+      setCookieHeaders: clearHeaders,
+    };
+  }
+
+  if (!localRevoked) {
+    return {
+      status: 500,
+      success: false,
+      localRevoked: false,
+      remoteRevoked: true,
+      code: 'AUTH_LOGOUT_PERSISTENCE_FAILED',
+      message:
+        'Browser cookies cleared, but server session revocation failed to persist. Please retry sign-out.',
+      setCookieHeaders: clearHeaders,
+    };
   }
 
   return {
     status: 200,
     success: true,
+    localRevoked: true,
+    remoteRevoked: true,
     code: 'AUTH_LOGGED_OUT',
-    setCookieHeaders: buildClearSessionCookieHeaders(),
+    message: 'Signed out cleanly.',
+    setCookieHeaders: clearHeaders,
   };
 }
 

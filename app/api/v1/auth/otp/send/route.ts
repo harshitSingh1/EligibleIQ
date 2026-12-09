@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requestEmailOtpServer } from '@/lib/auth/supabase-auth-server';
+import { resolveTrustedRequestOrigin } from '@/lib/auth/callback-security';
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,7 +16,12 @@ export async function POST(req: NextRequest) {
 
     const forwardedFor = req.headers.get('x-forwarded-for');
     const ipKey = forwardedFor?.split(',')[0]?.trim() || 'local';
-    const appOrigin = process.env.APP_URL || req.nextUrl.origin;
+    const appOrigin = resolveTrustedRequestOrigin({
+      nextUrlOrigin: req.nextUrl.origin,
+      forwardedProto: req.headers.get('x-forwarded-proto'),
+      forwardedHost: req.headers.get('x-forwarded-host'),
+      hostHeader: req.headers.get('host'),
+    });
 
     const result = await requestEmailOtpServer({
       email: typeof body.email === 'string' ? body.email : '',
@@ -35,7 +41,10 @@ export async function POST(req: NextRequest) {
         readinessStatus: result.readinessStatus,
         confirmationRedirectUrl: result.confirmationRedirectUrl,
       },
-      { status: result.status }
+      {
+        status: result.status,
+        headers: { 'Cache-Control': 'no-store' },
+      }
     );
   } catch (error) {
     return NextResponse.json(
@@ -47,7 +56,10 @@ export async function POST(req: NextRequest) {
             ? error.message
             : 'Unable to process verification code request.',
       },
-      { status: 500 }
+      {
+        status: 500,
+        headers: { 'Cache-Control': 'no-store' },
+      }
     );
   }
 }
