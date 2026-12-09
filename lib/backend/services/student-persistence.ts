@@ -988,7 +988,10 @@ export async function listStudentApplicationsWithTombstones(
   for (const candidate of candidates) {
     const oppId = String(candidate.raw.opportunityId);
     const key = appId(uid, oppId);
-    const extra = detailMap.get(key);
+    // Noncanonical legacy tombstones also suppress reconciliation results.
+    if (tombstonesByOppId.has(oppId)) continue;
+    const detail = detailMap.get(key);
+    const extra = detail?.opportunityId === oppId ? detail : undefined;
     const normalized = normalizeOwnedApplication(key, candidate.raw, uid, extra);
     if (!normalized) continue;
 
@@ -1149,13 +1152,9 @@ export async function saveStudentApplication(
     // Never allow stale guest/local migration caches to resurrect an application
     // that was deleted on the server more recently (or with an active deletion tombstone).
     if (fromGuestMigration && detail.exists && detail.data()?.deleted === true) {
-      const deletedMs = parseTimestampMs(
-        detail.data()?.deletedAtMs,
-        detail.data()?.updatedAt
-      );
-      if (deletedMs === 0 || clientModifiedMs <= deletedMs) {
-        return null;
-      }
+      // Guest timestamps are client-controlled; only explicit interactive saves
+      // may clear a server deletion tombstone.
+      return null;
     }
 
     const legacyData: Record<string, unknown> | undefined =
