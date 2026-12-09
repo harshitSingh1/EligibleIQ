@@ -274,6 +274,7 @@ export async function DELETE(req: NextRequest) {
   const revoked = await revokeServerSession({
     accessToken,
     sessionId,
+    refreshToken: req.cookies.get(AUTH_COOKIE_NAMES.refreshToken)?.value || null,
     reason: 'user_logout',
   });
 

@@ -25,19 +25,19 @@ describe('Prompt 19 — Complete Database Schema, Supabase PostgreSQL Migrations
     db = await createIsolatedPostgresInstance();
   });
 
-  it('applies all 20 SQL migration files (0001-0020) cleanly and enforces idempotency with SHA-256 checksums', async () => {
-    expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(20);
+  it('applies all 21 SQL migration files (0001-0021) cleanly and enforces idempotency with SHA-256 checksums', async () => {
+    expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(21);
 
     const firstRun = await applyAllSqlMigrations(db);
-    expect(firstRun.totalFiles).toBe(20);
-    expect(firstRun.newlyAppliedCount).toBe(20);
+    expect(firstRun.totalFiles).toBe(21);
+    expect(firstRun.newlyAppliedCount).toBe(21);
     expect(firstRun.skippedIdempotentCount).toBe(0);
 
     // Second run must be 100% idempotent no-op
     const secondRun = await applyAllSqlMigrations(db);
-    expect(secondRun.totalFiles).toBe(20);
+    expect(secondRun.totalFiles).toBe(21);
     expect(secondRun.newlyAppliedCount).toBe(0);
-    expect(secondRun.skippedIdempotentCount).toBe(20);
+    expect(secondRun.skippedIdempotentCount).toBe(21);
   });
 
   it('creates all domain tables with ROW LEVEL SECURITY enabled and forced, plus all performance indexes', async () => {

@@ -25,6 +25,7 @@ export const ORDERED_SQL_MIGRATION_FILES = [
   '0018_notification_delivery_infrastructure.sql',
   '0019_first_party_analytics_and_monitoring.sql',
   '0020_monetization_plans_and_entitlements.sql',
+  '0021_durable_auth_persistence.sql',
 ] as const;
 
 export type SqlMigrationFileName = (typeof ORDERED_SQL_MIGRATION_FILES)[number];
