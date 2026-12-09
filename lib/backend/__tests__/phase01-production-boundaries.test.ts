@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
-import { isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
+import { isLivePublicRecord, publicCatalogueRecord, readCatalogueRecord } from '@/lib/catalogue/records';
 import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 
 describe('Phase 01 production boundaries', () => {
@@ -9,6 +9,15 @@ describe('Phase 01 production boundaries', () => {
     expect(isLivePublicRecord(record)).toBe(false);
     expect(isLivePublicRecord({ ...record, id: 'new-reviewed-record', isDemoData: false })).toBe(true);
     expect(isLivePublicRecord({ ...record, id: 'new-demo-record', isDemoData: true })).toBe(false);
+  });
+  it('rejects explicit unverified publication and unsafe secondary URLs', () => {
+    const record = { ...INITIAL_OPPORTUNITIES[0], id: 'reviewed-record', status: 'published' as const, lifecycleState: 'published' as const, isDemoData: false };
+    expect(isLivePublicRecord({ ...record, verificationStatus: 'needs_review' })).toBe(false);
+    expect(isLivePublicRecord({ ...record, verificationStatus: 'community_unverified' })).toBe(false);
+    expect(readCatalogueRecord(record.id, { ...record, applicationUrl: 'javascript:alert(1)' })).toBeNull();
+    expect(readCatalogueRecord(record.id, { ...record, canonicalUrl: 'https://user:pass@example.org' })).toBeNull();
+    expect(readCatalogueRecord('../invalid', record)).toBeNull();
+    expect(readCatalogueRecord(record.id, { ...record, title: ' ' })).toBeNull();
   });
   it('does not expose reviewer or submitter metadata on public records', () => {
     const record = { ...INITIAL_OPPORTUNITIES[0], createdBy: 'private-owner', verifiedBy: 'private-reviewer', verificationNotes: 'private note' };
