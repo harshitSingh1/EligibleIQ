@@ -1,124 +1,48 @@
-import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
-import {
-  enqueueTransactionalNotification,
-  generateRequestId,
-  jsonError,
-  jsonSuccess,
-  listNotificationOutboxRecords,
-  loadBackendEnvConfig,
-  parseBoundedJsonBody,
-  TRANSACTIONAL_TEMPLATE_TYPES,
-  TransactionalTemplateType,
-} from '@/lib/backend';
+import { verifyStudentRequest } from '@/lib/backend/auth/student-request-auth';
+import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import { generateRequestId, jsonError, jsonSuccess } from '@/lib/backend/core/api-utils';
+import { loadBackendEnvConfig } from '@/lib/backend/config/env';
 
 export async function GET(req: NextRequest) {
-  const requestId = req.headers.get('x-request-id') || generateRequestId('ntf_ls');
-  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
-
-  if (!authResult.authenticated || !authResult.identity) {
-    return jsonError(
-      authResult.errorCode || 'UNAUTHENTICATED',
-      authResult.errorMessage || 'Authentication is required.',
-      { requestId }
-    );
+  const requestId = generateRequestId('ntf_ls');
+  const auth = await verifyStudentRequest(req);
+  if (!auth.authenticated || !auth.identity) {
+    return jsonError(auth.errorCode || 'UNAUTHENTICATED', 'Authentication required.', { requestId });
   }
-
-  const { identity } = authResult;
-  const isAdmin = identity.adminRole !== 'none';
-  const records = isAdmin
-    ? listNotificationOutboxRecords()
-    : listNotificationOutboxRecords({ recipientUid: identity.uid });
-
-  const envReport = loadBackendEnvConfig();
-
-  return jsonSuccess(
-    {
+  if (!auth.identity.emailVerified) return jsonError('FORBIDDEN', 'Verified identity required.', { requestId });
+  const db = getFirebaseAdminFirestore();
+  if (!db) return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Notification storage unavailable.', { requestId });
+  try {
+    const snapshot = await db.collection('notificationOutbox').where('recipientUid', '==', auth.identity.uid).limit(101).get();
+    if (snapshot.size > 100) return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Notification history requires pagination.', { requestId });
+    const records = snapshot.docs.filter(doc => doc.data().recipientUid === auth.identity?.uid).map(doc => {
+      const data = doc.data();
+      return {
+        outboxId: doc.id,
+        templateType: typeof data.templateType === 'string' ? data.templateType : null,
+        status: typeof data.status === 'string' ? data.status : null,
+        createdAtIso: typeof data.createdAtIso === 'string' ? data.createdAtIso : null,
+        updatedAtIso: typeof data.updatedAtIso === 'string' ? data.updatedAtIso : null,
+      };
+    });
+    const { email, webPush } = loadBackendEnvConfig().config;
+    return jsonSuccess({
       outboxRecords: records,
       totalCount: records.length,
-      channelStatus: {
-        inApp: 'active',
-        transactionalEmail: envReport.config.email.status,
-        webPush: envReport.config.webPush.status,
-      },
-    },
-    { requestId, cacheStatus: 'BYPASS' }
-  );
+      channelStatus: { inApp: 'active', transactionalEmail: email.status, webPush: webPush.status },
+    }, { requestId, cacheStatus: 'BYPASS' });
+  } catch {
+    return jsonError('UPSTREAM_UNAVAILABLE', 'Notification history unavailable.', { requestId });
+  }
 }
 
+/** Transactional messages must originate from trusted domain events, never arbitrary browser payloads. */
 export async function POST(req: NextRequest) {
-  const requestId = req.headers.get('x-request-id') || generateRequestId('ntf_enq');
-  const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
-
-  if (!authResult.authenticated || !authResult.identity) {
-    return jsonError(
-      authResult.errorCode || 'UNAUTHENTICATED',
-      authResult.errorMessage || 'Authentication is required.',
-      { requestId }
-    );
+  const requestId = generateRequestId('ntf_enq');
+  const auth = await verifyStudentRequest(req);
+  if (!auth.authenticated || !auth.identity) {
+    return jsonError(auth.errorCode || 'UNAUTHENTICATED', 'Authentication required.', { requestId });
   }
-
-  const parsed = await parseBoundedJsonBody<{
-    idempotencyKey?: string;
-    templateType?: string;
-    recipientEmail?: string;
-    variables?: Record<string, string | number>;
-  }>(req, 32 * 1024);
-
-  if (!parsed.ok) {
-    return jsonError(parsed.code, parsed.message, { requestId });
-  }
-
-  const templateType = String(
-    parsed.data.templateType || ''
-  ) as TransactionalTemplateType;
-  if (!TRANSACTIONAL_TEMPLATE_TYPES.includes(templateType)) {
-    return jsonError(
-      'VALIDATION_ERROR',
-      `Invalid templateType "${templateType}".`,
-      { requestId }
-    );
-  }
-
-  const recipientEmail = String(
-    parsed.data.recipientEmail || authResult.identity.email || ''
-  ).trim();
-  if (!recipientEmail || !recipientEmail.includes('@')) {
-    return jsonError('VALIDATION_ERROR', 'Valid recipientEmail is required.', {
-      requestId,
-    });
-  }
-
-  const idempotencyKey =
-    String(parsed.data.idempotencyKey || '').trim() ||
-    `ntf_${authResult.identity.uid}_${templateType}_${Date.now()}`;
-
-  const result = enqueueTransactionalNotification({
-    idempotencyKey,
-    templateType,
-    recipientUid: authResult.identity.uid,
-    recipientEmail,
-    variables: parsed.data.variables || {},
-  });
-
-  const envReport = loadBackendEnvConfig();
-
-  return jsonSuccess(
-    {
-      enqueued: result.enqueued,
-      deduplicated: result.deduplicated,
-      outboxRecord: result.record,
-      channelStatus: {
-        inApp: 'active',
-        transactionalEmail: envReport.config.email.status,
-        webPush: envReport.config.webPush.status,
-      },
-    },
-    {
-      status: result.deduplicated ? 200 : 202,
-      requestId,
-      idempotencyReplayed: result.deduplicated,
-      cacheStatus: 'BYPASS',
-    }
-  );
+  return jsonError('FORBIDDEN', 'Transactional notification creation is restricted to trusted server events.', { requestId });
 }
