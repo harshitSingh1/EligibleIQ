@@ -677,7 +677,7 @@ export function loadBackendEnvConfig(
       serviceRoleKeyConfigured: supabaseServiceRoleKeyConfigured,
       dbUrlConfigured: supabaseDbUrlConfigured,
       rlsEnabledOnAllTables: true,
-      migrationsCount: 20,
+      migrationsCount: 21,
       tableCount: 47,
       readinessStatus: supabaseReadiness,
     },

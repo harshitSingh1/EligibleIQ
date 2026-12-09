@@ -3,12 +3,12 @@ import { createServerSupabaseClient } from '@/lib/database/supabase-server';
 import type { ProfileRow } from '@/lib/database/types/database-types';
 
 export const authTokenDigest = (token: string) => createHash('sha256').update(token).digest('hex');
-export function useDurableAuthStore(customDb?: unknown): boolean {
+export function requiresDurableAuthStore(customDb?: unknown): boolean {
   return !customDb && process.env.NODE_ENV !== 'test';
 }
 function store(env?: Record<string,string|undefined>) {
   const client = createServerSupabaseClient({useServiceRole:true,customEnv:env});
-  if (!client) throw new Error('AUTH_PERSISTENCE_UNAVAILABLE');
+  if (!client) throw Object.assign(new Error('AUTH_PERSISTENCE_UNAVAILABLE'),{code:'AUTH_PERSISTENCE_UNAVAILABLE'});
   return client;
 }
 function failure(error: {message?: string} | null): never {

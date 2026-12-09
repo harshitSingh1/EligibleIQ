@@ -70,28 +70,29 @@ describe('Prompt 32 — Production Deployment, DevOps & Launch Readiness', () =>
     });
   });
 
-  describe('2. Database Deployment & Migration Manifest (0001-0020)', () => {
+  describe('2. Database Deployment & Migration Manifest (0001-0021)', () => {
     let db: PGlite;
 
-    it('registers exactly 20 ordered SQL migration files in the database config manifest', () => {
-      expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(20);
+    it('registers exactly 21 ordered SQL migration files in the database config manifest', () => {
+      expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(21);
       expect(ORDERED_SQL_MIGRATION_FILES[0]).toBe('0001_initial_schema.sql');
       expect(ORDERED_SQL_MIGRATION_FILES[19]).toBe('0020_monetization_plans_and_entitlements.sql');
+      expect(ORDERED_SQL_MIGRATION_FILES[20]).toBe('0021_durable_auth_persistence.sql');
     });
 
-    it('executes all 20 migrations cleanly against embedded PostgreSQL and enforces SHA-256 idempotency', async () => {
+    it('executes all 21 migrations cleanly against embedded PostgreSQL and enforces SHA-256 idempotency', async () => {
       db = await createIsolatedPostgresInstance();
 
       const run1 = await applyAllSqlMigrations(db);
-      expect(run1.totalFiles).toBe(20);
-      expect(run1.newlyAppliedCount).toBe(20);
+      expect(run1.totalFiles).toBe(21);
+      expect(run1.newlyAppliedCount).toBe(21);
       expect(run1.skippedIdempotentCount).toBe(0);
 
       // Second migration pass must be 100% idempotent
       const run2 = await applyAllSqlMigrations(db);
-      expect(run2.totalFiles).toBe(20);
+      expect(run2.totalFiles).toBe(21);
       expect(run2.newlyAppliedCount).toBe(0);
-      expect(run2.skippedIdempotentCount).toBe(20);
+      expect(run2.skippedIdempotentCount).toBe(21);
     });
 
     it('reports truthful database connection status with RLS enabled across all domain tables', () => {
@@ -118,7 +119,7 @@ describe('Prompt 32 — Production Deployment, DevOps & Launch Readiness', () =>
       expect(json.data.subsystems.supabasePostgresDatabase.remoteSchemaVerified).toBe(false);
       expect(json.data.subsystems.firestoreAndSecurityRules.status).toBe('not_verified');
       expect(json.data.subsystems.applicationRuntime.status).toBe('up');
-      expect(json.data.subsystems.supabasePostgresDatabase.migrationsCount).toBe(20);
+      expect(json.data.subsystems.supabasePostgresDatabase.migrationsCount).toBe(21);
       expect(json.data.subsystems.supabasePostgresDatabase.tableCount).toBe(47);
 
       // Verify ZERO connection strings, private keys, or passwords are exposed in health response

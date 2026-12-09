@@ -18,7 +18,7 @@
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { PGlite } from '@electric-sql/pglite';
-import { loadBackendEnvConfig } from '@/lib/backend/config/env';
+import { loadBackendEnvConfig, isNonPlaceholderSecret } from '@/lib/backend/config/env';
 import { RLSExecutionContext } from './types/database-types';
 
 let sharedPGliteInstance: PGlite | null = null;
@@ -44,11 +44,11 @@ export function createServerSupabaseClient(options?: {
     ? env.SUPABASE_SERVICE_ROLE_KEY
     : env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!key) {
+  if (!isNonPlaceholderSecret(key)) {
     return null;
   }
 
-  return createClient(url, key, {
+  return createClient(url, key!, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -68,6 +68,7 @@ export function createServerSupabaseClient(options?: {
  * Returns a singleton in-memory PostgreSQL instance powered by `@electric-sql/pglite`.
  */
 export async function getOrCreateEmbeddedPostgres(): Promise<PGlite> {
+  if (process.env.NODE_ENV !== 'test') throw new Error('Embedded PostgreSQL is reserved for isolated tests; configure a durable repository.');
   if (!sharedPGliteInstance) {
     sharedPGliteInstance = new PGlite();
   }

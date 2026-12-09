@@ -29,10 +29,7 @@ export function parseOpportunitySubmission(body:Record<string,unknown>):Partial<
   const strings=textFields(body,['title','classification','summary','locationRestrictions','otherEligibilityCriteria','requiredExam','applicationUrl','openingDate','deadline','deadlineType','applicationInstructions','selectionProcess','workMode','location','compensation','compensationType','duration','benefits','importantDates','officialSourceUrl','sourcePublicationDate','supportingReferences','clarificationContact','notesForReviewer','organizationChangeResponse']);
   if(!OPPORTUNITY_CATEGORIES.includes(body.category as OpportunityRecord['category']))invalid('Invalid category');
   if(!['Remote','Hybrid','On-site'].includes(strings.workMode))invalid('Invalid work mode');
-  if(!['Officially announced','Expected / Estimated','Rolling','Not announced'].includes(strings.deadlineType)) {
-    // The application defines deadline labels; reject unknown values below rather than guess.
-    if(!strings.deadlineType)invalid('Deadline type required');
-  }
+  if(!['Officially announced','Historically estimated','Rolling applications','Extended','Closed'].includes(strings.deadlineType))invalid('Invalid deadline type');
   if(!httpUrl(strings.applicationUrl)||!httpUrl(strings.officialSourceUrl))invalid('Valid official URLs required');
   const stages=stringList(body.eligibleStages,'eligibleStages');
   if(stages.some(stage=>!ACADEMIC_STAGES.includes(stage as OpportunityRecord['eligibleStages'][number])))invalid('Invalid academic stage');
@@ -56,6 +53,7 @@ export async function persistOrganizationMutation(user:VerifiedServerIdentity,or
     const [orgSnap,memberSnap]=await Promise.all([tx.get(orgRef),tx.get(memberRef)]);
     const membership=memberSnap.exists?normalizeOrganizationMembership(memberSnap.id,memberSnap.data()??{}):null;
     if(!orgSnap.exists||!membership||membership.uid!==user.uid||membership.organizationId!==orgId||membership.status!=='active'||!hasOrganizationPermission(membership.role,permission))forbidden('Organization permission denied');
+    if(orgSnap.data()?.id!==undefined&&orgSnap.data()?.id!==orgId)forbidden('Organization ownership mismatch');
     const organization={...orgSnap.data(),id:orgId} as OrganizationAccount;
     if(['Suspended','Archived','Rejected'].includes(organization.organizationStatus))forbidden('Organization is not permitted to make changes');
     const memberships=[membership!];

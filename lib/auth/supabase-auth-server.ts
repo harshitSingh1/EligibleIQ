@@ -18,7 +18,7 @@
 
 import crypto from 'crypto';
 import type { PGlite } from '@electric-sql/pglite';
-import { useDurableAuthStore, linkDurableIdentity, createDurableSession, readDurableSession, readDurableSessionProfile, revokeDurableSession } from './durable-auth-store';
+import { requiresDurableAuthStore, linkDurableIdentity, createDurableSession, readDurableSession, readDurableSessionProfile, revokeDurableSession } from './durable-auth-store';
 import { loadBackendEnvConfig } from '@/lib/backend/config/env';
 import {
   createServerSupabaseClient,
@@ -421,7 +421,7 @@ export function maskEmailAddress(email: string): string {
  * Ensures embedded PostgreSQL has all migrations applied when operating locally or in tests.
  */
 async function ensurePostgresReady(customDb?: PGlite): Promise<PGlite> {
-  if (useDurableAuthStore(customDb)) throw new Error('Embedded authentication persistence is test-only');
+  if (requiresDurableAuthStore(customDb)) throw new Error('Embedded authentication persistence is test-only');
   const db = customDb ?? (await getOrCreateEmbeddedPostgres());
   await applyAllSqlMigrations(db);
   return db;
@@ -1321,7 +1321,7 @@ export async function resolveOrLinkUserIdentity(
     });
   }
 
-  if (useDurableAuthStore(customDb)) return linkDurableIdentity({ ...input, email: normalizedEmail });
+  if (requiresDurableAuthStore(customDb)) return linkDurableIdentity({ ...input, email: normalizedEmail });
   const db = await ensurePostgresReady(customDb);
 
   return executeWithRLSContext(
@@ -3121,7 +3121,7 @@ async function createServerAuthSessionRecord(
       authMethod: params.authMethod,
       accessExpiresAtMs,
     });
-  } else if (useDurableAuthStore(customDb)) {
+  } else if (requiresDurableAuthStore(customDb)) {
     await createDurableSession({...params,sessionId,accessExpiresAtMs,refreshExpiresAtMs});
   } else {
     const db = await ensurePostgresReady(customDb);
@@ -3150,7 +3150,7 @@ async function createServerAuthSessionRecord(
     );
   }
 
-  if (!useDurableAuthStore(customDb)) serverSessionTokens.set(params.accessToken, {
+  if (!requiresDurableAuthStore(customDb)) serverSessionTokens.set(params.accessToken, {
     sessionId,
     supabaseUserId: params.supabaseUserId,
     firebaseUid: params.firebaseUid,
@@ -3215,7 +3215,7 @@ export async function inspectServerSession(
     return { authenticated: false, code: 'AUTH_SESSION_REVOKED' };
   }
 
-  if (useDurableAuthStore(input.customDb)) {
+  if (requiresDurableAuthStore(input.customDb)) {
     try {
       const row = await readDurableSession(token,'access',input.customEnv);
       if (!row || (input.sessionId && input.sessionId !== row.session_id)) return {authenticated:false,code:'AUTH_INVALID_TOKEN'};
@@ -3458,7 +3458,7 @@ export async function resolveVerifiedSupabaseSessionBridge(input: {
     return { ok: false, reason: 'revoked' };
   }
 
-  if (useDurableAuthStore(input.customDb)) {
+  if (requiresDurableAuthStore(input.customDb)) {
     const row=await readDurableSession(token);
     if (!row || row.supabase_user_id!==input.supabaseUserId) return {ok:false,reason:'invalid'};
     if (row.status!=='active') return {ok:false,reason:'revoked'};
@@ -3620,7 +3620,7 @@ export async function refreshServerSession(
   }
 
   const runRefresh = async () => {
-    if (useDurableAuthStore(input.customDb)) {
+    if (requiresDurableAuthStore(input.customDb)) {
       try { const row=await readDurableSession(rawRefresh,'refresh',input.customEnv); if (!row || row.status!=='active' || Date.parse(row.refresh_expires_at)<=nowMs) return {status:401,success:false,code:'AUTH_REFRESH_TOKEN_EXPIRED',message:'Sign in again.',setCookieHeaders:buildClearSessionCookieHeaders()}; }
       catch { return {status:503,success:false,code:'AUTH_PERSISTENCE_UNAVAILABLE',message:'Session storage unavailable.',providerUnavailable:true}; }
     }
@@ -3722,7 +3722,7 @@ export async function refreshServerSession(
         authMethod: refreshed.identity.authMethod,
         accessToken: refreshed.identity.accessToken,
         refreshToken: refreshed.identity.refreshToken,
-        previousRefreshToken: useDurableAuthStore(input.customDb) ? rawRefresh : undefined,
+        previousRefreshToken: requiresDurableAuthStore(input.customDb) ? rawRefresh : undefined,
         expiresInSeconds,
         nowMs,
       },
@@ -3810,7 +3810,7 @@ export async function revokeServerSession(
     }
   }
 
-  if (useDurableAuthStore(input.customDb)) {
+  if (requiresDurableAuthStore(input.customDb)) {
     try {
       if (token) await revokeDurableSession(token,'access',input.reason || 'user_logout',input.customEnv);
       if (input.refreshToken) await revokeDurableSession(input.refreshToken,'refresh',input.reason || 'user_logout',input.customEnv);
