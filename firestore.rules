@@ -148,10 +148,12 @@ service cloud.firestore {
           isValidId(legacyAppId) &&
           request.auth.uid == userId &&
           (!('userId' in existing()) || existing().userId == request.auth.uid);
+        // Queries must prove explicit ownership. Missing-owner legacy records
+        // remain accessible by owner-only document get or the reconciled server API.
         allow list: if isVerifiedUser() &&
           isValidId(userId) &&
           request.auth.uid == userId &&
-          (!('userId' in existing()) || existing().userId == request.auth.uid);
+          existing().userId == request.auth.uid;
         allow create, update, delete: if false;
       }
     }
