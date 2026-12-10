@@ -4,16 +4,17 @@
   "private": true,
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=1024 next dev --port 3000 --hostname 0.0.0.0",
-    "build": "if [ -f /app/.dev.pid ] && kill -0 $(cat /app/.dev.pid) 2>/dev/null; then node scripts/check-client-boundaries.mjs && NODE_OPTIONS=--max-old-space-size=768 tsc --noEmit --tsBuildInfoFile /tmp/tsconfig.tsbuildinfo; else NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=1536 next build; fi",
+    "build": "NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=1536 next build",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start --port 3000 --hostname 0.0.0.0",
     "lint": "NODE_OPTIONS=--max-old-space-size=768 eslint --cache --cache-location /tmp/.eslintcache .",
     "test": "node scripts/run-tests-isolated.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-eligibleiq-rules-test \"node --test tests/rules/firestore.rules.emulator.mjs\"",
     "clean": "next clean",
     "typecheck": "NODE_OPTIONS=--max-old-space-size=1024 tsc --noEmit --tsBuildInfoFile /tmp/tsconfig.tsbuildinfo",
-    "verify:dev": "bun run typecheck && bun run lint",
-    "verify": "bun run typecheck && bun run lint && bun run test && bun run build",
-    "check:boundaries": "node scripts/check-client-boundaries.mjs"
+    "verify:dev": "bun run check:boundaries && bun run typecheck && bun run lint",
+    "verify": "bun run verify:dev && bun run test && bun run build",
+    "check:boundaries": "node scripts/check-client-boundaries.mjs",
+    "verify:applet": "bun run check:boundaries && bun run typecheck"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",
