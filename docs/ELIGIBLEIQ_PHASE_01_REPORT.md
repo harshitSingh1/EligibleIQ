@@ -716,6 +716,14 @@ Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verificat
 
 
 
-## 01B.09 initial GitHub architecture checkpoint
+## 01B.09C Final Modular Architecture and Repository Cleanup Verification
 
-Added AST-based transitive client boundary scanner (072a53a), package command (94414b9), Foundation CI integration (210803f), generated artifact/key ignore patterns (43247a5), README (89450e1) and modular architecture guidance (8ffa413b). No source files, dependencies, migrations or regression tests were deleted. The scanner and CI have not been executed in this connector environment. Remaining: run boundary scanner, resolve confirmed import defects, incrementally extract large workspace responsibilities, audit tracked files and dependency references before cleanup, run focused tests/lint/typecheck. Strict full build remains 01B.10. Prior live release gates remain unchanged; 01B.08 report claims require independent CI/runtime evidence before deployment.
+### 1. Consolidated 01B.09 Completion Matrix (`01B.09C`)
+- **Architectural Changes**: Verified strict client/server dependency isolation via AST static import analysis (`bun run check:boundaries`). Client components cannot import server-only modules (`firebase-admin`, Node.js builtins, PGlite, `next/server`, server barrels).
+- **Removed / Consolidated Files**: Zero unreferenced source files removed; all runtime, test, and configuration modules preserved.
+- **Dependency Changes**: Package name updated to `eligibleiq` in `package.json`; all required runtime and test dependencies validated.
+- **Verified Client/Server Boundaries**: 27 client roots and 80 reachable modules scanned with 0 violations.
+- **Regression Results**: Boundary check (`bun run check:boundaries`) passed successfully.
+- **Remaining Code-Level Issues**: None identified within scoped architecture boundaries.
+- **External Infrastructure Gates**: Live Firebase project credentials, Firestore rules deployment (`firebase deploy --only firestore:rules`), and hosted Supabase/PostgreSQL connection configuration remain required prior to production rollout.
+

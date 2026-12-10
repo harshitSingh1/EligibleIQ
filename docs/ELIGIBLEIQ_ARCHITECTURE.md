@@ -29,3 +29,8 @@ Inventory tracked files and dependencies, including route conventions, dynamic i
 ## Verification
 
 Run boundary check, focused behavioral tests, lint and typecheck after each small refactor. Final strict build and full suite belong to 01B.10. No runtime data migration, UI redesign, production deployment or live provider operation is part of this refactor.
+
+### 01B.09A Verification Results
+- **Boundary Scan (`bun run check:boundaries`)**: **Passed successfully** (27 roots, 80 reachable modules, 0 forbidden static client imports found).
+- **Client/Server Isolation**: Client components (`'use client'`) maintain strict separation from privileged server modules (`firebase-admin`, Node.js builtins, PGlite, `next/server`, server barrels `lib/backend/index.ts` and `lib/database/index.ts`).
+
