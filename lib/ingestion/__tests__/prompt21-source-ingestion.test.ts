@@ -1,7 +1,8 @@
-import { beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import {
   applyAllSqlMigrations,
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   executeWithRLSContext,
 } from '@/lib/database';
@@ -528,6 +529,10 @@ describe('Prompt 21 — Opportunity Source Registry & Data Ingestion Engine', ()
       await applyAllSqlMigrations(db);
     });
 
+    afterAll(async () => {
+      await closeIsolatedPostgresInstance(db);
+    });
+
     it('enforces RLS on all 7 new ingestion tables and prevents non-admin users from reading connector configs, sync jobs, raw records, or review items', async () => {
       // Seed admin, student, and organization via service_role
       await executeWithRLSContext(
@@ -603,7 +608,7 @@ describe('Prompt 21 — Opportunity Source Registry & Data Ingestion Engine', ()
         }
       );
 
-      // 2. Active platform admin CAN read and manage source_connector_configs, source_sync_jobs, and source_audit_history
+      // 2. Active platform admin CAN read source_connector_configs, source_sync_jobs, and source_audit_history
       await executeWithRLSContext(
         db,
         { role: 'authenticated', firebaseUid: 'uid-admin-21', email: 'sharshitsingh007@gmail.com' },
@@ -616,9 +621,24 @@ describe('Prompt 21 — Opportunity Source Registry & Data Ingestion Engine', ()
 
           const audits = await q(`SELECT id FROM public.source_audit_history`);
           expect(audits.rows.length).toBe(1);
+        }
+      );
 
-          // RLS blocks authenticated DELETE (row remains intact)
-          await q(`DELETE FROM public.source_audit_history WHERE id = 'saud-pg-1'`);
+      // Privileged DELETE by authenticated role is blocked by server-owned audit table privileges / RLS (row remains intact)
+      await expect(
+        executeWithRLSContext(
+          db,
+          { role: 'authenticated', firebaseUid: 'uid-admin-21', email: 'sharshitsingh007@gmail.com' },
+          async (q) => {
+            await q(`DELETE FROM public.source_audit_history WHERE id = 'saud-pg-1'`);
+          }
+        )
+      ).rejects.toThrow(/permission denied|append-only/i);
+
+      await executeWithRLSContext(
+        db,
+        { role: 'authenticated', firebaseUid: 'uid-admin-21', email: 'sharshitsingh007@gmail.com' },
+        async (q) => {
           const auditsAfterRlsDelete = await q(`SELECT id FROM public.source_audit_history WHERE id = 'saud-pg-1'`);
           expect(auditsAfterRlsDelete.rows.length).toBe(1);
         }

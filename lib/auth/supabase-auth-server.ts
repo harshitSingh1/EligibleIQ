@@ -24,6 +24,7 @@ import {
   createServerSupabaseClient,
   executeWithRLSContext,
   getOrCreateEmbeddedPostgres,
+  isEmbeddedPostgresMigrated,
 } from '@/lib/database/supabase-server';
 import { applyAllSqlMigrations } from '@/lib/database/migrations/migration-runner';
 import { ProfileRow } from '@/lib/database/types/database-types';
@@ -423,7 +424,9 @@ export function maskEmailAddress(email: string): string {
 async function ensurePostgresReady(customDb?: PGlite): Promise<PGlite> {
   if (requiresDurableAuthStore(customDb)) throw new Error('Embedded authentication persistence is test-only');
   const db = customDb ?? (await getOrCreateEmbeddedPostgres());
-  await applyAllSqlMigrations(db);
+  if (customDb || !isEmbeddedPostgresMigrated()) {
+    await applyAllSqlMigrations(db);
+  }
   return db;
 }
 

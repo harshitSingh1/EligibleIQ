@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it } from 'bun:test';
 import { NextRequest } from 'next/server';
 import { PGlite } from '@electric-sql/pglite';
 import { GET as healthGet } from '@/app/api/v1/health/route';
@@ -7,9 +7,11 @@ import {
   loadBackendEnvConfig,
   isNonPlaceholderSecret,
 } from '@/lib/backend/config/env';
+import { setFirebaseAdminOverridesForTesting } from '@/lib/backend/firebase-admin';
 import {
   ORDERED_SQL_MIGRATION_FILES,
   applyAllSqlMigrations,
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   getDatabaseConnectionStatus,
   ALL_38_POSTGRES_TABLES,
@@ -72,6 +74,10 @@ describe('Prompt 32 — Production Deployment, DevOps & Launch Readiness', () =>
 
   describe('2. Database Deployment & Migration Manifest (0001-0026)', () => {
     let db: PGlite;
+
+    afterAll(async () => {
+      await closeIsolatedPostgresInstance(db);
+    });
 
     it('registers exactly 26 ordered SQL migration files in the database config manifest', () => {
       expect(ORDERED_SQL_MIGRATION_FILES.length).toBe(26);
@@ -154,14 +160,94 @@ describe('Prompt 32 — Production Deployment, DevOps & Launch Readiness', () =>
 
     it('authenticates worker jobs cleanly when triggered with valid x-cron-worker-secret header', async () => {
       const prevSecret = process.env.CRON_WORKER_SECRET;
-      process.env.CRON_WORKER_SECRET = 'valid_test_cron_secret_9988';
+      const validSecret = 'valid_test_cron_secret_9988_min_32_characters';
+      process.env.CRON_WORKER_SECRET = validSecret;
+
+      const store = new Map<string, Record<string, unknown>>();
+      const makeDocRef = (col: string, id: string) => {
+        const path = `${col}/${id}`;
+        return {
+          id,
+          path,
+          async get() {
+            const val = store.get(path);
+            return {
+              id,
+              exists: val !== undefined,
+              data: () => (val ? { ...val } : undefined),
+            };
+          },
+          async set(data: Record<string, unknown>, opts?: { merge?: boolean }) {
+            if (opts?.merge) {
+              store.set(path, { ...(store.get(path) ?? {}), ...data });
+            } else {
+              store.set(path, { ...data });
+            }
+          },
+          async delete() {
+            store.delete(path);
+          },
+        };
+      };
+      const mockDb = {
+        collection(name: string) {
+          return {
+            doc(id: string) {
+              return makeDocRef(name, id);
+            },
+            limit() {
+              return {
+                async get() {
+                  return { empty: true, docs: [] };
+                },
+              };
+            },
+          };
+        },
+        async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+          const stagedWrites: Array<() => Promise<void>> = [];
+          const tx = {
+            async get(ref: { get: () => Promise<unknown> }) {
+              return ref.get();
+            },
+            set(
+              ref: { set: (d: Record<string, unknown>, o?: { merge?: boolean }) => Promise<void> },
+              data: Record<string, unknown>,
+              opts?: { merge?: boolean }
+            ) {
+              stagedWrites.push(() => ref.set(data, opts));
+              return tx;
+            },
+            create(
+              ref: { set: (d: Record<string, unknown>, o?: { merge?: boolean }) => Promise<void> },
+              data: Record<string, unknown>
+            ) {
+              stagedWrites.push(() => ref.set(data, { merge: false }));
+              return tx;
+            },
+            delete(ref: { delete: () => Promise<void> }) {
+              stagedWrites.push(() => ref.delete());
+              return tx;
+            },
+          };
+          const out = await fn(tx);
+          for (const w of stagedWrites) {
+            await w();
+          }
+          return out;
+        },
+      };
+
+      setFirebaseAdminOverridesForTesting({
+        firestore: mockDb as never,
+      });
 
       try {
         const req = new NextRequest('http://localhost:3000/api/v1/admin/workers', {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-cron-worker-secret': 'valid_test_cron_secret_9988',
+            'x-cron-worker-secret': validSecret,
           },
           body: JSON.stringify({
             jobName: 'upcoming_deadline_check',
@@ -174,8 +260,11 @@ describe('Prompt 32 — Production Deployment, DevOps & Launch Readiness', () =>
 
         const json = await res.json();
         expect(json.success).toBe(true);
-        expect(json.data.executionLog.jobName).toBe('upcoming_deadline_check');
+        expect(json.data.storageMode).toBe('firestore_durable');
+        expect(json.data.durableRun.ok).toBe(true);
+        expect(json.data.durableRun.state).toBe('completed');
       } finally {
+        setFirebaseAdminOverridesForTesting(null);
         if (prevSecret !== undefined) {
           process.env.CRON_WORKER_SECRET = prevSecret;
         } else {

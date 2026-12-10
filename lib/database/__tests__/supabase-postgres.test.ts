@@ -1,9 +1,10 @@
-import { beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import {
   ALL_38_POSTGRES_TABLES,
   ApplicationsRepository,
   applyAllSqlMigrations,
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   executeWithRLSContext,
   getDatabaseConnectionStatus,
@@ -23,6 +24,10 @@ describe('Prompt 19 — Complete Database Schema, Supabase PostgreSQL Migrations
 
   beforeAll(async () => {
     db = await createIsolatedPostgresInstance();
+  });
+
+  afterAll(async () => {
+    await closeIsolatedPostgresInstance(db);
   });
 
   it('applies all 26 SQL migration files (0001-0026) cleanly and enforces idempotency with SHA-256 checksums', async () => {

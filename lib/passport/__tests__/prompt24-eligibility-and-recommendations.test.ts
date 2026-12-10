@@ -25,6 +25,7 @@ import {
 import { buildComprehensiveEligibilityBreakdown } from '@/lib/detail/detail-engine';
 import {
   applyAllSqlMigrations,
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   executeWithRLSContext,
   StudentEligibilityEvaluationsRepository,
@@ -631,103 +632,107 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
 
   it('14. Enforces PostgreSQL RLS user isolation on public.student_eligibility_evaluations (Migration 0015)', async () => {
     const db = await createIsolatedPostgresInstance();
-    await applyAllSqlMigrations(db);
-    const repo = new StudentEligibilityEvaluationsRepository(db);
+    try {
+      await applyAllSqlMigrations(db);
+      const repo = new StudentEligibilityEvaluationsRepository(db);
 
-    // Seed two students and one opportunity via service_role
-    await executeWithRLSContext(
-      db,
-      { role: 'service_role', firebaseUid: 'service' },
-      async (q) => {
-        await q(
-          `INSERT INTO public.profiles (firebase_uid, email, display_name, primary_role)
-           VALUES
-             ('student-alice', 'alice@nit.ac.in', 'Alice', 'student'),
-             ('student-bob', 'bob@nit.ac.in', 'Bob', 'student')
-           ON CONFLICT (firebase_uid) DO NOTHING`
-        );
-        await q(
-          `INSERT INTO public.opportunities (
-             id, slug, title, provider_name, category_slug, summary, description,
-             application_url, source_url, status, verification_state,
-             is_verified, deadline_state, published_at, approved_by_uid
-           ) VALUES (
-             'opp-rls-test-24', 'opp-rls-test-24', 'RLS Verification Internship',
-             'ISRO', 'internships', 'Summary', 'Description',
-             'https://isro.gov.in/apply', 'https://isro.gov.in', 'published', 'verified',
-             TRUE, 'open', NOW(), 'student-alice'
-           ) ON CONFLICT (id) DO NOTHING`
-        );
-      }
-    );
+      // Seed two students and one opportunity via service_role
+      await executeWithRLSContext(
+        db,
+        { role: 'service_role', firebaseUid: 'service' },
+        async (q) => {
+          await q(
+            `INSERT INTO public.profiles (firebase_uid, email, display_name, primary_role)
+             VALUES
+               ('student-alice', 'alice@nit.ac.in', 'Alice', 'student'),
+               ('student-bob', 'bob@nit.ac.in', 'Bob', 'student')
+             ON CONFLICT (firebase_uid) DO NOTHING`
+          );
+          await q(
+            `INSERT INTO public.opportunities (
+               id, slug, title, provider_name, category_slug, summary, description,
+               application_url, source_url, status, verification_state,
+               is_verified, deadline_state, published_at, approved_by_uid
+             ) VALUES (
+               'opp-rls-test-24', 'opp-rls-test-24', 'RLS Verification Internship',
+               'ISRO', 'internships', 'Summary', 'Description',
+               'https://isro.gov.in/apply', 'https://isro.gov.in', 'published', 'verified',
+               TRUE, 'open', NOW(), 'student-alice'
+             ) ON CONFLICT (id) DO NOTHING`
+          );
+        }
+      );
 
-    // Alice saves her own cached eligibility evaluation
-    const savedByAlice = await repo.upsertEvaluation(
-      { role: 'authenticated', firebaseUid: 'student-alice' },
-      {
-        id: 'eval-alice-1',
-        studentUid: 'student-alice',
-        opportunityId: 'opp-rls-test-24',
-        outcome: 'eligible',
-        relevanceScore: 84,
-        relevanceBand: 'Strong Match',
-        groupBucket: 'eligible_and_relevant',
-        requirementEvaluations: [{ id: 'req-degree', result: 'Pass' }],
-        matchingReasons: ['Matches your degree and graduation year.'],
-        mismatchReasons: [],
-        missingInformation: [],
-        profileVersionHash: 'pver_alice_1',
-        opportunityVersionHash: 'over_opp_1',
-      }
-    );
-    expect(savedByAlice.outcome).toBe('eligible');
-    expect(savedByAlice.relevance_score).toBe(84);
-
-    // Alice can read her own evaluation
-    const readByAlice = await repo.getByStudentAndOpportunity(
-      { role: 'authenticated', firebaseUid: 'student-alice' },
-      'student-alice',
-      'opp-rls-test-24'
-    );
-    expect(readByAlice).not.toBeNull();
-    expect(readByAlice?.student_uid).toBe('student-alice');
-
-    // Bob CANNOT read Alice's evaluation (RLS blocks cross-student access)
-    const readByBob = await repo.getByStudentAndOpportunity(
-      { role: 'authenticated', firebaseUid: 'student-bob' },
-      'student-alice',
-      'opp-rls-test-24'
-    );
-    expect(readByBob).toBeNull();
-
-    // Bob CANNOT overwrite Alice's evaluation
-    await expect(
-      repo.upsertEvaluation(
-        { role: 'authenticated', firebaseUid: 'student-bob' },
+      // Alice saves her own cached eligibility evaluation
+      const savedByAlice = await repo.upsertEvaluation(
+        { role: 'authenticated', firebaseUid: 'student-alice' },
         {
-          id: 'eval-bob-spoof',
+          id: 'eval-alice-1',
           studentUid: 'student-alice',
           opportunityId: 'opp-rls-test-24',
-          outcome: 'potential_mismatch',
-          relevanceScore: 10,
-          relevanceBand: 'General Track',
-          groupBucket: 'potential_mismatch',
-          requirementEvaluations: [],
-          matchingReasons: [],
-          mismatchReasons: ['Spoofed'],
+          outcome: 'eligible',
+          relevanceScore: 84,
+          relevanceBand: 'Strong Match',
+          groupBucket: 'eligible_and_relevant',
+          requirementEvaluations: [{ id: 'req-degree', result: 'Pass' }],
+          matchingReasons: ['Matches your degree and graduation year.'],
+          mismatchReasons: [],
           missingInformation: [],
-          profileVersionHash: 'pver_spoof',
-          opportunityVersionHash: 'over_spoof',
+          profileVersionHash: 'pver_alice_1',
+          opportunityVersionHash: 'over_opp_1',
         }
-      )
-    ).rejects.toThrow();
+      );
+      expect(savedByAlice.outcome).toBe('eligible');
+      expect(savedByAlice.relevance_score).toBe(84);
 
-    // Backward-compatible evaluateEligibility wrapper also returns Prompt 24 outcome
-    const legacyCompat = evaluateEligibility(
-      makeSyntheticOpportunity(),
-      makeSyntheticStudent()
-    );
-    expect(legacyCompat.outcome).toBe('eligible');
-    expect(legacyCompat.status).toBe('Eligible');
+      // Alice can read her own evaluation
+      const readByAlice = await repo.getByStudentAndOpportunity(
+        { role: 'authenticated', firebaseUid: 'student-alice' },
+        'student-alice',
+        'opp-rls-test-24'
+      );
+      expect(readByAlice).not.toBeNull();
+      expect(readByAlice?.student_uid).toBe('student-alice');
+
+      // Bob CANNOT read Alice's evaluation (RLS blocks cross-student access)
+      const readByBob = await repo.getByStudentAndOpportunity(
+        { role: 'authenticated', firebaseUid: 'student-bob' },
+        'student-alice',
+        'opp-rls-test-24'
+      );
+      expect(readByBob).toBeNull();
+
+      // Bob CANNOT overwrite Alice's evaluation
+      await expect(
+        repo.upsertEvaluation(
+          { role: 'authenticated', firebaseUid: 'student-bob' },
+          {
+            id: 'eval-bob-spoof',
+            studentUid: 'student-alice',
+            opportunityId: 'opp-rls-test-24',
+            outcome: 'potential_mismatch',
+            relevanceScore: 10,
+            relevanceBand: 'General Track',
+            groupBucket: 'potential_mismatch',
+            requirementEvaluations: [],
+            matchingReasons: [],
+            mismatchReasons: ['Spoofed'],
+            missingInformation: [],
+            profileVersionHash: 'pver_spoof',
+            opportunityVersionHash: 'over_spoof',
+          }
+        )
+      ).rejects.toThrow();
+
+      // Backward-compatible evaluateEligibility wrapper also returns Prompt 24 outcome
+      const legacyCompat = evaluateEligibility(
+        makeSyntheticOpportunity(),
+        makeSyntheticStudent()
+      );
+      expect(legacyCompat.outcome).toBe('eligible');
+      expect(legacyCompat.status).toBe('Eligible');
+    } finally {
+      await closeIsolatedPostgresInstance(db);
+    }
   });
 });

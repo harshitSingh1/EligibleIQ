@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import {
   clearLinkVerificationCache,
@@ -23,6 +23,7 @@ import {
 import { INITIAL_OPPORTUNITIES } from '@/lib/opportunities-data';
 import {
   applyAllSqlMigrations,
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   executeWithRLSContext,
 } from '@/lib/database';
@@ -662,6 +663,10 @@ describe('Prompt 23 — Opportunity Verification & Data Quality Engine', () => {
     beforeAll(async () => {
       db = await createIsolatedPostgresInstance();
       await applyAllSqlMigrations(db);
+    });
+
+    afterAll(async () => {
+      await closeIsolatedPostgresInstance(db);
     });
 
     it('enforces RLS on opportunity_link_verifications and opportunity_quality_assessments (blocks students, allows admins)', async () => {

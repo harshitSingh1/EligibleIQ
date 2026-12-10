@@ -23,6 +23,7 @@ import { RLSExecutionContext } from './types/database-types';
 
 let sharedPGliteInstance: PGlite | null = null;
 let sharedPGliteInitialized = false;
+const activePGliteInstances = new Set<PGlite>();
 
 /**
  * Creates a server-side Supabase client if remote credentials are configured.
@@ -69,8 +70,10 @@ export function createServerSupabaseClient(options?: {
  */
 export async function getOrCreateEmbeddedPostgres(): Promise<PGlite> {
   if (process.env.NODE_ENV !== 'test') throw new Error('Embedded PostgreSQL is reserved for isolated tests; configure a durable repository.');
-  if (!sharedPGliteInstance) {
+  if (!sharedPGliteInstance || sharedPGliteInstance.closed) {
     sharedPGliteInstance = new PGlite();
+    sharedPGliteInitialized = false;
+    activePGliteInstances.add(sharedPGliteInstance);
   }
   return sharedPGliteInstance;
 }
@@ -79,11 +82,53 @@ export async function getOrCreateEmbeddedPostgres(): Promise<PGlite> {
  * Creates an isolated fresh PostgreSQL instance (useful for isolated test suites).
  */
 export async function createIsolatedPostgresInstance(): Promise<PGlite> {
-  return new PGlite();
+  const instance = new PGlite();
+  activePGliteInstances.add(instance);
+  return instance;
+}
+
+/**
+ * Closes a specific isolated PGlite instance if open.
+ */
+export async function closeIsolatedPostgresInstance(
+  db?: PGlite | null
+): Promise<void> {
+  if (!db) return;
+  activePGliteInstances.delete(db);
+  if (db === sharedPGliteInstance) {
+    sharedPGliteInstance = null;
+    sharedPGliteInitialized = false;
+  }
+  if (!db.closed) {
+    try {
+      await db.close();
+    } catch {
+      // Ignore already-closed or teardown errors
+    }
+  }
+}
+
+/**
+ * Closes all tracked embedded/isolated PGlite instances and resets singleton state.
+ */
+export async function closeAllEmbeddedPostgresInstances(): Promise<void> {
+  const instances = Array.from(activePGliteInstances);
+  activePGliteInstances.clear();
+  sharedPGliteInstance = null;
+  sharedPGliteInitialized = false;
+  for (const instance of instances) {
+    if (!instance.closed) {
+      try {
+        await instance.close();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+  }
 }
 
 export function isEmbeddedPostgresMigrated(): boolean {
-  return sharedPGliteInitialized;
+  return sharedPGliteInitialized && Boolean(sharedPGliteInstance && !sharedPGliteInstance.closed);
 }
 
 export function markEmbeddedPostgresMigrated(migrated: boolean): void {

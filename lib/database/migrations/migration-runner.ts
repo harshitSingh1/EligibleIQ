@@ -151,12 +151,23 @@ export function validateMigrationManifest(
   };
 }
 
+let cachedDefaultMigrationSqlFiles: Array<{
+  version: string;
+  fileName: SqlMigrationFileName;
+  sql: string;
+  checksum: string;
+}> | null = null;
+
 export function loadMigrationSqlFiles(customMigrationsDir?: string): Array<{
   version: string;
   fileName: SqlMigrationFileName;
   sql: string;
   checksum: string;
 }> {
+  if (!customMigrationsDir && cachedDefaultMigrationSqlFiles) {
+    return cachedDefaultMigrationSqlFiles;
+  }
+
   const validation = validateMigrationManifest(customMigrationsDir);
   if (!validation.valid) {
     const reasons: string[] = [];
@@ -187,7 +198,7 @@ export function loadMigrationSqlFiles(customMigrationsDir?: string): Array<{
 
   const migrationsDir =
     customMigrationsDir ?? path.join(process.cwd(), 'supabase', 'migrations');
-  return ORDERED_SQL_MIGRATION_FILES.map((fileName) => {
+  const loaded = ORDERED_SQL_MIGRATION_FILES.map((fileName) => {
     const fullPath = path.join(migrationsDir, fileName);
     const sql = fs.readFileSync(fullPath, 'utf8');
     const version = fileName.split('_')[0];
@@ -198,6 +209,11 @@ export function loadMigrationSqlFiles(customMigrationsDir?: string): Array<{
       checksum: computeMigrationSha256(sql),
     };
   });
+
+  if (!customMigrationsDir) {
+    cachedDefaultMigrationSqlFiles = loaded;
+  }
+  return loaded;
 }
 
 /**

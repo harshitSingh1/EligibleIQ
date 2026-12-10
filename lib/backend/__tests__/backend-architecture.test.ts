@@ -1260,14 +1260,14 @@ describe('Prompt 18 — Production Backend Architecture & System Design Suite', 
       );
     });
 
-    it('supports all 10 transactional email templates, idempotency deduplication, Quiet Hours deferral, and exponential backoff', () => {
+    it('supports all 10 transactional email templates, idempotency deduplication, Quiet Hours deferral, and exponential backoff', async () => {
       expect(TRANSACTIONAL_TEMPLATE_TYPES.length).toBe(10);
       expect(computeExponentialBackoffMs(1, 2000)).toBe(2000);
       expect(computeExponentialBackoffMs(2, 2000)).toBe(4000);
       expect(computeExponentialBackoffMs(3, 2000)).toBe(8000);
 
       // 1. Enqueue with idempotency key
-      const first = enqueueTransactionalNotification({
+      const first = await enqueueTransactionalNotification({
         idempotencyKey: 'rem_user1_opp1',
         templateType: 'deadline_reminder_student',
         recipientUid: 'user-1',
@@ -1282,7 +1282,7 @@ describe('Prompt 18 — Production Backend Architecture & System Design Suite', 
       expect(first.deduplicated).toBe(false);
 
       // Duplicate idempotencyKey is deduplicated
-      const second = enqueueTransactionalNotification({
+      const second = await enqueueTransactionalNotification({
         idempotencyKey: 'rem_user1_opp1',
         templateType: 'deadline_reminder_student',
         recipientUid: 'user-1',
@@ -1293,14 +1293,14 @@ describe('Prompt 18 — Production Backend Architecture & System Design Suite', 
       expect(second.deduplicated).toBe(true);
 
       // Honest status when email provider credentials are unconfigured
-      const processedUnconfigured = processNotificationOutboxItem({
+      const processedUnconfigured = await processNotificationOutboxItem({
         outboxId: first.record.outboxId,
         customEnv: { NODE_ENV: 'test' },
       });
       expect(processedUnconfigured?.status).toBe('awaiting_provider_credentials');
 
       // Simulated transient provider failure schedules retry with backoff
-      const processedRetry = processNotificationOutboxItem({
+      const processedRetry = await processNotificationOutboxItem({
         outboxId: first.record.outboxId,
         customEnv: { RESEND_API_KEY: 're_live_valid_test_key' },
         simulatedProviderResult: {

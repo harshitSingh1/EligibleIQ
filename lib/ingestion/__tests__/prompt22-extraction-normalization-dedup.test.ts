@@ -32,6 +32,7 @@ import { SourceConnectorRegistry } from '@/lib/ingestion/connectors/connector-re
 import { INITIAL_OPPORTUNITIES, OpportunityRecord } from '@/lib/opportunities-data';
 import {
   applyAllSqlMigrations,
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   executeWithRLSContext,
 } from '@/lib/database';
@@ -662,70 +663,74 @@ describe('Prompt 22 — AI Opportunity Extraction, India-Specific Normalization,
 
     it('verifies PostgreSQL Migration 0013 tables (source_extraction_cache, opportunity_cross_source_links) and RLS policies in PGlite', async () => {
       const db: PGlite = await createIsolatedPostgresInstance();
-      const migResult = await applyAllSqlMigrations(db);
-      expect(migResult.totalFiles).toBeGreaterThanOrEqual(13);
+      try {
+        const migResult = await applyAllSqlMigrations(db);
+        expect(migResult.totalFiles).toBeGreaterThanOrEqual(13);
 
-      await executeWithRLSContext(
-        db,
-        { role: 'service_role', firebaseUid: 'uid-admin-22', email: 'sharshitsingh007@gmail.com' },
-        async (q) => {
-          await q(
-            `INSERT INTO public.profiles (firebase_uid, email, display_name, primary_role)
-             VALUES
-               ('uid-admin-22', 'sharshitsingh007@gmail.com', 'Harshit Admin', 'admin'),
-               ('uid-student-22', 'student22@iitd.ac.in', 'Student 22', 'student')
-             ON CONFLICT (firebase_uid) DO NOTHING`
-          );
+        await executeWithRLSContext(
+          db,
+          { role: 'service_role', firebaseUid: 'uid-admin-22', email: 'sharshitsingh007@gmail.com' },
+          async (q) => {
+            await q(
+              `INSERT INTO public.profiles (firebase_uid, email, display_name, primary_role)
+               VALUES
+                 ('uid-admin-22', 'sharshitsingh007@gmail.com', 'Harshit Admin', 'admin'),
+                 ('uid-student-22', 'student22@iitd.ac.in', 'Student 22', 'student')
+               ON CONFLICT (firebase_uid) DO NOTHING`
+            );
 
-          await q(
-            `INSERT INTO public.platform_admins (id, firebase_uid, email, admin_role, status)
-             VALUES ('adm-22', 'uid-admin-22', 'sharshitsingh007@gmail.com', 'super_admin', 'active')
-             ON CONFLICT (firebase_uid) DO NOTHING`
-          );
+            await q(
+              `INSERT INTO public.platform_admins (id, firebase_uid, email, admin_role, status)
+               VALUES ('adm-22', 'uid-admin-22', 'sharshitsingh007@gmail.com', 'super_admin', 'active')
+               ON CONFLICT (firebase_uid) DO NOTHING`
+            );
 
-          await q(
-            `INSERT INTO public.opportunity_sources (
-               id, source_name, source_type, canonical_url, source_category, ingestion_method,
-               official_website_url, source_endpoint_url, canonical_domain,
-               permission_status, permission_basis, verification_status, lifecycle_state
-             ) VALUES (
-               'src-22-cache', 'AICTE Official Feed', 'government_portal', 'https://internship.aicte-india.org',
-               'official_government_ministry', 'official_api',
-               'https://internship.aicte-india.org', 'https://internship.aicte-india.org/api', 'internship.aicte-india.org',
-               'explicit_api_terms', 'Official API', 'verified', 'Active'
-             ) ON CONFLICT (id) DO NOTHING`
-          );
+            await q(
+              `INSERT INTO public.opportunity_sources (
+                 id, source_name, source_type, canonical_url, source_category, ingestion_method,
+                 official_website_url, source_endpoint_url, canonical_domain,
+                 permission_status, permission_basis, verification_status, lifecycle_state
+               ) VALUES (
+                 'src-22-cache', 'AICTE Official Feed', 'government_portal', 'https://internship.aicte-india.org',
+                 'official_government_ministry', 'official_api',
+                 'https://internship.aicte-india.org', 'https://internship.aicte-india.org/api', 'internship.aicte-india.org',
+                 'explicit_api_terms', 'Official API', 'verified', 'Active'
+               ) ON CONFLICT (id) DO NOTHING`
+            );
 
-          await q(
-            `INSERT INTO public.source_extraction_cache (
-               content_hash_sha256, source_id, extraction_method, structured_output_json, hit_count
-             ) VALUES (
-               'sha256-test-hash-22', 'src-22-cache', 'deterministic_only', '{"title":"AICTE Fellowship"}'::jsonb, 2
-             ) ON CONFLICT (content_hash_sha256) DO NOTHING`
-          );
-        }
-      );
+            await q(
+              `INSERT INTO public.source_extraction_cache (
+                 content_hash_sha256, source_id, extraction_method, structured_output_json, hit_count
+               ) VALUES (
+                 'sha256-test-hash-22', 'src-22-cache', 'deterministic_only', '{"title":"AICTE Fellowship"}'::jsonb, 2
+               ) ON CONFLICT (content_hash_sha256) DO NOTHING`
+            );
+          }
+        );
 
-      // Student cannot read source_extraction_cache
-      await executeWithRLSContext(
-        db,
-        { role: 'authenticated', firebaseUid: 'uid-student-22', email: 'student22@iitd.ac.in' },
-        async (q) => {
-          const rows = await q(`SELECT content_hash_sha256 FROM public.source_extraction_cache`);
-          expect(rows.rows.length).toBe(0);
-        }
-      );
+        // Student cannot read source_extraction_cache
+        await executeWithRLSContext(
+          db,
+          { role: 'authenticated', firebaseUid: 'uid-student-22', email: 'student22@iitd.ac.in' },
+          async (q) => {
+            const rows = await q(`SELECT content_hash_sha256 FROM public.source_extraction_cache`);
+            expect(rows.rows.length).toBe(0);
+          }
+        );
 
-      // Admin can read source_extraction_cache
-      await executeWithRLSContext(
-        db,
-        { role: 'authenticated', firebaseUid: 'uid-admin-22', email: 'sharshitsingh007@gmail.com' },
-        async (q) => {
-          const rows = await q(`SELECT content_hash_sha256, hit_count FROM public.source_extraction_cache`);
-          expect(rows.rows.length).toBe(1);
-          expect(rows.rows[0].hit_count).toBe(2);
-        }
-      );
+        // Admin can read source_extraction_cache
+        await executeWithRLSContext(
+          db,
+          { role: 'authenticated', firebaseUid: 'uid-admin-22', email: 'sharshitsingh007@gmail.com' },
+          async (q) => {
+            const rows = await q(`SELECT content_hash_sha256, hit_count FROM public.source_extraction_cache`);
+            expect(rows.rows.length).toBe(1);
+            expect(rows.rows[0].hit_count).toBe(2);
+          }
+        );
+      } finally {
+        await closeIsolatedPostgresInstance(db);
+      }
     });
   });
 });

@@ -35,6 +35,7 @@ import {
   listNotificationOutboxRecords,
 } from '../../backend/notifications/notification-service';
 import {
+  closeIsolatedPostgresInstance,
   createIsolatedPostgresInstance,
   applyAllSqlMigrations,
   ProfilesRepository,
@@ -621,86 +622,90 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
   // ---------------------------------------------------------------------------
   test('9. StudentNotificationsRepository enforces strict per-student PostgreSQL RLS ownership and isolation (Migration 0016)', async () => {
     const db = await createIsolatedPostgresInstance();
-    await applyAllSqlMigrations(db);
-    const profilesRepo = new ProfilesRepository(db);
-    const studentNotificationsRepo = new StudentNotificationsRepository(db);
+    try {
+      await applyAllSqlMigrations(db);
+      const profilesRepo = new ProfilesRepository(db);
+      const studentNotificationsRepo = new StudentNotificationsRepository(db);
 
-    const alphaCtx = {
-      role: 'authenticated' as const,
-      firebaseUid: 'student-alpha-p25',
-      email: 'alpha.p25@campus.ac.in',
-      actorLabel: 'authenticated_student' as const,
-    };
-    const betaCtx = {
-      role: 'authenticated' as const,
-      firebaseUid: 'student-beta-p25',
-      email: 'beta.p25@campus.ac.in',
-      actorLabel: 'other_student' as const,
-    };
+      const alphaCtx = {
+        role: 'authenticated' as const,
+        firebaseUid: 'student-alpha-p25',
+        email: 'alpha.p25@campus.ac.in',
+        actorLabel: 'authenticated_student' as const,
+      };
+      const betaCtx = {
+        role: 'authenticated' as const,
+        firebaseUid: 'student-beta-p25',
+        email: 'beta.p25@campus.ac.in',
+        actorLabel: 'other_student' as const,
+      };
 
-    // Create student profiles first
-    await profilesRepo.upsertSelfProfile(alphaCtx, {
-      firebaseUid: 'student-alpha-p25',
-      email: 'alpha.p25@campus.ac.in',
-      displayName: 'Alpha Student',
-    });
-    await profilesRepo.upsertSelfProfile(betaCtx, {
-      firebaseUid: 'student-beta-p25',
-      email: 'beta.p25@campus.ac.in',
-      displayName: 'Beta Student',
-    });
+      // Create student profiles first
+      await profilesRepo.upsertSelfProfile(alphaCtx, {
+        firebaseUid: 'student-alpha-p25',
+        email: 'alpha.p25@campus.ac.in',
+        displayName: 'Alpha Student',
+      });
+      await profilesRepo.upsertSelfProfile(betaCtx, {
+        firebaseUid: 'student-beta-p25',
+        email: 'beta.p25@campus.ac.in',
+        displayName: 'Beta Student',
+      });
 
-    await studentNotificationsRepo.upsertNotification(alphaCtx, {
-      id: 'notif-alpha-1',
-      studentUid: 'student-alpha-p25',
-      idempotencyKey:
-        'notif::student-alpha-p25::deadline_closing_soon::opp-1::1d',
-      priority: 'critical',
-      categoryTab: 'deadlines',
-      title: 'Closes Tomorrow: ISRO NRSC',
-      message: 'Submit before deadline.',
-      whyAlerted: 'Confirmed deadline is tomorrow.',
-    });
+      await studentNotificationsRepo.upsertNotification(alphaCtx, {
+        id: 'notif-alpha-1',
+        studentUid: 'student-alpha-p25',
+        idempotencyKey:
+          'notif::student-alpha-p25::deadline_closing_soon::opp-1::1d',
+        priority: 'critical',
+        categoryTab: 'deadlines',
+        title: 'Closes Tomorrow: ISRO NRSC',
+        message: 'Submit before deadline.',
+        whyAlerted: 'Confirmed deadline is tomorrow.',
+      });
 
-    await studentNotificationsRepo.upsertNotification(betaCtx, {
-      id: 'notif-beta-1',
-      studentUid: 'student-beta-p25',
-      idempotencyKey:
-        'notif::student-beta-p25::deadline_closing_soon::opp-2::1d',
-      priority: 'high',
-      categoryTab: 'deadlines',
-      title: 'Beta Private Alert',
-      message: 'Private to student-beta-p25.',
-      whyAlerted: 'Approaching deadline.',
-    });
+      await studentNotificationsRepo.upsertNotification(betaCtx, {
+        id: 'notif-beta-1',
+        studentUid: 'student-beta-p25',
+        idempotencyKey:
+          'notif::student-beta-p25::deadline_closing_soon::opp-2::1d',
+        priority: 'high',
+        categoryTab: 'deadlines',
+        title: 'Beta Private Alert',
+        message: 'Private to student-beta-p25.',
+        whyAlerted: 'Approaching deadline.',
+      });
 
-    const alphaList = await studentNotificationsRepo.listByStudent(
-      alphaCtx,
-      'student-alpha-p25'
-    );
-    const betaList = await studentNotificationsRepo.listByStudent(
-      betaCtx,
-      'student-beta-p25'
-    );
+      const alphaList = await studentNotificationsRepo.listByStudent(
+        alphaCtx,
+        'student-alpha-p25'
+      );
+      const betaList = await studentNotificationsRepo.listByStudent(
+        betaCtx,
+        'student-beta-p25'
+      );
 
-    expect(alphaList.length).toBe(1);
-    expect(alphaList[0].title).toBe('Closes Tomorrow: ISRO NRSC');
-    expect(betaList.length).toBe(1);
-    expect(betaList[0].title).toBe('Beta Private Alert');
+      expect(alphaList.length).toBe(1);
+      expect(alphaList[0].title).toBe('Closes Tomorrow: ISRO NRSC');
+      expect(betaList.length).toBe(1);
+      expect(betaList[0].title).toBe('Beta Private Alert');
 
-    // Cross-student mutation attempt must fail under RLS and leave alpha's notification untouched
-    const crossAttempt = await studentNotificationsRepo.markReadState(
-      betaCtx,
-      'notif-alpha-1',
-      true
-    );
-    expect(crossAttempt).toBeNull();
+      // Cross-student mutation attempt must fail under RLS and leave alpha's notification untouched
+      const crossAttempt = await studentNotificationsRepo.markReadState(
+        betaCtx,
+        'notif-alpha-1',
+        true
+      );
+      expect(crossAttempt).toBeNull();
 
-    const alphaRefetched = await studentNotificationsRepo.listByStudent(
-      alphaCtx,
-      'student-alpha-p25'
-    );
-    expect(alphaRefetched[0].is_read).toBe(false);
+      const alphaRefetched = await studentNotificationsRepo.listByStudent(
+        alphaCtx,
+        'student-alpha-p25'
+      );
+      expect(alphaRefetched[0].is_read).toBe(false);
+    } finally {
+      await closeIsolatedPostgresInstance(db);
+    }
   });
 
   // ---------------------------------------------------------------------------
