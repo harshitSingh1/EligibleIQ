@@ -112,9 +112,10 @@ export function resolveOpportunityDetailTarget(
  * ever converting a tentative or unknown deadline into a confirmed countdown.
  */
 export function evaluateDetailedDeadlineStatus(
-  opp: OpportunityRecord
+  opp: OpportunityRecord,
+  referenceDate?: Date | string
 ): DetailedDeadlineStatus {
-  const metrics = getDeadlineMetrics(opp.deadline);
+  const metrics = getDeadlineMetrics(opp.deadline, referenceDate);
   const isUnknown = isOpportunityUnknownDeadline(opp);
   const isRolling = isOpportunityRollingDeadline(opp);
 
@@ -1250,6 +1251,7 @@ export function getRelatedOpportunities(params: {
   profile: StudentProfile;
   applications: TrackedApplication[];
   maxResults?: number;
+  referenceDate?: Date | string;
 }): RelatedOpportunitiesResult {
   const {
     currentOpp,
@@ -1257,6 +1259,7 @@ export function getRelatedOpportunities(params: {
     profile,
     applications,
     maxResults = 3,
+    referenceDate,
   } = params;
 
   const currentCatConfig = CATEGORY_DISCOVERY_CONFIGS[currentOpp.category];
@@ -1281,7 +1284,7 @@ export function getRelatedOpportunities(params: {
       continue;
     }
 
-    const deadlineMetrics = getDeadlineMetrics(candidate.deadline);
+    const deadlineMetrics = getDeadlineMetrics(candidate.deadline, referenceDate);
     // Exclude closed or expired opportunities by default
     if (deadlineMetrics.isExpired || candidate.deadlineType === 'Closed') {
       continue;

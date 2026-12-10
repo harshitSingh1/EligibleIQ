@@ -154,8 +154,8 @@ export function getCategoryVisualMeta(category: OpportunityCategory | string) {
     case 'Scholarships':
       return {
         icon: Award,
-        badgeClass: 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/35',
-        accentColor: '#34D399',
+        badgeClass: 'bg-[#22D3EE]/15 text-[#22D3EE] border-[#22D3EE]/35',
+        accentColor: '#22D3EE',
       };
     case 'Fellowships':
     case 'Research':
@@ -226,8 +226,8 @@ export function EligibilityIndicator({
   }
   if (status === 'Eligible' || status === 'ELIGIBLE' || passportState === 'Likely eligible') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399] bg-[#34D399]/12 border border-[#34D399]/30 px-2.5 py-1 rounded-lg">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C4B5FD] bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 px-2.5 py-1 rounded-lg">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#22D3EE]" aria-hidden="true" />
         <span>{passportState === 'Likely eligible' ? 'Likely eligible' : 'Eligible'}</span>
       </span>
     );
@@ -328,13 +328,11 @@ export function SourceProvenanceLine({
             <span
               title={ind.meaning}
               className={`inline-flex items-center gap-1 font-medium ${
-                ind.tone === 'emerald'
-                  ? 'text-[#34D399]'
-                  : ind.tone === 'teal'
-                    ? 'text-[#22D3EE]'
-                    : ind.tone === 'amber'
-                      ? 'text-[#FBBF24]'
-                      : 'text-[#A7B4CC]'
+                ind.tone === 'emerald' || ind.tone === 'teal'
+                  ? 'text-[#22D3EE]'
+                  : ind.tone === 'amber'
+                    ? 'text-[#FBBF24]'
+                    : 'text-[#A7B4CC]'
               }`}
             >
               {ind.slug === 'official_source' || ind.slug === 'source_checked' ? (
@@ -682,7 +680,7 @@ export function InlineAlert({
     info: 'bg-[#18233B] border-[#22D3EE]/35 text-[#F8FAFC]',
     warning: 'bg-[#FBBF24]/10 border-[#FBBF24]/35 text-[#FBBF24]',
     error: 'bg-[#F87171]/10 border-[#F87171]/35 text-[#F87171]',
-    success: 'bg-[#34D399]/10 border-[#34D399]/35 text-[#34D399]',
+    success: 'bg-[#22D3EE]/10 border-[#22D3EE]/35 text-[#22D3EE]',
   }[resolvedVariant];
 
   const Icon = {
@@ -978,7 +976,7 @@ export function OpportunityCard({
           {hasKnownCompensation && (
             <span className="inline-flex items-center gap-1 text-xs font-mono text-[#F8FAFC] bg-[#0B1020]/70 border border-[#293650] px-2.5 py-1 rounded-lg">
               <Wallet
-                className="w-3.5 h-3.5 text-[#34D399] shrink-0"
+                className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
                 aria-hidden="true"
               />
               <span className="truncate max-w-[200px]">{record.compensation}</span>

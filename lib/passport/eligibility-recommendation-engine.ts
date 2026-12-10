@@ -1935,8 +1935,9 @@ export function evaluateOpportunityRelevanceAndExplanation(params: {
   eligibilityResult?: HardEligibilityEvaluationResult;
   savedStage?: ApplicationStage;
   weights?: Partial<RelevanceRankingWeights>;
+  referenceDate?: Date | string;
 }): EvaluatedOpportunityRecommendation {
-  const { opp, profile, savedStage } = params;
+  const { opp, profile, savedStage, referenceDate } = params;
   const weights: RelevanceRankingWeights = {
     ...DEFAULT_RELEVANCE_RANKING_WEIGHTS,
     ...(params.weights || {}),
@@ -1944,7 +1945,7 @@ export function evaluateOpportunityRelevanceAndExplanation(params: {
 
   const eligibilityResult =
     params.eligibilityResult || evaluateHardOpportunityEligibility(opp, profile);
-  const deadlineMetrics = getDeadlineMetrics(opp.deadline);
+  const deadlineMetrics = getDeadlineMetrics(opp.deadline, referenceDate);
 
   const signalBreakdown: RelevanceSignalScore[] = [];
   const matchingReasons: string[] = [];
@@ -2344,6 +2345,7 @@ export function buildUnifiedOpportunityRecommendations(params: {
   applications?: TrackedApplication[];
   hiddenOpportunityIds?: string[];
   weights?: Partial<RelevanceRankingWeights>;
+  referenceDate?: Date | string;
 }): UnifiedRecommendationCatalogSummary {
   const {
     opportunities,
@@ -2351,6 +2353,7 @@ export function buildUnifiedOpportunityRecommendations(params: {
     applications = [],
     hiddenOpportunityIds = [],
     weights,
+    referenceDate,
   } = params;
 
   const seenCanonicalKeys = new Set<string>();
@@ -2373,7 +2376,7 @@ export function buildUnifiedOpportunityRecommendations(params: {
       continue;
     }
 
-    const dlMetrics = getDeadlineMetrics(opp.deadline);
+    const dlMetrics = getDeadlineMetrics(opp.deadline, referenceDate);
     if (dlMetrics.isExpired) continue;
 
     // Safeguard 2: Avoid duplicate recommendations across sources
@@ -2395,6 +2398,7 @@ export function buildUnifiedOpportunityRecommendations(params: {
       profile,
       savedStage: trackedApp?.stage,
       weights,
+      referenceDate,
     });
 
     evaluatedItems.push(rec);

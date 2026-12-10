@@ -300,21 +300,21 @@ export default function AuthenticationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto"
+      className="student-journey fixed inset-0 z-50 flex items-center justify-center bg-[#100d20]/70 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maukaloop-auth-modal-title"
     >
-      <div className="relative w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1020] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden my-auto">
+      <div className="relative w-full max-w-md rounded-2xl border border-[#e9e2f5] dark:border-[#403653] bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f8f5ff] shadow-2xl overflow-hidden my-auto">
         {/* Top Accent Line */}
-        <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-sky-500 to-emerald-500" />
+        <div className="h-1 w-full bg-gradient-to-r from-[#5835dc] via-[#68c7ff] to-[#ff6686]" />
 
         {/* Header */}
-        <div className="flex items-start justify-between px-6 pt-5 pb-4 border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="flex items-start justify-between px-6 pt-5 pb-4 border-b border-[#e9e2f5] dark:border-[#403653]">
           <div className="flex items-start gap-3">
             <BrandLogo size="md" showWordmark={false} />
             <div>
-              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#5835dc] dark:text-[#b7a2ff]">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
                   {isVerifiedAccountView
@@ -323,24 +323,29 @@ export default function AuthenticationModal({
                       ? 'Check Your Email'
                       : isExpiredOrResendView
                         ? 'Email Link Recovery'
-                        : 'EligibleIQ — Hard-Eligibility Matching'}
+                        : 'EligibleIQ · Hard-Eligibility Matching'}
                 </span>
               </div>
               <h2
                 id="maukaloop-auth-modal-title"
-                className="mt-1 text-lg font-semibold text-slate-900 dark:text-white tracking-tight flex items-center gap-2"
+                className="sj-title mt-1 text-lg font-bold text-[#17132d] dark:text-[#f8f5ff] tracking-tight flex items-center gap-1.5"
               >
-                {machineState.mode === 'verification_success' && machineState.user
-                  ? 'Verification Successful'
-                  : machineState.mode === 'account_summary' && machineState.user
-                    ? 'Your EligibleIQ Account'
-                    : machineState.mode === 'otp_entry'
-                      ? 'Check Your Email'
-                      : machineState.mode === 'link_expired'
-                        ? 'Verification Link Expired'
-                        : machineState.mode === 'resend_link'
-                          ? 'Resend Confirmation Link'
-                          : 'Welcome to EligibleIQ'}
+                {machineState.mode === 'verification_success' && machineState.user ? (
+                  'Verification Successful'
+                ) : machineState.mode === 'account_summary' && machineState.user ? (
+                  <>
+                    <span>Your EligibleIQ</span>
+                    <em className="sj-serif-accent text-[#5835dc] dark:text-[#b7a2ff]">Account</em>
+                  </>
+                ) : machineState.mode === 'otp_entry' ? (
+                  'Check Your Email'
+                ) : machineState.mode === 'link_expired' ? (
+                  'Verification Link Expired'
+                ) : machineState.mode === 'resend_link' ? (
+                  'Resend Confirmation Link'
+                ) : (
+                  'Welcome to EligibleIQ'
+                )}
               </h2>
             </div>
           </div>
@@ -349,7 +354,7 @@ export default function AuthenticationModal({
             type="button"
             onClick={handleDismissModal}
             aria-label="Close authentication dialog"
-            className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+            className="rounded-xl p-1.5 text-[#7c7491] dark:text-[#a69cc2] hover:text-[#17132d] dark:hover:text-[#f8f5ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -359,13 +364,13 @@ export default function AuthenticationModal({
         <div className="p-6 space-y-5">
           {/* Context / Intent Banner */}
           {!isVerifiedAccountView && !isExpiredOrResendView && (
-            <div className="rounded-lg border border-indigo-500/20 bg-indigo-50/70 dark:bg-indigo-950/30 px-3.5 py-2.5 text-xs text-slate-700 dark:text-indigo-200 flex items-start gap-2.5">
-              <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+            <div className="rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff] dark:bg-[#27203e] px-3.5 py-2.5 text-xs text-[#4b4460] dark:text-[#d0c7e8] flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff] shrink-0 mt-0.5" />
               <div>
-                <p className="font-medium text-slate-900 dark:text-indigo-100">
+                <p className="font-medium text-[#17132d] dark:text-[#f8f5ff]">
                   {intentBannerText}
                 </p>
-                <p className="text-[11px] text-slate-600 dark:text-indigo-300/80 mt-0.5">
+                <p className="text-[11px] text-[#7c7491] dark:text-[#a69cc2] mt-0.5">
                   Passwordless &amp; secure. Your local guest data merges automatically upon sign-in.
                 </p>
               </div>
@@ -376,15 +381,15 @@ export default function AuthenticationModal({
           {machineState.error && (
             <div
               role="alert"
-              className="rounded-lg border border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-xs text-rose-800 dark:text-rose-200 space-y-2"
+              className="rounded-xl border border-[#ff6686]/40 bg-[#ff6686]/10 p-3.5 text-xs text-[#a11d42] dark:text-[#ffb4c4] space-y-2"
             >
               <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-[#e11d48] dark:text-[#ff6686] shrink-0 mt-0.5" />
                 <div className="space-y-1 flex-1">
-                  <p className="font-medium text-rose-900 dark:text-rose-100">
+                  <p className="font-medium text-[#17132d] dark:text-[#f8f5ff]">
                     {machineState.error.message}
                   </p>
-                  <p className="text-[11px] text-rose-700/80 dark:text-rose-300/75 font-mono">
+                  <p className="text-[11px] text-[#a11d42]/80 dark:text-[#ffb4c4]/80 font-mono">
                     Code: {machineState.error.code}
                   </p>
                 </div>
@@ -396,9 +401,9 @@ export default function AuthenticationModal({
           {!machineState.error && machineState.infoMessage && (
             <div
               role="status"
-              className="rounded-lg border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2"
+              className="rounded-xl border border-[#68c7ff]/40 bg-[#68c7ff]/10 px-3.5 py-2.5 text-xs text-[#0369a1] dark:text-[#68c7ff] flex items-center gap-2"
             >
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#0284c7] dark:text-[#68c7ff] shrink-0" />
               <span>{machineState.infoMessage}</span>
             </div>
           )}
@@ -411,15 +416,15 @@ export default function AuthenticationModal({
               className="space-y-4"
               data-testid="auth-verification-successful-screen"
             >
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/25 p-4 flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-600 dark:text-emerald-300 shrink-0">
+              <div className="rounded-xl border border-[#68c7ff]/35 bg-[#f5f0ff] dark:bg-[#27203e] p-4 flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#5835dc]/15 border border-[#5835dc]/35 flex items-center justify-center text-[#5835dc] dark:text-[#b7a2ff] shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div className="space-y-0.5">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <p className="text-sm font-semibold text-[#17132d] dark:text-[#f8f5ff]">
                     Verification Successful
                   </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="text-xs text-[#4b4460] dark:text-[#d0c7e8]">
                     {machineState.user.canAccessFirestoreDirectly
                       ? 'Your EligibleIQ identity is verified and your Opportunity Passport, saved collections, and application tracker are synced.'
                       : 'Your EligibleIQ identity is verified and your authenticated session is active.'}
@@ -427,9 +432,9 @@ export default function AuthenticationModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-3">
+              <div className="rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff]/60 dark:bg-[#27203e]/70 p-4 space-y-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-300 font-semibold text-sm">
+                  <div className="w-10 h-10 rounded-lg bg-[#5835dc]/15 border border-[#5835dc]/30 flex items-center justify-center text-[#5835dc] dark:text-[#b7a2ff] font-semibold text-sm">
                     {(
                       machineState.user.displayName ||
                       machineState.user.email ||
@@ -439,32 +444,32 @@ export default function AuthenticationModal({
                       .toUpperCase()}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    <p className="text-sm font-semibold text-[#17132d] dark:text-[#f8f5ff] truncate">
                       {machineState.user.displayName || 'EligibleIQ Scholar'}
                     </p>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                    <p className="text-xs text-[#4b4460] dark:text-[#a69cc2] truncate">
                       {machineState.user.email || 'Verified Account'}
                     </p>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#68c7ff]/15 text-[#0284c7] dark:text-[#68c7ff] border border-[#68c7ff]/35">
                     Verified
                   </span>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded-lg bg-white dark:bg-slate-950/60 p-2.5 border border-slate-200/80 dark:border-slate-800/60">
-                    <span className="text-slate-500 block text-[11px]">
+                <div className="pt-2 border-t border-[#e9e2f5] dark:border-[#403653] grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-[#fffcf8] dark:bg-[#17122a] p-2.5 border border-[#e9e2f5] dark:border-[#403653]">
+                    <span className="text-[#7c7491] dark:text-[#a69cc2] block text-[11px]">
                       Identity ID
                     </span>
-                    <span className="font-mono text-slate-700 dark:text-slate-300 text-[11px] truncate block mt-0.5">
+                    <span className="font-mono text-[#17132d] dark:text-[#d0c7e8] text-[11px] truncate block mt-0.5">
                       {machineState.user.uid.slice(0, 14)}...
                     </span>
                   </div>
-                  <div className="rounded-lg bg-white dark:bg-slate-950/60 p-2.5 border border-slate-200/80 dark:border-slate-800/60">
-                    <span className="text-slate-500 block text-[11px]">
+                  <div className="rounded-lg bg-[#fffcf8] dark:bg-[#17122a] p-2.5 border border-[#e9e2f5] dark:border-[#403653]">
+                    <span className="text-[#7c7491] dark:text-[#a69cc2] block text-[11px]">
                       Sign-In Method
                     </span>
-                    <span className="font-mono text-slate-700 dark:text-slate-300 text-[11px] truncate block mt-0.5">
+                    <span className="font-mono text-[#17132d] dark:text-[#d0c7e8] text-[11px] truncate block mt-0.5">
                       {machineState.user.providerIds.includes('email_otp')
                         ? 'Passwordless Email'
                         : 'Google OAuth'}
@@ -475,17 +480,17 @@ export default function AuthenticationModal({
 
               {/* Guest-to-Account Migration Summary */}
               {lastMigrationReport && (
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 text-xs space-y-1.5">
+                <div className="rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff]/50 dark:bg-[#27203e]/50 p-3.5 text-xs space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-slate-900 dark:text-slate-200 flex items-center gap-1.5">
-                      <UserCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span className="font-medium text-[#17132d] dark:text-[#f8f5ff] flex items-center gap-1.5">
+                      <UserCheck className="w-3.5 h-3.5 text-[#5835dc] dark:text-[#b7a2ff]" />
                       Guest Data &amp; Cloud Sync Status
                     </span>
                     <span
                       className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
                         lastMigrationReport.syncAvailable
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          ? 'bg-[#68c7ff]/15 text-[#0284c7] dark:text-[#68c7ff]'
+                          : 'bg-[#ff6686]/15 text-[#e11d48] dark:text-[#ff6686]'
                       }`}
                     >
                       {lastMigrationReport.syncAvailable
@@ -493,10 +498,10 @@ export default function AuthenticationModal({
                         : 'Local + Queued'}
                     </span>
                   </div>
-                  <p className="text-slate-600 dark:text-slate-400 text-[11px]">
+                  <p className="text-[#4b4460] dark:text-[#a69cc2] text-[11px]">
                     {lastMigrationReport.syncStatusMessage}
                   </p>
-                  <div className="flex items-center gap-4 pt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-4 pt-1 text-[11px] font-mono text-[#7c7491] dark:text-[#a69cc2]">
                     <span>
                       Applications: {lastMigrationReport.applicationsMergedCount}
                     </span>
@@ -515,7 +520,7 @@ export default function AuthenticationModal({
                       onNavigateToPassport();
                       onClose();
                     }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-indigo-500/40 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                    className="rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff] dark:bg-[#27203e] hover:border-[#5835dc]/50 px-3 py-2 text-xs font-semibold text-[#17132d] dark:text-[#f8f5ff] transition-colors"
                   >
                     Open My Profile
                   </button>
@@ -527,7 +532,7 @@ export default function AuthenticationModal({
                       onNavigateToTracker();
                       onClose();
                     }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-indigo-500/40 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                    className="rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff] dark:bg-[#27203e] hover:border-[#5835dc]/50 px-3 py-2 text-xs font-semibold text-[#17132d] dark:text-[#f8f5ff] transition-colors"
                   >
                     Open Tracker
                   </button>
@@ -538,7 +543,7 @@ export default function AuthenticationModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2.5 px-4 text-sm transition-colors"
+                  className="flex-1 rounded-xl bg-[#5835dc] hover:bg-[#4928c4] text-white font-semibold py-2.5 px-4 text-sm transition-colors"
                 >
                   Continue to Dashboard
                 </button>
@@ -546,7 +551,7 @@ export default function AuthenticationModal({
                   type="button"
                   onClick={handleSignOut}
                   disabled={isBusy}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-rose-500/50 hover:bg-rose-500/10 text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-200 py-2.5 px-4 text-sm font-medium transition-colors disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e9e2f5] dark:border-[#403653] hover:border-[#ff6686]/50 hover:bg-[#ff6686]/10 text-[#4b4460] dark:text-[#d0c7e8] hover:text-[#e11d48] dark:hover:text-[#ff6686] py-2.5 px-4 text-sm font-medium transition-colors disabled:opacity-50"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out</span>
@@ -562,10 +567,10 @@ export default function AuthenticationModal({
               data-testid="auth-link-expired-screen"
             >
               <div
-                className="rounded-xl border border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-2"
+                className="rounded-xl border border-[#ff6686]/35 bg-[#ff6686]/10 p-4 space-y-2"
                 data-testid="auth-resend-link-screen"
               >
-                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-semibold text-sm">
+                <div className="flex items-center gap-2 text-[#e11d48] dark:text-[#ff6686] font-semibold text-sm">
                   <Clock className="w-4 h-4 shrink-0" />
                   <span>
                     {machineState.error?.code === 'AUTH_EMAIL_LINK_ALREADY_USED'
@@ -573,7 +578,7 @@ export default function AuthenticationModal({
                       : 'Confirmation Link Expired or Invalid'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-[#4b4460] dark:text-[#d0c7e8] leading-relaxed">
                   For your security, EligibleIQ email confirmation links are single-use and expire after 10 minutes. Enter your email below to receive a fresh confirmation link and 6-digit backup code.
                 </p>
               </div>
@@ -582,12 +587,12 @@ export default function AuthenticationModal({
                 <div>
                   <label
                     htmlFor="eligibleiq-resend-email-input"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-[#4b4460] dark:text-[#d0c7e8] mb-1"
                   >
                     Email Address
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Mail className="w-4 h-4 text-[#7c7491] dark:text-[#a69cc2] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       ref={emailInputRef}
                       id="eligibleiq-resend-email-input"
@@ -602,11 +607,11 @@ export default function AuthenticationModal({
                       }}
                       disabled={isBusy}
                       placeholder="you@university.edu.in"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                      className="w-full rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff]/60 dark:bg-[#17122a] pl-10 pr-3.5 py-2.5 text-sm text-[#17132d] dark:text-[#f8f5ff] placeholder:text-[#7c7491] dark:placeholder:text-[#a69cc2] focus:border-[#5835dc] dark:focus:border-[#b7a2ff] focus:outline-none"
                     />
                   </div>
                   {machineState.error?.fieldErrors?.email && (
-                    <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                    <p className="mt-1 text-xs text-[#e11d48] dark:text-[#ff6686]">
                       {machineState.error.fieldErrors.email}
                     </p>
                   )}
@@ -620,7 +625,7 @@ export default function AuthenticationModal({
                       emailInput.trim().toLowerCase() ===
                         machineState.email.trim().toLowerCase())
                   }
-                  className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#5835dc] hover:bg-[#4928c4] text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
                 >
                   {machineState.status === 'requesting_otp' ? (
                     <>
@@ -646,7 +651,7 @@ export default function AuthenticationModal({
                   type="button"
                   onClick={() => controller.setMode('login')}
                   disabled={isBusy}
-                  className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-500"
+                  className="inline-flex items-center gap-1 font-medium text-[#5835dc] dark:text-[#b7a2ff] hover:underline"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back to all sign-in options</span>
@@ -655,7 +660,7 @@ export default function AuthenticationModal({
                   type="button"
                   onClick={handleGoogleSignIn}
                   disabled={isBusy}
-                  className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline underline-offset-2"
+                  className="font-medium text-[#4b4460] dark:text-[#d0c7e8] hover:text-[#17132d] dark:hover:text-[#f8f5ff] underline underline-offset-2"
                 >
                   Continue with Google instead
                 </button>
@@ -671,17 +676,17 @@ export default function AuthenticationModal({
               noValidate
               data-testid="auth-check-your-email-screen"
             >
-              <div className="rounded-xl border border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-950/30 p-4 space-y-2.5">
+              <div className="rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff] dark:bg-[#27203e] p-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-300 shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#5835dc]/15 border border-[#5835dc]/30 flex items-center justify-center text-[#5835dc] dark:text-[#b7a2ff] shrink-0">
                       <Mail className="w-4 h-4" />
                     </div>
                     <div className="text-xs">
-                      <span className="text-slate-500 dark:text-slate-400 block">
+                      <span className="text-[#7c7491] dark:text-[#a69cc2] block">
                         Check your inbox at
                       </span>
-                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                      <span className="font-mono font-semibold text-[#17132d] dark:text-[#f8f5ff]">
                         {machineState.maskedIdentifier ||
                           machineState.email ||
                           emailInput}
@@ -695,14 +700,14 @@ export default function AuthenticationModal({
                       controller.editEmailOtpAddress();
                     }}
                     disabled={isBusy}
-                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 inline-flex items-center gap-1 shrink-0"
+                    className="text-xs font-medium text-[#5835dc] dark:text-[#b7a2ff] hover:underline inline-flex items-center gap-1 shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Change email</span>
                   </button>
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-[#4b4460] dark:text-[#d0c7e8] leading-relaxed">
                   Click the <strong>Confirm Email &amp; Sign In</strong> link in the email we just sent, or enter the 6-digit verification code from the same email below.
                 </p>
               </div>
@@ -710,7 +715,7 @@ export default function AuthenticationModal({
               <div>
                 <label
                   htmlFor="maukaloop-email-otp-code"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-[#4b4460] dark:text-[#d0c7e8] mb-1.5"
                 >
                   6-Digit Verification Code
                 </label>
@@ -735,16 +740,16 @@ export default function AuthenticationModal({
                   disabled={isBusy}
                   placeholder="000000"
                   aria-describedby="maukaloop-otp-helper"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-3 text-center text-xl font-mono tracking-[0.4em] tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff]/60 dark:bg-[#17122a] px-4 py-3 text-center text-xl font-mono tracking-[0.4em] tabular-nums text-[#17132d] dark:text-[#f8f5ff] placeholder:text-[#7c7491] dark:placeholder:text-[#a69cc2] focus:border-[#5835dc] dark:focus:border-[#b7a2ff] focus:outline-none"
                 />
                 <p
                   id="maukaloop-otp-helper"
-                  className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400"
+                  className="mt-1.5 text-[11px] text-[#7c7491] dark:text-[#a69cc2]"
                 >
                   Either click the confirmation link in your email or paste the 6-digit code above.
                 </p>
                 {machineState.error?.fieldErrors?.otpCode && (
-                  <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
+                  <p className="mt-1.5 text-xs text-[#e11d48] dark:text-[#ff6686]">
                     {machineState.error.fieldErrors.otpCode}
                   </p>
                 )}
@@ -753,7 +758,7 @@ export default function AuthenticationModal({
               <button
                 type="submit"
                 disabled={isBusy || otpCodeInput.length !== 6}
-                className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#5835dc] hover:bg-[#4928c4] text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
               >
                 {machineState.status === 'verifying_otp' ? (
                   <>
@@ -768,7 +773,7 @@ export default function AuthenticationModal({
                 )}
               </button>
 
-              <div className="flex items-center justify-between pt-1 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex items-center justify-between pt-1 text-xs text-[#7c7491] dark:text-[#a69cc2]">
                 <span className="inline-flex items-center gap-1 font-mono">
                   <Clock className="w-3.5 h-3.5" />
                   {cooldownLeft > 0
@@ -780,7 +785,7 @@ export default function AuthenticationModal({
                   type="button"
                   onClick={handleResendEmailOtp}
                   disabled={cooldownLeft > 0 || isBusy}
-                  className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1 font-medium text-[#5835dc] dark:text-[#b7a2ff] hover:underline disabled:text-[#7c7491] dark:disabled:text-[#a69cc2] disabled:cursor-not-allowed"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>
@@ -805,16 +810,16 @@ export default function AuthenticationModal({
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={isBusy}
-                className="w-full flex items-center justify-center gap-2.5 rounded-lg bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-white dark:text-slate-950 font-semibold py-2.5 px-4 text-sm shadow-sm transition-colors disabled:opacity-60"
+                className="w-full flex items-center justify-center gap-2.5 rounded-xl bg-[#17132d] dark:bg-[#f8f5ff] hover:bg-[#27203e] dark:hover:bg-[#ede5ff] text-[#fffcf8] dark:text-[#17132d] font-semibold py-2.5 px-4 text-sm shadow-sm transition-colors disabled:opacity-60"
               >
                 {machineState.status === 'authenticating_google' ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-indigo-400 dark:text-indigo-600" />
+                    <Loader2 className="w-4 h-4 animate-spin text-[#b7a2ff] dark:text-[#5835dc]" />
                     <span>Connecting to Google...</span>
                   </>
                 ) : (
                   <>
-                    <Chrome className="w-4 h-4 text-indigo-400 dark:text-indigo-600" />
+                    <Chrome className="w-4 h-4 text-[#b7a2ff] dark:text-[#5835dc]" />
                     <span>Continue with Google</span>
                   </>
                 )}
@@ -822,11 +827,11 @@ export default function AuthenticationModal({
 
               {/* Divider with "OR" */}
               <div className="relative flex items-center py-1">
-                <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-                <span className="flex-shrink mx-3 text-[11px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  OR — Continue with email
+                <div className="flex-grow border-t border-[#e9e2f5] dark:border-[#403653]" />
+                <span className="flex-shrink mx-3 text-[11px] font-mono uppercase tracking-wider text-[#7c7491] dark:text-[#a69cc2]">
+                  OR · Continue with email
                 </span>
-                <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+                <div className="flex-grow border-t border-[#e9e2f5] dark:border-[#403653]" />
               </div>
 
               {/* Alternative Option: Passwordless Email Confirmation Link + OTP */}
@@ -834,12 +839,12 @@ export default function AuthenticationModal({
                 <div>
                   <label
                     htmlFor="maukaloop-auth-email-otp"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-[#4b4460] dark:text-[#d0c7e8] mb-1"
                   >
                     Email Address
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Mail className="w-4 h-4 text-[#7c7491] dark:text-[#a69cc2] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       ref={emailInputRef}
                       id="maukaloop-auth-email-otp"
@@ -854,11 +859,11 @@ export default function AuthenticationModal({
                       }}
                       disabled={isBusy}
                       placeholder="you@university.edu.in"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                      className="w-full rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff]/60 dark:bg-[#17122a] pl-10 pr-3.5 py-2.5 text-sm text-[#17132d] dark:text-[#f8f5ff] placeholder:text-[#7c7491] dark:placeholder:text-[#a69cc2] focus:border-[#5835dc] dark:focus:border-[#b7a2ff] focus:outline-none"
                     />
                   </div>
                   {machineState.error?.fieldErrors?.email && (
-                    <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                    <p className="mt-1 text-xs text-[#e11d48] dark:text-[#ff6686]">
                       {machineState.error.fieldErrors.email}
                     </p>
                   )}
@@ -867,7 +872,7 @@ export default function AuthenticationModal({
                 <button
                   type="submit"
                   disabled={isBusy}
-                  className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#5835dc] hover:bg-[#4928c4] text-white font-semibold py-2.5 px-4 text-sm transition-colors disabled:opacity-50"
                 >
                   {machineState.status === 'requesting_otp' ? (
                     <>
@@ -890,24 +895,24 @@ export default function AuthenticationModal({
               <button
                 type="button"
                 onClick={handleCancelInFlight}
-                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white underline underline-offset-2"
+                className="text-xs font-medium text-[#7c7491] dark:text-[#a69cc2] hover:text-[#17132d] dark:hover:text-[#f8f5ff] underline underline-offset-2"
               >
                 Cancel sign-in attempt
               </button>
             </div>
           )}
 
-          {/* Footer — Guest Browsing Continuity Guarantee */}
+          {/* Footer · Guest Browsing Continuity Guarantee */}
           {!isVerifiedAccountView && (
-            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="pt-3 border-t border-[#e9e2f5] dark:border-[#403653] flex items-center justify-between text-[11px] text-[#7c7491] dark:text-[#a69cc2]">
               <span className="inline-flex items-center gap-1">
-                <Info className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                <Info className="w-3.5 h-3.5 text-[#5835dc] dark:text-[#b7a2ff]" />
                 <span>Public discovery requires no login</span>
               </span>
               <button
                 type="button"
                 onClick={handleDismissModal}
-                className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium underline underline-offset-2"
+                className="text-[#4b4460] dark:text-[#d0c7e8] hover:text-[#17132d] dark:hover:text-[#f8f5ff] font-medium underline underline-offset-2"
               >
                 Continue browsing without signing in
               </button>

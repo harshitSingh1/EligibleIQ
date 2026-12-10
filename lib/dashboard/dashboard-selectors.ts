@@ -252,6 +252,7 @@ export function selectClosingSoonOpportunities(params: {
   applications: TrackedApplication[];
   maxDaysWindow?: number;
   limit?: number;
+  referenceDate?: Date | string;
 }): ClosingSoonOpportunityItem[] {
   const {
     opportunities,
@@ -259,6 +260,7 @@ export function selectClosingSoonOpportunities(params: {
     applications,
     maxDaysWindow = 30,
     limit = 6,
+    referenceDate,
   } = params;
 
   const published = getCanonicalPublishedOpportunities(opportunities);
@@ -280,7 +282,7 @@ export function selectClosingSoonOpportunities(params: {
       continue;
     }
 
-    const metrics = getDeadlineMetrics(opp.deadline);
+    const metrics = getDeadlineMetrics(opp.deadline, referenceDate);
     if (
       metrics.isExpired ||
       metrics.daysRemaining === null ||
@@ -403,8 +405,9 @@ export function selectPersonalizedRecommendations(params: {
   profile: StudentProfile;
   applications: TrackedApplication[];
   limit?: number;
+  referenceDate?: Date | string;
 }): PersonalizedRecommendationsResult {
-  const { opportunities, profile, applications, limit = 6 } = params;
+  const { opportunities, profile, applications, limit = 6, referenceDate } = params;
   const published = getCanonicalPublishedOpportunities(opportunities);
 
   const hasCoreEducation = Boolean(
@@ -454,7 +457,7 @@ export function selectPersonalizedRecommendations(params: {
   }[] = [];
 
   for (const opp of published) {
-    const deadlineMetrics = getDeadlineMetrics(opp.deadline);
+    const deadlineMetrics = getDeadlineMetrics(opp.deadline, referenceDate);
     if (
       deadlineMetrics.isExpired ||
       opp.deadlineType === 'Closed' ||
@@ -643,6 +646,7 @@ export function selectPersonalizedRecommendations(params: {
       opp,
       profile,
       savedStage: savedApp?.stage,
+      referenceDate,
     });
 
     candidateItems.push({
@@ -687,6 +691,7 @@ export function selectPersonalizedRecommendations(params: {
     profile,
     applications,
     hiddenOpportunityIds: profile.hiddenOpportunityIds || [],
+    referenceDate,
   });
 
   const potentialMismatchItems: PersonalizedRecommendationItem[] =
@@ -755,14 +760,15 @@ export function selectNewlyDiscoveredOpportunities(params: {
   profile: StudentProfile;
   applications: TrackedApplication[];
   limit?: number;
+  referenceDate?: Date | string;
 }): NewlyDiscoveredResult {
-  const { opportunities, profile, applications, limit = 4 } = params;
+  const { opportunities, profile, applications, limit = 4, referenceDate } = params;
   const published = getCanonicalPublishedOpportunities(opportunities);
 
   const withTimestamps: NewlyDiscoveredOpportunityItem[] = [];
 
   for (const opp of published) {
-    const deadlineMetrics = getDeadlineMetrics(opp.deadline);
+    const deadlineMetrics = getDeadlineMetrics(opp.deadline, referenceDate);
     if (
       deadlineMetrics.isExpired ||
       opp.deadlineType === 'Closed' ||
@@ -810,7 +816,7 @@ export function selectNewlyDiscoveredOpportunities(params: {
   if (withTimestamps.length === 0) {
     // Fallback when no records have reliable timestamps: do not falsely label as newly discovered
     const fallbackItems: NewlyDiscoveredOpportunityItem[] = published
-      .filter((opp) => !getDeadlineMetrics(opp.deadline).isExpired)
+      .filter((opp) => !getDeadlineMetrics(opp.deadline, referenceDate).isExpired)
       .slice(0, limit)
       .map((opp) => {
         const eligibility = evaluateEligibility(opp, profile);
@@ -830,7 +836,7 @@ export function selectNewlyDiscoveredOpportunities(params: {
           passportState,
           savedStage: applications.find((a) => a.opportunityId === opp.id)
             ?.stage,
-          deadlineMetrics: getDeadlineMetrics(opp.deadline),
+          deadlineMetrics: getDeadlineMetrics(opp.deadline, referenceDate),
         };
       });
 
@@ -895,8 +901,9 @@ export function selectPriorityActions(params: {
   profile: StudentProfile;
   applications: TrackedApplication[];
   maxActions?: number;
+  referenceDate?: Date | string;
 }): DashboardPriorityAction[] {
-  const { opportunities, profile, applications, maxActions = 4 } = params;
+  const { opportunities, profile, applications, maxActions = 4, referenceDate } = params;
   const actions: DashboardPriorityAction[] = [];
   const published = getCanonicalPublishedOpportunities(opportunities);
 
@@ -910,7 +917,7 @@ export function selectPriorityActions(params: {
     .filter((app) => preSubmissionStages.includes(app.stage))
     .map((app) => ({
       app,
-      metrics: getDeadlineMetrics(app.deadline),
+      metrics: getDeadlineMetrics(app.deadline, referenceDate),
     }))
     .filter(
       (item) =>
@@ -941,7 +948,7 @@ export function selectPriorityActions(params: {
     (app) =>
       preSubmissionStages.includes(app.stage) &&
       (!urgentSaved[0] || app.opportunityId !== urgentSaved[0].app.opportunityId) &&
-      !getDeadlineMetrics(app.deadline).isExpired
+      !getDeadlineMetrics(app.deadline, referenceDate).isExpired
   );
   if (otherSaved) {
     actions.push({
@@ -962,6 +969,7 @@ export function selectPriorityActions(params: {
     applications,
     maxDaysWindow: 14,
     limit: 6,
+    referenceDate,
   });
   const untrackedUrgentEligible = closingSoonCatalog.find(
     (item) =>
@@ -985,7 +993,7 @@ export function selectPriorityActions(params: {
   // 4. Missing Passport field that prevents an eligibility assessment on an active opportunity
   const completeness = calculatePassportCompleteness(profile);
   const oppNeedingInfo = published
-    .filter((o) => !getDeadlineMetrics(o.deadline).isExpired)
+    .filter((o) => !getDeadlineMetrics(o.deadline, referenceDate).isExpired)
     .map((opp) => ({ opp, elig: evaluateEligibility(opp, profile) }))
     .find(
       (x) =>
@@ -1082,6 +1090,7 @@ export function selectUpcomingTimelineItems(params: {
   reminders?: PersonalReminder[];
   recurringPrograms?: RecurringProgram[];
   limit?: number;
+  referenceDate?: Date | string;
 }): UpcomingTimelineItem[] {
   const {
     opportunities,
@@ -1090,6 +1099,7 @@ export function selectUpcomingTimelineItems(params: {
     reminders = [],
     recurringPrograms = RECURRING_PROGRAMS,
     limit = 6,
+    referenceDate,
   } = params;
 
   const items: UpcomingTimelineItem[] = [];
@@ -1098,7 +1108,7 @@ export function selectUpcomingTimelineItems(params: {
   // 1a. Explicit PersonalReminder records created by the student (excluding completed reminders)
   for (const rem of reminders) {
     if (rem.completed) continue;
-    const remMetrics = getDeadlineMetrics(rem.reminderDate);
+    const remMetrics = getDeadlineMetrics(rem.reminderDate, referenceDate);
     if (!remMetrics.isExpired && remMetrics.daysRemaining !== null) {
       items.push({
         id: `timeline-pers-rem-${rem.id}`,
@@ -1123,7 +1133,7 @@ export function selectUpcomingTimelineItems(params: {
       app.reminderDate.trim() &&
       app.reminderDate !== app.deadline
     ) {
-      const remMetrics = getDeadlineMetrics(app.reminderDate);
+      const remMetrics = getDeadlineMetrics(app.reminderDate, referenceDate);
       if (!remMetrics.isExpired && remMetrics.daysRemaining !== null) {
         items.push({
           id: `timeline-reminder-${app.id}`,
@@ -1142,7 +1152,7 @@ export function selectUpcomingTimelineItems(params: {
 
   // 2. Upcoming application deadlines for saved/in-progress applications and key catalog items
   for (const app of applications) {
-    const dlMetrics = getDeadlineMetrics(app.deadline);
+    const dlMetrics = getDeadlineMetrics(app.deadline, referenceDate);
     if (!dlMetrics.isExpired && dlMetrics.daysRemaining !== null) {
       items.push({
         id: `timeline-app-deadline-${app.id}`,
@@ -1161,7 +1171,7 @@ export function selectUpcomingTimelineItems(params: {
   // 3. Opportunity start / opening dates when present and in the future
   for (const opp of published) {
     if (opp.openingDate) {
-      const openMetrics = getDeadlineMetrics(opp.openingDate);
+      const openMetrics = getDeadlineMetrics(opp.openingDate, referenceDate);
       if (!openMetrics.isExpired && openMetrics.daysRemaining !== null && openMetrics.daysRemaining > 0) {
         items.push({
           id: `timeline-start-${opp.id}`,

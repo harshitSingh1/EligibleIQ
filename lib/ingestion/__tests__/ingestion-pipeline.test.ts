@@ -431,11 +431,14 @@ describe('Prompt 7 — Ingestion Pipeline, Source Provenance & Verification Engi
     );
 
     const eligibility = evaluateEligibility(publishedRecord, DEFAULT_STUDENT_PROFILE);
-    const deadlineMetrics = getDeadlineMetrics(publishedRecord.deadline);
+    const deadlineMetrics = getDeadlineMetrics(
+      publishedRecord.deadline,
+      '2026-11-01'
+    );
 
     expect(eligibility.status).toBe('Eligible');
     expect(deadlineMetrics.isExpired).toBe(false);
-    expect(deadlineMetrics.daysRemaining).toBe(22);
+    expect(deadlineMetrics.daysRemaining).toBe(21);
   });
 
   // 16. Separation of demonstration data from real listings
@@ -458,5 +461,37 @@ describe('Prompt 7 — Ingestion Pipeline, Source Provenance & Verification Engi
     // Confirm production seed opportunities are NOT marked as demo data
     const realListingsAreClean = INITIAL_OPPORTUNITIES.every((o) => !o.isDemoData);
     expect(realListingsAreClean).toBe(true);
+  });
+
+  // 17. Deadline metrics default current date & consistent IST (Asia/Kolkata) timezone handling
+  it('17. computes deadline metrics against actual current date by default and handles IST boundaries consistently', () => {
+    // Default (no referenceDate) tracks actual current date rather than hardcoded Nov 1, 2026
+    const nov2026Metrics = getDeadlineMetrics('2026-11-15');
+    const todayCheck = new Date();
+    if (todayCheck.getTime() >= Date.parse('2026-12-01T00:00:00+05:30')) {
+      expect(nov2026Metrics.isExpired).toBe(true);
+    }
+
+    // Far-future date relative to actual current date is not expired
+    const farFuture = getDeadlineMetrics('2099-12-31');
+    expect(farFuture.isExpired).toBe(false);
+    expect(farFuture.daysRemaining).toBeGreaterThan(1000);
+
+    // Injected IST boundary: 2026-12-10T18:30:00Z is 2026-12-11 00:00 IST
+    const istMidnightCross = getDeadlineMetrics(
+      '2026-12-11',
+      new Date('2026-12-10T18:30:00Z')
+    );
+    expect(istMidnightCross.daysRemaining).toBe(0);
+    expect(istMidnightCross.label).toBe('Closes today');
+    expect(istMidnightCross.isExpired).toBe(false);
+
+    // Exact timestamp before reference on same IST day -> Closed today
+    const sameDayPastTs = getDeadlineMetrics(
+      '2026-12-10T10:00:00+05:30',
+      new Date('2026-12-10T12:00:00+05:30')
+    );
+    expect(sameDayPastTs.isExpired).toBe(true);
+    expect(sameDayPastTs.label).toBe('Closed today');
   });
 });

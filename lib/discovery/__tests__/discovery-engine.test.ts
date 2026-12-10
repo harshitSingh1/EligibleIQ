@@ -65,7 +65,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
   it('1. performs case-insensitive search across uppercase, lowercase, and mixed-case queries', () => {
     const opp = INITIAL_OPPORTUNITIES.find((o) => o.id === 'opp-razorpay-winter-2027')!;
     const eligibility = evaluateEligibility(opp, baseProfile);
-    const deadlineMetrics = getDeadlineMetrics(opp.deadline);
+    const deadlineMetrics = getDeadlineMetrics(opp.deadline, '2026-11-01');
 
     const upper = scoreOpportunitySearch({
       opp,
@@ -104,6 +104,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query,
+      referenceDate: '2026-11-01',
     });
     const filtered = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -122,6 +123,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query,
+      referenceDate: '2026-11-01',
     });
     const isroResults = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -140,6 +142,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query,
+      referenceDate: '2026-11-01',
     });
     const results = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -157,6 +160,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query,
+      referenceDate: '2026-11-01',
     });
     const results = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -202,6 +206,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: 'Workshop',
+      referenceDate: '2026-11-01',
     });
     const filtered = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -219,6 +224,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const multiFiltered = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -270,6 +276,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: baseSavedApps,
       query: '',
+      referenceDate: '2026-11-01',
     });
     const gsocItem = evaluated.find((e) => e.opp.id === 'opp-gsoc-2027-prep');
     expect(gsocItem?.savedRecord?.stage).toBe('Saved');
@@ -282,6 +289,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const filtered = applyDiscoveryFilters(evaluated, DEFAULT_DISCOVERY_FILTERS);
     const sorted = sortDiscoveryItems(filtered, 'deadline_soonest');
@@ -314,6 +322,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const sorted = sortDiscoveryItems(evaluated, 'deadline_soonest');
     expect(sorted[0].opp.id).toBe(INITIAL_OPPORTUNITIES[0].id);
@@ -336,6 +345,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
 
     const defaultFeed = applyDiscoveryFilters(evaluated, DEFAULT_DISCOVERY_FILTERS);
@@ -368,6 +378,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const sorted = sortDiscoveryItems(evaluated, 'stipend_high_to_low');
 
@@ -383,6 +394,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
 
     const likelyEligible = applyDiscoveryFilters(evaluated, {
@@ -428,6 +440,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const staleEvaluated = evaluated.find((i) => i.opp.id === 'opp-stale-check')!;
     expect(staleEvaluated.isStaleWarning).toBe(true);
@@ -451,6 +464,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const scholarships = applyDiscoveryFilters(evaluated, {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -467,6 +481,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: 'NonExistentQuantumMarsProgram999',
+      referenceDate: '2026-11-01',
     });
     const impossibleState = {
       ...DEFAULT_DISCOVERY_FILTERS,
@@ -484,6 +499,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: recoveredState.query,
+      referenceDate: '2026-11-01',
     });
     const recoveredResults = applyDiscoveryFilters(reEvaluated, recoveredState);
     expect(recoveredResults.length).toBeGreaterThan(0);
@@ -507,12 +523,14 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const evalReverse = evaluateDiscoveryCatalog({
       opportunities: [cloneB, cloneA],
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
 
     const sortedForward = sortDiscoveryItems(evalForward, 'relevance');
@@ -613,6 +631,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const normalPublicFeed = applyDiscoveryFilters(evaluated, DEFAULT_DISCOVERY_FILTERS);
 
@@ -627,6 +646,7 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
       profile: baseProfile,
       applications: [],
       query: '',
+      referenceDate: '2026-11-01',
     });
     const allPublished = applyDiscoveryFilters(evaluated, DEFAULT_DISCOVERY_FILTERS);
     expect(allPublished.length).toBe(INITIAL_OPPORTUNITIES.length);

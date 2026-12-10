@@ -24,7 +24,8 @@ import OpportunityUniverse from './home/OpportunityUniverse';
 
 export function selectCuratedHomepageOpportunities(
   opportunities: OpportunityRecord[],
-  limit = 4
+  limit = 4,
+  referenceDate?: Date | string
 ): OpportunityRecord[] {
   const seenKeys = new Set<string>();
   const validPublished = opportunities.filter((opp, idx) => {
@@ -45,7 +46,7 @@ export function selectCuratedHomepageOpportunities(
   // Prioritize non-expired opportunities sorted by deadline proximity
   const withDeadlineEval = validPublished.map((opp) => ({
     opp,
-    metrics: getDeadlineMetrics(opp.deadline),
+    metrics: getDeadlineMetrics(opp.deadline, referenceDate),
   }));
 
   const activeFirst = withDeadlineEval.sort((a, b) => {

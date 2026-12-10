@@ -89,6 +89,7 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
         applications: [],
         maxDaysWindow: 365,
         limit: 6,
+        referenceDate: '2026-11-01',
       });
 
       expect(closingSoon.map((c) => c.opp.id)).toEqual([
@@ -108,6 +109,7 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
         profile: DEFAULT_STUDENT_PROFILE,
         applications: [],
         limit: 4,
+        referenceDate: '2026-11-01',
       });
 
       expect(results.hasReliableTimestamps).toBe(true);
@@ -168,6 +170,7 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
         profile: blankProfile,
         applications: [],
         limit: 4,
+        referenceDate: '2026-11-01',
       });
 
       expect(recs.hasSufficientProfileForPersonalization).toBe(false);
@@ -204,6 +207,7 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
         profile: csStudent,
         applications: [],
         limit: 6,
+        referenceDate: '2026-11-01',
       });
 
       expect(recs.hasSufficientProfileForPersonalization).toBe(true);
@@ -238,6 +242,7 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
         profile: DEFAULT_STUDENT_PROFILE,
         applications: savedApps,
         maxActions: 4,
+        referenceDate: '2026-11-01',
       });
 
       expect(actions.length).toBeGreaterThan(0);
@@ -285,6 +290,7 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
         },
         applications: savedApps,
         limit: 10,
+        referenceDate: '2026-11-01',
       });
 
       const types = new Set(timeline.map((t) => t.itemType));

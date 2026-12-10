@@ -130,7 +130,10 @@ describe('Prompt 14 — Saved Opportunities, Application Tracker, Reminders & Ca
         nowIso: '2026-11-02T10:00:00.000Z',
       });
 
-      const overview = computeSavedOpportunitiesOverview(step2.applications);
+      const overview = computeSavedOpportunitiesOverview(
+        step2.applications,
+        '2026-11-01'
+      );
 
       expect(overview.totalSavedCount).toBe(2);
       expect(overview.preparingCount).toBe(1);
@@ -148,6 +151,7 @@ describe('Prompt 14 — Saved Opportunities, Application Tracker, Reminders & Ca
           collectionId: 'all',
           sortBy: 'deadline_asc',
         },
+        referenceDate: '2026-11-01',
       });
 
       expect(filtered.length).toBeGreaterThanOrEqual(1);
@@ -513,6 +517,7 @@ describe('Prompt 14 — Saved Opportunities, Application Tracker, Reminders & Ca
         applications: [],
         profile: DEFAULT_STUDENT_PROFILE,
         reminders,
+        referenceDate: '2026-11-01',
       });
 
       const foundReminder = timeline.find((item) =>

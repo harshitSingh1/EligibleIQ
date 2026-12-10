@@ -54,7 +54,7 @@ export function PublicOpportunityDetailClient({
   const dl = deadlineIntelligence;
 
   return (
-    <div className="min-h-screen bg-[#0A0E1A] text-[#F8FAFC]">
+    <div className="min-h-screen bg-[#fffcf8] dark:bg-[#100d20] text-[#17132d] dark:text-[#f9f6ff]">
       {/* Top Navigation Bar */}
       <header className="eiq-glass-nav sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
@@ -62,10 +62,10 @@ export function PublicOpportunityDetailClient({
             <Link href="/" className="shrink-0">
               <BrandLogo size="sm" showWordmark={true} />
             </Link>
-            <span className="text-[#334155]">|</span>
+            <span className="text-[#CBD5E1] dark:text-[#403653]">|</span>
             <Link
               href="/?tab=discover"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#94A3B8] hover:text-[#F8FAFC] transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Discover</span>
@@ -77,7 +77,7 @@ export function PublicOpportunityDetailClient({
               variant="outline"
               size="sm"
               onClick={handleCopyLink}
-              className="border-[#334155] text-xs inline-flex items-center gap-1.5"
+              className="border-[#e9e2f5] dark:border-[#403653] text-xs inline-flex items-center gap-1.5"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>{copiedLink ? 'Link Copied!' : 'Share'}</span>
@@ -86,7 +86,7 @@ export function PublicOpportunityDetailClient({
               href={opportunity.applicationUrl || opportunity.officialUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-sm transition-all"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#5835dc] hover:bg-[#4827c4] text-white text-xs font-semibold shadow-sm transition-all"
             >
               <span>Apply on Official Portal</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -103,20 +103,20 @@ export function PublicOpportunityDetailClient({
             {/* Header Card */}
             <div className="student-page-heading space-y-4">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#2563EB]/20 text-[#60A5FA] border border-[#2563EB]/40">
+                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#5835dc]/12 dark:bg-[#8B5CF6]/20 text-[#5835dc] dark:text-[#C4B5FD] border border-[#5835dc]/25 dark:border-[#8B5CF6]/40">
                   {opportunity.category}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/40">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#0284C7]/12 dark:bg-[#22D3EE]/15 text-[#0284C7] dark:text-[#22D3EE] border border-[#0284C7]/25 dark:border-[#22D3EE]/35">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>{opportunity.verificationStatus === 'officially_verified' ? 'Officially verified' : opportunity.verificationStatus === 'verified_third_party' ? 'Third-party verified' : 'Check source details'}</span>
                 </span>
                 {dl.state === 'closing_soon' && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F59E0B]/20 text-[#FBBF24] border border-[#F59E0B]/40">
+                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F59E0B]/15 text-[#B45309] dark:text-[#FBBF24] border border-[#F59E0B]/35">
                     Closing Soon ({dl.daysRemaining}d left)
                   </span>
                 )}
                 {dl.state === 'rolling' && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#8B5CF6]/20 text-[#C4B5FD] border border-[#8B5CF6]/40">
+                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#8B5CF6]/15 text-[#5835dc] dark:text-[#C4B5FD] border border-[#8B5CF6]/35">
                     Rolling Applications
                   </span>
                 )}
@@ -169,7 +169,7 @@ export function PublicOpportunityDetailClient({
                     <div className="text-xs text-[#94A3B8] font-medium uppercase tracking-wider">
                       Compensation
                     </div>
-                    <div className="text-base font-bold text-[#34D399] mt-0.5">
+                    <div className="text-base font-bold text-[#C4B5FD] mt-0.5">
                       {opportunity.compensation}
                     </div>
                   </div>
@@ -183,7 +183,7 @@ export function PublicOpportunityDetailClient({
             {/* Eligibility Requirements */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-5">
               <h2 className="text-lg font-bold text-[#F8FAFC] flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
+                <CheckCircle2 className="w-5 h-5 text-[#22D3EE]" />
                 <span>Eligibility requirements</span>
               </h2>
 
@@ -241,13 +241,13 @@ export function PublicOpportunityDetailClient({
             </div>
 
             {/* Interactive Detail Drawer Button for Full Analysis */}
-            <div className="p-5 rounded-xl border border-[#2563EB]/40 bg-[#1E3A8A]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="p-5 rounded-xl border border-[#5835dc]/35 dark:border-[#8B5CF6]/40 bg-[#f5f0ff] dark:bg-[#27203e] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <div className="text-sm font-bold text-[#F8FAFC] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#60A5FA]" />
-                  <span>Check Your Eligibility & Prepare Application</span>
+                <div className="text-sm font-bold text-[#17132d] dark:text-[#F8FAFC] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#C4B5FD]" />
+                  <span>Check Your Eligibility &amp; Prepare Application</span>
                 </div>
-                <p className="text-xs text-[#94A3B8]">
+                <p className="text-xs text-[#625c76] dark:text-[#bdb3cf]">
                   Open EligibleIQ’s in-depth eligibility evaluator, document checklist, and reminder manager.
                 </p>
               </div>
@@ -277,7 +277,7 @@ export function PublicOpportunityDetailClient({
                 href={opportunity.applicationUrl || opportunity.officialUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition-all shadow-md shadow-[#2563EB]/20"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#5835dc] hover:bg-[#4827c4] text-white text-sm font-semibold transition-all shadow-md shadow-[#5835dc]/20"
               >
                 <span>Go to Official Website</span>
                 <ExternalLink className="w-4 h-4" />
@@ -286,7 +286,7 @@ export function PublicOpportunityDetailClient({
               <div className="pt-3 border-t border-[#1E293B] space-y-2 text-xs text-[#94A3B8]">
                 <div className="flex items-center justify-between">
                   <span>Source Verification</span>
-                  <span className="text-[#34D399] font-medium">Verified</span>
+                  <span className="text-[#22D3EE] font-medium">Verified</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span>Source Portal</span>

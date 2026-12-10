@@ -710,7 +710,8 @@ export interface SavedOpportunitiesOverviewMetrics {
 }
 
 export function computeSavedOpportunitiesOverview(
-  applications: TrackedApplication[]
+  applications: TrackedApplication[],
+  referenceDate?: Date | string
 ): SavedOpportunitiesOverviewMetrics {
   const savedList = applications.filter((a) => a.isSavedBookmark !== false);
 
@@ -726,7 +727,7 @@ export function computeSavedOpportunitiesOverview(
   ];
 
   for (const app of savedList) {
-    const metrics = getDeadlineMetrics(app.deadline);
+    const metrics = getDeadlineMetrics(app.deadline, referenceDate);
     if (!metrics.isExpired && metrics.daysRemaining !== null && metrics.daysRemaining >= 0) {
       upcomingDeadlinesCount += 1;
     }
@@ -751,8 +752,9 @@ export function selectAndFilterSavedOpportunities(params: {
   opportunities: OpportunityRecord[];
   profile: StudentProfile;
   filters: SavedOpportunitiesFilterState;
+  referenceDate?: Date | string;
 }): EnrichedSavedOpportunityItem[] {
-  const { applications, opportunities, profile, filters } = params;
+  const { applications, opportunities, profile, filters, referenceDate } = params;
   const oppMap = new Map<string, OpportunityRecord>();
   for (const o of opportunities) {
     oppMap.set(o.id, o);
@@ -763,7 +765,7 @@ export function selectAndFilterSavedOpportunities(params: {
   const enriched: EnrichedSavedOpportunityItem[] = bookmarked.map((app) => {
     const opp = oppMap.get(app.opportunityId) || null;
     const deadline = opp?.deadline || app.deadline || '';
-    const deadlineMetrics = getDeadlineMetrics(deadline);
+    const deadlineMetrics = getDeadlineMetrics(deadline, referenceDate);
 
     const rawComp = (opp?.compensation || '').trim();
     const verifiedCompensation =

@@ -61,6 +61,7 @@ import { buildUnifiedOpportunityRecommendations } from '@/lib/passport/eligibili
 import {
   Button,
   OpportunityCard,
+  OpportunityCardSkeleton,
   AccessibleModal,
   SelectInput,
   ToggleSwitch,
@@ -94,6 +95,8 @@ const PILLAR_ICONS: Record<
 
 export interface OpportunityDiscoveryWorkspaceProps {
   opportunities: OpportunityRecord[];
+  isCatalogueLoading?: boolean;
+  catalogueError?: string | null;
   profile: StudentProfile;
   applications: TrackedApplication[];
   isProfileIncomplete: boolean;
@@ -113,6 +116,8 @@ export interface OpportunityDiscoveryWorkspaceProps {
 
 export function OpportunityDiscoveryWorkspace({
   opportunities,
+  isCatalogueLoading = false,
+  catalogueError = null,
   profile,
   applications,
   isProfileIncomplete,
@@ -1114,7 +1119,6 @@ export function OpportunityDiscoveryWorkspace({
             <Button
               variant="secondary"
               size="md"
-              className="lg:hidden"
               onClick={() => {
                 setMobileDraftFilters(filters);
                 setIsMobileFilterOpen(true);
@@ -1123,7 +1127,7 @@ export function OpportunityDiscoveryWorkspace({
                 <SlidersHorizontal className="w-4 h-4 text-[#22D3EE]" />
               }
             >
-              Filters{' '}
+              Advanced Filters{' '}
               {activeFilterChips.length > 0
                 ? `(${activeFilterChips.length})`
                 : ''}
@@ -1253,7 +1257,7 @@ export function OpportunityDiscoveryWorkspace({
                 <Sparkles className="w-3.5 h-3.5 text-[#22D3EE]" aria-hidden="true" />
                 <span>Personalized Eligibility &amp; Match Summary:</span>
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#34D399]/15 border border-[#34D399]/30 text-[#34D399] font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 text-[#C4B5FD] font-mono text-[11px]">
                 {recommendationSummary.eligibleCount} Eligible
               </span>
               <span className="px-2 py-0.5 rounded bg-[#22D3EE]/15 border border-[#22D3EE]/30 text-[#22D3EE] font-mono text-[11px]">
@@ -1320,7 +1324,7 @@ export function OpportunityDiscoveryWorkspace({
                 sortBy === 'relevance' &&
                 filters.deadlineWindow === 'All' &&
                 !filters.onlyNewlyDiscovered
-                  ? 'bg-[#34D399]/20 border-[#34D399] text-[#34D399]'
+                  ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-[#C4B5FD]'
                   : 'bg-[#0B1020] border-[#293650] text-[#A7B4CC] hover:text-[#F8FAFC]'
               }`}
             >
@@ -1594,7 +1598,7 @@ export function OpportunityDiscoveryWorkspace({
                   }
                   className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                     filters.eligibilityFilter === 'likely_eligible'
-                      ? 'bg-[#34D399]/20 text-[#34D399]'
+                      ? 'bg-[#8B5CF6]/20 text-[#C4B5FD]'
                       : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
                   }`}
                 >
@@ -1729,8 +1733,27 @@ export function OpportunityDiscoveryWorkspace({
             </div>
           )}
 
+          {/* Catalogue error state if backend catalogue is unavailable */}
+          {catalogueError && (
+            <InlineAlert
+              variant="error"
+              title="Catalogue connection status"
+              message={catalogueError}
+            />
+          )}
+
           {/* 5.6 OPPORTUNITY CARDS GRID (2-COLUMN DESKTOP, 1-COLUMN MOBILE) */}
-          {sortedResults.length === 0 ? (
+          {isCatalogueLoading && opportunities.length === 0 ? (
+            <div
+              className="grid grid-cols-1 xl:grid-cols-2 gap-5"
+              data-testid="discovery-catalogue-loading"
+            >
+              <OpportunityCardSkeleton />
+              <OpportunityCardSkeleton />
+              <OpportunityCardSkeleton />
+              <OpportunityCardSkeleton />
+            </div>
+          ) : sortedResults.length === 0 ? (
             <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-8 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-[#18233B] border border-[#293650] flex items-center justify-center mx-auto text-[#22D3EE]">
                 <Search className="w-6 h-6" />

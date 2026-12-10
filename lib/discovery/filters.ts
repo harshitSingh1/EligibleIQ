@@ -97,6 +97,8 @@ export function evaluateDiscoveryCatalog(params: {
   applications: TrackedApplication[];
   query: string;
   personalizationEnabled?: boolean;
+  referenceDate?: Date | string;
+  now?: Date | string;
 }): EvaluatedDiscoveryItem[] {
   const {
     opportunities,
@@ -104,11 +106,17 @@ export function evaluateDiscoveryCatalog(params: {
     applications,
     query,
     personalizationEnabled = true,
+    referenceDate,
+    now,
   } = params;
+  const effectiveReferenceDate = referenceDate ?? now;
 
   return opportunities.map((opp) => {
     const eligibility = evaluateEligibility(opp, profile);
-    const deadlineMetrics = getDeadlineMetrics(opp.deadline);
+    const deadlineMetrics = getDeadlineMetrics(
+      opp.deadline,
+      effectiveReferenceDate
+    );
     const savedRecord = applications.find((a) => a.opportunityId === opp.id);
     const isUnknownDeadline = isOpportunityUnknownDeadline(opp);
     const isRollingDeadline = isOpportunityRollingDeadline(opp);
@@ -129,6 +137,7 @@ export function evaluateDiscoveryCatalog(params: {
       opp,
       profile,
       savedStage: savedRecord?.stage,
+      referenceDate: effectiveReferenceDate,
     });
 
     return {

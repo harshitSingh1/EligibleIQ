@@ -1010,16 +1010,108 @@ export function evaluateEligibility(
   };
 }
 
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const CALENDAR_DATE_KEY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+function parseValidatedCalendarDateParts(
+  input: string
+): { year: number; month: number; day: number; key: string } | null {
+  const match = CALENDAR_DATE_KEY_REGEX.exec(input.trim());
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return {
+    year,
+    month,
+    day,
+    key: `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+  };
+}
+
+function computeIstCalendarDayDiff(targetKey: string, anchorKey: string): number {
+  const target = parseValidatedCalendarDateParts(targetKey);
+  const anchor = parseValidatedCalendarDateParts(anchorKey);
+  if (!target || !anchor) return 0;
+
+  const targetUtcDay = Date.UTC(target.year, target.month - 1, target.day);
+  const anchorUtcDay = Date.UTC(anchor.year, anchor.month - 1, anchor.day);
+  return Math.round((targetUtcDay - anchorUtcDay) / MS_PER_DAY);
+}
+
 /**
- * Computes deadline urgency relative to anchor date 2026-11-01
+ * Returns a canonical `YYYY-MM-DD` date key in India Standard Time (`Asia/Kolkata`, UTC+05:30).
+ * Date-only `YYYY-MM-DD` strings are preserved directly without local-timezone drift.
  */
-export function getDeadlineMetrics(deadline: string): {
+export function getIstCalendarDateKey(dateInput?: Date | string): string {
+  if (typeof dateInput === 'string') {
+    const exactCalendar = parseValidatedCalendarDateParts(dateInput);
+    if (exactCalendar) {
+      return exactCalendar.key;
+    }
+    const parsedMs = Date.parse(dateInput.trim());
+    const effectiveMs = Number.isNaN(parsedMs) ? Date.now() : parsedMs;
+    const istDate = new Date(effectiveMs + IST_OFFSET_MS);
+    return `${String(istDate.getUTCFullYear()).padStart(4, '0')}-${String(
+      istDate.getUTCMonth() + 1
+    ).padStart(2, '0')}-${String(istDate.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  const effectiveMs =
+    dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+      ? dateInput.getTime()
+      : Date.now();
+  const istDate = new Date(effectiveMs + IST_OFFSET_MS);
+  return `${String(istDate.getUTCFullYear()).padStart(4, '0')}-${String(
+    istDate.getUTCMonth() + 1
+  ).padStart(2, '0')}-${String(istDate.getUTCDate()).padStart(2, '0')}`;
+}
+
+function resolveReferenceTimestampMs(referenceDate?: Date | string): number | null {
+  if (referenceDate === undefined) {
+    return Date.now();
+  }
+  if (referenceDate instanceof Date) {
+    return Number.isNaN(referenceDate.getTime()) ? Date.now() : referenceDate.getTime();
+  }
+  if (typeof referenceDate === 'string') {
+    if (CALENDAR_DATE_KEY_REGEX.test(referenceDate.trim())) {
+      return null;
+    }
+    const parsed = Date.parse(referenceDate.trim());
+    return Number.isNaN(parsed) ? Date.now() : parsed;
+  }
+  return Date.now();
+}
+
+/**
+ * Computes deadline urgency relative to the actual current IST (`Asia/Kolkata`) date
+ * or an explicitly injected reference date/timestamp for deterministic testing.
+ */
+export function getDeadlineMetrics(
+  deadline: string,
+  referenceDate?: Date | string
+): {
   daysRemaining: number | null;
   label: string;
   isClosingSoon: boolean;
   isExpired: boolean;
 } {
-  if (!deadline || deadline.toLowerCase() === 'rolling') {
+  const trimmed = (deadline || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'rolling') {
     return {
       daysRemaining: null,
       label: 'Rolling window',
@@ -1028,22 +1120,46 @@ export function getDeadlineMetrics(deadline: string): {
     };
   }
 
-  const anchor = new Date('2026-11-01T00:00:00Z').getTime();
-  const target = new Date(`${deadline}T23:59:59Z`).getTime();
-  if (Number.isNaN(target)) {
-    return {
-      daysRemaining: null,
-      label: deadline,
-      isClosingSoon: false,
-      isExpired: false,
-    };
+  const anchorIstKey = getIstCalendarDateKey(referenceDate);
+  const exactCalendar = parseValidatedCalendarDateParts(trimmed);
+
+  let diffDays: number;
+  let sameDayAlreadyPassed = false;
+
+  if (exactCalendar) {
+    diffDays = computeIstCalendarDayDiff(exactCalendar.key, anchorIstKey);
+  } else {
+    const parsedTargetMs = Date.parse(trimmed);
+    if (Number.isNaN(parsedTargetMs)) {
+      return {
+        daysRemaining: null,
+        label: trimmed,
+        isClosingSoon: false,
+        isExpired: false,
+      };
+    }
+
+    const targetIstKey = getIstCalendarDateKey(new Date(parsedTargetMs));
+    diffDays = computeIstCalendarDayDiff(targetIstKey, anchorIstKey);
+
+    const refMs = resolveReferenceTimestampMs(referenceDate);
+    if (diffDays === 0 && refMs !== null && parsedTargetMs < refMs) {
+      sameDayAlreadyPassed = true;
+    }
   }
 
-  const diffDays = Math.ceil((target - anchor) / (1000 * 60 * 60 * 24));
   if (diffDays < 0) {
     return {
       daysRemaining: diffDays,
       label: `Closed ${Math.abs(diffDays)}d ago`,
+      isClosingSoon: false,
+      isExpired: true,
+    };
+  }
+  if (diffDays === 0 && sameDayAlreadyPassed) {
+    return {
+      daysRemaining: 0,
+      label: 'Closed today',
       isClosingSoon: false,
       isExpired: true,
     };
@@ -1071,3 +1187,4 @@ export function getDeadlineMetrics(deadline: string): {
     isExpired: false,
   };
 }
+

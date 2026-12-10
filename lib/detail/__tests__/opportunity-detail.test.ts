@@ -155,7 +155,10 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       deadline: '2026-12-15',
       deadlineType: 'Officially announced',
     };
-    const confirmedStatus = evaluateDetailedDeadlineStatus(confirmedOpp);
+    const confirmedStatus = evaluateDetailedDeadlineStatus(
+      confirmedOpp,
+      '2026-11-01'
+    );
     expect(confirmedStatus.kind).toBe('confirmed');
     expect(confirmedStatus.daysRemaining).not.toBeNull();
 
@@ -164,7 +167,10 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       deadline: '2026-12-20',
       deadlineType: 'Historically estimated',
     };
-    const tentativeStatus = evaluateDetailedDeadlineStatus(tentativeOpp);
+    const tentativeStatus = evaluateDetailedDeadlineStatus(
+      tentativeOpp,
+      '2026-11-01'
+    );
     expect(tentativeStatus.kind).toBe('tentative');
     expect(tentativeStatus.daysRemaining).toBeNull(); // Never show a fabricated countdown for tentative dates
     expect(tentativeStatus.deadlineDateLabel).toContain('Estimated window');
@@ -174,7 +180,10 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       deadline: 'Unknown (Needs Review)',
       deadlineType: 'Officially announced',
     };
-    const unknownStatus = evaluateDetailedDeadlineStatus(unknownOpp);
+    const unknownStatus = evaluateDetailedDeadlineStatus(
+      unknownOpp,
+      '2026-11-01'
+    );
     expect(unknownStatus.kind).toBe('unknown');
     expect(unknownStatus.daysRemaining).toBeNull();
     expect(unknownStatus.deadlineDateLabel).toContain('Not confirmed');
@@ -189,7 +198,7 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       status: 'expired',
       lifecycleState: 'closed',
     };
-    const dlStatus = evaluateDetailedDeadlineStatus(closedOpp);
+    const dlStatus = evaluateDetailedDeadlineStatus(closedOpp, '2026-11-01');
     expect(dlStatus.kind).toBe('closed_expired');
     expect(dlStatus.isExpiredOrClosed).toBe(true);
     expect(dlStatus.canApply).toBe(false);
@@ -468,6 +477,7 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       profile: btech3rdYearProfile,
       applications: [],
       maxResults: 5,
+      referenceDate: '2026-11-01',
     });
     const relatedCandidate = baseRelated.items[0].opp;
     const persistedApps: TrackedApplication[] = [
@@ -485,6 +495,7 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       profile: btech3rdYearProfile,
       applications: persistedApps,
       maxResults: 5,
+      referenceDate: '2026-11-01',
     });
     const matched = related.items.find(
       (item) => item.opp.id === relatedCandidate.id
@@ -500,7 +511,10 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       canonicalUrl: 'https://www.nrsc.gov.in/Notice_2026.pdf',
       applicationUrl: 'https://www.nrsc.gov.in/apply-portal',
     };
-    const dlStatus = evaluateDetailedDeadlineStatus(oppWithDistinctUrls);
+    const dlStatus = evaluateDetailedDeadlineStatus(
+      oppWithDistinctUrls,
+      '2026-11-01'
+    );
     const action = resolvePrimaryAction(oppWithDistinctUrls, dlStatus);
     expect(action.disabled).toBe(false);
     expect(action.targetUrl).toBe('https://www.nrsc.gov.in/apply-portal');
@@ -555,6 +569,7 @@ describe('Prompt 9: Opportunity Detail Experience (24 Core Scenarios)', () => {
       profile: btech3rdYearProfile,
       applications: [],
       maxResults: 3,
+      referenceDate: '2026-11-01',
     });
 
     expect(related.items.length).toBeGreaterThan(0);

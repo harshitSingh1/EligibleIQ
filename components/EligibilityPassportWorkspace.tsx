@@ -739,7 +739,7 @@ export function EligibilityPassportWorkspace({
         <div className="pt-4 border-t border-[#1E293B] bg-[#090D16]/60 rounded-xl p-4 border">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
             <label className="text-xs font-semibold uppercase tracking-wider text-[#22D3EE]">
-              Skills You Want to Learn Next (Growth Goals — Not Counted as Current Skills)
+              Skills You Want to Learn Next (Growth Goals, Not Counted as Current Skills)
             </label>
             <span className="text-[11px] text-[#64748B]">Kept separate from eligibility skill checks</span>
           </div>
@@ -832,7 +832,7 @@ export function EligibilityPassportWorkspace({
                     }
                     className={`text-xs px-2.5 py-1.5 rounded-lg border transition-all ${
                       active
-                        ? 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40 font-semibold'
+                        ? 'bg-[#8B5CF6]/20 text-[#C4B5FD] border-[#8B5CF6]/50 font-semibold'
                         : 'bg-[#090D16] text-[#94A3B8] border-[#24324A]'
                     }`}
                   >
@@ -1184,7 +1184,7 @@ export function EligibilityPassportWorkspace({
                     }
                     className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
                       active
-                        ? 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40 font-semibold'
+                        ? 'bg-[#8B5CF6]/20 text-[#C4B5FD] border-[#8B5CF6]/50 font-semibold'
                         : 'bg-[#090D16] text-[#94A3B8] border-[#24324A]'
                     }`}
                   >
@@ -1317,7 +1317,7 @@ export function EligibilityPassportWorkspace({
     if (onboardingStage === 'intro') {
       return (
         <div
-          className="max-w-3xl mx-auto bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6 sm:p-10 shadow-xl"
+          className="student-journey max-w-3xl mx-auto bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6 sm:p-10 shadow-xl"
           data-testid="onboarding-intro-screen"
         >
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#C4B5FD] bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 px-3 py-1 rounded-lg mb-4">
@@ -1345,7 +1345,7 @@ export function EligibilityPassportWorkspace({
 
             <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F8FAFC] mb-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#34D399]" />
+                <CheckCircle2 className="w-4 h-4 text-[#22D3EE]" />
                 <span>What is optional & editable</span>
               </div>
               <p className="text-xs text-[#A7B4CC] leading-relaxed">
@@ -1391,11 +1391,11 @@ export function EligibilityPassportWorkspace({
     if (onboardingStage === 'complete') {
       return (
         <div
-          className="max-w-3xl mx-auto bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6 sm:p-10 shadow-xl"
+          className="student-journey max-w-3xl mx-auto bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6 sm:p-10 shadow-xl"
           data-testid="onboarding-complete-screen"
         >
-          <div className="w-12 h-12 rounded-2xl bg-[#34D399]/15 border border-[#34D399]/40 flex items-center justify-center mb-4">
-            <CheckCircle2 className="w-6 h-6 text-[#34D399]" />
+          <div className="w-12 h-12 rounded-2xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/40 flex items-center justify-center mb-4">
+            <CheckCircle2 className="w-6 h-6 text-[#C4B5FD]" />
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-bold font-display text-[#F8FAFC] tracking-tight">
@@ -1408,7 +1408,7 @@ export function EligibilityPassportWorkspace({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-6">
             <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-3.5">
               <div className="text-xs text-[#94A3B8]">Likely eligible</div>
-              <div className="text-2xl font-bold font-mono text-[#34D399] mt-1">
+              <div className="text-2xl font-bold font-mono text-[#22D3EE] mt-1">
                 {catalogImpact.likelyEligibleCount}
               </div>
             </div>
@@ -1480,7 +1480,7 @@ export function EligibilityPassportWorkspace({
             <div className="flex items-center gap-3">
               <div className="text-right">
                 <div className="text-[11px] text-[#94A3B8]">Passport Completeness</div>
-                <div className="text-sm font-mono font-bold text-[#34D399]">
+                <div className="text-sm font-mono font-bold text-[#C4B5FD]">
                   {completeness.overallPercentage}%
                 </div>
               </div>
@@ -1513,13 +1513,13 @@ export function EligibilityPassportWorkspace({
                     isCurrent
                       ? 'bg-[#8B5CF6]/15 border-[#8B5CF6] text-[#F8FAFC]'
                       : isCompleted
-                      ? 'bg-[#090D16] border-[#34D399]/40 text-[#A7B4CC]'
+                      ? 'bg-[#090D16] border-[#8B5CF6]/45 text-[#A7B4CC]'
                       : 'bg-[#090D16] border-[#1E293B] text-[#64748B]'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[11px] font-mono mb-0.5">
                     <span>0{index + 1}</span>
-                    {isCompleted && <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399]" />}
+                    {isCompleted && <CheckCircle2 className="w-3.5 h-3.5 text-[#22D3EE]" />}
                   </div>
                   <div className="text-xs font-semibold truncate">{step.shortLabel}</div>
                 </button>
@@ -1533,7 +1533,7 @@ export function EligibilityPassportWorkspace({
             className={`rounded-xl px-4 py-3 border text-xs font-medium flex items-center justify-between ${
               statusBanner.type === 'error'
                 ? 'bg-[#F87171]/10 border-[#F87171]/40 text-[#F87171]'
-                : 'bg-[#34D399]/10 border-[#34D399]/40 text-[#34D399]'
+                : 'bg-[#22D3EE]/10 border-[#22D3EE]/40 text-[#22D3EE]'
             }`}
           >
             <span>{statusBanner.message}</span>
@@ -1560,7 +1560,7 @@ export function EligibilityPassportWorkspace({
                   <p className="text-xs text-[#A7B4CC] mt-1">{completeness.calculationExplanation}</p>
                 </div>
                 <div className="flex items-center gap-3 text-xs font-mono">
-                  <span className="px-2.5 py-1 rounded-lg bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#22D3EE]/15 text-[#22D3EE] border border-[#22D3EE]/30">
                     {catalogImpact.likelyEligibleCount} Likely Eligible
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/30">
@@ -1590,7 +1590,7 @@ export function EligibilityPassportWorkspace({
                       {draft.academicStage})
                     </div>
                     <div>
-                      <span className="text-[#64748B]">Degree & Stream:</span> {draft.degree} —{' '}
+                      <span className="text-[#64748B]">Degree &amp; Stream:</span> {draft.degree} ·{' '}
                       {draft.branch || 'Not specified'}
                     </div>
                     <div>
@@ -1605,7 +1605,7 @@ export function EligibilityPassportWorkspace({
                       <span className="text-[#64748B]">Academic Score:</span>{' '}
                       {draft.academicScore
                         ? `${draft.academicScore} (${draft.academicScoreType})`
-                        : 'Optional — Not provided'}
+                        : 'Optional, not provided'}
                     </div>
                   </dl>
                 </div>
@@ -1633,7 +1633,7 @@ export function EligibilityPassportWorkspace({
                       <span className="text-[#64748B]">Skills to Learn:</span>{' '}
                       {(draft.skillsToLearn || []).length > 0
                         ? draft.skillsToLearn?.join(', ')
-                        : 'Optional — None listed'}
+                        : 'Optional, none listed'}
                     </div>
                     <div>
                       <span className="text-[#64748B]">Experience:</span> {draft.experienceMonths}{' '}
@@ -1646,7 +1646,7 @@ export function EligibilityPassportWorkspace({
                 <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
-                      3. Goals & Interests
+                      3. Goals &amp; Interests
                     </span>
                     <button
                       type="button"
@@ -1663,7 +1663,7 @@ export function EligibilityPassportWorkspace({
                     </div>
                     <div>
                       <span className="text-[#64748B]">Preferred Roles:</span>{' '}
-                      {(draft.preferredRoles || []).join(', ') || 'Optional — Open'}
+                      {(draft.preferredRoles || []).join(', ') || 'Optional, open'}
                     </div>
                   </div>
                 </div>
@@ -1756,7 +1756,7 @@ export function EligibilityPassportWorkspace({
                   disabled={isSavingProfile}
                   onClick={handleFinishOnboarding}
                   data-testid="onboarding-finish-btn"
-                  className="px-6 py-2.5 rounded-xl bg-[#34D399] hover:bg-[#10B981] text-[#090D16] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                  className="px-6 py-2.5 rounded-xl bg-[#5835dc] hover:bg-[#4827c4] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
@@ -1825,7 +1825,7 @@ export function EligibilityPassportWorkspace({
                 Profile Completeness
               </span>
               <span
-                className="text-base font-mono font-bold text-[#34D399]"
+                className="text-base font-mono font-bold text-[#C4B5FD]"
                 data-testid="passport-completion-percentage"
               >
                 {completeness.overallPercentage}%
@@ -1855,7 +1855,7 @@ export function EligibilityPassportWorkspace({
 
           <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-3.5">
-              <div className="text-[11px] font-semibold text-[#34D399]">Likely eligible</div>
+              <div className="text-[11px] font-semibold text-[#22D3EE]">Likely eligible</div>
               <div className="text-2xl font-bold font-mono text-[#F8FAFC] mt-1">
                 {catalogImpact.likelyEligibleCount}
               </div>
@@ -1895,7 +1895,7 @@ export function EligibilityPassportWorkspace({
           className={`rounded-xl px-4 py-3 border text-xs font-medium flex items-center justify-between ${
             statusBanner.type === 'error'
               ? 'bg-[#F87171]/10 border-[#F87171]/40 text-[#F87171]'
-              : 'bg-[#34D399]/10 border-[#34D399]/40 text-[#34D399]'
+              : 'bg-[#22D3EE]/10 border-[#22D3EE]/40 text-[#22D3EE]'
           }`}
           data-testid="passport-status-banner"
         >
@@ -2044,7 +2044,7 @@ export function EligibilityPassportWorkspace({
                     Qualification & Stream
                   </div>
                   <div className="text-sm font-semibold text-[#F8FAFC] mt-1">
-                    {normalizedProfile.degree} — {normalizedProfile.branch || 'Not specified'}
+                    {normalizedProfile.degree} · {normalizedProfile.branch || 'Not specified'}
                   </div>
                 </div>
 
@@ -2200,16 +2200,16 @@ export function EligibilityPassportWorkspace({
                       Portfolio & Proof Links
                     </div>
                     <div className="text-xs text-[#A7B4CC] mt-1 space-x-2">
-                      {normalizedProfile.githubUrl && <span className="text-[#34D399]">GitHub ✓</span>}
+                      {normalizedProfile.githubUrl && <span className="text-[#22D3EE]">GitHub ✓</span>}
                       {normalizedProfile.portfolioUrl && (
-                        <span className="text-[#34D399]">Portfolio ✓</span>
+                        <span className="text-[#22D3EE]">Portfolio ✓</span>
                       )}
                       {normalizedProfile.linkedInUrl && (
-                        <span className="text-[#34D399]">LinkedIn ✓</span>
+                        <span className="text-[#22D3EE]">LinkedIn ✓</span>
                       )}
                       {!normalizedProfile.githubUrl &&
                         !normalizedProfile.portfolioUrl &&
-                        !normalizedProfile.linkedInUrl && <span>Optional — Not provided</span>}
+                        !normalizedProfile.linkedInUrl && <span>Optional, not provided</span>}
                     </div>
                   </div>
                 </div>
@@ -2225,12 +2225,12 @@ export function EligibilityPassportWorkspace({
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1E293B]">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#34D399]/15 border border-[#34D399]/30 flex items-center justify-center">
-                <Compass className="w-5 h-5 text-[#34D399]" />
+              <div className="w-9 h-9 rounded-xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 flex items-center justify-center">
+                <Compass className="w-5 h-5 text-[#C4B5FD]" />
               </div>
               <div>
                 <h2 className="text-base font-bold font-display text-[#F8FAFC]">
-                  3. Career Interests & Goals
+                  3. Career Interests &amp; Goals
                 </h2>
                 <p className="text-xs text-[#94A3B8]">
                   Target opportunity tracks, preferred roles, domains, and career focus.
@@ -2245,7 +2245,7 @@ export function EligibilityPassportWorkspace({
                 data-testid="edit-section-goals-btn"
                 className="px-3.5 py-2 rounded-xl bg-[#161F33] hover:bg-[#1E293B] border border-[#24324A] text-xs font-semibold text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Edit3 className="w-3.5 h-3.5 text-[#34D399]" />
+                <Edit3 className="w-3.5 h-3.5 text-[#C4B5FD]" />
                 <span>Edit Goals</span>
               </button>
             ) : (

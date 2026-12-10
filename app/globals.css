@@ -516,9 +516,10 @@ html:not(.dark) .eiq-home-shell {
 
 
 /* Phase 03: calm, open-canvas student workspaces. No changes to admin surfaces. */
-.student-journey{--sj-ink:#17132d;--sj-muted:#625c76;--sj-surface:#fff;--sj-soft:#f5f0ff;--sj-border:#e9e2f5;--sj-accent:#5835dc;--sj-display:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;font-family:"DM Sans",Inter,system-ui,sans-serif;min-width:0;color:var(--sj-ink)}
+.student-journey{--sj-ink:#17132d;--sj-muted:#625c76;--sj-surface:#fff;--sj-soft:#f5f0ff;--sj-border:#e9e2f5;--sj-accent:#5835dc;--sj-serif:"Instrument Serif",Georgia,serif;--sj-display:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;font-family:"DM Sans",Inter,system-ui,sans-serif;min-width:0;color:var(--sj-ink)}
 .dark .student-journey{--sj-ink:#f9f6ff;--sj-muted:#bdb3cf;--sj-surface:#1b1630;--sj-soft:#27203e;--sj-border:#403653;--sj-accent:#b7a2ff}
-.student-journey :is(h1,h2,h3,.font-display){font-family:var(--sj-display);letter-spacing:-.035em}
+.student-journey :is(h1,h2,h3,.font-display,.sj-title){font-family:var(--sj-display);letter-spacing:-.035em}
+.student-journey .sj-serif-accent{font-family:var(--sj-serif);font-style:italic;font-weight:400;letter-spacing:-.02em}
 .student-journey h1{font-size:clamp(1.8rem,3.3vw,3rem);line-height:1.1}
 .student-page-heading{padding:12px 0 16px;border:0;border-bottom:1px solid var(--sj-border);border-radius:0;background:transparent;min-width:0}
 .student-search-toolbar{padding:0;min-width:0;background:transparent;border:0}

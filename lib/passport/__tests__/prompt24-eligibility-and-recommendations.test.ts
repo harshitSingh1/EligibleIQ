@@ -403,6 +403,7 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
     const summary = buildUnifiedOpportunityRecommendations({
       opportunities: [perfectRelevanceButWrongBatch, lowerRelevanceButEligible],
       profile: student,
+      referenceDate: '2026-11-01',
     });
 
     expect(
@@ -449,6 +450,7 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
     const summary = buildUnifiedOpportunityRecommendations({
       opportunities: [weakFitExpiringTomorrow, strongFitFarDeadline],
       profile: student,
+      referenceDate: '2026-11-01',
     });
 
     const allEligible = [
@@ -468,6 +470,7 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
     const relEval = evaluateOpportunityRelevanceAndExplanation({
       opp,
       profile: student,
+      referenceDate: '2026-11-01',
     });
     expect(
       relEval.matchingReasons.some((r) =>
@@ -548,6 +551,7 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
       ],
       profile: student,
       applications,
+      referenceDate: '2026-11-01',
     });
 
     expect(summary.totalEvaluated).toBe(1);
@@ -559,6 +563,7 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
       opportunities: [validSavedOpp, withdrawnOpp, expiredOpp],
       profile: student,
       applications,
+      referenceDate: '2026-11-01',
     });
     expect(dashRecs.items.map((i) => i.opp.id)).toEqual(['opp-valid-saved']);
   });
@@ -625,6 +630,7 @@ describe('Prompt 24 — Eligibility Matching & Explainable Recommendation Engine
     const guestRecs = buildUnifiedOpportunityRecommendations({
       opportunities: INITIAL_OPPORTUNITIES,
       profile: DEFAULT_STUDENT_PROFILE,
+      referenceDate: '2026-11-01',
     });
     expect(guestRecs.totalEvaluated).toBeGreaterThan(0);
     expect(guestRecs.eligibleCount).toBeGreaterThan(0);

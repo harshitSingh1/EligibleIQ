@@ -47,6 +47,7 @@ import {
   WorkMode,
   SourceCategory,
   evaluateEligibility,
+  getIstCalendarDateKey,
 } from '@/lib/opportunities-data';
 import {
   BRAND_CANDIDATES,
@@ -1136,7 +1137,7 @@ export default function OpportunityRadarApp({
             studentUid,
             selectedOffsets: [offsetKey],
             existingScheduledReminders: scheduledReminders,
-            referenceDateKey: '2026-11-01',
+            referenceDateKey: getIstCalendarDateKey(),
           }).allReminders;
 
       setScheduledReminders(next);
@@ -1176,7 +1177,7 @@ export default function OpportunityRadarApp({
       const next = snoozeScheduledReminder(
         scheduledReminders,
         reminderId,
-        '2026-11-02',
+        getIstCalendarDateKey(new Date(Date.now() + 86_400_000)),
         '09:00'
       );
       setScheduledReminders(next);
@@ -1275,7 +1276,7 @@ export default function OpportunityRadarApp({
       personalReminders: reminders,
       scheduledReminders,
       existingNotificationState: notificationReadState,
-      referenceDateKey: '2026-11-01',
+      referenceDateKey: getIstCalendarDateKey(),
       browserPermissionGranted:
         browserNotificationsEnabled &&
         browserNotificationPermission === 'granted',
@@ -1303,7 +1304,7 @@ export default function OpportunityRadarApp({
         opportunities: activePublicOpportunities,
         applications,
         personalReminders: reminders,
-        referenceDateKey: '2026-11-01',
+        referenceDateKey: getIstCalendarDateKey(),
       }),
     [
       canonicalIdentity.canonicalUid,
@@ -1379,7 +1380,7 @@ export default function OpportunityRadarApp({
       showToast(label);
       return;
     }
-    const label = 'Queued in transactional outbox (awaiting external email provider credentials — not marked sent)';
+    const label = 'Queued in transactional outbox (awaiting external email provider credentials, not marked sent)';
     setDigestOutboxStatusLabel(label);
     showToast(label);
   }, [personalizedDigest, showToast]);
@@ -1431,7 +1432,11 @@ export default function OpportunityRadarApp({
       uid: canonicalIdentity.canonicalUid || 'guest',
       email: canonicalIdentity.email || updatedProfile.email,
       onboardingCompleted: true,
-      lastUpdatedAt: updatedProfile.lastUpdatedAt || new Date().toISOString(),
+      lastUpdatedAt:
+        updatedProfile.lastUpdatedAt &&
+        updatedProfile.lastUpdatedAt !== profile.lastUpdatedAt
+          ? updatedProfile.lastUpdatedAt
+          : new Date().toISOString(),
     };
     setProfile(nextProfile);
 
@@ -2556,7 +2561,7 @@ export default function OpportunityRadarApp({
           className="fixed bottom-5 right-5 z-50 bg-[#18233B] text-[#F8FAFC] border border-[#22D3EE]/50 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2.5 max-w-md"
         >
           <CheckCircle2
-            className="w-4 h-4 text-[#34D399] shrink-0"
+            className="w-4 h-4 text-[#22D3EE] shrink-0"
             aria-hidden="true"
           />
           <span>{toastMessage}</span>
@@ -2677,6 +2682,8 @@ export default function OpportunityRadarApp({
         {activeTab === 'discover' && (
           <OpportunityDiscoveryWorkspace
             opportunities={opportunities}
+            isCatalogueLoading={isCatalogueLoading}
+            catalogueError={catalogueError}
             profile={profile}
             applications={applications}
             isProfileIncomplete={isProfileIncomplete}
@@ -3354,7 +3361,7 @@ export default function OpportunityRadarApp({
                     onChange={(e) =>
                       setNewOppForm({ ...newOppForm, title: e.target.value })
                     }
-                    placeholder="e.g., DRDO — GTRE Undergraduate Research Internship 2026"
+                    placeholder="e.g., DRDO GTRE Undergraduate Research Internship 2026"
                   />
                 )}
               </FormField>

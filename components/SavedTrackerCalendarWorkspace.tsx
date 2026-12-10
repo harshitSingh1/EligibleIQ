@@ -37,6 +37,7 @@ import {
   OPPORTUNITY_CATEGORIES,
   CURATED_COLLECTIONS,
   RECURRING_PROGRAMS,
+  getIstCalendarDateKey,
 } from '@/lib/opportunities-data';
 import {
   TrackerWorkspaceSubTab,
@@ -164,8 +165,8 @@ function getEventTypeVisuals(eventType: CalendarEventType): {
     case 'opportunity_opening':
       return {
         badgeClass:
-          'bg-[#34D399]/15 border-[#34D399]/40 text-[#34D399]',
-        dotClass: 'bg-[#34D399]',
+          'bg-[#22D3EE]/15 border-[#22D3EE]/40 text-[#22D3EE]',
+        dotClass: 'bg-[#22D3EE]',
         shortTag: 'Opens',
       };
     case 'program_cycle':
@@ -222,8 +223,8 @@ export function SavedTrackerCalendarWorkspace({
   onSnoozeScheduledReminder,
   onDismissScheduledReminder,
 }: SavedTrackerCalendarWorkspaceProps) {
-  // Reference date key for consistent platform evaluation (matches getDeadlineMetrics anchor 2026-11-01)
-  const referenceTodayKey = '2026-11-01';
+  // Actual current IST date key (consistent with getDeadlineMetrics)
+  const referenceTodayKey = useMemo(() => getIstCalendarDateKey(), []);
 
   const deadlineAttentionSummary = useMemo(
     () =>
@@ -233,7 +234,7 @@ export function SavedTrackerCalendarWorkspace({
         personalReminders: reminders,
         referenceDateKey: referenceTodayKey,
       }),
-    [opportunities, applications, reminders]
+    [opportunities, applications, reminders, referenceTodayKey]
   );
 
   // ---------------------------------------------------------------------------
@@ -347,7 +348,7 @@ export function SavedTrackerCalendarWorkspace({
     opportunityId: '',
     title: '',
     description: '',
-    reminderDate: '2026-11-05',
+    reminderDate: referenceTodayKey,
     reminderTime: '10:00',
     reminderType: 'Submit application',
   });
@@ -377,7 +378,7 @@ export function SavedTrackerCalendarWorkspace({
         ? prefill.defaultDate
         : targetOpp?.deadline && /^\d{4}-\d{2}-\d{2}$/.test(targetOpp.deadline)
         ? targetOpp.deadline
-        : '2026-11-05';
+        : referenceTodayKey;
 
     setReminderForm({
       opportunityId: prefill?.opportunityId || '',
@@ -458,7 +459,7 @@ export function SavedTrackerCalendarWorkspace({
       }
     }
     return { active, dueToday, overdue, upcoming, completed };
-  }, [reminders]);
+  }, [reminders, referenceTodayKey]);
 
   const filteredReminders = useMemo(() => {
     return reminders.filter((rem) => {
@@ -466,13 +467,17 @@ export function SavedTrackerCalendarWorkspace({
       if (reminderFilter === 'active') return state !== 'completed';
       return state === reminderFilter;
     });
-  }, [reminders, reminderFilter]);
+  }, [reminders, reminderFilter, referenceTodayKey]);
 
   // ---------------------------------------------------------------------------
   // 4. CALENDAR & TIMELINE STATE
   // ---------------------------------------------------------------------------
-  const [calendarYear, setCalendarYear] = useState(2026);
-  const [calendarMonth, setCalendarMonth] = useState(11); // November 2026
+  const [calendarYear, setCalendarYear] = useState(() =>
+    Number(referenceTodayKey.slice(0, 4))
+  );
+  const [calendarMonth, setCalendarMonth] = useState(() =>
+    Number(referenceTodayKey.slice(5, 7))
+  );
   const [selectedCalendarDateKey, setSelectedCalendarDateKey] =
     useState<string>(referenceTodayKey);
   const [calendarViewMode, setCalendarViewMode] = useState<
@@ -493,7 +498,7 @@ export function SavedTrackerCalendarWorkspace({
         profile,
         referenceDateKey: referenceTodayKey,
       }),
-    [opportunities, applications, reminders, profile]
+    [opportunities, applications, reminders, profile, referenceTodayKey]
   );
 
   const monthGridCells = useMemo(
@@ -506,7 +511,7 @@ export function SavedTrackerCalendarWorkspace({
         ),
         todayDateKey: referenceTodayKey,
       }),
-    [calendarYear, calendarMonth, allCalendarEvents]
+    [calendarYear, calendarMonth, allCalendarEvents, referenceTodayKey]
   );
 
   const selectedDateEvents = useMemo(
@@ -778,7 +783,7 @@ export function SavedTrackerCalendarWorkspace({
               <span className="text-xs font-medium text-[#A7B4CC]">
                 Applications Submitted
               </span>
-              <div className="font-mono font-bold text-2xl text-[#34D399]">
+              <div className="font-mono font-bold text-2xl text-[#22D3EE]">
                 {savedOverview.submittedCount}
               </div>
               <p className="text-[11px] text-[#64748B]">
@@ -1058,7 +1063,7 @@ export function SavedTrackerCalendarWorkspace({
                           </span>
                         </span>
                         {item.verifiedCompensation && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650] text-[#34D399] font-medium">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650] text-[#C4B5FD] font-medium">
                             <IndianRupee className="w-3.5 h-3.5" />
                             <span>{item.verifiedCompensation}</span>
                           </span>
@@ -1377,7 +1382,7 @@ export function SavedTrackerCalendarWorkspace({
                               </span>
                             )}
                             {app.appliedAt && (
-                              <span className="text-[11px] font-mono text-[#34D399]">
+                              <span className="text-[11px] font-mono text-[#22D3EE]">
                                 Applied: {formatHumanCalendarDate(app.appliedAt)}
                               </span>
                             )}
@@ -1957,7 +1962,7 @@ export function SavedTrackerCalendarWorkspace({
                             }
                             className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                               rem.completed
-                                ? 'bg-[#34D399] border-[#34D399] text-[#0B1020]'
+                                ? 'bg-[#8B5CF6] border-[#8B5CF6] text-white'
                                 : 'bg-[#0B1020] border-[#293650] hover:border-[#22D3EE]'
                             }`}
                           >
@@ -1974,7 +1979,7 @@ export function SavedTrackerCalendarWorkspace({
                                     : urgency === 'due_today'
                                     ? 'bg-[#FBBF24]/15 border-[#FBBF24]/40 text-[#FBBF24]'
                                     : urgency === 'completed'
-                                    ? 'bg-[#34D399]/15 border-[#34D399]/40 text-[#34D399]'
+                                    ? 'bg-[#22D3EE]/15 border-[#22D3EE]/40 text-[#22D3EE]'
                                     : 'bg-[#8B5CF6]/15 border-[#8B5CF6]/40 text-[#C4B5FD]'
                                 }`}
                               >
@@ -2095,7 +2100,7 @@ export function SavedTrackerCalendarWorkspace({
                               webPushConfigured &&
                               browserNotificationsEnabled &&
                               browserNotificationPermission === 'granted'
-                                ? 'bg-[#34D399]/15 text-[#34D399]'
+                                ? 'bg-[#22D3EE]/15 text-[#22D3EE]'
                                 : 'bg-[#18233B] text-[#A7B4CC]'
                             }`}
                           >
@@ -2336,8 +2341,8 @@ export function SavedTrackerCalendarWorkspace({
                 <button
                   type="button"
                   onClick={() => {
-                    setCalendarYear(2026);
-                    setCalendarMonth(11);
+                    setCalendarYear(Number(referenceTodayKey.slice(0, 4)));
+                    setCalendarMonth(Number(referenceTodayKey.slice(5, 7)));
                     setSelectedCalendarDateKey(referenceTodayKey);
                   }}
                   className="px-2.5 py-1 rounded-lg text-xs font-semibold text-[#22D3EE] hover:bg-[#18233B] cursor-pointer"
@@ -2834,7 +2839,7 @@ export function SavedTrackerCalendarWorkspace({
                     </div>
 
                     <div className="pt-3 border-t border-[#293650] flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#34D399] font-medium">
+                      <span className="text-[11px] text-[#22D3EE] font-medium">
                         {prog.nextExpectedStatus}
                       </span>
                       <Button

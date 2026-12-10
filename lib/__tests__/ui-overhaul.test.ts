@@ -35,7 +35,7 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
       ...INITIAL_OPPORTUNITIES,
     ];
 
-    const curated = selectCuratedHomepageOpportunities(mixedPool, 4);
+    const curated = selectCuratedHomepageOpportunities(mixedPool, 4, '2026-11-01');
     expect(curated.length).toBe(4);
 
     for (const opp of curated) {
