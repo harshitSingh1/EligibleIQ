@@ -104,6 +104,8 @@ export interface OpportunityDiscoveryWorkspaceProps {
   onOpenSubmitModal: () => void;
   initialPillarFilter?: CategoryPillarId;
   onConsumedInitialPillar?: () => void;
+  initialSearchQuery?: string;
+  onConsumedInitialSearchQuery?: () => void;
   initialOnlySaved?: boolean;
   initialSortBy?: DiscoverySortOption;
   onConsumedInitialRadarOptions?: () => void;
@@ -121,6 +123,8 @@ export function OpportunityDiscoveryWorkspace({
   onOpenSubmitModal,
   initialPillarFilter,
   onConsumedInitialPillar,
+  initialSearchQuery,
+  onConsumedInitialSearchQuery,
   initialOnlySaved,
   initialSortBy,
   onConsumedInitialRadarOptions,
@@ -159,6 +163,20 @@ export function OpportunityDiscoveryWorkspace({
     }
   }, [initialPillarFilter, onConsumedInitialPillar]);
 
+  // Apply initialSearchQuery when navigated from Homepage Search
+  useEffect(() => {
+    if (initialSearchQuery !== undefined) {
+      queueMicrotask(() => {
+        setSearchInput(initialSearchQuery);
+        setFilters((prev) => ({
+          ...prev,
+          query: initialSearchQuery,
+        }));
+        onConsumedInitialSearchQuery?.();
+      });
+    }
+  }, [initialSearchQuery, onConsumedInitialSearchQuery]);
+
   // Apply initialOnlySaved / initialSortBy when navigated from Student Dashboard
   useEffect(() => {
     if (initialOnlySaved !== undefined || initialSortBy !== undefined) {
@@ -179,18 +197,21 @@ export function OpportunityDiscoveryWorkspace({
 
   // Hydrate URL search params on client mount
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (hasInitializedUrl || typeof window === 'undefined') return;
     const parsed = parseDiscoveryStateFromSearchParams(window.location.search);
     queueMicrotask(() => {
       if (initialPillarFilter && initialPillarFilter !== 'all') {
         parsed.filters.categoryPillar = initialPillarFilter;
+      }
+      if (initialSearchQuery !== undefined) {
+        parsed.filters.query = initialSearchQuery;
       }
       setFilters(parsed.filters);
       setSortBy(parsed.sortBy);
       setSearchInput(parsed.filters.query);
       setHasInitializedUrl(true);
     });
-  }, [initialPillarFilter]);
+  }, [hasInitializedUrl, initialPillarFilter, initialSearchQuery]);
 
   // Debounce searchInput -> filters.query (180ms)
   useEffect(() => {

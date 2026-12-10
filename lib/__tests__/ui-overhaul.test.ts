@@ -98,4 +98,46 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
     expect(appSource).toContain('<EligibleIQHomepage');
     expect(appSource).not.toContain("{ id: 'home', label: 'Home' }");
   });
+
+  it('Phase 02 Opportunity Universe homepage includes dimensional category SVG artwork, truthful catalogue states, branch selection in eligibility demo, and illustrative changed-deadline state', () => {
+    const homeSource = fs.readFileSync(
+      path.join(process.cwd(), 'components/EligibleIQHomepage.tsx'),
+      'utf8'
+    );
+    const cssSource = fs.readFileSync(
+      path.join(process.cwd(), 'app/globals.css'),
+      'utf8'
+    );
+
+    // 1. Original dimensional SVG geometry for all 5 category pillars instead of generic category icons
+    expect(homeSource).toContain('CategoryDimensionalArt');
+    expect(homeSource).toContain('uh-dim-svg');
+    expect(homeSource).not.toContain('Briefcase');
+    expect(homeSource).not.toContain('GraduationCap');
+    expect(homeSource).not.toContain('FlaskConical');
+
+    // 2. Truthful catalogue loading, unavailable, empty, and live states
+    expect(homeSource).toContain('data-testid="homepage-catalogue-live-list"');
+    expect(homeSource).toContain('data-testid="homepage-catalogue-loading"');
+    expect(homeSource).toContain('data-testid="homepage-catalogue-unavailable"');
+    expect(homeSource).toContain('data-testid="homepage-catalogue-empty"');
+
+    // 3. Branch selection in illustrative eligibility demo
+    expect(homeSource).toContain('Select branch');
+    expect(homeSource).toContain('Computer Science / ECE / EE');
+    expect(homeSource).toContain('Mechanical / Civil / Chemical');
+    expect(homeSource).toContain('Other branch');
+
+    // 4. Illustrative changed-deadline state in deadline narrative
+    expect(homeSource).toContain('Deadline changed (illustrative)');
+    expect(homeSource).toContain(
+      'data-testid="illustrative-changed-deadline-state"'
+    );
+
+    // 5. No em dashes in homepage source and Opportunity Universe palette in globals.css
+    expect(homeSource).not.toContain('—');
+    expect(cssSource).toContain('.universe-home');
+    expect(cssSource).toContain('.eiq-home-shell');
+  });
 });
+

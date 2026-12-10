@@ -45,12 +45,12 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
       {showWordmark && (
         <span
-          className={`font-sans font-extrabold tracking-tight flex items-center ${currentSize.text} ${wordmarkClassName}`}
+          className={`font-display font-bold tracking-[-0.04em] flex items-center ${currentSize.text} ${wordmarkClassName}`}
         >
-          <span className="text-[var(--color-text-primary,#0f172a)] dark:text-white font-extrabold">
+          <span className="text-[#17132d] dark:text-[#f9f6ff] font-extrabold">
             Eligible
           </span>
-          <span className="bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 bg-clip-text text-transparent font-black ml-0.5 px-1 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200/60 dark:border-cyan-800/60 leading-none text-[0.9em]">
+          <span className="text-[#5835dc] dark:text-[#b7a2ff] font-extrabold ml-1 px-1.5 py-0.5 rounded-md bg-[#f5f0ff] dark:bg-[#27203e] border border-[#e9e2f5] dark:border-[#403653] leading-none text-[0.84em]">
             IQ
           </span>
         </span>

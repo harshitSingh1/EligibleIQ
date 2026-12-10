@@ -159,6 +159,8 @@ export default function OpportunityRadarApp({
     providerCapabilities,
     migrationReport,
     opportunities,
+    isCatalogueLoading,
+    catalogueError,
     profile: contextProfile,
     applications: contextApplications,
     workspace: contextWorkspace,
@@ -183,6 +185,9 @@ export default function OpportunityRadarApp({
   );
   const [initialPillarForRadar, setInitialPillarForRadar] =
     useState<CategoryPillarId>('all');
+  const [initialSearchQueryForRadar, setInitialSearchQueryForRadar] = useState<
+    string | undefined
+  >(undefined);
   const [initialRadarOnlySaved, setInitialRadarOnlySaved] = useState<
     boolean | undefined
   >(undefined);
@@ -1628,15 +1633,19 @@ export default function OpportunityRadarApp({
   );
 
   return (
-    <div className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col">
+    <div
+      className={`min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col ${
+        activeTab === 'home' ? 'eiq-home-shell' : ''
+      }`}
+    >
       <a
         href="#main-workspace"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#6D4AFF] focus:text-white focus:font-bold focus:text-xs focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:rounded-full focus:bg-[#5835dc] focus:text-white focus:font-bold focus:text-xs focus:shadow-lg"
       >
         Skip to main content
       </a>
       {/* =====================================================================
-          4. REDESIGNED GLOBAL NAVIGATION HEADER (STICKY GLASS, AUTH-AWARE, RESPONSIVE)
+          4. REDESIGNED GLOBAL NAVIGATION HEADER (OPPORTUNITY UNIVERSE VIOLET / IVORY)
          ===================================================================== */}
       <header
         data-testid="global-navbar"
@@ -1654,7 +1663,7 @@ export default function OpportunityRadarApp({
                 navigateToHome();
               }}
               aria-label="EligibleIQ — Return to Homepage"
-              className="flex items-center gap-2.5 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] rounded-xl py-1 px-1.5 -ml-1.5 transition-transform active:scale-[0.99]"
+              className="flex items-center gap-2.5 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] rounded-full py-1 px-2 -ml-2 transition-transform active:scale-[0.99]"
             >
               <BrandLogo size="md" showWordmark={true} />
             </button>
@@ -1665,7 +1674,7 @@ export default function OpportunityRadarApp({
             <nav
               aria-label="Primary student navigation"
               data-testid="authenticated-desktop-nav"
-              className="hidden md:flex items-center gap-1 bg-slate-100/85 dark:bg-[#121A2F]/90 p-1 rounded-2xl border border-slate-200/90 dark:border-[#293650] shadow-xs"
+              className="hidden md:flex items-center gap-1 bg-[#f5f0ff]/90 dark:bg-[#1b1630]/90 p-1 rounded-full border border-[#e9e2f5] dark:border-[#403653] shadow-xs"
             >
               {(
                 [
@@ -1712,10 +1721,10 @@ export default function OpportunityRadarApp({
                     }}
                     className={`${
                       item.hideOnTablet ? 'hidden lg:inline-flex' : 'inline-flex'
-                    } items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] ${
+                    } items-center gap-1.5 px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
                       active
-                        ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-[0_3px_12px_rgba(109,74,255,0.32)]'
-                        : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-white/90 dark:hover:bg-[#18233B]'
+                        ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
+                        : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
                     }`}
                   >
                     <span>{item.label}</span>
@@ -1724,7 +1733,7 @@ export default function OpportunityRadarApp({
                         className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums ${
                           active
                             ? 'bg-white/20 text-white'
-                            : 'bg-[#6D4AFF]/12 dark:bg-[#0B1020] text-[#6D4AFF] dark:text-[#22D3EE] border border-[#6D4AFF]/25 dark:border-[#293650]'
+                            : 'bg-[#5835dc]/12 dark:bg-[#100d20] text-[#5835dc] dark:text-[#b7a2ff] border border-[#5835dc]/25 dark:border-[#403653]'
                         }`}
                       >
                         {item.count}
@@ -1745,12 +1754,12 @@ export default function OpportunityRadarApp({
                     setIsMoreMenuOpen((prev) => !prev);
                     setIsAccountMenuOpen(false);
                   }}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] ${
+                  className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
                     isMoreMenuOpen ||
                     activeTab === 'dashboard' ||
                     (activeTab === 'tracker' && trackerSubTab === 'calendar')
-                      ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-[0_3px_12px_rgba(109,74,255,0.32)]'
-                      : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-white/90 dark:hover:bg-[#18233B]'
+                      ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
+                      : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
                   }`}
                 >
                   <span>More</span>
@@ -1769,7 +1778,7 @@ export default function OpportunityRadarApp({
                     data-testid="nav-more-dropdown-menu"
                     className="absolute left-0 mt-2.5 w-64 rounded-2xl eiq-glass-popover p-2 z-50 space-y-1"
                   >
-                    <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                    <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
                       Student Workspace Tools
                     </div>
 
@@ -1784,15 +1793,15 @@ export default function OpportunityRadarApp({
                       }}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'tracker' && trackerSubTab === 'calendar'
-                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
-                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Calendar className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <Calendar className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Calendar</span>
                       </span>
-                      <span className="text-[10px] font-mono text-slate-500 dark:text-[#A7B4CC]">
+                      <span className="text-[10px] font-mono text-[#625c76] dark:text-[#bdb3cf]">
                         Deadlines
                       </span>
                     </button>
@@ -1807,12 +1816,12 @@ export default function OpportunityRadarApp({
                       }}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'dashboard'
-                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
-                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <LayoutDashboard className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <LayoutDashboard className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Student Dashboard</span>
                       </span>
                     </button>
@@ -1828,17 +1837,17 @@ export default function OpportunityRadarApp({
                       }}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'tracker' && trackerSubTab === 'saved'
-                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
-                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Bookmark className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <Bookmark className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Saved Bookmarks</span>
                       </span>
                       {applications.filter((a) => a.isSavedBookmark !== false)
                         .length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-slate-200/80 dark:bg-[#0B1020] text-slate-700 dark:text-[#22D3EE]">
+                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[#f5f0ff] dark:bg-[#100d20] text-[#5835dc] dark:text-[#b7a2ff]">
                           {
                             applications.filter(
                               (a) => a.isSavedBookmark !== false
@@ -1859,12 +1868,12 @@ export default function OpportunityRadarApp({
                       }}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'tracker' && trackerSubTab === 'reminders'
-                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
-                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Clock className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <Clock className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Deadline Reminders</span>
                       </span>
                     </button>
@@ -1879,29 +1888,29 @@ export default function OpportunityRadarApp({
                       }}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'passport'
-                          ? 'bg-[#6D4AFF]/12 text-[#6D4AFF] dark:bg-[#18233B] dark:text-[#22D3EE]'
-                          : 'text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <User className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <User className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Opportunity Passport</span>
                       </span>
                     </button>
 
-                    <div className="my-1 border-t border-slate-200 dark:border-[#293650]" />
+                    <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
 
                     <Link
                       href="/organizations"
                       role="menuitem"
                       onClick={() => setIsMoreMenuOpen(false)}
-                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors"
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#22D3EE]" />
+                        <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
                         <span>For Organizations</span>
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
                     </Link>
                   </div>
                 )}
@@ -1911,7 +1920,7 @@ export default function OpportunityRadarApp({
             <nav
               aria-label="Public navigation"
               data-testid="logged-out-desktop-nav"
-              className="hidden md:flex items-center gap-1.5"
+              className="hidden md:flex items-center gap-1 bg-[#f5f0ff]/90 dark:bg-[#1b1630]/90 p-1 rounded-full border border-[#e9e2f5] dark:border-[#403653] shadow-xs"
             >
               <button
                 type="button"
@@ -1920,18 +1929,34 @@ export default function OpportunityRadarApp({
                   setActiveTab('discover');
                   setShowStudioNav(false);
                 }}
-                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] ${
+                className={`px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
                   activeTab === 'discover'
-                    ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-[0_3px_12px_rgba(109,74,255,0.32)]'
-                    : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                    ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
+                    : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
                 }`}
               >
                 Discover
               </button>
 
+              <button
+                type="button"
+                aria-current={activeTab === 'passport' ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab('passport');
+                  setShowStudioNav(false);
+                }}
+                className={`px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
+                  activeTab === 'passport'
+                    ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
+                    : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                }`}
+              >
+                Passport
+              </button>
+
               <Link
                 href="/organizations"
-                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+                className="px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
               >
                 For Organizations
               </Link>
@@ -1948,8 +1973,8 @@ export default function OpportunityRadarApp({
                 aria-hidden="true"
                 className="hidden sm:flex items-center gap-2"
               >
-                <div className="h-9 w-20 rounded-xl bg-slate-200/70 dark:bg-[#18233B] animate-pulse" />
-                <div className="h-9 w-24 rounded-xl bg-slate-200/70 dark:bg-[#18233B] animate-pulse" />
+                <div className="h-9 w-20 rounded-full bg-[#e9e2f5] dark:bg-[#27203e] animate-pulse" />
+                <div className="h-9 w-24 rounded-full bg-[#e9e2f5] dark:bg-[#27203e] animate-pulse" />
               </div>
             ) : canonicalIdentity.authenticated ? (
               <>
@@ -1963,16 +1988,16 @@ export default function OpportunityRadarApp({
                       : 'Open Notification Center'
                   }
                   data-testid="header-notification-bell-button"
-                  className="relative inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[38px] min-w-[38px] rounded-xl text-xs font-semibold border bg-white/80 dark:bg-[#121A2F]/90 text-slate-700 dark:text-[#A7B4CC] border-slate-300/90 dark:border-[#293650] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+                  className="relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[38px] min-w-[38px] rounded-full text-xs font-semibold border bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f9f6ff] border-[#e9e2f5] dark:border-[#403653] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
                 >
                   <Bell
-                    className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]"
+                    className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]"
                     aria-hidden="true"
                   />
                   {prioritizedNotificationResult.unreadCount > 0 && (
                     <span
                       data-testid="header-notification-unread-badge"
-                      className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums bg-[#6D4AFF] text-white shadow-xs"
+                      className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums bg-[#ff6686] text-white shadow-xs"
                     >
                       {prioritizedNotificationResult.unreadCount}
                     </span>
@@ -1990,10 +2015,10 @@ export default function OpportunityRadarApp({
                       setIsAccountMenuOpen((prev) => !prev);
                       setIsMoreMenuOpen(false);
                     }}
-                    className="inline-flex items-center gap-2 pl-2.5 pr-2.5 py-1.5 min-h-[38px] rounded-xl text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] bg-white/85 dark:bg-[#121A2F]/90 hover:bg-slate-100 dark:hover:bg-[#18233B] border border-slate-300/90 dark:border-[#293650] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+                    className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 min-h-[38px] rounded-full text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] bg-[#fffcf8] dark:bg-[#1b1630] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] border border-[#e9e2f5] dark:border-[#403653] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
                   >
                     <span
-                      className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#6D4AFF] to-[#0891B2] text-white font-display font-bold text-[11px] flex items-center justify-center shrink-0"
+                      className="w-6 h-6 rounded-full bg-gradient-to-br from-[#5835dc] to-[#68c7ff] text-white font-display font-bold text-[11px] flex items-center justify-center shrink-0"
                       aria-hidden="true"
                     >
                       {(
@@ -2010,7 +2035,7 @@ export default function OpportunityRadarApp({
                         'Account'}
                     </span>
                     <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-500 dark:text-[#A7B4CC] transition-transform duration-150 ${
+                      className={`w-3.5 h-3.5 text-[#625c76] dark:text-[#bdb3cf] transition-transform duration-150 ${
                         isAccountMenuOpen ? 'rotate-180' : ''
                       }`}
                       aria-hidden="true"
@@ -2024,13 +2049,13 @@ export default function OpportunityRadarApp({
                       data-testid="header-account-dropdown-menu"
                       className="absolute right-0 mt-2.5 w-64 rounded-2xl eiq-glass-popover p-2 z-50 space-y-1"
                     >
-                      <div className="px-3 py-2 border-b border-slate-200 dark:border-[#293650]">
-                        <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                      <div className="px-3 py-2 border-b border-[#e9e2f5] dark:border-[#403653]">
+                        <div className="text-xs font-bold text-[#17132d] dark:text-[#f9f6ff] truncate">
                           {authenticatedUserSummary?.displayName ||
                             profile.displayName ||
                             'EligibleIQ Student'}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-[#A7B4CC] truncate">
+                        <div className="text-[11px] text-[#625c76] dark:text-[#bdb3cf] truncate">
                           {authenticatedUserSummary?.email ||
                             profile.email ||
                             'Verified session'}
@@ -2045,9 +2070,9 @@ export default function OpportunityRadarApp({
                           setIsAccountMenuOpen(false);
                           setShowStudioNav(false);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer"
                       >
-                        <User className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <User className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>My Profile &amp; Passport</span>
                       </button>
 
@@ -2059,9 +2084,9 @@ export default function OpportunityRadarApp({
                           setIsAccountMenuOpen(false);
                           setShowStudioNav(false);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer"
                       >
-                        <Settings className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <Settings className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Settings &amp; Preferences</span>
                       </button>
 
@@ -2069,32 +2094,32 @@ export default function OpportunityRadarApp({
                         href="/organization"
                         role="menuitem"
                         onClick={() => setIsAccountMenuOpen(false)}
-                        className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors"
+                        className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
                       >
                         <span className="flex items-center gap-2.5">
-                          <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#34D399]" />
+                          <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
                           <span>Organization Dashboard</span>
                         </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                        <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
                       </Link>
 
                       {isAdmin && (
                         <>
-                          <div className="my-1 border-t border-slate-200 dark:border-[#293650]" />
-                          <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                          <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
+                          <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
                             Admin &amp; Governance
                           </div>
                           <Link
                             href="/admin"
                             role="menuitem"
                             onClick={() => setIsAccountMenuOpen(false)}
-                            className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors"
+                            className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
                           >
                             <span className="flex items-center gap-2.5">
-                              <Shield className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                              <Shield className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                               <span>Admin Console</span>
                             </span>
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                            <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
                           </Link>
                           <button
                             type="button"
@@ -2104,15 +2129,15 @@ export default function OpportunityRadarApp({
                               setActiveTab('pipeline');
                               setIsAccountMenuOpen(false);
                             }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer"
                           >
-                            <Layers className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                            <Layers className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                             <span>Governance &amp; Ingestion Studios</span>
                           </button>
                         </>
                       )}
 
-                      <div className="my-1 border-t border-slate-200 dark:border-[#293650]" />
+                      <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
 
                       <button
                         type="button"
@@ -2140,6 +2165,7 @@ export default function OpportunityRadarApp({
                   variant="ghost"
                   size="sm"
                   data-testid="header-sign-in-button"
+                  className="!rounded-full !px-4 !bg-[#fffcf8] dark:!bg-[#1b1630] !text-[#17132d] dark:!text-[#f9f6ff] !border !border-[#e9e2f5] dark:!border-[#403653] hover:!bg-[#f5f0ff] dark:hover:!bg-[#27203e]"
                   onClick={() =>
                     openAuthModal({
                       mode: 'login',
@@ -2154,6 +2180,7 @@ export default function OpportunityRadarApp({
                   variant="primary"
                   size="sm"
                   data-testid="header-get-started-button"
+                  className="!rounded-full !px-4 !bg-[#5835dc] hover:!bg-[#4827c2] !text-white !shadow-[0_6px_18px_rgba(88,53,220,0.3)]"
                   onClick={() =>
                     openAuthModal({
                       mode: 'signup',
@@ -2179,7 +2206,7 @@ export default function OpportunityRadarApp({
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-navigation-drawer"
               onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-              className="md:hidden inline-flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-xl border bg-white/80 dark:bg-[#121A2F]/90 text-slate-800 dark:text-[#F8FAFC] border-slate-300/90 dark:border-[#293650] hover:bg-slate-100 dark:hover:bg-[#18233B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE]"
+              className="md:hidden inline-flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-full border bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f9f6ff] border-[#e9e2f5] dark:border-[#403653] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
             >
               {isMobileMenuOpen ? (
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -2196,19 +2223,19 @@ export default function OpportunityRadarApp({
             activeTab === 'brand' ||
             activeTab === 'pipeline' ||
             activeTab === 'admin') && (
-            <div className="bg-slate-100/95 dark:bg-[#121A2F] border-t border-slate-200 dark:border-[#293650] px-4 sm:px-6 py-2">
+            <div className="bg-[#f5f0ff]/95 dark:bg-[#1b1630] border-t border-[#e9e2f5] dark:border-[#403653] px-4 sm:px-6 py-2">
               <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-600 dark:text-[#A7B4CC] font-medium">
+                <span className="text-[#625c76] dark:text-[#bdb3cf] font-medium">
                   Admin Architecture &amp; Source Governance Studios:
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveTab('brand')}
-                    className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    className={`px-3 py-1 rounded-full font-semibold transition-colors cursor-pointer ${
                       activeTab === 'brand'
-                        ? 'bg-[#6D4AFF] text-white'
-                        : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-200/70 dark:hover:bg-[#18233B]'
+                        ? 'bg-[#5835dc] text-white'
+                        : 'text-[#17132d] dark:text-[#bdb3cf] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
                     }`}
                   >
                     Brand Strategy Studio
@@ -2216,10 +2243,10 @@ export default function OpportunityRadarApp({
                   <button
                     type="button"
                     onClick={() => setActiveTab('pipeline')}
-                    className={`px-3 py-1 rounded-lg font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3 py-1 rounded-full font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                       activeTab === 'pipeline'
-                        ? 'bg-[#6D4AFF] text-white'
-                        : 'text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-200/70 dark:hover:bg-[#18233B]'
+                        ? 'bg-[#5835dc] text-white'
+                        : 'text-[#17132d] dark:text-[#bdb3cf] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
                     }`}
                   >
                     <Database className="w-3.5 h-3.5" />
@@ -2227,7 +2254,7 @@ export default function OpportunityRadarApp({
                   </button>
                   <Link
                     href="/admin"
-                    className="px-3 py-1 rounded-lg font-semibold transition-colors bg-white dark:bg-[#18233B] text-[#6D4AFF] dark:text-[#22D3EE] border border-slate-300 dark:border-[#293650] hover:bg-[#6D4AFF] hover:text-white"
+                    className="px-3 py-1 rounded-full font-semibold transition-colors bg-[#fffcf8] dark:bg-[#27203e] text-[#5835dc] dark:text-[#b7a2ff] border border-[#e9e2f5] dark:border-[#403653] hover:bg-[#5835dc] hover:text-white"
                   >
                     Admin Console (/admin)
                   </Link>
@@ -2239,7 +2266,7 @@ export default function OpportunityRadarApp({
         {/* Responsive Mobile Slide-Out Navigation Drawer */}
         {isMobileMenuOpen && (
           <div
-            className="fixed inset-0 top-16 z-50 md:hidden flex justify-end bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 top-16 z-50 md:hidden flex justify-end bg-[#17132d]/60 backdrop-blur-xs"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setIsMobileMenuOpen(false);
@@ -2252,13 +2279,13 @@ export default function OpportunityRadarApp({
               aria-modal="true"
               aria-label="Mobile navigation menu"
               data-testid="mobile-navigation-drawer"
-              className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto bg-white dark:bg-[#0B1020] border-l border-slate-200 dark:border-[#293650] p-5 flex flex-col justify-between gap-6 shadow-2xl"
+              className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto bg-[#fffcf8] dark:bg-[#100d20] border-l border-[#e9e2f5] dark:border-[#403653] p-5 flex flex-col justify-between gap-6 shadow-2xl"
             >
               {canonicalIdentity.authenticated ? (
                 <div className="space-y-5">
                   {/* User Identity Card */}
-                  <div className="p-3.5 rounded-2xl bg-slate-100/90 dark:bg-[#121A2F] border border-slate-200 dark:border-[#293650] flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6D4AFF] to-[#0891B2] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
+                  <div className="p-3.5 rounded-2xl bg-[#f5f0ff] dark:bg-[#1b1630] border border-[#e9e2f5] dark:border-[#403653] flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5835dc] to-[#68c7ff] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
                       {(
                         authenticatedUserSummary?.displayName ||
                         authenticatedUserSummary?.email ||
@@ -2268,12 +2295,12 @@ export default function OpportunityRadarApp({
                         .toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                      <div className="text-xs font-bold text-[#17132d] dark:text-[#f9f6ff] truncate">
                         {authenticatedUserSummary?.displayName ||
                           profile.displayName ||
                           'EligibleIQ Student'}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-[#A7B4CC] truncate">
+                      <div className="text-[11px] text-[#625c76] dark:text-[#bdb3cf] truncate">
                         {authenticatedUserSummary?.email ||
                           profile.email ||
                           'Verified session'}
@@ -2283,7 +2310,7 @@ export default function OpportunityRadarApp({
 
                   {/* Primary Student Links */}
                   <div className="space-y-1">
-                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
                       Primary Navigation
                     </div>
                     {(
@@ -2334,8 +2361,8 @@ export default function OpportunityRadarApp({
                           }}
                           className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                             active
-                              ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white shadow-sm'
-                              : 'text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                              ? 'bg-[#5835dc] text-white shadow-sm'
+                              : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]'
                           }`}
                         >
                           <span className="flex items-center gap-3">
@@ -2347,7 +2374,7 @@ export default function OpportunityRadarApp({
                               className={`px-2 py-0.5 rounded-full text-xs font-mono ${
                                 active
                                   ? 'bg-white/20 text-white'
-                                  : 'bg-slate-200 dark:bg-[#121A2F] text-slate-800 dark:text-[#22D3EE]'
+                                  : 'bg-[#f5f0ff] dark:bg-[#1b1630] text-[#5835dc] dark:text-[#b7a2ff]'
                               }`}
                             >
                               {item.count}
@@ -2359,8 +2386,8 @@ export default function OpportunityRadarApp({
                   </div>
 
                   {/* Secondary Student Workspace Links */}
-                  <div className="space-y-1 pt-2 border-t border-slate-200 dark:border-[#293650]">
-                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                  <div className="space-y-1 pt-2 border-t border-[#e9e2f5] dark:border-[#403653]">
+                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
                       More Student Tools
                     </div>
                     <button
@@ -2370,9 +2397,9 @@ export default function OpportunityRadarApp({
                         setActiveTab('tracker');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
                     >
-                      <Calendar className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                      <Calendar className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                       <span>Calendar</span>
                     </button>
                     <button
@@ -2381,9 +2408,9 @@ export default function OpportunityRadarApp({
                         setActiveTab('dashboard');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
                     >
-                      <LayoutDashboard className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                      <LayoutDashboard className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                       <span>Student Dashboard</span>
                     </button>
                     <button
@@ -2392,26 +2419,26 @@ export default function OpportunityRadarApp({
                         setActiveTab('settings');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
                     >
-                      <Settings className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                      <Settings className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                       <span>Settings</span>
                     </button>
                     <Link
                       href="/organization"
                       onClick={() => setIsMobileMenuOpen(false)}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]"
                     >
-                      <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#34D399]" />
+                      <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
                       <span>Organization Dashboard</span>
                     </Link>
                     {isAdmin && (
                       <Link
                         href="/admin"
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-[#A7B4CC] hover:text-slate-950 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]"
+                        className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]"
                       >
-                        <Shield className="w-4 h-4 text-[#6D4AFF] dark:text-[#22D3EE]" />
+                        <Shield className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Admin Console</span>
                       </Link>
                     )}
@@ -2421,7 +2448,7 @@ export default function OpportunityRadarApp({
                 /* Logged-Out Mobile Drawer Content */
                 <div className="space-y-5">
                   <div className="space-y-1">
-                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
+                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
                       Explore EligibleIQ
                     </div>
                     <button
@@ -2432,19 +2459,34 @@ export default function OpportunityRadarApp({
                       }}
                       className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                         activeTab === 'discover'
-                          ? 'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white'
-                          : 'text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]'
+                          ? 'bg-[#5835dc] text-white'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]'
                       }`}
                     >
                       <Compass className="w-4 h-4" />
                       <span>Discover Opportunities</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('passport');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'passport'
+                          ? 'bg-[#5835dc] text-white'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]'
+                      }`}
+                    >
+                      <User className="w-4 h-4" />
+                      <span>Opportunity Passport</span>
+                    </button>
                     <Link
                       href="/organizations"
                       onClick={() => setIsMobileMenuOpen(false)}
-                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#18233B]"
+                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]"
                     >
-                      <Building2 className="w-4 h-4 text-[#0D9488] dark:text-[#22D3EE]" />
+                      <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
                       <span>For Organizations</span>
                     </Link>
                   </div>
@@ -2452,12 +2494,12 @@ export default function OpportunityRadarApp({
               )}
 
               {/* Bottom Drawer Action Area */}
-              <div className="pt-4 border-t border-slate-200 dark:border-[#293650] space-y-2.5">
+              <div className="pt-4 border-t border-[#e9e2f5] dark:border-[#403653] space-y-2.5">
                 {canonicalIdentity.authenticated ? (
                   <Button
                     variant="danger"
                     size="md"
-                    className="w-full"
+                    className="w-full !rounded-full"
                     iconLeft={<LogOut className="w-4 h-4" />}
                     onClick={() => {
                       setIsMobileMenuOpen(false);
@@ -2471,7 +2513,7 @@ export default function OpportunityRadarApp({
                     <Button
                       variant="primary"
                       size="md"
-                      className="w-full"
+                      className="w-full !rounded-full !bg-[#5835dc] hover:!bg-[#4827c2] !text-white"
                       onClick={() => {
                         setIsMobileMenuOpen(false);
                         openAuthModal({
@@ -2486,7 +2528,7 @@ export default function OpportunityRadarApp({
                     <Button
                       variant="outline"
                       size="md"
-                      className="w-full"
+                      className="w-full !rounded-full"
                       onClick={() => {
                         setIsMobileMenuOpen(false);
                         openAuthModal({
@@ -2535,6 +2577,8 @@ export default function OpportunityRadarApp({
         {activeTab === 'home' && (
           <EligibleIQHomepage
             opportunities={opportunities}
+            isCatalogueLoading={isCatalogueLoading}
+            catalogueError={catalogueError}
             profile={profile}
             getAppStage={getAppStage}
             onUpdateStage={(oppId, stage) => {
@@ -2547,15 +2591,18 @@ export default function OpportunityRadarApp({
             }}
             onInspectOpportunity={(oppId) => setInspectedOppId(oppId)}
             onExploreOpportunities={(query) => {
+              const cleanedQuery = query?.trim() ? query.trim().slice(0, 120) : '';
               const params = new URLSearchParams();
-              if (query?.trim()) params.set('q', query.trim().slice(0, 120));
+              if (cleanedQuery) params.set('q', cleanedQuery);
               window.history.replaceState(null, '', window.location.pathname + (params.size ? '?' + params.toString() : ''));
               setInitialPillarForRadar('all');
+              setInitialSearchQueryForRadar(cleanedQuery);
               setActiveTab('discover');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onSelectPillar={(pillar) => {
               window.history.replaceState(null, '', window.location.pathname + '?pillar=' + encodeURIComponent(pillar));
+              setInitialSearchQueryForRadar(undefined);
               setInitialPillarForRadar(pillar);
               setActiveTab('discover');
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2647,6 +2694,8 @@ export default function OpportunityRadarApp({
             onOpenSubmitModal={() => setShowSubmitModal(true)}
             initialPillarFilter={initialPillarForRadar}
             onConsumedInitialPillar={() => setInitialPillarForRadar('all')}
+            initialSearchQuery={initialSearchQueryForRadar}
+            onConsumedInitialSearchQuery={() => setInitialSearchQueryForRadar(undefined)}
             initialOnlySaved={initialRadarOnlySaved}
             initialSortBy={initialRadarSortBy}
             onConsumedInitialRadarOptions={() => {

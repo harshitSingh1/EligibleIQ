@@ -162,6 +162,8 @@ interface FirebaseContextValue {
   authError: string | null;
   profile: StudentProfile;
   opportunities: OpportunityRecord[];
+  isCatalogueLoading: boolean;
+  catalogueError: string | null;
   applications: TrackedApplication[];
   workspace: StudentWorkspaceState;
   deletedAppTombstones: DeletedApplicationTombstone[];
@@ -251,6 +253,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<StudentProfile>(DEFAULT_STUDENT_PROFILE);
   const [opportunities, setOpportunities] =
     useState<OpportunityRecord[]>([]);
+  const [isCatalogueLoading, setIsCatalogueLoading] = useState<boolean>(true);
+  const [catalogueError, setCatalogueError] = useState<string | null>(null);
   const [applications, setApplications] = useState<TrackedApplication[]>([]);
   const [workspace, setWorkspace] = useState<StudentWorkspaceState>(EMPTY_WORKSPACE_STATE);
   const [deletedAppTombstones, setDeletedAppTombstones] = useState<
@@ -594,6 +598,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       liveIdentityRef.current.canonicalUid !== expectedUid;
 
     const loadCatalogue = async () => {
+      setIsCatalogueLoading(true);
+      setCatalogueError(null);
       try {
         if (canReadAdminCatalogue && firebaseUser) {
           const token = await firebaseUser.getIdToken(false);
@@ -617,6 +623,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             if (isStale()) return;
             if (payload?.success && Array.isArray(payload.data?.opportunities)) {
               setOpportunities(payload.data.opportunities.filter((o) => !o.isDemoData));
+              setCatalogueError(null);
+              setIsCatalogueLoading(false);
               return;
             }
           }
@@ -646,9 +654,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
               .map(publicCatalogueRecord)
           : [];
         setOpportunities(liveItems);
+        setCatalogueError(null);
+        setIsCatalogueLoading(false);
       } catch (err) {
         if (isStale()) return;
         setOpportunities([]);
+        setCatalogueError('Live verified catalogue is temporarily unavailable.');
+        setIsCatalogueLoading(false);
         console.warn('Opportunity catalogue unavailable:', err);
         showToast('Unable to load opportunities. Please retry later.');
       }
@@ -1932,6 +1944,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         authError,
         profile,
         opportunities,
+        isCatalogueLoading,
+        catalogueError,
         applications,
         workspace,
         deletedAppTombstones,

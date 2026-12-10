@@ -1,17 +1,26 @@
 'use client';
 import React, { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Search, Bookmark, Briefcase, GraduationCap, Code2, FlaskConical, Landmark, Calendar, CheckCircle2 } from 'lucide-react';
-import { type OpportunityRecord, type StudentProfile, type ApplicationStage, evaluateEligibility } from '@/lib/opportunities-data';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Search,
+  Bookmark,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  type OpportunityRecord,
+  type StudentProfile,
+  type ApplicationStage,
+  evaluateEligibility,
+  getDeadlineMetrics,
+} from '@/lib/opportunities-data';
 import { CATEGORY_PILLARS } from '@/lib/discovery/category-config';
 import type { CategoryPillarId } from '@/lib/discovery/discovery-types';
 import { isLivePublicRecord, VERIFIED_STATUSES } from '@/lib/catalogue/records';
 import OpportunityUniverse from './home/OpportunityUniverse';
-
-function homepageDeadline(deadline: string) {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? Date.parse(deadline + 'T23:59:59+05:30') : NaN;
-  const daysRemaining = Number.isFinite(date) ? Math.ceil((date - Date.now()) / 86400000) : null;
-  return { daysRemaining, isExpired: Number.isFinite(date) && date < Date.now() };
-}
 
 export function selectCuratedHomepageOpportunities(
   opportunities: OpportunityRecord[],
@@ -36,7 +45,7 @@ export function selectCuratedHomepageOpportunities(
   // Prioritize non-expired opportunities sorted by deadline proximity
   const withDeadlineEval = validPublished.map((opp) => ({
     opp,
-    metrics: homepageDeadline(opp.deadline),
+    metrics: getDeadlineMetrics(opp.deadline),
   }));
 
   const activeFirst = withDeadlineEval.sort((a, b) => {
@@ -49,7 +58,10 @@ export function selectCuratedHomepageOpportunities(
     return aDays - bDays;
   });
 
-  return activeFirst.filter(item => !item.metrics.isExpired).slice(0, limit).map((item) => item.opp);
+  return activeFirst
+    .filter((item) => !item.metrics.isExpired)
+    .slice(0, limit)
+    .map((item) => item.opp);
 }
 
 export function derivePillarOpportunityCounts(
@@ -76,9 +88,10 @@ export function derivePillarOpportunityCounts(
   return counts;
 }
 
-
 export interface EligibleIQHomepageProps {
   opportunities: OpportunityRecord[];
+  isCatalogueLoading?: boolean;
+  catalogueError?: string | null;
   profile: StudentProfile;
   getAppStage: (oppId: string) => ApplicationStage | undefined;
   onUpdateStage: (oppId: string, stage: ApplicationStage | 'Remove') => void;
@@ -93,60 +106,1058 @@ export interface EligibleIQHomepageProps {
 
 export type MaukaLoopHomepageProps = EligibleIQHomepageProps;
 
+function CategoryDimensionalArt({
+  pillar,
+}: {
+  pillar: Exclude<CategoryPillarId, 'all'>;
+}) {
+  switch (pillar) {
+    case 'career_experience':
+      return (
+        <svg
+          viewBox="0 0 220 180"
+          className="uh-dim-svg"
+          focusable="false"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="uh-career-step" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fffcf8" />
+              <stop offset="55%" stopColor="#d9ccff" />
+              <stop offset="100%" stopColor="#5835dc" />
+            </linearGradient>
+            <linearGradient id="uh-career-ring" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stopColor="#5835dc" />
+              <stop offset="60%" stopColor="#68c7ff" />
+              <stop offset="100%" stopColor="#ff6686" />
+            </linearGradient>
+          </defs>
+          <ellipse
+            cx="122"
+            cy="88"
+            rx="78"
+            ry="34"
+            transform="rotate(-24 122 88)"
+            fill="none"
+            stroke="url(#uh-career-ring)"
+            strokeWidth="5"
+            opacity="0.72"
+          />
+          {/* Step 1 isometric block */}
+          <polygon
+            points="38,128 74,110 104,125 68,143"
+            fill="#fffcf8"
+            stroke="#5835dc"
+            strokeWidth="2"
+          />
+          <polygon
+            points="38,128 68,143 68,160 38,145"
+            fill="#d9ccff"
+            stroke="#5835dc"
+            strokeWidth="2"
+          />
+          <polygon
+            points="68,143 104,125 104,142 68,160"
+            fill="#a78bff"
+            stroke="#5835dc"
+            strokeWidth="2"
+          />
+          {/* Step 2 isometric block */}
+          <polygon
+            points="78,98 118,78 148,93 108,113"
+            fill="#fffcf8"
+            stroke="#5835dc"
+            strokeWidth="2"
+          />
+          <polygon
+            points="78,98 108,113 108,136 78,121"
+            fill="#d9ccff"
+            stroke="#5835dc"
+            strokeWidth="2"
+          />
+          <polygon
+            points="108,113 148,93 148,116 108,136"
+            fill="url(#uh-career-step)"
+            stroke="#5835dc"
+            strokeWidth="2"
+          />
+          {/* Step 3 summit portal */}
+          <polygon
+            points="122,64 166,42 196,57 152,79"
+            fill="#fffcf8"
+            stroke="#5835dc"
+            strokeWidth="2.2"
+          />
+          <polygon
+            points="122,64 152,79 152,108 122,93"
+            fill="#a78bff"
+            stroke="#5835dc"
+            strokeWidth="2.2"
+          />
+          <polygon
+            points="152,79 196,57 196,86 152,108"
+            fill="#5835dc"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <circle cx="174" cy="34" r="9" fill="#ff6686" />
+          <circle cx="54" cy="84" r="6" fill="#68c7ff" />
+        </svg>
+      );
+    case 'financial_aid':
+      return (
+        <svg
+          viewBox="0 0 220 180"
+          className="uh-dim-svg"
+          focusable="false"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="uh-aid-prism" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fffcf8" />
+              <stop offset="48%" stopColor="#ff6686" />
+              <stop offset="100%" stopColor="#5835dc" />
+            </linearGradient>
+          </defs>
+          <ellipse
+            cx="124"
+            cy="118"
+            rx="72"
+            ry="24"
+            fill="none"
+            stroke="#5835dc"
+            strokeWidth="2.5"
+            strokeDasharray="5 7"
+            opacity="0.55"
+          />
+          <ellipse
+            cx="124"
+            cy="104"
+            rx="56"
+            ry="19"
+            fill="none"
+            stroke="#ff6686"
+            strokeWidth="4"
+            opacity="0.75"
+          />
+          {/* Dimensional octahedron / scholarship prism */}
+          <polygon
+            points="124,20 78,84 124,104"
+            fill="#fffcf8"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="124,20 170,84 124,104"
+            fill="url(#uh-aid-prism)"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="78,84 124,104 124,148"
+            fill="#ffd5e4"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="170,84 124,104 124,148"
+            fill="#5835dc"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <circle cx="176" cy="40" r="8" fill="#68c7ff" />
+          <circle cx="68" cy="48" r="6" fill="#5835dc" />
+        </svg>
+      );
+    case 'competitions_challenges':
+      return (
+        <svg
+          viewBox="0 0 220 180"
+          className="uh-dim-svg"
+          focusable="false"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="uh-code-cube" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fffcf8" />
+              <stop offset="50%" stopColor="#68c7ff" />
+              <stop offset="100%" stopColor="#5835dc" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M46 122 C84 54, 152 136, 188 54"
+            fill="none"
+            stroke="#5835dc"
+            strokeWidth="4"
+            strokeLinecap="round"
+          />
+          {/* Left node cube */}
+          <polygon
+            points="44,82 74,66 104,82 74,98"
+            fill="#fffcf8"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="44,82 74,98 74,130 44,114"
+            fill="#a4dfff"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="74,98 104,82 104,114 74,130"
+            fill="#5835dc"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          {/* Right interlocked cube */}
+          <polygon
+            points="114,52 148,34 182,52 148,70"
+            fill="#fffcf8"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="114,52 148,70 148,106 114,88"
+            fill="#d9ccff"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <polygon
+            points="148,70 182,52 182,88 148,106"
+            fill="url(#uh-code-cube)"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <circle cx="104" cy="82" r="7" fill="#ff6686" />
+          <circle cx="184" cy="116" r="8" fill="#5835dc" />
+        </svg>
+      );
+    case 'academic_research':
+      return (
+        <svg
+          viewBox="0 0 220 180"
+          className="uh-dim-svg"
+          focusable="false"
+          aria-hidden="true"
+        >
+          <defs>
+            <radialGradient id="uh-res-core" cx="35%" cy="30%" r="70%">
+              <stop offset="0%" stopColor="#fffcf8" />
+              <stop offset="45%" stopColor="#a78bff" />
+              <stop offset="100%" stopColor="#5835dc" />
+            </radialGradient>
+          </defs>
+          <ellipse
+            cx="126"
+            cy="90"
+            rx="76"
+            ry="28"
+            transform="rotate(-28 126 90)"
+            fill="none"
+            stroke="#5835dc"
+            strokeWidth="3.5"
+          />
+          <ellipse
+            cx="126"
+            cy="90"
+            rx="76"
+            ry="28"
+            transform="rotate(32 126 90)"
+            fill="none"
+            stroke="#68c7ff"
+            strokeWidth="3.5"
+          />
+          <ellipse
+            cx="126"
+            cy="90"
+            rx="26"
+            ry="68"
+            transform="rotate(8 126 90)"
+            fill="none"
+            stroke="#ff6686"
+            strokeWidth="2.5"
+            strokeDasharray="4 6"
+          />
+          <circle
+            cx="126"
+            cy="90"
+            r="28"
+            fill="url(#uh-res-core)"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <circle cx="64" cy="122" r="7" fill="#ff6686" />
+          <circle cx="184" cy="58" r="8" fill="#68c7ff" />
+          <circle cx="144" cy="28" r="6" fill="#5835dc" />
+        </svg>
+      );
+    case 'government_exams':
+      return (
+        <svg
+          viewBox="0 0 220 180"
+          className="uh-dim-svg"
+          focusable="false"
+          aria-hidden="true"
+        >
+          <ellipse
+            cx="124"
+            cy="138"
+            rx="74"
+            ry="18"
+            fill="#d9ccff"
+            opacity="0.55"
+          />
+          {/* Dimensional civic colonnade & dome */}
+          <path
+            d="M74 78 A50 46 0 0 1 174 78 Z"
+            fill="#d9ccff"
+            stroke="#17132d"
+            strokeWidth="2.2"
+          />
+          <path
+            d="M92 78 A32 32 0 0 1 156 78 Z"
+            fill="#5835dc"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <circle cx="124" cy="24" r="6" fill="#ff6686" />
+          <rect
+            x="64"
+            y="76"
+            width="120"
+            height="10"
+            rx="5"
+            fill="#fffcf8"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <rect
+            x="76"
+            y="86"
+            width="16"
+            height="44"
+            rx="4"
+            fill="#fffcf8"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <rect
+            x="116"
+            y="86"
+            width="16"
+            height="44"
+            rx="4"
+            fill="#e4d8ff"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <rect
+            x="156"
+            y="86"
+            width="16"
+            height="44"
+            rx="4"
+            fill="#5835dc"
+            stroke="#17132d"
+            strokeWidth="2"
+          />
+          <rect
+            x="56"
+            y="130"
+            width="136"
+            height="12"
+            rx="6"
+            fill="#17132d"
+          />
+        </svg>
+      );
+  }
+}
 
 const categories = [
-  {label:'Jobs & internships', detail:'Make your first move', icon:Briefcase, pillar:'career_experience', tone:'violet'},
-  {label:'Scholarships', detail:'Fund your ambition', icon:GraduationCap, pillar:'financial_aid', tone:'coral'},
-  {label:'Hackathons & open source', detail:'Build something real', icon:Code2, pillar:'competitions_challenges', tone:'blue'},
-  {label:'Research & fellowships', detail:'Go beyond the classroom', icon:FlaskConical, pillar:'academic_research', tone:'lilac'},
-  {label:'Government opportunities', detail:'Explore public service', icon:Landmark, pillar:'government_exams', tone:'ivory'},
+  {
+    label: 'Jobs & internships',
+    detail: 'Make your first move',
+    pillar: 'career_experience',
+    tone: 'violet',
+  },
+  {
+    label: 'Scholarships',
+    detail: 'Fund your ambition',
+    pillar: 'financial_aid',
+    tone: 'coral',
+  },
+  {
+    label: 'Hackathons & open source',
+    detail: 'Build something real',
+    pillar: 'competitions_challenges',
+    tone: 'blue',
+  },
+  {
+    label: 'Research & fellowships',
+    detail: 'Go beyond the classroom',
+    pillar: 'academic_research',
+    tone: 'lilac',
+  },
+  {
+    label: 'Government opportunities',
+    detail: 'Explore public service',
+    pillar: 'government_exams',
+    tone: 'ivory',
+  },
 ] as const;
-const journey = ['Discover','Saved','Applied','Assessment','Outcome'];
-export function EligibleIQHomepage({opportunities,profile,getAppStage,onUpdateStage,onInspectOpportunity,onExploreOpportunities,onSelectPillar,onOpenPassport,onOpenTracker,onOpenCollections}: EligibleIQHomepageProps) {
-  const [query,setQuery] = useState('');
-  const [degree,setDegree] = useState('unknown');
-  const [year,setYear] = useState('unknown');
-  const [skills,setSkills] = useState('unknown');
-  const [step,setStep] = useState(0);
-  const records = React.useMemo(() => opportunities.filter(o => isLivePublicRecord(o) && VERIFIED_STATUSES.some(v => v === o.verificationStatus) && Boolean(o.lastVerifiedAt && Number.isFinite(Date.parse(o.lastVerifiedAt)))), [opportunities]);
-  const previews = React.useMemo(() => selectCuratedHomepageOpportunities(records,4),[records]);
-  const exampleResult = degree === 'other' || year === 'other' || skills === 'no' ? 'Requirements not met' : degree === 'unknown' && year === 'unknown' && skills === 'unknown' ? 'Not evaluated' : degree === 'unknown' || year === 'unknown' || skills === 'unknown' ? 'Needs more information' : 'Eligible';
-  return <div className="universe-home">
-    <section className="uh-hero" aria-labelledby="uh-title">
-      <div className="uh-hero-copy">
-        <span className="uh-eyebrow"><span/> The opportunity universe</span>
-        <h1 id="uh-title">Your next big thing is <em>out there.</em></h1>
-        <p>Discover opportunities made for you. Before they disappear.</p>
-        <form className="uh-search" role="search" onSubmit={e=>{e.preventDefault();onExploreOpportunities(query.trim());}}>
-          <Search size={20} aria-hidden="true"/><input aria-label="Search opportunities" placeholder="Search internships, scholarships..." value={query} maxLength={120} onChange={e=>setQuery(e.target.value)}/><button type="submit" aria-label="Search"><ArrowRight size={21}/></button>
-        </form>
-        <div className="uh-actions"><button className="uh-primary" onClick={()=>onExploreOpportunities()}>Explore opportunities <ArrowUpRight size={18}/></button><button className="uh-secondary" onClick={onOpenPassport}>Find my matches</button></div>
-        <a className="uh-scroll" href="#how-eligibleiq-works">Discover how it works <span aria-hidden="true">↓</span></a>
-      </div>
-      <OpportunityUniverse/>
-      <div className="uh-hero-index" aria-hidden="true">01 / 05 · Explore your possibilities</div>
-    </section>
-    <section className="uh-section" id="opportunity-categories">
-      <div className="uh-section-head"><div><span className="uh-eyebrow">01 / Discover</span><h2>Many paths.<br/><em>One universe.</em></h2></div><p>Choose a direction. See what is possible.</p></div>
-      <div className="uh-bento">{categories.map(({label,detail,icon:Icon,pillar,tone})=><button key={pillar} className={'uh-category uh-'+tone} onClick={()=>onSelectPillar(pillar)}><span className="uh-category-art" aria-hidden="true"><Icon strokeWidth={1.2}/></span><span className="uh-cat-arrow"><ArrowUpRight size={22}/></span><span className="uh-cat-copy"><strong>{label}</strong><small>{detail}</small></span></button>)}</div>
-    </section>
-    <section className="uh-section" id="live-opportunities">
-      <div className="uh-section-head"><div><span className="uh-eyebrow">02 / Explore</span><h2>Real opportunities.<br/><em>Real possibilities.</em></h2></div><button className="uh-secondary" onClick={()=>onExploreOpportunities()}>View catalogue <ArrowRight size={17}/></button></div>
-      {previews.length ? <div className="uh-list">{previews.map(o=><article className="uh-listing" key={o.id}><div className="uh-listing-top"><span>{o.category}</span><button className="uh-icon" aria-label={getAppStage(o.id)==='Saved' ? 'Remove saved opportunity' : getAppStage(o.id) ? 'View tracked application' : 'Save opportunity'} aria-pressed={Boolean(getAppStage(o.id))} onClick={()=>{const stage=getAppStage(o.id); if(stage && stage!=='Saved') onOpenTracker(); else onUpdateStage(o.id,stage==='Saved'?'Remove':'Saved');}}><Bookmark size={20} fill={getAppStage(o.id)?'currentColor':'none'}/></button></div><h3><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}</button></h3><p>{o.organization}</p><div className="uh-listing-meta"><span><Calendar size={16}/> {o.deadline || 'Not specified'}</span><span>{profile.onboardingCompleted ? evaluateEligibility(o,profile).status : 'Not evaluated'}</span></div><div className="uh-listing-bottom"><a href={o.officialUrl} target="_blank" rel="noopener noreferrer">Official source <ArrowUpRight size={15}/></a><button onClick={()=>onInspectOpportunity(o.id)}>View details <ArrowRight size={16}/></button></div></article>)}</div>:<div className="uh-empty"><p>No verified listings to preview right now. Open Discover to check the catalogue.</p><button className="uh-secondary" onClick={()=>onExploreOpportunities()}>Open Discover</button></div>}
-    </section>
-    <section className="uh-section uh-story" id="how-eligibleiq-works">
-      <div className="uh-story-copy"><span className="uh-eyebrow">03 / Understand</span><h2>Know where<br/>you <em>stand.</em></h2><p>Eligibility should never be a guessing game. Try an example, then build your own Passport.</p><button className="uh-primary" onClick={onOpenPassport}>Build my Passport <ArrowUpRight size={18}/></button></div>
-      <div className="uh-demo"><span className="uh-eyebrow">Illustrative example · not a live listing</span><h3>Sample technology internship</h3><p>Example requirements: engineering degree, 2027 graduation and Python.</p><div className="uh-fields">
-        <label>Degree<select value={degree} onChange={e=>setDegree(e.target.value)}><option value="unknown">Select degree</option><option value="engineering">Engineering</option><option value="other">Other degree</option></select></label>
-        <label>Graduation<select value={year} onChange={e=>setYear(e.target.value)}><option value="unknown">Select year</option><option value="2027">2027</option><option value="other">Another year</option></select></label>
-        <label>Python<select value={skills} onChange={e=>setSkills(e.target.value)}><option value="unknown">Select skill level</option><option value="yes">I know Python</option><option value="no">Not yet</option></select></label>
-      </div><div className="uh-result" aria-live="polite"><CheckCircle2 size={25}/><div><small>Example result</small><strong>{exampleResult}</strong></div></div></div>
-    </section>
-    <section className="uh-section"><div className="uh-section-head"><div><span className="uh-eyebrow">04 / Prepare</span><h2>Before the<br/><em>window closes.</em></h2></div><p>Keep the dates that matter in sight.</p></div><div className="uh-timeline">{['Opening announced','Application window','Deadline','Next cycle'].map((label,i)=><div key={label}><span className="uh-time-dot">{i+1}</span><strong>{label}</strong><small>{['Check official notice','Prepare and apply','Confirm final date','Wait for official announcement'][i]}</small></div>)}</div><p className="uh-note">Illustrative application lifecycle. Dates depend on the official source.</p><button className="uh-secondary" onClick={onOpenTracker}>Open tracker <ArrowRight size={16}/></button></section>
-    <section className="uh-section uh-story uh-journey"><div className="uh-story-copy"><span className="uh-eyebrow">05 / Act</span><h2>Small steps.<br/><em>Big things.</em></h2><p>Give every opportunity a next step, from the first discovery to the final outcome.</p><button className="uh-primary" onClick={onOpenTracker}>My tracker <ArrowUpRight size={18}/></button><button className="uh-text-button" onClick={onOpenCollections}>View saved collections</button></div><div className="uh-demo"><span className="uh-eyebrow">Interactive tracker preview</span><h3>{journey[step]}</h3><div className="uh-progress">{journey.map((label,i)=><button key={label} aria-pressed={step===i} onClick={()=>setStep(i)} className={step===i?'active':''}><span>{i+1}</span>{label}</button>)}</div><p aria-live="polite">{['Find an opportunity worth exploring.','Keep it in your collection.','Record your application progress.','Prepare for the next assessment.','Record the outcome and move forward.'][step]}</p></div></section>
-    <section className="uh-final"><div className="uh-final-orbit" aria-hidden="true"/><span className="uh-eyebrow">Never find out too late</span><h2>Your future<br/><em>won&apos;t wait.</em></h2><button className="uh-primary" onClick={()=>onExploreOpportunities()}>Start discovering <ArrowUpRight size={18}/></button></section>
-    <footer className="uh-footer"><strong>EligibleIQ</strong><span>The right opportunity. At the right time.</span><button onClick={()=>onExploreOpportunities()}>Discover <ArrowRight size={15}/></button></footer>
-  </div>;
+
+const journey = ['Discover', 'Saved', 'Applied', 'Assessment', 'Outcome'];
+
+export function EligibleIQHomepage({
+  opportunities,
+  isCatalogueLoading = false,
+  catalogueError = null,
+  profile,
+  getAppStage,
+  onUpdateStage,
+  onInspectOpportunity,
+  onExploreOpportunities,
+  onSelectPillar,
+  onOpenPassport,
+  onOpenTracker,
+  onOpenCollections,
+}: EligibleIQHomepageProps) {
+  const [query, setQuery] = useState('');
+  const [degree, setDegree] = useState('unknown');
+  const [branch, setBranch] = useState('unknown');
+  const [year, setYear] = useState('unknown');
+  const [skills, setSkills] = useState('unknown');
+  const [deadlineScenario, setDeadlineScenario] = useState<
+    'standard' | 'changed'
+  >('standard');
+  const [step, setStep] = useState(0);
+
+  const records = React.useMemo(
+    () =>
+      opportunities.filter(
+        (o) =>
+          isLivePublicRecord(o) &&
+          VERIFIED_STATUSES.some((v) => v === o.verificationStatus) &&
+          Boolean(
+            o.lastVerifiedAt && Number.isFinite(Date.parse(o.lastVerifiedAt))
+          )
+      ),
+    [opportunities]
+  );
+
+  const previews = React.useMemo(
+    () => selectCuratedHomepageOpportunities(records, 4),
+    [records]
+  );
+
+  const pillarCounts = React.useMemo(
+    () => derivePillarOpportunityCounts(records),
+    [records]
+  );
+
+  const exampleEvaluation = React.useMemo(() => {
+    if (
+      degree === 'other' ||
+      branch === 'other' ||
+      year === 'other' ||
+      skills === 'no'
+    ) {
+      return {
+        status: 'Requirements not met',
+        detail:
+          'One or more sample criteria (degree, branch, graduation year, or Python) do not match.',
+      };
+    }
+    if (
+      degree === 'unknown' &&
+      branch === 'unknown' &&
+      year === 'unknown' &&
+      skills === 'unknown'
+    ) {
+      return {
+        status: 'Not evaluated',
+        detail:
+          'Select degree, branch, graduation year, and Python above to test deterministic matching.',
+      };
+    }
+    if (
+      degree === 'unknown' ||
+      branch === 'unknown' ||
+      year === 'unknown' ||
+      skills === 'unknown'
+    ) {
+      return {
+        status: 'Needs more information',
+        detail:
+          'Complete the remaining fields so all four sample requirements can be verified.',
+      };
+    }
+    if (branch === 'core') {
+      return {
+        status: 'Check branch criteria',
+        detail:
+          'Engineering degree, 2027 graduation, and Python match. Confirm whether core branches are included in the official notice.',
+      };
+    }
+    return {
+      status: 'Eligible',
+      detail:
+        'All four sample requirements match: Engineering degree, CS or circuit branch, 2027 graduation, and Python.',
+    };
+  }, [degree, branch, year, skills]);
+
+  const timelineSteps =
+    deadlineScenario === 'changed'
+      ? [
+          {
+            title: 'Opening announced',
+            detail: 'Initial official notice recorded',
+          },
+          {
+            title: 'Official date change',
+            detail: 'Source revises closing window',
+          },
+          {
+            title: 'Revised deadline',
+            detail: 'Prior closing date superseded',
+          },
+          {
+            title: 'Reminders updated',
+            detail: 'Tracker follows official revision',
+          },
+        ]
+      : [
+          {
+            title: 'Opening announced',
+            detail: 'Check official notice',
+          },
+          {
+            title: 'Application window',
+            detail: 'Prepare and apply',
+          },
+          {
+            title: 'Deadline',
+            detail: 'Confirm final date',
+          },
+          {
+            title: 'Next cycle',
+            detail: 'Wait for official announcement',
+          },
+        ];
+
+  return (
+    <div className="universe-home">
+      <section className="uh-hero" aria-labelledby="uh-title">
+        <div className="uh-hero-copy">
+          <span className="uh-eyebrow">
+            <span /> The opportunity universe
+          </span>
+          <h1 id="uh-title">
+            Your next big thing is <em>out there.</em>
+          </h1>
+          <p>
+            Discover opportunities made for you. Before they disappear.
+          </p>
+          <form
+            className="uh-search"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onExploreOpportunities(query.trim());
+            }}
+          >
+            <Search size={20} aria-hidden="true" />
+            <input
+              aria-label="Search opportunities"
+              placeholder="Search internships, scholarships..."
+              value={query}
+              maxLength={120}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <button type="submit" aria-label="Search">
+              <ArrowRight size={21} />
+            </button>
+          </form>
+          <div className="uh-actions">
+            <button
+              type="button"
+              className="uh-primary"
+              onClick={() => onExploreOpportunities()}
+            >
+              Explore opportunities <ArrowUpRight size={18} />
+            </button>
+            <button
+              type="button"
+              className="uh-secondary"
+              onClick={onOpenPassport}
+            >
+              Find my matches
+            </button>
+          </div>
+          <a className="uh-scroll" href="#how-eligibleiq-works">
+            Discover how it works <span aria-hidden="true">↓</span>
+          </a>
+        </div>
+        <OpportunityUniverse />
+        <div className="uh-hero-index" aria-hidden="true">
+          01 / 05 · Explore your possibilities
+        </div>
+      </section>
+
+      <section className="uh-section" id="opportunity-categories">
+        <div className="uh-section-head">
+          <div>
+            <span className="uh-eyebrow">01 / Discover</span>
+            <h2>
+              Many paths.
+              <br />
+              <em>One universe.</em>
+            </h2>
+          </div>
+          <p>Choose a direction. See what is possible.</p>
+        </div>
+        <div className="uh-bento">
+          {categories.map(({ label, detail, pillar, tone }) => {
+            const liveCount = pillarCounts[pillar];
+            return (
+              <button
+                key={pillar}
+                type="button"
+                className={'uh-category uh-' + tone}
+                onClick={() => onSelectPillar(pillar)}
+              >
+                <span className="uh-category-art" aria-hidden="true">
+                  <CategoryDimensionalArt pillar={pillar} />
+                </span>
+                <span className="uh-cat-arrow">
+                  <ArrowUpRight size={22} />
+                </span>
+                <span className="uh-cat-copy">
+                  {liveCount > 0 && (
+                    <span className="uh-cat-count">
+                      {liveCount} verified
+                    </span>
+                  )}
+                  <strong>{label}</strong>
+                  <small>{detail}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="uh-section" id="live-opportunities">
+        <div className="uh-section-head">
+          <div>
+            <span className="uh-eyebrow">02 / Explore</span>
+            <h2>
+              Real opportunities.
+              <br />
+              <em>Real possibilities.</em>
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="uh-secondary"
+            onClick={() => onExploreOpportunities()}
+          >
+            View catalogue <ArrowRight size={17} />
+          </button>
+        </div>
+        {previews.length > 0 ? (
+          <div className="uh-list" data-testid="homepage-catalogue-live-list">
+            {previews.map((o) => (
+              <article className="uh-listing" key={o.id}>
+                <div className="uh-listing-top">
+                  <span>{o.category}</span>
+                  <button
+                    type="button"
+                    className="uh-icon"
+                    aria-label={
+                      getAppStage(o.id) === 'Saved'
+                        ? 'Remove saved opportunity'
+                        : getAppStage(o.id)
+                          ? 'View tracked application'
+                          : 'Save opportunity'
+                    }
+                    aria-pressed={Boolean(getAppStage(o.id))}
+                    onClick={() => {
+                      const stage = getAppStage(o.id);
+                      if (stage && stage !== 'Saved') onOpenTracker();
+                      else
+                        onUpdateStage(
+                          o.id,
+                          stage === 'Saved' ? 'Remove' : 'Saved'
+                        );
+                    }}
+                  >
+                    <Bookmark
+                      size={20}
+                      fill={getAppStage(o.id) ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                </div>
+                <h3>
+                  <button
+                    type="button"
+                    onClick={() => onInspectOpportunity(o.id)}
+                  >
+                    {o.title}
+                  </button>
+                </h3>
+                <p>{o.organization}</p>
+                <div className="uh-listing-meta">
+                  <span>
+                    <Calendar size={16} /> {o.deadline || 'Not specified'}
+                  </span>
+                  <span>
+                    {profile.onboardingCompleted
+                      ? evaluateEligibility(o, profile).status
+                      : 'Not evaluated'}
+                  </span>
+                </div>
+                <div className="uh-listing-bottom">
+                  <a
+                    href={o.officialUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Official source <ArrowUpRight size={15} />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => onInspectOpportunity(o.id)}
+                  >
+                    View details <ArrowRight size={16} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : isCatalogueLoading ? (
+          <div
+            className="uh-empty uh-status-loading"
+            role="status"
+            aria-live="polite"
+            data-testid="homepage-catalogue-loading"
+          >
+            <div className="uh-status-copy">
+              <span className="uh-eyebrow">
+                <Clock size={14} aria-hidden="true" /> Checking live catalogue
+              </span>
+              <p>
+                Loading verified opportunities from the live catalogue. Synthetic
+                records are never shown.
+              </p>
+            </div>
+            <div className="uh-skeleton-grid" aria-hidden="true">
+              <div className="uh-skeleton-card" />
+              <div className="uh-skeleton-card" />
+            </div>
+          </div>
+        ) : catalogueError ? (
+          <div
+            className="uh-empty uh-status-unavailable"
+            role="status"
+            aria-live="polite"
+            data-testid="homepage-catalogue-unavailable"
+          >
+            <div className="uh-status-copy">
+              <span className="uh-eyebrow">
+                <AlertCircle size={14} aria-hidden="true" /> Catalogue
+                temporarily unavailable
+              </span>
+              <p>
+                {catalogueError} EligibleIQ never substitutes synthetic listings
+                when live verification storage is unreachable.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="uh-secondary"
+              onClick={() => onExploreOpportunities()}
+            >
+              Open Discover
+            </button>
+          </div>
+        ) : (
+          <div
+            className="uh-empty"
+            role="status"
+            data-testid="homepage-catalogue-empty"
+          >
+            <p>
+              No verified listings to preview right now. Open Discover to check
+              the catalogue.
+            </p>
+            <button
+              type="button"
+              className="uh-secondary"
+              onClick={() => onExploreOpportunities()}
+            >
+              Open Discover
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="uh-section uh-story" id="how-eligibleiq-works">
+        <div className="uh-story-copy">
+          <span className="uh-eyebrow">03 / Understand</span>
+          <h2>
+            Know where
+            <br />
+            you <em>stand.</em>
+          </h2>
+          <p>
+            Eligibility should never be a guessing game. Try an example, then
+            build your own Passport.
+          </p>
+          <button
+            type="button"
+            className="uh-primary"
+            onClick={onOpenPassport}
+          >
+            Build my Passport <ArrowUpRight size={18} />
+          </button>
+        </div>
+        <div className="uh-demo">
+          <span className="uh-eyebrow">
+            Illustrative example · not a live listing
+          </span>
+          <h3>Sample technology internship</h3>
+          <p>
+            Example requirements: engineering degree, CS or circuit branch, 2027
+            graduation, and Python.
+          </p>
+          <div className="uh-fields">
+            <label>
+              Degree
+              <select
+                value={degree}
+                onChange={(e) => setDegree(e.target.value)}
+              >
+                <option value="unknown">Select degree</option>
+                <option value="engineering">Engineering (B.Tech / B.E.)</option>
+                <option value="other">Other degree</option>
+              </select>
+            </label>
+            <label>
+              Branch
+              <select
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+              >
+                <option value="unknown">Select branch</option>
+                <option value="cs_circuit">Computer Science / ECE / EE</option>
+                <option value="core">Mechanical / Civil / Chemical</option>
+                <option value="other">Other branch</option>
+              </select>
+            </label>
+            <label>
+              Graduation
+              <select value={year} onChange={(e) => setYear(e.target.value)}>
+                <option value="unknown">Select year</option>
+                <option value="2027">2027</option>
+                <option value="other">Another year</option>
+              </select>
+            </label>
+            <label>
+              Python
+              <select
+                value={skills}
+                onChange={(e) => setSkills(e.target.value)}
+              >
+                <option value="unknown">Select skill level</option>
+                <option value="yes">I know Python</option>
+                <option value="no">Not yet</option>
+              </select>
+            </label>
+          </div>
+          <div className="uh-result" aria-live="polite">
+            <CheckCircle2 size={25} className="shrink-0" />
+            <div>
+              <small>Example result</small>
+              <strong>{exampleEvaluation.status}</strong>
+              <span className="uh-result-detail">
+                {exampleEvaluation.detail}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="uh-section" id="deadline-lifecycle">
+        <div className="uh-section-head">
+          <div>
+            <span className="uh-eyebrow">04 / Prepare</span>
+            <h2>
+              Before the
+              <br />
+              <em>window closes.</em>
+            </h2>
+          </div>
+          <div className="uh-deadline-controls">
+            <p>Keep the dates that matter in sight.</p>
+            <div
+              className="uh-mode-switch"
+              role="group"
+              aria-label="Illustrative deadline scenario"
+            >
+              <button
+                type="button"
+                aria-pressed={deadlineScenario === 'standard'}
+                className={deadlineScenario === 'standard' ? 'active' : ''}
+                onClick={() => setDeadlineScenario('standard')}
+              >
+                Standard schedule
+              </button>
+              <button
+                type="button"
+                aria-pressed={deadlineScenario === 'changed'}
+                className={deadlineScenario === 'changed' ? 'active' : ''}
+                onClick={() => setDeadlineScenario('changed')}
+              >
+                Deadline changed (illustrative)
+              </button>
+            </div>
+          </div>
+        </div>
+        <div
+          className={
+            'uh-timeline' +
+            (deadlineScenario === 'changed' ? ' uh-timeline-changed' : '')
+          }
+        >
+          {timelineSteps.map((item, i) => (
+            <div key={item.title}>
+              <span className="uh-time-dot">{i + 1}</span>
+              <strong>{item.title}</strong>
+              <small>{item.detail}</small>
+            </div>
+          ))}
+        </div>
+        {deadlineScenario === 'changed' && (
+          <div
+            className="uh-deadline-callout"
+            role="status"
+            aria-live="polite"
+            data-testid="illustrative-changed-deadline-state"
+          >
+            <span className="uh-eyebrow">
+              Illustrative deadline-change state · not a live notice
+            </span>
+            <p>
+              When an official organizer extends or revises a closing date, the
+              earlier deadline is marked as superseded so your tracked reminders
+              follow the verified revision.
+            </p>
+          </div>
+        )}
+        <div className="uh-timeline-footer">
+          <p className="uh-note">
+            Illustrative application lifecycle. Dates depend on the official
+            source.
+          </p>
+          <button
+            type="button"
+            className="uh-secondary"
+            onClick={onOpenTracker}
+          >
+            Open tracker <ArrowRight size={16} />
+          </button>
+        </div>
+      </section>
+
+      <section className="uh-section uh-story uh-journey">
+        <div className="uh-story-copy">
+          <span className="uh-eyebrow">05 / Act</span>
+          <h2>
+            Small steps.
+            <br />
+            <em>Big things.</em>
+          </h2>
+          <p>
+            Give every opportunity a next step, from the first discovery to the
+            final outcome.
+          </p>
+          <button
+            type="button"
+            className="uh-primary"
+            onClick={onOpenTracker}
+          >
+            My tracker <ArrowUpRight size={18} />
+          </button>
+          <button
+            type="button"
+            className="uh-text-button"
+            onClick={onOpenCollections}
+          >
+            View saved collections
+          </button>
+        </div>
+        <div className="uh-demo">
+          <span className="uh-eyebrow">Interactive tracker preview</span>
+          <h3>{journey[step]}</h3>
+          <div className="uh-progress">
+            {journey.map((label, i) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={step === i}
+                onClick={() => setStep(i)}
+                className={step === i ? 'active' : ''}
+              >
+                <span>{i + 1}</span>
+                {label}
+              </button>
+            ))}
+          </div>
+          <p aria-live="polite">
+            {
+              [
+                'Find an opportunity worth exploring.',
+                'Keep it in your collection.',
+                'Record your application progress.',
+                'Prepare for the next assessment.',
+                'Record the outcome and move forward.',
+              ][step]
+            }
+          </p>
+        </div>
+      </section>
+
+      <section className="uh-final">
+        <div className="uh-final-orbit" aria-hidden="true" />
+        <span className="uh-eyebrow">Never find out too late</span>
+        <h2>
+          Your future
+          <br />
+          <em>won&apos;t wait.</em>
+        </h2>
+        <button
+          type="button"
+          className="uh-primary"
+          onClick={() => onExploreOpportunities()}
+        >
+          Start discovering <ArrowUpRight size={18} />
+        </button>
+      </section>
+
+      <footer className="uh-footer">
+        <strong>EligibleIQ</strong>
+        <span>The right opportunity. At the right time.</span>
+        <button type="button" onClick={() => onExploreOpportunities()}>
+          Discover <ArrowRight size={15} />
+        </button>
+      </footer>
+    </div>
+  );
 }
+
 export const MaukaLoopHomepage = EligibleIQHomepage;
 export default EligibleIQHomepage;
+
