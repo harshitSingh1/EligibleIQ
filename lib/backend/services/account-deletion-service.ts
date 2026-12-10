@@ -99,6 +99,11 @@ export async function executeDurableAccountDeletion(params: {
   email?: string | null;
   skipAuthProviderDeletion?: boolean;
 }): Promise<AccountDeletionJobDocument> {
+  // The legacy implementation is retained for isolated regression fixtures only.
+  // No production caller may bypass the account deletion API release gate.
+  if (process.env.NODE_ENV !== 'test' || params.skipAuthProviderDeletion !== true) {
+    throw new Error('Account deletion lifecycle is not release verified');
+  }
   const { db, uid, email, skipAuthProviderDeletion } = params;
   const now = Date.now();
   const jobRef = db.collection(ACCOUNT_DELETION_JOBS_COLLECTION).doc(uid);
