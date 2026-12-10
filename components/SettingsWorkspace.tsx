@@ -783,12 +783,12 @@ export function SettingsWorkspace({
   }, [authenticatedUserSummary?.displayName, profile.displayName]);
 
   return (
-    <div className="space-y-6" data-testid="settings-workspace">
+    <div className="support-workspace space-y-5" data-testid="settings-workspace">
       {/* Top Page Header */}
-      <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="support-page-heading flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-            ACCOUNT, NOTIFICATIONS &amp; PRIVACY CENTER
+            Your account
           </div>
           <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight">
             Settings
@@ -825,7 +825,7 @@ export function SettingsWorkspace({
       {/* Mobile Horizontal Section Switcher */}
       <nav
         aria-label="Settings sections mobile navigation"
-        className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1"
+        className="support-mobile-nav lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1"
       >
         {SETTINGS_SECTIONS.map((sec) => {
           const active = activeSection === sec.id;
@@ -834,6 +834,7 @@ export function SettingsWorkspace({
               key={sec.id}
               type="button"
               onClick={() => setActiveSection(sec.id)}
+              aria-current={active ? 'page' : undefined}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#8B5CF6] text-white border-[#8B5CF6]'
@@ -852,7 +853,7 @@ export function SettingsWorkspace({
         {/* Desktop Left Sidebar */}
         <aside
           aria-label="Settings sections"
-          className="hidden lg:block lg:col-span-3 rounded-2xl border border-[#293650] bg-[#121A2F] p-3 space-y-1 sticky top-20"
+          className="support-sidebar hidden lg:block lg:col-span-3 space-y-1 sticky top-20"
         >
           {SETTINGS_SECTIONS.map((sec) => {
             const active = activeSection === sec.id;
@@ -861,6 +862,7 @@ export function SettingsWorkspace({
                 key={sec.id}
                 type="button"
                 onClick={() => setActiveSection(sec.id)}
+                aria-current={active ? 'page' : undefined}
                 data-testid={`settings-nav-${sec.id}`}
                 className={`w-full text-left px-3.5 py-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer ${
                   active
@@ -898,7 +900,7 @@ export function SettingsWorkspace({
             </div>
             <div className="w-full h-1.5 rounded-full bg-[#0B1020] overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#8B5CF6] to-[#22D3EE]"
+                className="h-full bg-gradient-to-r from-[#7148FF] to-[#A78BFF]"
                 style={{ width: `${passportCompleteness.overallPercentage}%` }}
               />
             </div>
@@ -906,9 +908,9 @@ export function SettingsWorkspace({
         </aside>
 
         {/* Main Section Content */}
-        <div className="lg:col-span-9 space-y-6">
+        <div className="lg:col-span-9 space-y-5 min-w-0">
           {/* Section Header Card */}
-          <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-1.5">
+          <div className="support-page-heading space-y-1.5">
             <h2 className="font-display font-bold text-xl text-[#F8FAFC]">
               {activeSectionMeta.title}
             </h2>
@@ -1037,7 +1039,7 @@ export function SettingsWorkspace({
                       Personal &amp; Academic Identity
                     </h4>
                     <span className="text-xs text-[#A7B4CC]">
-                      Synchronized with Student Profile &amp; Opportunity Passport
+                      Linked to your Passport
                     </span>
                   </div>
 
