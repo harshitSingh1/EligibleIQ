@@ -542,3 +542,38 @@ html:not(.dark) .eiq-home-shell {
 .student-journey .student-quick-links>button:hover{background:var(--sj-soft)!important;border-color:var(--sj-accent)}
 @media(max-width:640px){.student-page-heading{padding:4px 0 12px}.student-category-strip>button{min-width:124px;flex-basis:124px}.student-quick-links>button{padding:10px}.student-journey h1{font-size:1.9rem}.student-tab-strip{gap:4px}.student-tab-strip>button{padding-inline:10px}}
 @media(prefers-reduced-motion:reduce){.student-journey *,.student-journey *::before,.student-journey *::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
+
+
+/* Phase 04: operational workspaces, scoped away from the public homepage. */
+.support-workspace{--sw-bg:#fffcf8;--sw-surface:#fff;--sw-soft:#f5f0ff;--sw-ink:#17132d;--sw-muted:#625c76;--sw-border:#e9e2f5;--sw-accent:#5835dc;--sw-action:#5835dc;--sw-display:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;color:var(--sw-ink);font-family:"DM Sans",Inter,system-ui,sans-serif;min-width:0}
+.dark .support-workspace{--sw-bg:#100d20;--sw-surface:#1b1630;--sw-soft:#27203e;--sw-ink:#f9f6ff;--sw-muted:#bdb3cf;--sw-border:#403653;--sw-accent:#b7a2ff;--sw-action:#5835dc}
+.support-workspace.min-h-screen{background:var(--sw-bg)}
+.support-workspace :is(h1,h2,h3,.font-display){font-family:var(--sw-display);letter-spacing:-.03em}
+.support-workspace h1{overflow-wrap:anywhere}
+.support-header{min-width:0}
+.support-header>div{min-width:0}
+.support-page-heading{padding:8px 0 16px;border:0;border-bottom:1px solid var(--sw-border);border-radius:0;background:transparent}
+.support-page-heading h1{font-size:clamp(1.65rem,2.7vw,2.5rem);line-height:1.12;color:var(--sw-ink)!important}
+.support-page-heading p{color:var(--sw-muted)!important}
+.support-sidebar{background:transparent;border:0;border-right:1px solid var(--sw-border);padding:4px 10px 4px 0;min-width:0}
+.support-sidebar>button,.support-mobile-nav>button{min-height:40px;border-radius:10px}
+.support-sidebar>button[aria-current="page"],.support-mobile-nav>button[aria-current="page"]{background:var(--sw-action)!important;color:white!important;box-shadow:none}
+.support-sidebar>button:not([aria-current="page"]):hover,.support-mobile-nav>button:not([aria-current="page"]):hover{background:var(--sw-soft)!important;color:var(--sw-ink)!important}
+.support-mobile-nav{background:var(--sw-surface);border-block-end:1px solid var(--sw-border);scrollbar-width:thin;min-width:0}
+.support-secondary-links{border-top:1px solid var(--sw-border);padding:12px 4px}
+.support-metric{min-width:0;padding:12px 14px;background:var(--sw-surface);border:1px solid var(--sw-border);border-radius:14px}
+.support-metric>div:first-child{color:var(--sw-muted)!important;overflow-wrap:anywhere}
+.support-workspace :is(button,a,input,textarea,select):focus-visible{outline:2px solid var(--sw-accent);outline-offset:3px}
+.support-workspace :is(button,a){touch-action:manipulation}
+.support-workspace :is(td,th){overflow-wrap:anywhere}
+.support-notification-panel{background:var(--sw-bg);border-left:1px solid var(--sw-border)}
+.support-notification-header{background:var(--sw-surface);border-color:var(--sw-border)}
+.support-notification-header>div:first-child{min-width:0}
+.support-notification-item{background:var(--sw-surface)!important;border-color:var(--sw-border)!important;opacity:1!important}
+.support-notification-item[data-unread="true"]{border-inline-start:3px solid var(--sw-accent)!important}
+.support-notification-panel button[role="tab"]{min-height:36px}
+.support-notification-panel button[role="tab"][aria-selected="true"]{background:var(--sw-action)!important;color:#fff!important}
+@media(min-width:1024px){.support-sidebar{max-height:calc(100dvh - 100px);overflow-y:auto;scrollbar-width:thin}}
+@media(max-width:1023px){.support-org-nav{display:flex;gap:6px;overflow-x:auto;border:0;border-bottom:1px solid var(--sw-border);padding:4px 0 8px;scrollbar-width:thin}.support-org-nav>button{width:auto;flex-shrink:0;min-width:max-content;min-height:44px}.support-org-nav>button span{white-space:nowrap}}
+@media(max-width:640px){.support-page-heading{padding:4px 0 12px}.support-metric{padding:10px}.support-header{gap:8px}.support-notification-header{gap:8px}.support-notification-panel button[aria-label="Close Notification Center"]{min-width:40px;min-height:40px}}
+@media(prefers-reduced-motion:reduce){.support-workspace *,.support-workspace *::before,.support-workspace *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
