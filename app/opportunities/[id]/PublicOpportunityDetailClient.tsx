@@ -41,11 +41,13 @@ export function PublicOpportunityDetailClient({
 }: PublicOpportunityDetailClientProps) {
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const handleCopyLink = () => {
-    if (typeof window !== 'undefined') {
-      navigator.clipboard.writeText(window.location.href);
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      setCopiedLink(false);
     }
   };
 
@@ -94,19 +96,19 @@ export function PublicOpportunityDetailClient({
       </header>
 
       {/* Main Content Area */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+      <main className="student-journey max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main 2-column description and eligibility */}
           <div className="lg:col-span-2 space-y-6">
             {/* Header Card */}
-            <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-4">
+            <div className="student-page-heading space-y-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#2563EB]/20 text-[#60A5FA] border border-[#2563EB]/40">
                   {opportunity.category}
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/40">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Officially Verified Source</span>
+                  <span>{opportunity.verificationStatus === 'officially_verified' ? 'Officially verified' : opportunity.verificationStatus === 'verified_third_party' ? 'Third-party verified' : 'Check source details'}</span>
                 </span>
                 {dl.state === 'closing_soon' && (
                   <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F59E0B]/20 text-[#FBBF24] border border-[#F59E0B]/40">
@@ -165,7 +167,7 @@ export function PublicOpportunityDetailClient({
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] flex items-center justify-between">
                   <div>
                     <div className="text-xs text-[#94A3B8] font-medium uppercase tracking-wider">
-                      Verified Compensation
+                      Compensation
                     </div>
                     <div className="text-base font-bold text-[#34D399] mt-0.5">
                       {opportunity.compensation}
@@ -182,7 +184,7 @@ export function PublicOpportunityDetailClient({
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-5">
               <h2 className="text-lg font-bold text-[#F8FAFC] flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
-                <span>Verified Eligibility Criteria</span>
+                <span>Eligibility requirements</span>
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -196,7 +198,7 @@ export function PublicOpportunityDetailClient({
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
                   <div className="text-xs text-[#94A3B8] font-medium">Accepted Degrees</div>
                   <div className="text-sm font-semibold text-[#F8FAFC]">
-                    {opportunity.eligibleDegrees?.join(', ') || 'Open to all disciplines'}
+                    {opportunity.eligibleDegrees?.join(', ') || 'Not specified in listing'}
                   </div>
                 </div>
 
