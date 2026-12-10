@@ -2709,19 +2709,18 @@ export default function OpportunityRadarApp({
             TAB 2: CURATED COLLECTIONS (SECTION 9)
            =================================================================== */}
         {activeTab === 'collections' && (
-          <div className="space-y-8">
-            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="student-journey space-y-5">
+            <div className="student-page-heading flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
                   <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>HIGH-SIGNAL PATHWAYS</span>
+                  <span>Explore by interest</span>
                 </div>
                 <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight">
-                  Curated Opportunity Collections
+                  Opportunity collections
                 </h1>
                 <p className="text-sm text-[#A7B4CC] max-w-2xl">
-                  Hand-picked cohorts of verified opportunities organized by
-                  student stage, domain, and career objective.
+                  Browse themed collections by student stage, domain and career goal.
                 </p>
               </div>
               {activeCollectionId && (
@@ -2748,6 +2747,7 @@ export default function OpportunityRadarApp({
                       setActiveCollectionId(isSelected ? null : col.id)
                     }
                     role="button"
+                    aria-pressed={isSelected}
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -2755,7 +2755,7 @@ export default function OpportunityRadarApp({
                         setActiveCollectionId(isSelected ? null : col.id);
                       }
                     }}
-                    className={`group rounded-2xl border p-6 transition-all cursor-pointer flex flex-col justify-between gap-5 ${
+                    className={`group rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                       isSelected
                         ? 'bg-[#18233B] border-[#8B5CF6] shadow-[0_12px_28px_rgba(139,92,246,0.2)]'
                         : 'bg-[#121A2F] border-[#293650] hover:bg-[#18233B] hover:border-[#8B5CF6]/50'
