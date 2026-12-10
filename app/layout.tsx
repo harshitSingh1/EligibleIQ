@@ -1,23 +1,27 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { configuredSiteOrigin } from '@/lib/seo/site-origin';
 import { FirebaseProvider } from '@/components/FirebaseProvider';
 import { getThemeInitScript } from '@/lib/theme/theme-manager';
 
-// Typography Configuration: Plus_Jakarta_Sans (--font-plus-jakarta) for headings, Inter for body
+const siteOrigin = configuredSiteOrigin();
 
 export const metadata: Metadata = {
-  title: 'EligibleIQ — Hard-Eligibility Matching & Opportunity Intelligence',
+  ...(siteOrigin ? { metadataBase: new URL(siteOrigin) } : {}),
+  robots: { index: Boolean(siteOrigin), follow: Boolean(siteOrigin) },
+  title: 'EligibleIQ | Student Opportunities and Eligibility Matching',
   description:
-    'EligibleIQ is India’s premier opportunity intelligence platform for students and freshers. Match eligibility criteria, track applications, and never miss deadlines for scholarships, fellowships, hackathons, and internships.',
+    'Discover internships, scholarships, fellowships and hackathons. Check eligibility, save opportunities and track application deadlines.',
   icons: {
     icon: '/eligibleiq-logo.png',
     apple: '/apple-icon.png',
   },
   openGraph: {
-    title: 'EligibleIQ — Hard-Eligibility Matching & Opportunity Intelligence',
+    title: 'EligibleIQ | Student Opportunities and Eligibility Matching',
     description:
       'Discover scholarships, fellowships, research programs, hackathons, and internships tailored to your degree, graduation year, CGPA, and eligibility criteria.',
     type: 'website',
+    siteName: 'EligibleIQ',
   },
 };
 
