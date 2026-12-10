@@ -1464,7 +1464,7 @@ export function EligibilityPassportWorkspace({
     const activeStepMeta = ONBOARDING_STEPS_META[activeStepIndex] || ONBOARDING_STEPS_META[0];
 
     return (
-      <div className="max-w-4xl mx-auto space-y-6" data-testid="onboarding-wizard-container">
+      <div className="student-journey max-w-4xl mx-auto space-y-5" data-testid="onboarding-wizard-container">
         {/* Top Progress Header */}
         <div className="bg-[#0F1626] border border-[#1E293B] rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -1775,21 +1775,20 @@ export function EligibilityPassportWorkspace({
   // MODE 2: ELIGIBILITY PASSPORT OVERVIEW & INDEPENDENT SECTION EDITING
   // ============================================================================
   return (
-    <div className="space-y-6" data-testid="eligibility-passport-overview">
+    <div className="student-journey space-y-5" data-testid="eligibility-passport-overview">
       {/* Top Passport Overview Header */}
-      <div className="bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6">
+      <div className="student-page-heading">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#1E293B]">
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#C4B5FD] mb-1.5">
               <ShieldCheck className="w-4 h-4 text-[#8B5CF6]" />
-              <span>Verified Eligibility Passport</span>
+              <span>Your opportunity profile</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold font-display text-[#F8FAFC]">
-              Student Eligibility Passport & Matching Controls
+              Eligibility Passport
             </h1>
             <p className="text-xs sm:text-sm text-[#A7B4CC] mt-1 max-w-2xl">
-              Your Passport powers deterministic rule-by-rule eligibility checks across all{' '}
-              <span className="font-mono text-[#F8FAFC]">{opportunities.length}</span> opportunities. Edit any section independently or launch the guided step-by-step setup.
+              Keep your education, skills and preferences up to date for more useful eligibility checks.
             </p>
           </div>
 
@@ -1804,7 +1803,7 @@ export function EligibilityPassportWorkspace({
               className="px-4 py-2.5 rounded-xl bg-[#161F33] hover:bg-[#1E293B] border border-[#24324A] text-xs font-semibold text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD]" />
-              <span>Guided Onboarding Setup</span>
+              <span>Guided setup</span>
             </button>
 
             <button
@@ -1812,7 +1811,7 @@ export function EligibilityPassportWorkspace({
               onClick={onExploreOpportunities}
               className="px-4 py-2.5 rounded-xl bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <span>Explore Matching Opportunities</span>
+              <span>Explore matches</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1834,7 +1833,7 @@ export function EligibilityPassportWorkspace({
             </div>
             <div className="w-full h-2 bg-[#161F33] rounded-full overflow-hidden mb-2">
               <div
-                className="h-full bg-gradient-to-r from-[#8B5CF6] to-[#34D399] transition-all duration-300"
+                className="h-full bg-gradient-to-r from-[#7148FF] to-[#A78BFF] transition-all duration-300"
                 style={{ width: `${completeness.overallPercentage}%` }}
               />
             </div>
