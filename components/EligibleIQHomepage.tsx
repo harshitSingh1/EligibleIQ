@@ -1,11 +1,17 @@
 'use client';
 import React, { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Search, Bookmark, Briefcase, GraduationCap, Code2, FlaskConical, Landmark, Award, Calendar, CheckCircle2 } from 'lucide-react';
-import { type OpportunityRecord, type StudentProfile, type ApplicationStage, evaluateEligibility, getDeadlineMetrics } from '@/lib/opportunities-data';
+import { ArrowRight, ArrowUpRight, Search, Bookmark, Briefcase, GraduationCap, Code2, FlaskConical, Landmark, Calendar, CheckCircle2 } from 'lucide-react';
+import { type OpportunityRecord, type StudentProfile, type ApplicationStage, evaluateEligibility } from '@/lib/opportunities-data';
 import { CATEGORY_PILLARS } from '@/lib/discovery/category-config';
 import type { CategoryPillarId } from '@/lib/discovery/discovery-types';
 import { isLivePublicRecord, VERIFIED_STATUSES } from '@/lib/catalogue/records';
 import OpportunityUniverse from './home/OpportunityUniverse';
+
+function homepageDeadline(deadline: string) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? Date.parse(deadline + 'T23:59:59+05:30') : NaN;
+  const daysRemaining = Number.isFinite(date) ? Math.ceil((date - Date.now()) / 86400000) : null;
+  return { daysRemaining, isExpired: Number.isFinite(date) && date < Date.now() };
+}
 
 export function selectCuratedHomepageOpportunities(
   opportunities: OpportunityRecord[],
@@ -30,7 +36,7 @@ export function selectCuratedHomepageOpportunities(
   // Prioritize non-expired opportunities sorted by deadline proximity
   const withDeadlineEval = validPublished.map((opp) => ({
     opp,
-    metrics: getDeadlineMetrics(opp.deadline),
+    metrics: homepageDeadline(opp.deadline),
   }));
 
   const activeFirst = withDeadlineEval.sort((a, b) => {
@@ -43,7 +49,7 @@ export function selectCuratedHomepageOpportunities(
     return aDays - bDays;
   });
 
-  return activeFirst.slice(0, limit).map((item) => item.opp);
+  return activeFirst.filter(item => !item.metrics.isExpired).slice(0, limit).map((item) => item.opp);
 }
 
 export function derivePillarOpportunityCounts(
@@ -118,7 +124,7 @@ export function EligibleIQHomepage({opportunities,profile,getAppStage,onUpdateSt
         <a className="uh-scroll" href="#how-eligibleiq-works">Discover how it works <span aria-hidden="true">↓</span></a>
       </div>
       <OpportunityUniverse/>
-      <div className="uh-hero-index" aria-hidden="true">01 — 05 / Explore your possibilities</div>
+      <div className="uh-hero-index" aria-hidden="true">01 / 05 · Explore your possibilities</div>
     </section>
     <section className="uh-section" id="opportunity-categories">
       <div className="uh-section-head"><div><span className="uh-eyebrow">01 / Discover</span><h2>Many paths.<br/><em>One universe.</em></h2></div><p>Choose a direction. See what is possible.</p></div>
@@ -126,7 +132,7 @@ export function EligibleIQHomepage({opportunities,profile,getAppStage,onUpdateSt
     </section>
     <section className="uh-section" id="live-opportunities">
       <div className="uh-section-head"><div><span className="uh-eyebrow">02 / Explore</span><h2>Real opportunities.<br/><em>Real possibilities.</em></h2></div><button className="uh-secondary" onClick={()=>onExploreOpportunities()}>View catalogue <ArrowRight size={17}/></button></div>
-      {previews.length ? <div className="uh-list">{previews.map(o=><article className="uh-listing" key={o.id}><div className="uh-listing-top"><span>{o.category}</span><button className="uh-icon" aria-label={getAppStage(o.id) ? 'Remove saved opportunity' : 'Save opportunity'} aria-pressed={Boolean(getAppStage(o.id))} onClick={()=>onUpdateStage(o.id,getAppStage(o.id)?'Remove':'Saved')}><Bookmark size={20} fill={getAppStage(o.id)?'currentColor':'none'}/></button></div><h3><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}</button></h3><p>{o.organization}</p><div className="uh-listing-meta"><span><Calendar size={16}/> {o.deadline || 'Not specified'}</span><span>{profile.onboardingCompleted ? evaluateEligibility(o,profile).status : 'Not evaluated'}</span></div><div className="uh-listing-bottom"><a href={o.officialUrl} target="_blank" rel="noopener noreferrer">Official source <ArrowUpRight size={15}/></a><button onClick={()=>onInspectOpportunity(o.id)}>View details <ArrowRight size={16}/></button></div></article>)}</div>:<div className="uh-empty"><p>No verified listings to preview right now. Open Discover to check the catalogue.</p><button className="uh-secondary" onClick={()=>onExploreOpportunities()}>Open Discover</button></div>}
+      {previews.length ? <div className="uh-list">{previews.map(o=><article className="uh-listing" key={o.id}><div className="uh-listing-top"><span>{o.category}</span><button className="uh-icon" aria-label={getAppStage(o.id)==='Saved' ? 'Remove saved opportunity' : getAppStage(o.id) ? 'View tracked application' : 'Save opportunity'} aria-pressed={Boolean(getAppStage(o.id))} onClick={()=>{const stage=getAppStage(o.id); if(stage && stage!=='Saved') onOpenTracker(); else onUpdateStage(o.id,stage==='Saved'?'Remove':'Saved');}}><Bookmark size={20} fill={getAppStage(o.id)?'currentColor':'none'}/></button></div><h3><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}</button></h3><p>{o.organization}</p><div className="uh-listing-meta"><span><Calendar size={16}/> {o.deadline || 'Not specified'}</span><span>{profile.onboardingCompleted ? evaluateEligibility(o,profile).status : 'Not evaluated'}</span></div><div className="uh-listing-bottom"><a href={o.officialUrl} target="_blank" rel="noopener noreferrer">Official source <ArrowUpRight size={15}/></a><button onClick={()=>onInspectOpportunity(o.id)}>View details <ArrowRight size={16}/></button></div></article>)}</div>:<div className="uh-empty"><p>No verified listings to preview right now. Open Discover to check the catalogue.</p><button className="uh-secondary" onClick={()=>onExploreOpportunities()}>Open Discover</button></div>}
     </section>
     <section className="uh-section uh-story" id="how-eligibleiq-works">
       <div className="uh-story-copy"><span className="uh-eyebrow">03 / Understand</span><h2>Know where<br/>you <em>stand.</em></h2><p>Eligibility should never be a guessing game. Try an example, then build your own Passport.</p><button className="uh-primary" onClick={onOpenPassport}>Build my Passport <ArrowUpRight size={18}/></button></div>
