@@ -1838,7 +1838,7 @@ export function AdminDashboardWorkspace({
           </div>
 
           <p className="text-sm text-[#A7B4CC] leading-relaxed">
-            The EligibleIQ Admin Console, Opportunity CMS, and Moderation Queue
+            The Admin console, Opportunity CMS, and Moderation Queue
             are restricted to verified administrative accounts (
             <strong className="text-[#F8FAFC]">
               Super Admin, Admin, Moderator, or Viewer
@@ -2074,12 +2074,12 @@ export function AdminDashboardWorkspace({
 
   return (
     <div
-      className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col"
+      className="support-workspace min-h-screen flex flex-col"
       data-testid="admin-dashboard-workspace"
     >
       {/* Internal Admin Header Bar */}
       <header className="sticky top-0 z-40 eiq-glass-nav">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="support-header max-w-[1440px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link href="/" className="shrink-0">
               <BrandLogo size="sm" showWordmark={false} />
@@ -2089,8 +2089,8 @@ export function AdminDashboardWorkspace({
                 <span className="font-display font-bold text-base text-[#F8FAFC]">
                   EligibleIQ Admin Console
                 </span>
-                <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-[#18233B] text-[#22D3EE] border border-[#293650]">
-                  Internal CMS &amp; Governance
+                <span className="hidden sm:inline text-[10px] font-semibold text-[var(--sw-muted)]">
+                  Operations
                 </span>
               </div>
               <p className="text-[11px] text-[#A7B4CC] hidden sm:block">
@@ -2115,12 +2115,16 @@ export function AdminDashboardWorkspace({
         </div>
 
         {/* Mobile/Tablet Section Navigation */}
-        <div className="lg:hidden flex items-center gap-1.5 px-4 py-2 bg-[#121A2F] border-t border-[#293650] overflow-x-auto">
+        <div className="support-mobile-nav lg:hidden flex items-center gap-1.5 px-4 py-2 overflow-x-auto">
           {visibleNavItems.map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveSection(item.id)}
+              onClick={() => {
+                if (item.id === 'create_opportunity' && activeSection !== 'create_opportunity') resetCreateForm();
+                setActiveSection(item.id);
+              }}
+              aria-current={activeSection === item.id ? 'page' : undefined}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
                 activeSection === item.id
                   ? 'bg-[#8B5CF6] text-white'
@@ -2141,7 +2145,7 @@ export function AdminDashboardWorkspace({
           aria-label="Admin sections"
           className="hidden lg:block lg:col-span-3 xl:col-span-2 space-y-2"
         >
-          <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-3 space-y-1 sticky top-22">
+          <div className="support-sidebar space-y-1 sticky top-22">
             {visibleNavItems.map((item) => {
               const active = activeSection === item.id;
               return (
@@ -2183,7 +2187,7 @@ export function AdminDashboardWorkspace({
         </aside>
 
         {/* Main Content Workspace */}
-        <main className="lg:col-span-9 xl:col-span-10 space-y-6">
+        <main className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0">
           {bannerMessage && (
             <div
               role="status"
@@ -2209,18 +2213,16 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'overview' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <span className="text-xs font-mono uppercase tracking-wider text-[#22D3EE]">
-                    OPERATIONAL COMMAND CENTER
+                    Platform operations
                   </span>
                   <h1 className="font-display font-bold text-2xl text-[#F8FAFC] mt-1">
-                    Platform Health, Freshness &amp; Moderation Overview
+                    Overview
                   </h1>
                   <p className="text-xs text-[#A7B4CC] mt-1">
-                    Real-time metrics computed directly from canonical
-                    opportunity records, registered sources, and moderation
-                    queues.
+                    Review catalogue status, sources and moderation queues.
                   </p>
                 </div>
                 {hasAdminPermission(actor.role, 'create_opportunity') && (
@@ -2239,7 +2241,7 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* 8 Real Operational Metric Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   {
                     label: 'Total Opportunities',
@@ -2290,7 +2292,7 @@ export function AdminDashboardWorkspace({
                 ].map((metric) => (
                   <div
                     key={metric.label}
-                    className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 space-y-1"
+                    className="support-metric space-y-1"
                   >
                     <div className="text-xs text-[#A7B4CC] font-medium">
                       {metric.label}
