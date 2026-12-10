@@ -43,7 +43,7 @@ export function getAppBaseUrl(): string {
   if (process.env.NEXT_PUBLIC_APP_URL) {
     return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
   }
-  return 'https://maukaloop.in';
+  return '';
 }
 
 /**
@@ -435,125 +435,14 @@ export function resolvePublicOpportunity(
  * NEVER invents compensation numbers, ratings, or unverified claims.
  */
 export function buildOpportunityJsonLd(opp: OpportunityRecord): Record<string, unknown> {
-  const baseUrl = getAppBaseUrl();
-  const canonicalUrl = `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
-
-  // Common base organization
-  const hiringOrg = {
-    '@type': 'Organization',
-    name: opp.organization,
-    sameAs: opp.officialUrl || undefined,
-  };
-
-  // 1. Internships, Jobs & Apprenticeships -> Schema.org JobPosting
-  if (
-    opp.category === 'Internships' ||
-    opp.category === 'Jobs' ||
-    opp.category === 'Apprenticeships'
-  ) {
-    const stipendVal = extractNumericalStipendInr(opp);
-    const baseCompensation =
-      stipendVal !== null && stipendVal > 0
-        ? {
-            '@type': 'MonetaryAmount',
-            currency: 'INR',
-            value: {
-              '@type': 'QuantitativeValue',
-              value: stipendVal,
-              unitText: 'MONTH',
-            },
-          }
-        : undefined;
-
-    const jobPosting: Record<string, unknown> = {
-      '@context': 'https://schema.org',
-      '@type': 'JobPosting',
-      title: opp.title,
-      description: opp.summary,
-      identifier: {
-        '@type': 'PropertyValue',
-        name: 'MaukaLoop Opportunity ID',
-        value: opp.id,
-      },
-      datePosted: opp.firstDiscoveredAt || '2026-11-01',
-      validThrough:
-        opp.deadline && !opp.deadline.toLowerCase().includes('rolling')
-          ? opp.deadline
-          : undefined,
-      employmentType:
-        opp.category === 'Internships'
-          ? 'INTERN'
-          : opp.category === 'Jobs'
-            ? 'FULL_TIME'
-            : 'OTHER',
-      hiringOrganization: hiringOrg,
-      jobLocationType: opp.workMode === 'Remote' ? 'TELECOMMUTE' : undefined,
-      applicantLocationRequirements: {
-        '@type': 'Country',
-        name: 'India',
-      },
-      jobLocation: {
-        '@type': 'Place',
-        address: {
-          '@type': 'PostalAddress',
-          addressCountry: 'IN',
-          addressLocality: opp.location || 'India',
-        },
-      },
-      directApply: true,
-      url: canonicalUrl,
-    };
-
-    if (baseCompensation) {
-      jobPosting.baseSalary = baseCompensation;
-    }
-
-    return jobPosting;
-  }
-
-  // 2. Hackathons, Competitions -> Schema.org Event
-  if (opp.category === 'Hackathons' || opp.category === 'Competitions') {
-    return {
-      '@context': 'https://schema.org',
-      '@type': 'Event',
-      name: opp.title,
-      description: opp.summary,
-      organizer: hiringOrg,
-      eventAttendanceMode:
-        opp.workMode === 'Remote'
-          ? 'https://schema.org/OnlineEventAttendanceMode'
-          : 'https://schema.org/OfflineEventAttendanceMode',
-      eventStatus: 'https://schema.org/EventScheduled',
-      endDate:
-        opp.deadline && !opp.deadline.toLowerCase().includes('rolling')
-          ? opp.deadline
-          : undefined,
-      location: {
-        '@type': 'Place',
-        name: opp.location || 'India',
-        address: {
-          '@type': 'PostalAddress',
-          addressCountry: 'IN',
-          addressLocality: opp.location || 'India',
-        },
-      },
-      url: canonicalUrl,
-    };
-  }
-
-  // 3. Fellowships, Scholarships, Research, Student Programs -> EducationalOccupationalProgram
+  // Generic CreativeWork avoids claiming unsupported job posting dates, salary
+  // periods, event dates, employment types, or direct-apply capabilities.
   return {
     '@context': 'https://schema.org',
-    '@type': 'EducationalOccupationalProgram',
+    '@type': 'WebPage',
     name: opp.title,
     description: opp.summary,
-    provider: hiringOrg,
-    educationalProgramMode: opp.workMode === 'Remote' ? 'online' : 'in-person',
-    applicationDeadline:
-      opp.deadline && !opp.deadline.toLowerCase().includes('rolling')
-        ? opp.deadline
-        : undefined,
-    url: canonicalUrl,
+    url: `${getAppBaseUrl()}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`,
   };
 }
 
