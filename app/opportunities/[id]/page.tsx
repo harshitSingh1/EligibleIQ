@@ -4,9 +4,9 @@ import { cache } from 'react';
 import {
   resolvePublicOpportunity,
   buildOpportunityJsonLd,
-  getAppBaseUrl,
 } from '@/lib/seo/public-discovery-engine';
 import { PublicOpportunityDetailClient } from './PublicOpportunityDetailClient';
+import { configuredSiteOrigin } from '@/lib/seo/site-origin';
 import { notFound } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +32,8 @@ export async function generateMetadata({
   }
 
   const { opp, deadlineIntelligence } = resolved;
-  const baseUrl = getAppBaseUrl();
+  const baseUrl = configuredSiteOrigin();
+  if (!baseUrl) return { title: opp.title + ' | EligibleIQ', robots: { index: false, follow: false } };
   const canonicalUrl = `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
   const title = `${opp.title} at ${opp.organization} — EligibleIQ`;
   const description = `${opp.summary.slice(0, 150)}... Deadline: ${opp.deadline}.`;
@@ -58,7 +59,7 @@ export async function generateMetadata({
       description,
     },
     robots: {
-      index: true,
+      index: !deadlineIntelligence.isExpired,
       follow: true,
     },
   };
@@ -76,14 +77,14 @@ export default async function PublicOpportunityPage({
     notFound();
   }
 
-  const jsonLd = buildOpportunityJsonLd(resolved.opp);
+  const jsonLd = configuredSiteOrigin() && !resolved.deadlineIntelligence.isExpired ? buildOpportunityJsonLd(resolved.opp) : null;
 
   return (
     <>
-      <script
+      {jsonLd && <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
-      />
+      />}
       <PublicOpportunityDetailClient
         opportunity={resolved.opp}
         deadlineIntelligence={resolved.deadlineIntelligence}
