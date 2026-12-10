@@ -1,31 +1,15 @@
-import { MetadataRoute } from 'next';
-import { getAppBaseUrl } from '@/lib/seo/public-discovery-engine';
+import type { MetadataRoute } from 'next';
+import { configuredSiteOrigin } from '@/lib/seo/site-origin';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = getAppBaseUrl();
-
+  const origin = configuredSiteOrigin();
+  if (!origin) return { rules: { userAgent: '*', disallow: '/' } };
   return {
-    rules: [
-      {
-        userAgent: '*',
-        allow: [
-          '/',
-          '/opportunities/*',
-          '/organizations',
-          '/organizations/*',
-          '/campaigns/*',
-        ],
-        disallow: [
-          '/admin',
-          '/admin/*',
-          '/organization',
-          '/organization/*',
-          '/settings',
-          '/api/*',
-          '/auth/*',
-        ],
-      },
-    ],
-    sitemap: `${baseUrl}/sitemap.xml`,
+    rules: {
+      userAgent: '*',
+      allow: '/',
+      disallow: ['/admin', '/organization/', '/organization$', '/settings', '/api/', '/auth/', '/organizations/register', '/organizations/onboarding'],
+    },
+    sitemap: origin + '/sitemap.xml',
   };
 }
