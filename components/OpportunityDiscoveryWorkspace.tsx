@@ -964,23 +964,22 @@ export function OpportunityDiscoveryWorkspace({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="student-journey space-y-5">
       {/* =====================================================================
           5.1 DISCOVERY HEADER & COMPACT PASSPORT CONTEXT BAR
          ===================================================================== */}
-      <section className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8 relative overflow-hidden">
+      <section className="student-page-heading">
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>OPPORTUNITY RADAR</span>
+              <span>Discover</span>
             </div>
             <h1 className="font-display font-bold text-2xl sm:text-4xl text-[#F8FAFC] tracking-tight">
               Find opportunities worth your time.
             </h1>
             <p className="text-sm sm:text-base text-[#A7B4CC]">
-              Explore opportunities that match your goals, skills and graduation
-              year.
+              Find your fit by interests, skills and graduation year.
             </p>
           </div>
 
@@ -992,7 +991,7 @@ export function OpportunityDiscoveryWorkspace({
                   className="w-4 h-4 text-[#22D3EE]"
                   aria-hidden="true"
                 />
-                <span>Active Passport Context</span>
+                <span>Your Passport</span>
                 {isProfileIncomplete && (
                   <span className="px-2 py-0.5 rounded bg-[#FBBF24]/15 border border-[#FBBF24]/40 text-[#FBBF24] text-[10px] font-semibold">
                     Incomplete
@@ -1014,7 +1013,7 @@ export function OpportunityDiscoveryWorkspace({
       {/* =====================================================================
           5.2 SEARCH BAR & QUICK ACTIONS TOOLBAR
          ===================================================================== */}
-      <section className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 sm:p-5 space-y-4">
+      <section className="student-search-toolbar space-y-3">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Search Combobox */}
           <div ref={searchContainerRef} className="relative flex-1">
@@ -1038,7 +1037,7 @@ export function OpportunityDiscoveryWorkspace({
                 }}
                 onFocus={() => setIsSearchFocused(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search by role, organization, skill (e.g., Python, React), or acronym (GSoC, GATE, ISRO)..."
+                placeholder="Search roles, organizations or skills..."
                 className="w-full bg-[#0B1020] border border-[#293650] rounded-xl pl-10 pr-10 py-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#22D3EE] focus:border-transparent transition-all"
               />
               {searchInput && (
@@ -1179,7 +1178,7 @@ export function OpportunityDiscoveryWorkspace({
           5.3 CATEGORY EXPLORATION ROW (PILLAR CARDS)
          ===================================================================== */}
       <section aria-label="Opportunity category pillars" className="space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="student-category-strip">
           {/* All Pillars Card */}
           <button
             type="button"
@@ -1200,7 +1199,7 @@ export function OpportunityDiscoveryWorkspace({
               </span>
             </div>
             <div className="font-display font-bold text-xs text-[#F8FAFC]">
-              All Pathways
+              All opportunities
             </div>
           </button>
 
@@ -1441,7 +1440,7 @@ export function OpportunityDiscoveryWorkspace({
         {/* DESKTOP FILTER SIDEBAR */}
         <aside
           aria-label="Opportunity filters"
-          className="hidden lg:block w-[290px] shrink-0 rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-5 sticky top-20"
+          className="student-filter-sidebar hidden lg:block w-[260px] shrink-0 space-y-4 sticky top-20"
         >
           <div className="flex items-center justify-between pb-3 border-b border-[#293650]">
             <div className="flex items-center gap-2">
