@@ -1380,7 +1380,7 @@ export default function OpportunityRadarApp({
       showToast(label);
       return;
     }
-    const label = 'Queued in transactional outbox (awaiting external email provider credentials, not marked sent)';
+    const label = 'Email digest delivery is unavailable here. No email request was queued.';
     setDigestOutboxStatusLabel(label);
     showToast(label);
   }, [personalizedDigest, showToast]);
