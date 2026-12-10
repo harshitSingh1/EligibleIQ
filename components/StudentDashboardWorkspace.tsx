@@ -181,7 +181,7 @@ export function StudentDashboardWorkspace({
 
   return (
     <div
-      className="space-y-10 pb-10"
+      className="student-journey space-y-7 pb-8"
       data-testid="student-dashboard-workspace"
     >
       {/* =====================================================================
@@ -189,7 +189,7 @@ export function StudentDashboardWorkspace({
          ===================================================================== */}
       <section
         aria-labelledby="dashboard-welcome-heading"
-        className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8"
+        className="student-page-heading"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
@@ -202,9 +202,9 @@ export function StudentDashboardWorkspace({
               <button
                 type="button"
                 onClick={() => setIsUpgradeModalOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition ml-1 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/10 text-[var(--sj-accent)] border border-violet-500/30 hover:bg-violet-500/20 transition ml-1 cursor-pointer"
               >
-                <Sparkles className="w-3 h-3 text-emerald-300" />
+                <Sparkles className="w-3 h-3 text-[var(--sj-accent)]" />
                 <span>Scholar Pro &amp; Plans</span>
               </button>
               {!isAuthenticated && (
@@ -221,14 +221,12 @@ export function StudentDashboardWorkspace({
               style={{ textWrap: 'balance' }}
             >
               {studentFirstName
-                ? `Welcome back, ${studentFirstName}. Let's find opportunities that move you forward.`
+                ? `Welcome back, ${studentFirstName}.`
                 : 'Your next opportunity starts here.'}
             </h1>
 
             <p className="text-sm text-[#A7B4CC] leading-relaxed">
-              Your dashboard highlights approaching deadlines, opportunities
-              evaluated against your Eligibility Passport, recent source-verified
-              additions, and your active application tracker.
+              Find your matches, see what closes next, and choose your next step.
             </p>
           </div>
 
@@ -295,7 +293,7 @@ export function StudentDashboardWorkspace({
                 onClick={() => onOpenRadar()}
                 iconRight={<ArrowRight className="w-3.5 h-3.5" />}
               >
-                Open Radar
+                Discover
               </Button>
             </div>
           </div>
@@ -332,7 +330,7 @@ export function StudentDashboardWorkspace({
           H. QUICK ACTIONS BAR (COMPACT, PURPOSEFUL SHORTCUTS)
          ===================================================================== */}
       <section aria-label="Quick navigation actions">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="student-quick-links grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           <button
             type="button"
             onClick={() => onOpenRadar()}
@@ -343,7 +341,7 @@ export function StudentDashboardWorkspace({
                 Explore Opportunities
               </div>
               <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {publishedOpportunities.length} active listings
+                {publishedOpportunities.length} published listings
               </div>
             </div>
             <Compass
@@ -419,7 +417,7 @@ export function StudentDashboardWorkspace({
                 Upcoming Deadlines
               </div>
               <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {closingSoonItems.length} closing soon
+                {closingSoonItems.length} closing within 30 days
               </div>
             </div>
             <Calendar
