@@ -11,6 +11,7 @@ import { loadBackendEnvConfig } from '@/lib/backend/config/env';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import {
   isTimeWithinQuietHours,
+  parseQuietHoursFromProfile,
   ParsedQuietHours,
 } from '@/lib/settings/settings-engine';
 
@@ -479,11 +480,12 @@ export async function processNotificationOutboxItem(params: {
     return updated;
   }
 
+  // No real delivery adapter is wired here. Never fabricate a receipt.
+  if (process.env.NODE_ENV !== 'test' || !params.simulatedProviderResult) {
+    throw new Error('Verified notification delivery adapter unavailable');
+  }
   const effectiveProvider = provider === 'unconfigured' ? 'resend' : provider;
-  const sim = params.simulatedProviderResult ?? {
-    ok: true,
-    messageId: `msg_${effectiveProvider}_${nowMs}`,
-  };
+  const sim = params.simulatedProviderResult;
 
   if (sim.ok) {
     const attempt: NotificationDeliveryAttempt = {
