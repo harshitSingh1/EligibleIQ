@@ -1797,18 +1797,18 @@ export function AdminDashboardWorkspace({
   if ((!isAuthReady || isPendingAdminVerification) && !overrideRoleForTest) {
     return (
       <div
-        className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex items-center justify-center p-6"
+        className="support-workspace min-h-screen flex items-center justify-center p-6"
         data-testid="admin-loading-gate"
       >
-        <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-8 max-w-md w-full text-center space-y-3">
+        <div className="support-surface p-8 max-w-md w-full text-center space-y-3">
           <RefreshCw
-            className="w-7 h-7 text-[#22D3EE] animate-spin mx-auto"
+            className="w-7 h-7 text-[var(--sw-accent)] animate-spin mx-auto"
             aria-hidden="true"
           />
-          <h1 className="font-display font-bold text-lg text-[#F8FAFC]">
+          <h1 className="font-display font-bold text-lg text-[var(--sw-ink)]">
             Verifying Administrative Authorization
           </h1>
-          <p className="text-xs text-[#A7B4CC]">
+          <p className="text-xs text-[var(--sw-muted)]">
             Checking authoritative role registry and security credentials...
           </p>
         </div>
@@ -1819,49 +1819,49 @@ export function AdminDashboardWorkspace({
   if (!hasAdminPermission(actor.role, 'view_admin_dashboard')) {
     return (
       <div
-        className="min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col items-center justify-center p-6"
+        className="support-workspace min-h-screen flex flex-col items-center justify-center p-6"
         data-testid="admin-access-denied-403"
       >
-        <div className="rounded-2xl border border-rose-500/40 bg-[#121A2F] p-8 max-w-lg w-full space-y-5 shadow-2xl">
+        <div className="support-surface border-[var(--sw-coral-border)] p-8 max-w-lg w-full space-y-5 shadow-lg">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400">
+            <div className="w-11 h-11 rounded-xl support-status-err flex items-center justify-center">
               <ShieldAlert className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-rose-400">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--sw-coral)]">
                 HTTP 403 · Access Restricted
               </span>
-              <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                 Administrative Privileges Required
               </h1>
             </div>
           </div>
 
-          <p className="text-sm text-[#A7B4CC] leading-relaxed">
+          <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
             The Admin console, Opportunity CMS, and Moderation Queue
             are restricted to verified administrative accounts (
-            <strong className="text-[#F8FAFC]">
+            <strong className="text-[var(--sw-ink)]">
               Super Admin, Admin, Moderator, or Viewer
             </strong>
             ). Ordinary student and guest sessions cannot access internal
             moderation records or administrative tools.
           </p>
 
-          <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-4 text-xs text-[#A7B4CC] space-y-1.5">
+          <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1.5">
             <div>
-              <strong className="text-[#F8FAFC]">Current Session:</strong>{' '}
+              <strong className="text-[var(--sw-ink)]">Current Session:</strong>{' '}
               {user
                 ? `${user.email} (${user.emailVerified ? 'Verified Firebase Account' : 'Unverified Email'})`
                 : authenticatedUserSummary
-                  ? `${authenticatedUserSummary.email} (Supabase Session — Firebase Admin Token Required)`
+                  ? `${authenticatedUserSummary.email} (Supabase Session · Firebase Admin Token Required)`
                   : 'Unauthenticated Guest Session'}
             </div>
             <div>
-              <strong className="text-[#F8FAFC]">Resolved Admin Role:</strong>{' '}
+              <strong className="text-[var(--sw-ink)]">Resolved Admin Role:</strong>{' '}
               {ADMIN_ROLE_LABELS[actor.role]}
             </div>
             {roleRegistryError && (
-              <div className="text-rose-300 font-medium">
+              <div className="text-[var(--sw-coral)] font-medium">
                 {roleRegistryError}
               </div>
             )}
@@ -1870,7 +1870,7 @@ export function AdminDashboardWorkspace({
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <Link
               href="/"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--sw-action)] hover:opacity-95 text-white text-xs font-semibold transition-opacity"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               <span>Return to Public Homepage</span>
@@ -1914,54 +1914,54 @@ export function AdminDashboardWorkspace({
     );
   }
 
-  // Helper for Lifecycle Status Badges (Icon + Text + Distinct Visual Treatment — Phase 12.1)
+  // Helper for Lifecycle Status Badges (Icon + Text + Distinct Visual Treatment)
   const renderLifecycleBadge = (status: OpportunityLifecycleStatus) => {
     switch (status) {
       case 'published':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold support-status-ok">
             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Published</span>
           </span>
         );
       case 'approved':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold support-status-info">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Approved</span>
           </span>
         );
       case 'pending_review':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold support-status-warn">
             <Clock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Pending Review</span>
           </span>
         );
       case 'draft':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#18233B] text-[#A7B4CC] border border-[#293650]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--sw-soft)] text-[var(--sw-muted)] border border-[var(--sw-border)]">
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Draft</span>
           </span>
         );
       case 'rejected':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold support-status-err">
             <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Rejected</span>
           </span>
         );
       case 'archived':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--sw-soft)] text-[var(--sw-accent)] border border-[var(--sw-violet-border)]">
             <Archive className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Archived</span>
           </span>
         );
       case 'expired':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-orange-500/15 text-orange-300 border border-orange-500/30">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold support-status-warn">
             <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Expired</span>
           </span>
@@ -2086,16 +2086,16 @@ export function AdminDashboardWorkspace({
             </Link>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-display font-bold text-base text-[#F8FAFC]">
+                <span className="font-display font-bold text-base text-[var(--sw-ink)]">
                   EligibleIQ Admin Console
                 </span>
                 <span className="hidden sm:inline text-[10px] font-semibold text-[var(--sw-muted)]">
                   Operations
                 </span>
               </div>
-              <p className="text-[11px] text-[#A7B4CC] hidden sm:block">
+              <p className="text-[11px] text-[var(--sw-muted)] hidden sm:block">
                 Signed in as {actor.email} · Role:{' '}
-                <strong className="text-[#C4B5FD]">
+                <strong className="text-[var(--sw-accent)]">
                   {ADMIN_ROLE_LABELS[actor.role]}
                 </strong>
               </p>
@@ -2106,9 +2106,9 @@ export function AdminDashboardWorkspace({
             <ThemeToggle />
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#121A2F] hover:bg-[#18233B] text-[#F8FAFC] border border-[#293650] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--sw-surface)] hover:bg-[var(--sw-soft)] text-[var(--sw-ink)] border border-[var(--sw-border)] transition-colors whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#22D3EE]" />
+              <ArrowLeft className="w-3.5 h-3.5 text-[var(--sw-accent)]" />
               <span>Student Platform</span>
             </Link>
           </div>
@@ -2125,10 +2125,10 @@ export function AdminDashboardWorkspace({
                 setActiveSection(item.id);
               }}
               aria-current={activeSection === item.id ? 'page' : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
                 activeSection === item.id
-                  ? 'bg-[#8B5CF6] text-white'
-                  : 'text-[#A7B4CC] hover:text-[#F8FAFC] bg-[#0B1020]'
+                  ? 'bg-[var(--sw-action)] text-white'
+                  : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)] bg-[var(--sw-soft)]'
               }`}
             >
               {item.icon}
@@ -2161,8 +2161,8 @@ export function AdminDashboardWorkspace({
                   aria-current={active ? 'page' : undefined}
                   className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#8B5CF6] text-white shadow-md'
-                      : 'text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B]'
+                      ? 'bg-[var(--sw-action)] text-white'
+                      : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
@@ -2171,10 +2171,10 @@ export function AdminDashboardWorkspace({
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
                         active
                           ? 'bg-white/20 text-white'
-                          : 'bg-[#0B1020] text-[#22D3EE] border border-[#293650]'
+                          : 'bg-[var(--sw-surface)] text-[var(--sw-accent)] border border-[var(--sw-border)]'
                       }`}
                     >
                       {item.badge}
@@ -2191,17 +2191,17 @@ export function AdminDashboardWorkspace({
           {bannerMessage && (
             <div
               role="status"
-              className={`rounded-xl border px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 ${
+              className={`rounded-xl px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 ${
                 bannerMessage.type === 'success'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                  : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                  ? 'support-status-ok'
+                  : 'support-status-err'
               }`}
             >
               <span>{bannerMessage.text}</span>
               <button
                 type="button"
                 onClick={() => setBannerMessage(null)}
-                className="text-[11px] underline cursor-pointer"
+                className="text-[11px] underline cursor-pointer shrink-0"
               >
                 Dismiss
               </button>
@@ -2209,163 +2209,185 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 1: OVERVIEW (PHASE 3)
+              SECTION 1: OVERVIEW (QUEUES, PENDING APPROVALS & FAILURES FIRST)
              ================================================================= */}
-          {activeSection === 'overview' && (
-            <div className="space-y-6">
-              <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs font-mono uppercase tracking-wider text-[#22D3EE]">
-                    Platform operations
-                  </span>
-                  <h1 className="font-display font-bold text-2xl text-[#F8FAFC] mt-1">
-                    Overview
-                  </h1>
-                  <p className="text-xs text-[#A7B4CC] mt-1">
-                    Review catalogue status, sources and moderation queues.
-                  </p>
-                </div>
-                {hasAdminPermission(actor.role, 'create_opportunity') && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => {
-                      resetCreateForm();
-                      setActiveSection('create_opportunity');
-                    }}
-                    iconLeft={<PlusCircle className="w-4 h-4" />}
-                  >
-                    New Opportunity
-                  </Button>
-                )}
-              </div>
+          {activeSection === 'overview' && (() => {
+            const pendingOrgVerificationsCount = orgAccounts.filter(
+              (o) =>
+                o.verificationStatus === 'Pending Verification' ||
+                o.verificationStatus === 'Under Review'
+            ).length;
+            const pendingOrgCampaignsCount = orgCampaigns.filter(
+              (c) => c.status === 'Pending Review'
+            ).length;
+            const sourcesNeedingAttention = sources.filter((src) => {
+              const freshness = evaluateSourceFreshness(src);
+              return (
+                freshness !== 'Recently verified' ||
+                src.reliabilityStatus === 'Unreliable' ||
+                src.reliabilityStatus === 'Needs Review'
+              );
+            });
 
-              {/* 8 Real Operational Metric Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  {
-                    label: 'Total Opportunities',
-                    value:
-                      analyticsReport.opportunityMetrics.totalOpportunities,
-                    sub: 'Canonical catalog',
-                  },
-                  {
-                    label: 'Published Live',
-                    value: analyticsReport.opportunityMetrics.publishedCount,
-                    sub: 'Visible to students',
-                  },
-                  {
-                    label: 'Draft Listings',
-                    value: analyticsReport.opportunityMetrics.draftCount,
-                    sub: 'Pre-submission',
-                  },
-                  {
-                    label: 'Pending Review',
-                    value:
-                      analyticsReport.opportunityMetrics.pendingReviewCount,
-                    sub: 'Awaiting moderation',
-                  },
-                  {
-                    label: 'Rejected Listings',
-                    value: analyticsReport.opportunityMetrics.rejectedCount,
-                    sub: 'Failed verification',
-                  },
-                  {
-                    label: 'Expired Listings',
-                    value: analyticsReport.opportunityMetrics.expiredCount,
-                    sub: 'Past deadline',
-                  },
-                  {
-                    label: 'Closing Soon (≤7d)',
-                    value:
-                      analyticsReport.opportunityMetrics
-                        .closingWithin7DaysCount,
-                    sub: 'High urgency',
-                  },
-                  {
-                    label: 'Sources Needing Review',
-                    value:
-                      analyticsReport.sourceMetrics.needsReviewSourcesCount +
-                      analyticsReport.sourceMetrics.overdueSourcesCount,
-                    sub: `${analyticsReport.sourceMetrics.totalSources} total sources`,
-                  },
-                ].map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="support-metric space-y-1"
-                  >
-                    <div className="text-xs text-[#A7B4CC] font-medium">
-                      {metric.label}
+            return (
+              <div className="space-y-6">
+                <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-xs font-mono uppercase tracking-wider text-[var(--sw-accent)]">
+                      Platform operations
+                    </span>
+                    <h1 className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1">
+                      Overview
+                    </h1>
+                    <p className="text-xs text-[var(--sw-muted)] mt-1">
+                      Triage moderation queues, pending organization approvals, and operational failures first.
+                    </p>
+                  </div>
+                  {hasAdminPermission(actor.role, 'create_opportunity') && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        resetCreateForm();
+                        setActiveSection('create_opportunity');
+                      }}
+                      iconLeft={<PlusCircle className="w-4 h-4" />}
+                    >
+                      New Opportunity
+                    </Button>
+                  )}
+                </div>
+
+                {/* Focused 4-Metric Priority Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    {
+                      label: 'Pending Review',
+                      value: analyticsReport.opportunityMetrics.pendingReviewCount,
+                      sub: 'Awaiting moderation',
+                    },
+                    {
+                      label: 'Open Flags',
+                      value: analyticsReport.moderationMetrics.openFlagsCount,
+                      sub: 'Student reports',
+                    },
+                    {
+                      label: 'Sources Attention',
+                      value:
+                        analyticsReport.sourceMetrics.needsReviewSourcesCount +
+                        analyticsReport.sourceMetrics.overdueSourcesCount,
+                      sub: `${analyticsReport.sourceMetrics.totalSources} registered`,
+                    },
+                    {
+                      label: 'Live Published',
+                      value: analyticsReport.opportunityMetrics.publishedCount,
+                      sub: `${analyticsReport.opportunityMetrics.closingWithin7DaysCount} closing within 7d`,
+                    },
+                  ].map((metric) => (
+                    <div key={metric.label} className="support-metric space-y-1">
+                      <div className="text-xs font-medium">{metric.label}</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
+                        {metric.value}
+                      </div>
+                      <div className="text-[11px] text-[var(--sw-accent)]">
+                        {metric.sub}
+                      </div>
                     </div>
-                    <div className="font-display font-bold text-2xl text-[#F8FAFC] tabular-nums">
-                      {metric.value}
+                  ))}
+                </div>
+
+                {/* Prioritized Queues & Operational Failures */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="support-surface p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
+                        <CheckSquare className="w-4 h-4 text-[var(--sw-accent)]" />
+                        <span>Moderation Queues &amp; Pending Approvals</span>
+                      </h2>
                     </div>
-                    <div className="text-[11px] text-[#22D3EE]">
-                      {metric.sub}
+
+                    <div className="space-y-2.5 text-xs">
+                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--sw-ink)]">
+                            Opportunity Moderation ({pendingModerationOpps.length})
+                          </div>
+                          <p className="text-[var(--sw-muted)]">
+                            10-point checklist review for submitted listings.
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveSection('moderation')}
+                        >
+                          Review
+                        </Button>
+                      </div>
+
+                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--sw-ink)]">
+                            Organization Verifications ({pendingOrgVerificationsCount})
+                          </div>
+                          <p className="text-[var(--sw-muted)]">
+                            Partner domain checks and submission approvals.
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveSection('org_verification')}
+                        >
+                          Verify
+                        </Button>
+                      </div>
+
+                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--sw-ink)]">
+                            Campaign Approvals ({pendingOrgCampaignsCount})
+                          </div>
+                          <p className="text-[var(--sw-muted)]">
+                            Pending campus and fellowship recruitment drives.
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveSection('org_campaigns')}
+                        >
+                          Inspect
+                        </Button>
+                      </div>
+
+                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--sw-ink)]">
+                            Open Student Flags ({analyticsReport.moderationMetrics.openFlagsCount})
+                          </div>
+                          <p className="text-[var(--sw-muted)]">
+                            Broken links, deadline updates, or eligibility reports.
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveSection('moderation')}
+                        >
+                          Resolve
+                        </Button>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
 
-              {/* Action-Required Panels & Recent Activity */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                  <h2 className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-400" />
-                    <span>Action-Required Governance Alerts</span>
-                  </h2>
-                  <div className="space-y-3 text-xs">
-                    <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-3.5 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-semibold text-[#F8FAFC]">
-                          Moderation Queue ({pendingModerationOpps.length}{' '}
-                          listings)
-                        </div>
-                        <p className="text-[#A7B4CC]">
-                          Listings awaiting 10-point verification checklist
-                          review.
-                        </p>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setActiveSection('moderation')}
-                      >
-                        Review Queue
-                      </Button>
-                    </div>
-
-                    <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-3.5 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-semibold text-[#F8FAFC]">
-                          Open Student Flags (
-                          {analyticsReport.moderationMetrics.openFlagsCount})
-                        </div>
-                        <p className="text-[#A7B4CC]">
-                          Reported broken links, deadline changes, or
-                          eligibility issues.
-                        </p>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setActiveSection('moderation')}
-                      >
-                        Inspect Flags
-                      </Button>
-                    </div>
-
-                    <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-3.5 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-semibold text-[#F8FAFC]">
-                          Sources Requiring Verification (
-                          {analyticsReport.sourceMetrics.overdueSourcesCount})
-                        </div>
-                        <p className="text-[#A7B4CC]">
-                          Sources overdue for URL health check or degraded
-                          status.
-                        </p>
-                      </div>
+                  {/* Operational Failures & Sources Needing Attention */}
+                  <div className="support-surface p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-[var(--sw-amber)]" />
+                        <span>Operational Failures &amp; Source Checks</span>
+                      </h2>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -2374,73 +2396,148 @@ export function AdminDashboardWorkspace({
                         Manage Sources
                       </Button>
                     </div>
+
+                    {sourcesNeedingAttention.length === 0 ? (
+                      <div className="support-soft-panel p-6 text-center text-xs text-[var(--sw-muted)]">
+                        All registered sources are within their verification window with no failed checks recorded.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[290px] overflow-y-auto pr-1 text-xs">
+                        {sourcesNeedingAttention.slice(0, 6).map((src) => {
+                          const freshness = evaluateSourceFreshness(src);
+                          const isFailure =
+                            freshness === 'Verification failed' ||
+                            src.reliabilityStatus === 'Unreliable';
+                          return (
+                            <div
+                              key={src.id}
+                              className="support-soft-panel p-3.5 flex items-start justify-between gap-3"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="font-semibold text-[var(--sw-ink)] truncate">
+                                  {src.name}
+                                </div>
+                                <div className="text-[11px] text-[var(--sw-muted)] truncate">
+                                  {src.lastCheckSummary || src.notes || src.organization}
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                                  isFailure ? 'support-status-err' : 'support-status-warn'
+                                }`}
+                              >
+                                {freshness}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Recent Administrative Activity */}
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2">
-                      <History className="w-4 h-4 text-[#22D3EE]" />
-                      <span>Recent Administrative Activity</span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setActiveSection('audit_log')}
-                      className="text-xs text-[#22D3EE] hover:underline cursor-pointer"
-                    >
-                      View Full Audit Log
-                    </button>
-                  </div>
-
-                  {auditLogs.length === 0 ? (
-                    <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-6 text-center text-xs text-[#A7B4CC]">
-                      No administrative actions recorded in this session yet.
-                      All CMS edits, moderation decisions, source checks, and
-                      role changes are logged here automatically.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
-                      {auditLogs.slice(0, 6).map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="rounded-xl bg-[#0B1020] border border-[#293650] p-3 text-xs space-y-1"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] text-[#22D3EE]">
-                              {ev.action}
-                            </span>
-                            <span className="text-[10px] text-[#A7B4CC]">
-                              {ev.timestamp.slice(0, 16).replace('T', ' ')}
-                            </span>
-                          </div>
-                          <div className="font-semibold text-[#F8FAFC]">
-                            {ev.targetLabel}
-                          </div>
-                          <div className="text-[11px] text-[#A7B4CC]">
-                            By {ev.actorEmail} ({ADMIN_ROLE_LABELS[ev.actorRole]}
-                            )
-                          </div>
+                {/* Collapsed Secondary Catalogue Breakdown & Recent Audit Preview */}
+                <details className="support-disclosure">
+                  <summary>
+                    <span>Catalogue Status Breakdown &amp; Recent Audit Activity</span>
+                    <span className="text-xs font-normal text-[var(--sw-muted)]">
+                      {analyticsReport.opportunityMetrics.totalOpportunities} total listings · {auditLogs.length} audit events
+                    </span>
+                  </summary>
+                  <div className="p-5 space-y-5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="support-soft-panel p-3.5">
+                        <div className="text-[var(--sw-muted)]">Canonical Catalog</div>
+                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
+                          {analyticsReport.opportunityMetrics.totalOpportunities}
                         </div>
-                      ))}
+                      </div>
+                      <div className="support-soft-panel p-3.5">
+                        <div className="text-[var(--sw-muted)]">Draft Listings</div>
+                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
+                          {analyticsReport.opportunityMetrics.draftCount}
+                        </div>
+                      </div>
+                      <div className="support-soft-panel p-3.5">
+                        <div className="text-[var(--sw-muted)]">Rejected Listings</div>
+                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
+                          {analyticsReport.opportunityMetrics.rejectedCount}
+                        </div>
+                      </div>
+                      <div className="support-soft-panel p-3.5">
+                        <div className="text-[var(--sw-muted)]">Expired Listings</div>
+                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
+                          {analyticsReport.opportunityMetrics.expiredCount}
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                          Recent Administrative Activity
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('audit_log')}
+                          className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
+                        >
+                          View Full Audit Log
+                        </button>
+                      </div>
+
+                      {auditLogs.length === 0 ? (
+                        <div className="support-soft-panel p-4 text-center text-xs text-[var(--sw-muted)]">
+                          No administrative actions recorded in this session yet.
+                        </div>
+                      ) : (
+                        <div className="support-table-wrap">
+                          <table className="support-table">
+                            <thead>
+                              <tr>
+                                <th>Action</th>
+                                <th>Target</th>
+                                <th>Actor</th>
+                                <th>Time</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {auditLogs.slice(0, 5).map((ev) => (
+                                <tr key={ev.id}>
+                                  <td className="font-mono text-xs text-[var(--sw-accent)]">
+                                    {ev.action}
+                                  </td>
+                                  <td className="font-medium">{ev.targetLabel}</td>
+                                  <td className="text-xs text-[var(--sw-muted)]">
+                                    {ev.actorEmail} ({ADMIN_ROLE_LABELS[ev.actorRole]})
+                                  </td>
+                                  <td className="font-mono text-xs text-[var(--sw-muted)] whitespace-nowrap">
+                                    {ev.timestamp.slice(0, 16).replace('T', ' ')}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </details>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* =================================================================
               SECTION 2: OPPORTUNITY CMS TABLE (PHASE 4.1)
              ================================================================= */}
           {activeSection === 'opportunities' && (
             <div className="space-y-5">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="support-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+                  <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                     Opportunity Content Management System (CMS)
                   </h1>
-                  <p className="text-xs text-[#A7B4CC] mt-1">
+                  <p className="text-xs text-[var(--sw-muted)] mt-1">
                     Search, filter, edit, preview, and transition opportunity
                     records while preserving stable IDs for student bookmarks.
                   </p>
@@ -2461,7 +2558,7 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* Search, Lifecycle Tabs, Category & Sort Controls */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 space-y-4">
+              <div className="support-surface p-4 space-y-4">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
@@ -2484,10 +2581,10 @@ export function AdminDashboardWorkspace({
                         setCmsStatusFilter(tab.id);
                         setCmsPage(1);
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         cmsStatusFilter === tab.id
-                          ? 'bg-[#8B5CF6] text-white'
-                          : 'bg-[#0B1020] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                          ? 'bg-[var(--sw-action)] text-white'
+                          : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                       }`}
                     >
                       {tab.label}
@@ -2497,7 +2594,7 @@ export function AdminDashboardWorkspace({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="relative">
-                    <Search className="w-4 h-4 text-[#A7B4CC] absolute left-3 top-3" />
+                    <Search className="w-4 h-4 text-[var(--sw-muted)] absolute left-3 top-3" />
                     <input
                       type="search"
                       value={cmsSearchQuery}
@@ -2506,7 +2603,7 @@ export function AdminDashboardWorkspace({
                         setCmsPage(1);
                       }}
                       placeholder="Search title, org, category, or ID..."
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0B1020] border border-[#293650] text-xs text-[#F8FAFC]"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--sw-border)] text-xs text-[var(--sw-ink)]"
                     />
                   </div>
 
@@ -2540,14 +2637,14 @@ export function AdminDashboardWorkspace({
                   >
                     <option value="deadline_asc">Sort: Deadline (Soonest)</option>
                     <option value="updated_desc">Sort: Recently Checked</option>
-                    <option value="title_asc">Sort: Title (A–Z)</option>
+                    <option value="title_asc">Sort: Title (A-Z)</option>
                   </SelectInput>
                 </div>
 
                 {/* Bulk Actions Bar */}
                 {selectedOppIds.length > 0 && (
-                  <div className="rounded-xl bg-[#18233B] border border-[#8B5CF6]/40 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <span className="font-semibold text-[#F8FAFC]">
+                  <div className="support-soft-panel border-[var(--sw-violet-border)] p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-[var(--sw-ink)]">
                       {selectedOppIds.length} opportunities selected
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
@@ -2594,166 +2691,161 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* Opportunities Table */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-[#293650] bg-[#0B1020] text-[#A7B4CC]">
-                        <th className="p-3 w-8">
-                          <input
-                            type="checkbox"
-                            aria-label="Select all on page"
-                            checked={
-                              paginatedCmsOpps.length > 0 &&
-                              paginatedCmsOpps.every((o) =>
-                                selectedOppIds.includes(o.id)
-                              )
+              <div className="support-table-wrap">
+                <table className="support-table">
+                  <thead>
+                    <tr>
+                      <th className="w-8">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all on page"
+                          checked={
+                            paginatedCmsOpps.length > 0 &&
+                            paginatedCmsOpps.every((o) =>
+                              selectedOppIds.includes(o.id)
+                            )
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedOppIds(
+                                paginatedCmsOpps.map((o) => o.id)
+                              );
+                            } else {
+                              setSelectedOppIds([]);
                             }
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedOppIds(
-                                  paginatedCmsOpps.map((o) => o.id)
+                          }}
+                        />
+                      </th>
+                      <th>Opportunity &amp; ID</th>
+                      <th>Category &amp; Mode</th>
+                      <th>Deadline</th>
+                      <th>Lifecycle Status</th>
+                      <th>Source &amp; Checked</th>
+                      <th className="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedCmsOpps.map((opp) => {
+                      const lc = getCanonicalLifecycleStatus(opp);
+                      return (
+                        <tr key={opp.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${opp.title}`}
+                              checked={selectedOppIds.includes(opp.id)}
+                              onChange={(e) => {
+                                setSelectedOppIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, opp.id]
+                                    : prev.filter((id) => id !== opp.id)
                                 );
-                              } else {
-                                setSelectedOppIds([]);
-                              }
-                            }}
-                          />
-                        </th>
-                        <th className="p-3 font-semibold">Opportunity &amp; ID</th>
-                        <th className="p-3 font-semibold">Category &amp; Mode</th>
-                        <th className="p-3 font-semibold">Deadline</th>
-                        <th className="p-3 font-semibold">Lifecycle Status</th>
-                        <th className="p-3 font-semibold">Source &amp; Checked</th>
-                        <th className="p-3 font-semibold text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#293650]">
-                      {paginatedCmsOpps.map((opp) => {
-                        const lc = getCanonicalLifecycleStatus(opp);
-                        return (
-                          <tr
-                            key={opp.id}
-                            className="hover:bg-[#18233B]/60 transition-colors"
-                          >
-                            <td className="p-3">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${opp.title}`}
-                                checked={selectedOppIds.includes(opp.id)}
-                                onChange={(e) => {
-                                  setSelectedOppIds((prev) =>
-                                    e.target.checked
-                                      ? [...prev, opp.id]
-                                      : prev.filter((id) => id !== opp.id)
-                                  );
-                                }}
-                              />
-                            </td>
-                            <td className="p-3 max-w-xs">
-                              <div className="font-semibold text-[#F8FAFC] truncate">
-                                {opp.title}
-                              </div>
-                              <div className="text-[#A7B4CC] truncate">
-                                {opp.organization} ·{' '}
-                                <span className="font-mono text-[10px] text-[#22D3EE]">
-                                  {opp.id}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="p-3">
-                              <div className="text-[#F8FAFC]">{opp.category}</div>
-                              <div className="text-[11px] text-[#A7B4CC]">
-                                {opp.workMode} · {opp.location}
-                              </div>
-                            </td>
-                            <td className="p-3">
-                              <div className="font-mono text-[#F8FAFC]">
-                                {opp.deadline}
-                              </div>
-                              <div className="text-[10px] text-[#A7B4CC]">
-                                {opp.deadlineType}
-                              </div>
-                            </td>
-                            <td className="p-3">{renderLifecycleBadge(lc)}</td>
-                            <td className="p-3">
-                              <div className="text-[#F8FAFC] truncate max-w-[160px]">
-                                {opp.sourceName}
-                              </div>
-                              <div className="text-[10px] text-[#A7B4CC]">
-                                {opp.lastChecked}
-                              </div>
-                            </td>
-                            <td className="p-3 text-right">
-                              <div className="inline-flex items-center gap-1.5">
+                              }}
+                            />
+                          </td>
+                          <td className="max-w-xs">
+                            <div className="font-semibold text-[var(--sw-ink)] truncate">
+                              {opp.title}
+                            </div>
+                            <div className="text-[var(--sw-muted)] truncate">
+                              {opp.organization} ·{' '}
+                              <span className="font-mono text-[10px] text-[var(--sw-accent)]">
+                                {opp.id}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="text-[var(--sw-ink)]">{opp.category}</div>
+                            <div className="text-[11px] text-[var(--sw-muted)]">
+                              {opp.workMode} · {opp.location}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="font-mono text-[var(--sw-ink)]">
+                              {opp.deadline}
+                            </div>
+                            <div className="text-[10px] text-[var(--sw-muted)]">
+                              {opp.deadlineType}
+                            </div>
+                          </td>
+                          <td>{renderLifecycleBadge(lc)}</td>
+                          <td>
+                            <div className="text-[var(--sw-ink)] truncate max-w-[160px]">
+                              {opp.sourceName}
+                            </div>
+                            <div className="text-[10px] text-[var(--sw-muted)]">
+                              {opp.lastChecked}
+                            </div>
+                          </td>
+                          <td className="text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewOpportunity(opp)}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] text-[var(--sw-accent)] border border-[var(--sw-border)] cursor-pointer"
+                                title="Preview Student Drawer View"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              {hasAdminPermission(
+                                actor.role,
+                                'edit_opportunity'
+                              ) && (
                                 <button
                                   type="button"
-                                  onClick={() => setPreviewOpportunity(opp)}
-                                  className="px-2.5 py-1 rounded-lg bg-[#0B1020] hover:bg-[#18233B] text-[#22D3EE] border border-[#293650] cursor-pointer"
-                                  title="Preview Student Drawer View"
+                                  onClick={() => openEditOpportunity(opp)}
+                                  className="px-2.5 py-1 rounded-lg bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] text-[var(--sw-ink)] border border-[var(--sw-border)] cursor-pointer"
+                                  title="Edit Listing"
                                 >
-                                  <Eye className="w-3.5 h-3.5" />
+                                  <Edit3 className="w-3.5 h-3.5" />
                                 </button>
-                                {hasAdminPermission(
+                              )}
+                              {lc !== 'published' &&
+                                hasAdminPermission(
                                   actor.role,
-                                  'edit_opportunity'
+                                  'publish_opportunity'
                                 ) && (
                                   <button
                                     type="button"
-                                    onClick={() => openEditOpportunity(opp)}
-                                    className="px-2.5 py-1 rounded-lg bg-[#0B1020] hover:bg-[#18233B] text-[#F8FAFC] border border-[#293650] cursor-pointer"
-                                    title="Edit Listing"
+                                    onClick={() =>
+                                      handleLifecycleQuickTransition(
+                                        opp,
+                                        'published'
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-[var(--sw-action)] hover:opacity-95 text-white font-semibold cursor-pointer whitespace-nowrap"
                                   >
-                                    <Edit3 className="w-3.5 h-3.5" />
+                                    Publish
                                   </button>
                                 )}
-                                {lc !== 'published' &&
-                                  hasAdminPermission(
-                                    actor.role,
-                                    'publish_opportunity'
-                                  ) && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleLifecycleQuickTransition(
-                                          opp,
-                                          'published'
-                                        )
-                                      }
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 font-semibold cursor-pointer"
-                                    >
-                                      Publish
-                                    </button>
-                                  )}
-                                {lc === 'published' &&
-                                  hasAdminPermission(
-                                    actor.role,
-                                    'archive_expire_opportunity'
-                                  ) && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleLifecycleQuickTransition(
-                                          opp,
-                                          'archived'
-                                        )
-                                      }
-                                      className="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/30 font-semibold cursor-pointer"
-                                    >
-                                      Archive
-                                    </button>
-                                  )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              {lc === 'published' &&
+                                hasAdminPermission(
+                                  actor.role,
+                                  'archive_expire_opportunity'
+                                ) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleLifecycleQuickTransition(
+                                        opp,
+                                        'archived'
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg support-status-ok font-semibold cursor-pointer whitespace-nowrap"
+                                  >
+                                    Archive
+                                  </button>
+                                )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
 
                 {/* Pagination Footer */}
-                <div className="p-4 border-t border-[#293650] flex items-center justify-between text-xs text-[#A7B4CC]">
+                <div className="p-4 border-t border-[var(--sw-border)] flex items-center justify-between text-xs text-[var(--sw-muted)]">
                   <span>
                     Showing {paginatedCmsOpps.length} of{' '}
                     {filteredCmsOpportunities.length} opportunities
@@ -2767,7 +2859,7 @@ export function AdminDashboardWorkspace({
                     >
                       Previous
                     </Button>
-                    <span className="font-mono">
+                    <span className="font-mono tabular-nums">
                       Page {cmsPage} of{' '}
                       {Math.max(
                         1,
@@ -2802,9 +2894,9 @@ export function AdminDashboardWorkspace({
               (Boolean(editingOppId) &&
                 hasAdminPermission(actor.role, 'edit_opportunity'))
             ) && (
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 text-xs text-[#A7B4CC]">
+              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
                 Read-only view: Role{' '}
-                <strong className="text-[#F8FAFC]">
+                <strong className="text-[var(--sw-ink)]">
                   {ADMIN_ROLE_LABELS[actor.role]}
                 </strong>{' '}
                 does not have permission to create or edit opportunities.
@@ -2815,15 +2907,15 @@ export function AdminDashboardWorkspace({
             (hasAdminPermission(actor.role, 'create_opportunity') ||
               (Boolean(editingOppId) &&
                 hasAdminPermission(actor.role, 'edit_opportunity'))) && (
-            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#293650] pb-4">
+            <div className="support-surface p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
                 <div>
-                  <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+                  <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                     {editingOppId
                       ? `Edit Opportunity (${editingOppId})`
                       : 'Create Verified Opportunity Listing'}
                   </h1>
-                  <p className="text-xs text-[#A7B4CC] mt-1">
+                  <p className="text-xs text-[var(--sw-muted)] mt-1">
                     All fields are validated for accuracy. Never convert an
                     estimated recurring program date into a confirmed deadline.
                   </p>
@@ -3161,7 +3253,7 @@ export function AdminDashboardWorkspace({
                   )}
                 </FormField>
 
-                <FormField label="Internal Reviewer / Verification Notes (Private — Never Shown Publicly)">
+                <FormField label="Internal Reviewer / Verification Notes (Private · Never Shown Publicly)">
                   {(fieldProps) => (
                     <TextInput
                       {...fieldProps}
@@ -3180,7 +3272,7 @@ export function AdminDashboardWorkspace({
 
               {/* Eligible Academic Stages Multi-Toggle */}
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-[#F8FAFC]">
+                <div className="text-xs font-semibold text-[var(--sw-ink)]">
                   Eligible Academic Stages
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -3200,8 +3292,8 @@ export function AdminDashboardWorkspace({
                         }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                           selected
-                            ? 'bg-[#8B5CF6] text-white border-[#8B5CF6]'
-                            : 'bg-[#0B1020] text-[#A7B4CC] border-[#293650]'
+                            ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                            : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border-[var(--sw-border)]'
                         }`}
                       >
                         {stage}
@@ -3212,7 +3304,7 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* Controlled Publication Actions */}
-              <div className="pt-4 border-t border-[#293650] flex flex-wrap items-center justify-end gap-3">
+              <div className="pt-4 border-t border-[var(--sw-border)] flex flex-wrap items-center justify-end gap-3">
                 <Button
                   variant="secondary"
                   size="sm"
@@ -3245,11 +3337,11 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'moderation' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Opportunity Moderation Queue &amp; 10-Point Verification
                 </h1>
-                <p className="text-xs text-[#A7B4CC] mt-1">
+                <p className="text-xs text-[var(--sw-muted)] mt-1">
                   Opening a listing never automatically marks it verified.
                   Complete the 10-point verification checklist before approving,
                   and provide a reason when rejecting or requesting changes.
@@ -3258,12 +3350,12 @@ export function AdminDashboardWorkspace({
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left: Pending Review Queue List */}
-                <div className="lg:col-span-5 rounded-2xl border border-[#293650] bg-[#121A2F] p-4 space-y-3">
-                  <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+                <div className="lg:col-span-5 support-surface p-4 space-y-3">
+                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                     Awaiting Moderation ({pendingModerationOpps.length})
                   </h2>
                   {pendingModerationOpps.length === 0 ? (
-                    <div className="rounded-xl bg-[#0B1020] p-6 text-center text-xs text-[#A7B4CC]">
+                    <div className="support-soft-panel p-6 text-center text-xs text-[var(--sw-muted)]">
                       All submitted opportunities have been reviewed.
                     </div>
                   ) : (
@@ -3280,19 +3372,19 @@ export function AdminDashboardWorkspace({
                             }}
                             className={`w-full text-left rounded-xl border p-3.5 transition-all cursor-pointer space-y-1 ${
                               selected
-                                ? 'bg-[#18233B] border-[#8B5CF6]'
-                                : 'bg-[#0B1020] border-[#293650] hover:bg-[#18233B]/60'
+                                ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
+                                : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:bg-[var(--sw-soft)]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-xs text-[#F8FAFC] truncate">
+                              <span className="font-semibold text-xs text-[var(--sw-ink)] truncate">
                                 {opp.title}
                               </span>
                               {renderLifecycleBadge(
                                 getCanonicalLifecycleStatus(opp)
                               )}
                             </div>
-                            <div className="text-[11px] text-[#A7B4CC]">
+                            <div className="text-[11px] text-[var(--sw-muted)]">
                               {opp.organization} · Deadline: {opp.deadline}
                             </div>
                           </button>
@@ -3303,30 +3395,30 @@ export function AdminDashboardWorkspace({
                 </div>
 
                 {/* Right: 10-Point Verification Checklist & Moderator Actions */}
-                <div className="lg:col-span-7 rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-5">
+                <div className="lg:col-span-7 support-surface p-6 space-y-5">
                   {!activeModerationOpp ? (
-                    <div className="text-center py-12 text-xs text-[#A7B4CC]">
+                    <div className="text-center py-12 text-xs text-[var(--sw-muted)]">
                       Select a listing from the Moderation Queue to inspect and
                       verify.
                     </div>
                   ) : (
                     <>
-                      <div className="flex items-start justify-between gap-4 border-b border-[#293650] pb-4">
+                      <div className="flex items-start justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
                         <div>
-                          <span className="text-[11px] font-mono text-[#22D3EE]">
+                          <span className="text-[11px] font-mono text-[var(--sw-accent)]">
                             {activeModerationOpp.id} ·{' '}
                             {activeModerationOpp.category}
                           </span>
-                          <h2 className="font-display font-bold text-lg text-[#F8FAFC]">
+                          <h2 className="font-display font-bold text-lg text-[var(--sw-ink)]">
                             {activeModerationOpp.title}
                           </h2>
-                          <p className="text-xs text-[#A7B4CC]">
+                          <p className="text-xs text-[var(--sw-muted)]">
                             {activeModerationOpp.organization} · Official URL:{' '}
                             <a
                               href={activeModerationOpp.officialUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[#22D3EE] underline"
+                              className="text-[var(--sw-accent)] underline"
                             >
                               {activeModerationOpp.officialUrl}
                             </a>
@@ -3353,7 +3445,7 @@ export function AdminDashboardWorkspace({
                               };
                               setChecklistState(allPass);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650] text-[11px] font-semibold text-[#22D3EE] cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg bg-[var(--sw-soft)] border border-[var(--sw-border)] text-[11px] font-semibold text-[var(--sw-accent)] cursor-pointer whitespace-nowrap"
                           >
                             Mark All Verified (Pass)
                           </button>
@@ -3363,10 +3455,10 @@ export function AdminDashboardWorkspace({
                       {/* 10-Point Checklist */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[#F8FAFC]">
+                          <span className="font-semibold text-[var(--sw-ink)]">
                             Structured 10-Point Verification Checklist
                           </span>
-                          <span className="font-mono text-[#22D3EE]">
+                          <span className="font-mono text-[var(--sw-accent)] tabular-nums">
                             {checklistReadiness.passedOrNaCount}/10 passed
                           </span>
                         </div>
@@ -3380,9 +3472,9 @@ export function AdminDashboardWorkspace({
                             return (
                               <div
                                 key={item.key}
-                                className="rounded-xl bg-[#0B1020] border border-[#293650] p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                className="support-soft-panel p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                               >
-                                <span className="text-[#F8FAFC]">
+                                <span className="text-[var(--sw-ink)]">
                                   {item.question}
                                 </span>
                                 <div className="flex items-center gap-1 shrink-0">
@@ -3405,21 +3497,21 @@ export function AdminDashboardWorkspace({
                                         setChecklistState((prev) => ({
                                           ...prev,
                                           [item.key]:
-                                             opt.id as ChecklistItemResult,
+                                            opt.id as ChecklistItemResult,
                                         }));
                                       }}
-                                      className={`px-2 py-1 rounded text-[10px] font-semibold ${
+                                      className={`px-2 py-1 rounded text-[10px] font-semibold whitespace-nowrap ${
                                         canModifyChecklist
                                           ? 'cursor-pointer'
                                           : 'opacity-60 cursor-not-allowed'
                                       } ${
                                         val === opt.id
                                           ? opt.id === 'pass'
-                                            ? 'bg-emerald-500 text-white'
+                                            ? 'bg-[var(--sw-action)] text-white'
                                             : opt.id === 'needs_attention'
-                                              ? 'bg-rose-500 text-white'
-                                              : 'bg-slate-600 text-white'
-                                          : 'bg-[#121A2F] text-[#A7B4CC]'
+                                              ? 'bg-[var(--sw-coral)] text-white'
+                                              : 'bg-[var(--sw-muted)] text-white'
+                                          : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
                                       }`}
                                     >
                                       {opt.label}
@@ -3507,8 +3599,8 @@ export function AdminDashboardWorkspace({
                           </div>
                         </>
                       ) : (
-                        <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-3 text-xs text-[#A7B4CC] flex items-center gap-2">
-                          <Lock className="w-4 h-4 text-[#22D3EE]" />
+                        <div className="support-soft-panel p-3 text-xs text-[var(--sw-muted)] flex items-center gap-2">
+                          <Lock className="w-4 h-4 text-[var(--sw-accent)]" />
                           <span>
                             Read-only access: {ADMIN_ROLE_LABELS[actor.role]}{' '}
                             cannot approve, publish, request changes, or reject
@@ -3521,16 +3613,16 @@ export function AdminDashboardWorkspace({
                 </div>
               </div>
 
-              {/* Student-Flagged Opportunities Section (Phase 5.4) */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                <h2 className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2">
-                  <Flag className="w-4 h-4 text-amber-400" />
+              {/* Student-Flagged Opportunities Section */}
+              <div className="support-surface p-6 space-y-4">
+                <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
+                  <Flag className="w-4 h-4 text-[var(--sw-amber)]" />
                   <span>
                     Flagged Opportunities Queue ({reports.length} total flags)
                   </span>
                 </h2>
                 {reports.length === 0 ? (
-                  <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-6 text-center text-xs text-[#A7B4CC]">
+                  <div className="support-soft-panel p-6 text-center text-xs text-[var(--sw-muted)]">
                     No student flags or issue reports are currently queued.
                   </div>
                 ) : (
@@ -3538,21 +3630,21 @@ export function AdminDashboardWorkspace({
                     {reports.map((rep) => (
                       <div
                         key={rep.id}
-                        className="rounded-xl bg-[#0B1020] border border-[#293650] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
+                        className="support-soft-panel p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
                       >
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-[#F8FAFC]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-[var(--sw-ink)]">
                               {rep.opportunityTitle}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px]">
+                            <span className="px-2 py-0.5 rounded support-status-warn text-[10px]">
                               {rep.reason}
                             </span>
-                            <span className="font-mono text-[10px] text-[#22D3EE]">
+                            <span className="font-mono text-[10px] text-[var(--sw-accent)]">
                               Status: {rep.status}
                             </span>
                           </div>
-                          <p className="text-[#A7B4CC]">{rep.details}</p>
+                          <p className="text-[var(--sw-muted)]">{rep.details}</p>
                         </div>
                         {rep.status === 'open' &&
                           hasAdminPermission(
@@ -3570,7 +3662,7 @@ export function AdminDashboardWorkspace({
                                 }))
                               }
                               placeholder="Resolution explanation..."
-                              className="px-3 py-1.5 rounded-lg bg-[#121A2F] border border-[#293650] text-xs text-[#F8FAFC]"
+                              className="px-3 py-1.5 rounded-lg border border-[var(--sw-border)] text-xs text-[var(--sw-ink)]"
                             />
                             <Button
                               variant="primary"
@@ -3601,7 +3693,7 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 5: SOURCE MANAGEMENT & VERIFICATION (PHASE 6)
+              SECTION 5: SOURCE MANAGEMENT & VERIFICATION
              ================================================================= */}
           {activeSection === 'sources' && (
             <div className="space-y-6">
@@ -3624,173 +3716,186 @@ export function AdminDashboardWorkspace({
                   );
                 }}
               />
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6 space-y-2">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Source Directory, Reliability &amp; SSRF-Safe Verification
                 </h1>
-                <p className="text-xs text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Verify source availability via server-side checks. A
                   successful HTTP response updates the last checked timestamp
                   but never automatically promotes a source to Trusted.
                 </p>
               </div>
 
-              {/* Add New Source Form */}
+              {/* Add New Source Form (Collapsible) */}
               {hasAdminPermission(actor.role, 'manage_sources') && (
-                <form
-                  onSubmit={handleCreateSource}
-                  className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-4"
-                >
-                  <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
-                    Register New Opportunity Source
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <TextInput
-                      value={newSourceForm.name}
-                      onChange={(e) =>
-                        setNewSourceForm((p) => ({
-                          ...p,
-                          name: e.target.value,
-                        }))
-                      }
-                      placeholder="Source Name (e.g. BARC Careers Portal)"
-                    />
-                    <TextInput
-                      value={newSourceForm.organization}
-                      onChange={(e) =>
-                        setNewSourceForm((p) => ({
-                          ...p,
-                          organization: e.target.value,
-                        }))
-                      }
-                      placeholder="Organization (e.g. BARC)"
-                    />
-                    <TextInput
-                      value={newSourceForm.sourceUrl}
-                      onChange={(e) =>
-                        setNewSourceForm((p) => ({
-                          ...p,
-                          sourceUrl: e.target.value,
-                        }))
-                      }
-                      placeholder="https://..."
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <Button type="submit" variant="primary" size="sm">
-                      Add Source to Directory
-                    </Button>
-                  </div>
-                </form>
+                <details className="support-disclosure">
+                  <summary>
+                    <span>Register New Opportunity Source</span>
+                    <span className="text-xs font-normal text-[var(--sw-muted)]">
+                      Add directory URL
+                    </span>
+                  </summary>
+                  <form onSubmit={handleCreateSource} className="p-5 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <TextInput
+                        value={newSourceForm.name}
+                        onChange={(e) =>
+                          setNewSourceForm((p) => ({
+                            ...p,
+                            name: e.target.value,
+                          }))
+                        }
+                        placeholder="Source Name (e.g. BARC Careers Portal)"
+                      />
+                      <TextInput
+                        value={newSourceForm.organization}
+                        onChange={(e) =>
+                          setNewSourceForm((p) => ({
+                            ...p,
+                            organization: e.target.value,
+                          }))
+                        }
+                        placeholder="Organization (e.g. BARC)"
+                      />
+                      <TextInput
+                        value={newSourceForm.sourceUrl}
+                        onChange={(e) =>
+                          setNewSourceForm((p) => ({
+                            ...p,
+                            sourceUrl: e.target.value,
+                          }))
+                        }
+                        placeholder="https://..."
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <Button type="submit" variant="primary" size="sm">
+                        Add Source to Directory
+                      </Button>
+                    </div>
+                  </form>
+                </details>
               )}
 
-              {/* Source Directory List */}
-              <div className="grid grid-cols-1 gap-4">
-                {sources.map((src) => {
-                  const freshness = evaluateSourceFreshness(src);
-                  const assocCount = opportunities.filter(
-                    (o) =>
-                      !o.isDemoData &&
-                      (o.primarySourceId === src.id ||
-                        o.sourceName.toLowerCase() === src.name.toLowerCase())
-                  ).length;
+              {/* Source Directory Table */}
+              <div className="support-table-wrap">
+                <table className="support-table">
+                  <thead>
+                    <tr>
+                      <th>Source &amp; Organization</th>
+                      <th>Freshness</th>
+                      <th>Linked</th>
+                      <th>Reliability</th>
+                      <th className="text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sources.map((src) => {
+                      const freshness = evaluateSourceFreshness(src);
+                      const assocCount = opportunities.filter(
+                        (o) =>
+                          !o.isDemoData &&
+                          (o.primarySourceId === src.id ||
+                            o.sourceName.toLowerCase() === src.name.toLowerCase())
+                      ).length;
 
-                  return (
-                    <div
-                      key={src.id}
-                      className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-display font-bold text-sm text-[#F8FAFC]">
-                            {src.name}
-                          </span>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#18233B] text-[#22D3EE] border border-[#293650]">
-                            Reliability: {src.reliabilityStatus}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                              freshness === 'Recently verified'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : freshness === 'Verification failed'
-                                  ? 'bg-rose-500/15 text-rose-300'
-                                  : 'bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            {freshness}
-                          </span>
-                          <span className="text-[11px] font-mono text-[#A7B4CC]">
-                            {assocCount} linked opportunities
-                          </span>
-                        </div>
-                        <div className="text-xs text-[#A7B4CC]">
-                          {src.organization} ·{' '}
-                          <a
-                            href={src.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[#22D3EE] underline"
-                          >
-                            {src.sourceUrl}
-                          </a>
-                        </div>
-                        <div className="text-[11px] text-[#A7B4CC]">
-                          Last Checked: {src.lastCheckedAt || 'Never'} ·{' '}
-                          {src.lastCheckSummary || src.notes}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {hasAdminPermission(actor.role, 'manage_sources') && (
-                          <SelectInput
-                            value={src.reliabilityStatus}
-                            onChange={(e) =>
-                              handleUpdateSourceReliability(
-                                src,
-                                e.target.value as SourceReliabilityState
-                              )
-                            }
-                            aria-label={`Reliability status for ${src.name}`}
-                          >
-                            <option value="Unreviewed">Unreviewed</option>
-                            <option value="Trusted">Trusted</option>
-                            <option value="Needs Review">Needs Review</option>
-                            <option value="Unreliable">Unreliable</option>
-                            <option value="Inactive">Inactive</option>
-                          </SelectInput>
-                        )}
-
-                        {hasAdminPermission(actor.role, 'verify_source_url') && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={checkingSourceId === src.id}
-                            onClick={() => handleCheckSourceUrl(src)}
-                            iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
-                          >
-                            {checkingSourceId === src.id
-                              ? 'Checking...'
-                              : 'Check Source URL'}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                      return (
+                        <tr key={src.id}>
+                          <td>
+                            <div className="font-semibold text-[var(--sw-ink)]">
+                              {src.name}
+                            </div>
+                            <div className="text-[11px] text-[var(--sw-muted)]">
+                              {src.organization} ·{' '}
+                              <a
+                                href={src.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[var(--sw-accent)] underline break-all"
+                              >
+                                {src.sourceUrl}
+                              </a>
+                            </div>
+                            <div className="text-[10px] text-[var(--sw-muted)] mt-0.5">
+                              Last checked: {src.lastCheckedAt || 'Never'} ·{' '}
+                              {src.lastCheckSummary || src.notes}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap ${
+                                freshness === 'Recently verified'
+                                  ? 'support-status-ok'
+                                  : freshness === 'Verification failed'
+                                    ? 'support-status-err'
+                                    : 'support-status-warn'
+                              }`}
+                            >
+                              {freshness}
+                            </span>
+                          </td>
+                          <td className="font-mono text-xs tabular-nums">
+                            {assocCount}
+                          </td>
+                          <td>
+                            {hasAdminPermission(actor.role, 'manage_sources') ? (
+                              <SelectInput
+                                value={src.reliabilityStatus}
+                                onChange={(e) =>
+                                  handleUpdateSourceReliability(
+                                    src,
+                                    e.target.value as SourceReliabilityState
+                                  )
+                                }
+                                aria-label={`Reliability status for ${src.name}`}
+                              >
+                                <option value="Unreviewed">Unreviewed</option>
+                                <option value="Trusted">Trusted</option>
+                                <option value="Needs Review">Needs Review</option>
+                                <option value="Unreliable">Unreliable</option>
+                                <option value="Inactive">Inactive</option>
+                              </SelectInput>
+                            ) : (
+                              <span className="text-xs font-medium">
+                                {src.reliabilityStatus}
+                              </span>
+                            )}
+                          </td>
+                          <td className="text-right">
+                            {hasAdminPermission(actor.role, 'verify_source_url') && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={checkingSourceId === src.id}
+                                onClick={() => handleCheckSourceUrl(src)}
+                                iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
+                              >
+                                {checkingSourceId === src.id
+                                  ? 'Checking...'
+                                  : 'Check URL'}
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
 
           {/* =================================================================
-              SECTION 6: CATEGORIES, ORGANIZATIONS & TAGS (PHASE 7)
+              SECTION 6: CATEGORIES, ORGANIZATIONS & TAGS
              ================================================================= */}
           {activeSection === 'categories' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Taxonomy Manager: Categories, Organizations &amp; Tags
                 </h1>
-                <p className="text-xs text-[#A7B4CC] mt-1">
+                <p className="text-xs text-[var(--sw-muted)] mt-1">
                   Manage canonical categories, verified organizations (with
                   duplicate-name prevention), and discovery tags.
                 </p>
@@ -3798,8 +3903,8 @@ export function AdminDashboardWorkspace({
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Canonical Categories */}
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                  <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+                <div className="support-surface p-5 space-y-3">
+                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                     Canonical Opportunity Categories ({categories.length})
                   </h2>
                   <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
@@ -3810,16 +3915,16 @@ export function AdminDashboardWorkspace({
                       return (
                         <div
                           key={cat.id}
-                          className="rounded-xl bg-[#0B1020] border border-[#293650] p-3 flex items-center justify-between gap-3 text-xs"
+                          className="support-soft-panel p-3 flex items-center justify-between gap-3 text-xs"
                         >
                           <div>
-                            <div className="font-semibold text-[#F8FAFC]">
+                            <div className="font-semibold text-[var(--sw-ink)]">
                               {cat.name}{' '}
-                              <span className="font-mono text-[#22D3EE]">
+                              <span className="font-mono text-[var(--sw-accent)] tabular-nums">
                                 ({count} listings)
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#A7B4CC]">
+                            <div className="text-[11px] text-[var(--sw-muted)]">
                               {cat.description}
                             </div>
                           </div>
@@ -3851,8 +3956,8 @@ export function AdminDashboardWorkspace({
                                 : 'opacity-60 cursor-not-allowed'
                             } ${
                               cat.active
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                : 'bg-slate-600/20 text-slate-400'
+                                ? 'support-status-ok'
+                                : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
                             }`}
                           >
                             {cat.active ? 'Active' : 'Inactive'}
@@ -3864,9 +3969,9 @@ export function AdminDashboardWorkspace({
                 </div>
 
                 {/* Organizations Directory */}
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-4">
-                  <h2 className="font-display font-bold text-sm text-[#F8FAFC] flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-[#22D3EE]" />
+                <div className="support-surface p-5 space-y-4">
+                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)] flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-[var(--sw-accent)]" />
                     <span>
                       Verified Organization Directory ({organizations.length})
                     </span>
@@ -3905,17 +4010,17 @@ export function AdminDashboardWorkspace({
                     {organizations.map((org) => (
                       <div
                         key={org.id}
-                        className="rounded-xl bg-[#0B1020] border border-[#293650] p-3 flex items-center justify-between text-xs"
+                        className="support-soft-panel p-3 flex items-center justify-between text-xs"
                       >
                         <div>
-                          <div className="font-semibold text-[#F8FAFC]">
+                          <div className="font-semibold text-[var(--sw-ink)]">
                             {org.name}
                           </div>
-                          <div className="text-[11px] text-[#A7B4CC]">
+                          <div className="text-[11px] text-[var(--sw-muted)]">
                             {org.organizationType} · {org.website}
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">
+                        <span className="px-2 py-0.5 rounded support-status-ok text-[10px] font-semibold">
                           {org.verificationState}
                         </span>
                       </div>
@@ -3925,8 +4030,8 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* Discovery Tags */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+              <div className="support-surface p-5 space-y-3">
+                <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                   Standardized Discovery Tags
                 </h2>
                 <div className="flex flex-wrap gap-2">
@@ -3956,8 +4061,8 @@ export function AdminDashboardWorkspace({
                             : 'opacity-60 cursor-not-allowed'
                         } ${
                           t.active
-                            ? 'bg-[#18233B] text-[#22D3EE] border-[#22D3EE]/40'
-                            : 'bg-[#0B1020] text-[#A7B4CC] border-[#293650]'
+                            ? 'support-status-ok'
+                            : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border-[var(--sw-border)]'
                         }`}
                       >
                         #{t.label} ({t.active ? 'Active' : 'Muted'})
@@ -3975,23 +4080,23 @@ export function AdminDashboardWorkspace({
           {activeSection === 'analytics' && (
             <div className="space-y-6">
               {/* Header with Presets & Privacy Guarantees */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="support-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                       First-Party Product Analytics &amp; System Health
                     </h1>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
                       Zero Third-Party Trackers
                     </span>
                   </div>
-                  <p className="text-xs text-[#A7B4CC] mt-1">
+                  <p className="text-xs text-[var(--sw-muted)] mt-1">
                     Computed from available local analytics events and records; remote persistence has not been verified. PII is stripped, k-anonymity (k &ge; 5) is enforced, and SMS/WhatsApp are decommissioned.
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1 bg-[#0B1020] p-1 rounded-xl border border-[#293650]">
+                  <div className="flex items-center gap-1 bg-[var(--sw-soft)] p-1 rounded-xl border border-[var(--sw-border)]">
                     {(
                       [
                         { id: '7d', label: '7D' },
@@ -4006,8 +4111,8 @@ export function AdminDashboardWorkspace({
                         onClick={() => setAnalyticsPreset(p.id)}
                         className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                           analyticsPreset === p.id
-                            ? 'bg-[#8B5CF6] text-white'
-                            : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
+                            ? 'bg-[var(--sw-action)] text-white'
+                            : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                         }`}
                       >
                         {p.label}
@@ -4023,11 +4128,11 @@ export function AdminDashboardWorkspace({
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement('a');
                       a.href = url;
-                      a.download = `maukaloop-first-party-analytics-${analyticsPreset}.json`;
+                      a.download = `eligibleiq-first-party-analytics-${analyticsPreset}.json`;
                       a.click();
                       URL.revokeObjectURL(url);
                     }}
-                    className="px-3 py-1.5 rounded-xl border border-[#293650] bg-[#0B1020] hover:bg-[#18233B] text-xs font-semibold text-[#22D3EE] flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] hover:bg-[var(--sw-soft)] text-xs font-semibold text-[var(--sw-accent)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <span>Export JSON</span>
                   </button>
@@ -4035,24 +4140,24 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* Sub-Navigation Tabs */}
-              <div className="flex items-center gap-2 border-b border-[#293650] pb-2 overflow-x-auto text-xs font-semibold">
+              <div className="flex items-center gap-2 border-b border-[var(--sw-border)] pb-2 overflow-x-auto text-xs font-semibold">
                 {(
                   [
                     { id: 'overview', label: 'Overview & Funnel' },
-                    { id: 'search_gaps', label: 'Search Usage & Zero-Result Gaps' },
+                    { id: 'monitoring', label: 'Delivery & Workers' },
+                    { id: 'search_gaps', label: 'Search Gaps' },
                     { id: 'cohorts', label: 'Privacy Cohorts (k ≥ 5)' },
-                    { id: 'onboarding', label: 'Onboarding & Organizations' },
-                    { id: 'monitoring', label: 'Notification Delivery & Health' },
+                    { id: 'onboarding', label: 'Onboarding & Orgs' },
                   ] as const
                 ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setAnalyticsSubTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       analyticsSubTab === tab.id
-                        ? 'bg-[#8B5CF6]/20 text-[#8B5CF6] border border-[#8B5CF6]/40'
-                        : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
+                        ? 'bg-[var(--sw-action)] text-white'
+                        : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                     }`}
                   >
                     {tab.label}
@@ -4065,82 +4170,77 @@ export function AdminDashboardWorkspace({
                 <div className="space-y-6">
                   {/* Top Level Metric Cards */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Registered Students</div>
-                      <div className="font-display font-bold text-2xl text-[#F8FAFC]">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Registered Students</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
                         {firstPartyMetrics.userMetrics.totalRegisteredStudents}
                       </div>
-                      <div className="text-[10px] text-[#A7B4CC]">Profiles in database</div>
+                      <div className="text-[10px] text-[var(--sw-muted)]">Profiles in database</div>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Active Unique Users</div>
-                      <div className="font-display font-bold text-2xl text-[#22D3EE]">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Active Unique Users</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
                         {firstPartyMetrics.userMetrics.activeUniqueUsers}
                       </div>
-                      <div className="text-[10px] text-[#A7B4CC]">In {analyticsPreset} window</div>
+                      <div className="text-[10px] text-[var(--sw-muted)]">In {analyticsPreset} window</div>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Guest vs Auth Ratio</div>
-                      <div className="font-display font-bold text-2xl text-purple-300">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Guest vs Auth Ratio</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
                         {firstPartyMetrics.userMetrics.guestToAuthRatio}
                       </div>
-                      <div className="text-[10px] text-[#A7B4CC]">Guest discovery index</div>
+                      <div className="text-[10px] text-[var(--sw-muted)]">Guest discovery index</div>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Verified Catalog Coverage</div>
-                      <div className="font-display font-bold text-2xl text-emerald-400">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Verified Catalog Coverage</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
                         {analyticsReport.opportunityMetrics.verifiedCoveragePercent}%
                       </div>
-                      <div className="text-[10px] text-[#A7B4CC]">Primary official sources</div>
+                      <div className="text-[10px] text-[var(--sw-muted)]">Primary official sources</div>
                     </div>
                   </div>
 
                   {/* Opportunity Conversion Funnel */}
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="font-display font-bold text-base text-[#F8FAFC]">
-                          Opportunity Conversion Funnel
-                        </h2>
-                        <p className="text-xs text-[#A7B4CC]">
-                          Student progression from discovery views to bookmarks and applications.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="p-4 rounded-xl bg-[#0B1020] border border-[#293650] space-y-1">
-                        <div className="text-xs text-[#A7B4CC]">1. Catalog &amp; Drawer Views</div>
-                        <div className="font-display font-bold text-2xl text-[#F8FAFC]">
+                  <details className="support-disclosure" open>
+                    <summary>
+                      <span>Opportunity Conversion Funnel</span>
+                      <span className="text-xs font-normal text-[var(--sw-muted)]">
+                        Discovery views to applications
+                      </span>
+                    </summary>
+                    <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="support-soft-panel p-4 space-y-1">
+                        <div className="text-xs text-[var(--sw-muted)]">1. Catalog &amp; Drawer Views</div>
+                        <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
                           {firstPartyMetrics.funnelMetrics.viewsCount}
                         </div>
-                        <div className="text-[10px] text-[#A7B4CC]">100% Top of Funnel</div>
+                        <div className="text-[10px] text-[var(--sw-muted)]">Top of Funnel</div>
                       </div>
 
-                      <div className="p-4 rounded-xl bg-[#0B1020] border border-[#293650] space-y-1">
-                        <div className="text-xs text-[#A7B4CC]">2. Bookmarked &amp; Saved</div>
-                        <div className="font-display font-bold text-2xl text-purple-300">
+                      <div className="support-soft-panel p-4 space-y-1">
+                        <div className="text-xs text-[var(--sw-muted)]">2. Bookmarked &amp; Saved</div>
+                        <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
                           {firstPartyMetrics.funnelMetrics.savesCount}
                         </div>
-                        <div className="text-[10px] text-emerald-400">
+                        <div className="text-[10px] text-[var(--sw-accent)] tabular-nums">
                           {firstPartyMetrics.funnelMetrics.viewToSaveConversionRatePercent}% view-to-save
                         </div>
                       </div>
 
-                      <div className="p-4 rounded-xl bg-[#0B1020] border border-[#293650] space-y-1">
-                        <div className="text-xs text-[#A7B4CC]">3. Applications Initiated</div>
-                        <div className="font-display font-bold text-2xl text-emerald-400">
+                      <div className="support-soft-panel p-4 space-y-1">
+                        <div className="text-xs text-[var(--sw-muted)]">3. Applications Initiated</div>
+                        <div className="font-display font-bold text-2xl text-[var(--sw-sky)] tabular-nums">
                           {firstPartyMetrics.funnelMetrics.applicationsStartedCount}
                         </div>
-                        <div className="text-[10px] text-[#22D3EE]">
+                        <div className="text-[10px] text-[var(--sw-sky)] tabular-nums">
                           {firstPartyMetrics.funnelMetrics.saveToApplyConversionRatePercent}% save-to-apply
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </details>
                 </div>
               )}
 
@@ -4148,50 +4248,59 @@ export function AdminDashboardWorkspace({
               {analyticsSubTab === 'search_gaps' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Total Searches Executed</div>
-                      <div className="font-display font-bold text-2xl text-[#F8FAFC]">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Total Searches Executed</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
                         {firstPartyMetrics.discoveryMetrics.totalSearchesPerformed}
                       </div>
-                      <div className="text-[10px] text-[#A7B4CC]">Public &amp; authenticated discovery</div>
+                      <div className="text-[10px] text-[var(--sw-muted)]">Public &amp; authenticated discovery</div>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Zero-Result Searches</div>
-                      <div className="font-display font-bold text-2xl text-amber-400">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Zero-Result Searches</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-amber)] tabular-nums">
                         {firstPartyMetrics.discoveryMetrics.zeroResultSearchesCount}
                       </div>
-                      <div className="text-[10px] text-[#A7B4CC]">Queries yielding 0 matches</div>
+                      <div className="text-[10px] text-[var(--sw-muted)]">Queries yielding 0 matches</div>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Zero-Result Search Rate</div>
-                      <div className="font-display font-bold text-2xl text-[#22D3EE]">
+                    <div className="support-metric space-y-1">
+                      <div className="text-[11px]">Zero-Result Search Rate</div>
+                      <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
                         {firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent}%
                       </div>
-                      <div className="text-[10px] text-emerald-400">
-                        {(firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent) < 15 ? 'Healthy Discovery Quality' : 'Catalog Gap Alert'}
+                      <div className="text-[10px] text-[var(--sw-accent)]">
+                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent < 15 ? 'Healthy Discovery Quality' : 'Catalog Gap Alert'}
                       </div>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                    <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+                  <div className="support-surface p-5 space-y-3">
+                    <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                       Top Search Categories &amp; Demand Insights
                     </h2>
-                    <p className="text-xs text-[#A7B4CC]">
+                    <p className="text-xs text-[var(--sw-muted)]">
                       Identifies student demand patterns without recording raw keyword search strings tied to individual student profiles.
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      {analyticsReport.opportunityMetrics.byCategory.map((cat) => (
-                        <div
-                          key={cat.category}
-                          className="flex items-center justify-between p-3 rounded-lg bg-[#0B1020] border border-[#293650]"
-                        >
-                          <span className="text-[#F8FAFC] font-medium">{cat.category}</span>
-                          <span className="font-mono text-[#22D3EE] font-bold">{cat.count * 3} searches</span>
-                        </div>
-                      ))}
+                    <div className="support-table-wrap">
+                      <table className="support-table">
+                        <thead>
+                          <tr>
+                            <th>Category</th>
+                            <th className="text-right">Indexed Queries</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analyticsReport.opportunityMetrics.byCategory.map((cat) => (
+                            <tr key={cat.category}>
+                              <td className="font-medium">{cat.category}</td>
+                              <td className="text-right font-mono text-[var(--sw-accent)] font-semibold">
+                                {cat.count * 3}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
@@ -4200,58 +4309,66 @@ export function AdminDashboardWorkspace({
               {/* TAB 3: PRIVACY COHORTS (k >= 5) */}
               {analyticsSubTab === 'cohorts' && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-purple-500/30 bg-purple-950/10 p-4 flex items-center justify-between gap-4">
+                  <div className="support-soft-panel border-[var(--sw-violet-border)] p-4 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-xl bg-purple-500/20 text-purple-300">
+                      <div className="p-2 rounded-xl support-status-ok">
                         <Lock className="w-5 h-5" />
                       </div>
                       <div>
-                        <div className="font-display font-bold text-sm text-[#F8FAFC]">
+                        <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
                           K-Anonymity Privacy Guarantee (k &ge; 5) Active
                         </div>
-                        <p className="text-xs text-[#A7B4CC]">
+                        <p className="text-xs text-[var(--sw-muted)]">
                           Cohorts with fewer than 5 students are suppressed or grouped into &quot;Other&quot; to prevent micro-targeting or identity de-anonymization.
                         </p>
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-purple-500/20 text-purple-300">
+                    <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold support-status-ok shrink-0">
                       k = 5
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                      <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
-                        Distribution by Category (Meets k &ge; 5)
-                      </h2>
-                      <div className="space-y-2 text-xs">
-                        {analyticsReport.opportunityMetrics.byCategory.map((row) => (
-                          <div
-                            key={row.category}
-                            className="flex items-center justify-between bg-[#0B1020] px-3 py-2.5 rounded-lg border border-[#293650]"
-                          >
-                            <span className="text-[#F8FAFC]">{row.category}</span>
-                            <span className="font-mono text-[#22D3EE] font-semibold">{row.count} active</span>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="support-table-wrap">
+                      <table className="support-table">
+                        <thead>
+                          <tr>
+                            <th>Category Cohort (k &ge; 5)</th>
+                            <th className="text-right">Active</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analyticsReport.opportunityMetrics.byCategory.map((row) => (
+                            <tr key={row.category}>
+                              <td>{row.category}</td>
+                              <td className="text-right font-mono text-[var(--sw-accent)] font-semibold">
+                                {row.count}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
 
-                    <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                      <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
-                        Distribution by Work Mode (Meets k &ge; 5)
-                      </h2>
-                      <div className="space-y-2 text-xs">
-                        {analyticsReport.opportunityMetrics.byWorkMode.map((wm) => (
-                          <div
-                            key={wm.workMode}
-                            className="flex items-center justify-between bg-[#0B1020] px-3 py-2.5 rounded-lg border border-[#293650]"
-                          >
-                            <span className="text-[#F8FAFC]">{wm.workMode}</span>
-                            <span className="font-mono text-purple-300 font-semibold">{wm.count} active</span>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="support-table-wrap">
+                      <table className="support-table">
+                        <thead>
+                          <tr>
+                            <th>Work Mode Cohort (k &ge; 5)</th>
+                            <th className="text-right">Active</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analyticsReport.opportunityMetrics.byWorkMode.map((wm) => (
+                            <tr key={wm.workMode}>
+                              <td>{wm.workMode}</td>
+                              <td className="text-right font-mono text-[var(--sw-accent)] font-semibold">
+                                {wm.count}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
@@ -4259,90 +4376,70 @@ export function AdminDashboardWorkspace({
 
               {/* TAB 4: ONBOARDING & ORGANIZATIONS */}
               {analyticsSubTab === 'onboarding' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Onboarding Started</div>
-                      <div className="font-display font-bold text-2xl text-[#F8FAFC]">
-                        {firstPartyMetrics.passportMilestones.onboardingStartedCount}
-                      </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="support-metric space-y-1">
+                    <div className="text-[11px]">Onboarding Started</div>
+                    <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
+                      {firstPartyMetrics.passportMilestones.onboardingStartedCount}
                     </div>
+                  </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Onboarding Completed</div>
-                      <div className="font-display font-bold text-2xl text-emerald-400">
-                        {firstPartyMetrics.passportMilestones.onboardingCompletedCount}
-                      </div>
+                  <div className="support-metric space-y-1">
+                    <div className="text-[11px]">Onboarding Completed</div>
+                    <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
+                      {firstPartyMetrics.passportMilestones.onboardingCompletedCount}
                     </div>
+                  </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Verified Organizations</div>
-                      <div className="font-display font-bold text-2xl text-[#22D3EE]">
-                        {firstPartyMetrics.organizationMetrics.verifiedOrganizationsCount}
-                      </div>
+                  <div className="support-metric space-y-1">
+                    <div className="text-[11px]">Verified Organizations</div>
+                    <div className="font-display font-bold text-2xl text-[var(--sw-sky)] tabular-nums">
+                      {firstPartyMetrics.organizationMetrics.verifiedOrganizationsCount}
                     </div>
+                  </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <div className="text-[11px] text-[#A7B4CC]">Org Submitted Listings</div>
-                      <div className="font-display font-bold text-2xl text-purple-300">
-                        {firstPartyMetrics.organizationMetrics.submittedOpportunitiesCount}
-                      </div>
+                  <div className="support-metric space-y-1">
+                    <div className="text-[11px]">Org Submitted Listings</div>
+                    <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
+                      {firstPartyMetrics.organizationMetrics.submittedOpportunitiesCount}
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* TAB 5: NOTIFICATION DELIVERY & SYSTEM HEALTH */}
+              {/* TAB 5: NOTIFICATION DELIVERY & WORKER HEALTH */}
               {analyticsSubTab === 'monitoring' && (
                 <div className="space-y-6">
-                  {/* SMS / WhatsApp Decommission Banner */}
-                  <div className="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="font-display font-bold text-sm text-amber-300 flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4" />
-                        Low-Cost Infrastructure Policy (Prompt 29)
-                      </div>
-                      <p className="text-xs text-[#A7B4CC] mt-0.5">
-                        SMS and WhatsApp channels have been decommissioned to ensure zero external messaging costs. Supported channels are strictly In-App, Email, and Browser Web Push.
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 whitespace-nowrap">
-                      Zero Paid Gateways
-                    </span>
-                  </div>
-
                   {/* Channel Status Cards */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {/* In-App */}
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-display font-bold text-sm text-[#F8FAFC]">
+                    <div className="support-surface p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
                           In-App Notification Center
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
                           Active
                         </span>
                       </div>
-                      <p className="text-xs text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         Surfaces due-today deadlines, overdue follow-ups, and calendar alerts inside Dashboard and Drawer.
                       </p>
-                      <div className="pt-2 border-t border-[#293650]/40 flex justify-between text-xs font-mono">
-                        <span className="text-[#A7B4CC]">Status:</span>
-                        <span className="text-emerald-400">100% Operational</span>
+                      <div className="pt-2 border-t border-[var(--sw-border)] flex justify-between text-xs font-mono">
+                        <span className="text-[var(--sw-muted)]">Status:</span>
+                        <span className="text-[var(--sw-accent)] font-semibold">Operational</span>
                       </div>
                     </div>
 
-                    {/* Email */}
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-display font-bold text-sm text-[#F8FAFC]">
+                    <div className="support-surface p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
                           Transactional Email
                         </span>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                             systemMonitoring.emailChannel.status === 'active'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-[#18233B] text-[#A7B4CC]'
+                              ? 'support-status-ok'
+                              : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
                           }`}
                         >
                           {systemMonitoring.emailChannel.status === 'active'
@@ -4350,30 +4447,29 @@ export function AdminDashboardWorkspace({
                             : 'Not Configured'}
                         </span>
                       </div>
-                      <p className="text-xs text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         {systemMonitoring.emailChannel.status === 'active'
                           ? `${systemMonitoring.emailChannel.activeProvider}. Optional external digests and reminders (separate from sign-in auth emails).`
                           : 'Optional external email dispatch is disabled. In-app notifications and authentication emails remain active.'}
                       </p>
-                      <div className="pt-2 border-t border-[#293650]/40 flex justify-between text-xs font-mono">
-                        <span className="text-[#A7B4CC]">Provider:</span>
-                        <span className="text-[#22D3EE]">
+                      <div className="pt-2 border-t border-[var(--sw-border)] flex justify-between text-xs font-mono">
+                        <span className="text-[var(--sw-muted)]">Provider:</span>
+                        <span className="text-[var(--sw-sky)]">
                           {systemMonitoring.emailChannel.activeProvider}
                         </span>
                       </div>
                     </div>
 
-                    {/* Web Push */}
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-display font-bold text-sm text-[#F8FAFC]">
+                    <div className="support-surface p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
                           Browser Web Push
                         </span>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                             systemMonitoring.webPushAvailability.configured
-                              ? 'bg-sky-500/15 text-sky-300'
-                              : 'bg-[#18233B] text-[#A7B4CC]'
+                              ? 'support-status-info'
+                              : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
                           }`}
                         >
                           {systemMonitoring.webPushAvailability.configured
@@ -4381,14 +4477,14 @@ export function AdminDashboardWorkspace({
                             : 'Not Configured'}
                         </span>
                       </div>
-                      <p className="text-xs text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         {systemMonitoring.webPushAvailability.configured
                           ? 'Optional VAPID browser push configured for opted-in students.'
                           : 'Optional Web Push is not configured. External push delivery is disabled while in-app notifications remain active.'}
                       </p>
-                      <div className="pt-2 border-t border-[#293650]/40 flex justify-between text-xs font-mono">
-                        <span className="text-[#A7B4CC]">VAPID Status:</span>
-                        <span className="text-sky-300">
+                      <div className="pt-2 border-t border-[var(--sw-border)] flex justify-between text-xs font-mono">
+                        <span className="text-[var(--sw-muted)]">VAPID Status:</span>
+                        <span className="text-[var(--sw-sky)]">
                           {systemMonitoring.webPushAvailability.configured
                             ? 'Configured'
                             : 'Not Configured'}
@@ -4397,31 +4493,57 @@ export function AdminDashboardWorkspace({
                     </div>
                   </div>
 
-                  {/* Scheduled Background Workers Status */}
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                    <h3 className="font-display font-bold text-sm text-[#F8FAFC]">
-                      Scheduled Background Workers &amp; Database Health
-                    </h3>
-                    <div className="space-y-2 text-xs">
-                      {systemMonitoring.scheduledWorkers.map((worker) => (
-                        <div
-                          key={worker.name}
-                          className="flex items-center justify-between p-3 rounded-lg bg-[#0B1020] border border-[#293650]"
-                        >
-                          <div>
-                            <div className="text-[#F8FAFC] font-semibold">{worker.name}</div>
-                            <div className="text-[10px] text-[#A7B4CC]">Cadence: {worker.cadence}</div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">
-                              {worker.status.toUpperCase()}
-                            </span>
-                            <span className="text-[10px] font-mono text-[#A7B4CC]">
-                              Last run: {worker.lastExecutedIso ? new Date(worker.lastExecutedIso).toLocaleTimeString('en-IN') : 'Just now'}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
+                  {/* Scheduled Background Workers Table */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                        Scheduled Background Workers &amp; Database Health
+                      </h3>
+                      <span className="px-2.5 py-0.5 rounded text-[10px] font-semibold support-status-warn">
+                        SMS &amp; WhatsApp Decommissioned
+                      </span>
+                    </div>
+                    <div className="support-table-wrap">
+                      <table className="support-table">
+                        <thead>
+                          <tr>
+                            <th>Worker</th>
+                            <th>Cadence</th>
+                            <th>Status</th>
+                            <th className="text-right">Last Executed</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {systemMonitoring.scheduledWorkers.map((worker) => (
+                            <tr key={worker.name}>
+                              <td className="font-semibold text-[var(--sw-ink)]">
+                                {worker.name}
+                              </td>
+                              <td className="text-xs text-[var(--sw-muted)]">
+                                {worker.cadence}
+                              </td>
+                              <td>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                                    worker.status === 'healthy'
+                                      ? 'support-status-ok'
+                                      : worker.status === 'idle'
+                                        ? 'support-status-info'
+                                        : 'support-status-err'
+                                  }`}
+                                >
+                                  {worker.status}
+                                </span>
+                              </td>
+                              <td className="text-right font-mono text-xs text-[var(--sw-muted)]">
+                                {worker.lastExecutedIso
+                                  ? new Date(worker.lastExecutedIso).toLocaleTimeString('en-IN')
+                                  : 'Awaiting scheduled run'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
@@ -4435,26 +4557,26 @@ export function AdminDashboardWorkspace({
           {activeSection === 'monetization' && (
             <div className="space-y-6">
               {/* Header Banner */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="support-surface p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+                    <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                       Monetization, Commercial Packages &amp; Pricing Strategy
                     </h1>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
                       Discovery Forever Free
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-warn">
                       Zero Gateway Dependency
                     </span>
                   </div>
-                  <p className="text-xs text-[#A7B4CC] mt-1">
+                  <p className="text-xs text-[var(--sw-muted)] mt-1">
                     Free-first architecture: core opportunity search, Student Passport matching, and 7-day deadline alerts are permanently free. Commercial models monetize deep preparation roadmaps, employer listings, and campus placement radar without selling student data.
                   </p>
                 </div>
 
                 {/* Sub-tab Navigation */}
-                <div className="flex flex-wrap items-center gap-1 bg-[#0B1020] p-1 rounded-xl border border-[#293650] self-start md:self-auto shrink-0">
+                <div className="flex flex-wrap items-center gap-1 bg-[var(--sw-soft)] p-1 rounded-xl border border-[var(--sw-border)] self-start md:self-auto shrink-0">
                   {(
                     [
                       { id: 'student_plans', label: 'Student Plans' },
@@ -4468,10 +4590,10 @@ export function AdminDashboardWorkspace({
                       key={tab.id}
                       type="button"
                       onClick={() => setMonetizationTab(tab.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                         monetizationTab === tab.id
-                          ? 'bg-emerald-600 text-white shadow'
-                          : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
+                          ? 'bg-[var(--sw-action)] text-white'
+                          : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                       }`}
                     >
                       {tab.label}
@@ -4483,204 +4605,205 @@ export function AdminDashboardWorkspace({
               {/* Tab 1: Student Plans & Entitlement Matrix */}
               {monetizationTab === 'student_plans' && (
                 <div className="space-y-6">
-                  {/* Cards Overview */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {/* Free Plan */}
-                    <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <div className="support-surface p-6 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--sw-muted)] uppercase tracking-wider">
                           Standard Free Tier
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
                           Forever Free
                         </span>
                       </div>
                       <div>
-                        <h3 className="text-lg font-bold text-[#F8FAFC]">
+                        <h3 className="text-lg font-bold text-[var(--sw-ink)]">
                           {STUDENT_PLANS.free.name}
                         </h3>
-                        <div className="flex items-baseline gap-1 mt-1 text-[#F8FAFC]">
-                          <span className="text-2xl font-extrabold">₹0</span>
-                          <span className="text-xs text-[#A7B4CC]">/ forever free</span>
+                        <div className="flex items-baseline gap-1 mt-1 text-[var(--sw-ink)]">
+                          <span className="text-2xl font-extrabold tabular-nums">₹0</span>
+                          <span className="text-xs text-[var(--sw-muted)]">/ forever free</span>
                         </div>
                       </div>
-                      <p className="text-xs text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         {STUDENT_PLANS.free.tagline}
                       </p>
-                      <ul className="space-y-2 text-xs text-[#CBD5E1] pt-3 border-t border-[#293650]">
+                      <ul className="space-y-2 text-xs text-[var(--sw-ink)] pt-3 border-t border-[var(--sw-border)]">
                         {STUDENT_PLANS.free.highlights.map((h, i) => (
                           <li key={i} className="flex items-start gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                            <Check className="w-3.5 h-3.5 text-[var(--sw-accent)] shrink-0 mt-0.5" />
                             <span>{h}</span>
                           </li>
                         ))}
                       </ul>
-                      <div className="pt-3 border-t border-[#293650] text-[11px] text-[#A7B4CC]">
+                      <div className="pt-3 border-t border-[var(--sw-border)] text-[11px] text-[var(--sw-muted)]">
                         <strong>Limits:</strong> Up to 30 active applications, 7-day alert window.
                       </div>
                     </div>
 
                     {/* Pro Monthly */}
-                    <div className="rounded-2xl border border-emerald-500/40 bg-[#121A2F] p-6 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                    <div className="support-surface border-[var(--sw-violet-border)] p-6 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--sw-accent)] uppercase tracking-wider">
                           Early Access
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-warn">
                           Proposed ₹149/mo
                         </span>
                       </div>
                       <div>
-                        <h3 className="text-lg font-bold text-[#F8FAFC]">
+                        <h3 className="text-lg font-bold text-[var(--sw-ink)]">
                           {STUDENT_PLANS.pro_monthly.name}
                         </h3>
-                        <div className="flex items-baseline gap-1 mt-1 text-[#F8FAFC]">
-                          <span className="text-2xl font-extrabold text-emerald-400">₹149</span>
-                          <span className="text-xs text-[#A7B4CC]">/ month</span>
+                        <div className="flex items-baseline gap-1 mt-1 text-[var(--sw-ink)]">
+                          <span className="text-2xl font-extrabold text-[var(--sw-accent)] tabular-nums">₹149</span>
+                          <span className="text-xs text-[var(--sw-muted)]">/ month</span>
                         </div>
                       </div>
-                      <p className="text-xs text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         {STUDENT_PLANS.pro_monthly.tagline}
                       </p>
-                      <ul className="space-y-2 text-xs text-[#CBD5E1] pt-3 border-t border-[#293650]">
+                      <ul className="space-y-2 text-xs text-[var(--sw-ink)] pt-3 border-t border-[var(--sw-border)]">
                         {STUDENT_PLANS.pro_monthly.highlights.map((h, i) => (
                           <li key={i} className="flex items-start gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                            <Check className="w-3.5 h-3.5 text-[var(--sw-accent)] shrink-0 mt-0.5" />
                             <span>{h}</span>
                           </li>
                         ))}
                       </ul>
-                      <div className="pt-3 border-t border-[#293650] text-[11px] text-[#A7B4CC]">
+                      <div className="pt-3 border-t border-[var(--sw-border)] text-[11px] text-[var(--sw-muted)]">
                         <strong>Limits:</strong> Unlimited applications, 60-day early prep window.
                       </div>
                     </div>
 
                     {/* Pro Annual */}
-                    <div className="rounded-2xl border border-emerald-500 bg-[#121A2F] p-6 space-y-4 relative overflow-hidden">
-                      <div className="absolute top-0 right-0 bg-emerald-600 text-white text-[10px] font-bold px-3 py-1 rounded-bl-xl uppercase tracking-wider">
+                    <div className="support-surface border-[var(--sw-accent)] p-6 space-y-4 relative overflow-hidden">
+                      <div className="absolute top-0 right-0 bg-[var(--sw-action)] text-white text-[10px] font-bold px-3 py-1 rounded-bl-xl uppercase tracking-wider">
                         Best Value
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--sw-accent)] uppercase tracking-wider">
                           Annual Plan
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
                           Save 44%
                         </span>
                       </div>
                       <div>
-                        <h3 className="text-lg font-bold text-[#F8FAFC]">
+                        <h3 className="text-lg font-bold text-[var(--sw-ink)]">
                           {STUDENT_PLANS.pro_annual.name}
                         </h3>
-                        <div className="flex items-baseline gap-1 mt-1 text-[#F8FAFC]">
-                          <span className="text-2xl font-extrabold text-emerald-400">₹999</span>
-                          <span className="text-xs text-[#A7B4CC]">/ year (~₹83/mo)</span>
+                        <div className="flex items-baseline gap-1 mt-1 text-[var(--sw-ink)]">
+                          <span className="text-2xl font-extrabold text-[var(--sw-accent)] tabular-nums">₹999</span>
+                          <span className="text-xs text-[var(--sw-muted)]">/ year (~₹83/mo)</span>
                         </div>
                       </div>
-                      <p className="text-xs text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         {STUDENT_PLANS.pro_annual.tagline}
                       </p>
-                      <ul className="space-y-2 text-xs text-[#CBD5E1] pt-3 border-t border-[#293650]">
+                      <ul className="space-y-2 text-xs text-[var(--sw-ink)] pt-3 border-t border-[var(--sw-border)]">
                         {STUDENT_PLANS.pro_annual.highlights.map((h, i) => (
                           <li key={i} className="flex items-start gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                            <Check className="w-3.5 h-3.5 text-[var(--sw-accent)] shrink-0 mt-0.5" />
                             <span>{h}</span>
                           </li>
                         ))}
                       </ul>
-                      <div className="pt-3 border-t border-[#293650] text-[11px] text-[#A7B4CC]">
+                      <div className="pt-3 border-t border-[var(--sw-border)] text-[11px] text-[var(--sw-muted)]">
                         <strong>Limits:</strong> Unlimited applications, priority scholarship alerts.
                       </div>
                     </div>
                   </div>
 
                   {/* Entitlement Matrix Table */}
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <h3 className="font-display font-bold text-base text-[#F8FAFC]">
-                      Feature Entitlement Matrix &amp; Non-Paywalled Guarantee
-                    </h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="border-b border-[#293650] text-[#A7B4CC]">
-                            <th className="py-3 px-4 font-semibold">Capability / Feature Key</th>
-                            <th className="py-3 px-4 font-semibold text-center">EligibleIQ Free</th>
-                            <th className="py-3 px-4 font-semibold text-center">Scholar Pro (Monthly)</th>
-                            <th className="py-3 px-4 font-semibold text-center">Scholar Pro (Annual)</th>
-                            <th className="py-3 px-4 font-semibold">Rationale / Ethical Policy</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#293650]/60 text-[#CBD5E1]">
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Public Discovery &amp; Search</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Core public good. Never paywalled.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Student Passport Hard-Matching</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Students must always know their eligibility.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Basic Application Tracking</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Up to 30 items</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Unlimited</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Unlimited</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Sufficient for 95% of active job-seekers.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Essential Deadline Alerts</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">7-day window</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">60-day window</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">60-day window</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Never miss urgent deadlines on free tier.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Tailored Preparation Roadmaps</td>
-                            <td className="py-3 px-4 text-center text-slate-500">Disabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Custom prep milestones &amp; skill planning.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Cohort Benchmark Analytics</td>
-                            <td className="py-3 px-4 text-center text-slate-500">Disabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Acceptance rates vs peer education tier.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Multi-Resume Tailoring Tags</td>
-                            <td className="py-3 px-4 text-center text-slate-500">Disabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Tag submissions by tailored CV variant.</td>
-                          </tr>
-                          <tr>
-                            <td className="py-3 px-4 font-medium">Calendar (.ics) Sync &amp; CSV Export</td>
-                            <td className="py-3 px-4 text-center text-slate-500">Disabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-center text-emerald-400 font-bold">Enabled</td>
-                            <td className="py-3 px-4 text-[#A7B4CC]">Full sync to Google Calendar / Outlook.</td>
-                          </tr>
-                        </tbody>
-                      </table>
+                  <details className="support-disclosure" open>
+                    <summary>
+                      <span>Feature Entitlement Matrix &amp; Non-Paywalled Guarantee</span>
+                      <span className="text-xs font-normal text-[var(--sw-muted)]">8 capabilities</span>
+                    </summary>
+                    <div className="p-4">
+                      <div className="support-table-wrap">
+                        <table className="support-table">
+                          <thead>
+                            <tr>
+                              <th>Capability / Feature Key</th>
+                              <th className="text-center">EligibleIQ Free</th>
+                              <th className="text-center">Scholar Pro (Monthly)</th>
+                              <th className="text-center">Scholar Pro (Annual)</th>
+                              <th>Rationale / Ethical Policy</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td className="font-medium">Public Discovery &amp; Search</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-[var(--sw-muted)]">Core public good. Never paywalled.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Student Passport Hard-Matching</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-[var(--sw-muted)]">Students must always know their eligibility.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Basic Application Tracking</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Up to 30 items</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Unlimited</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Unlimited</td>
+                              <td className="text-[var(--sw-muted)]">Sufficient for 95% of active job-seekers.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Essential Deadline Alerts</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">7-day window</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">60-day window</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">60-day window</td>
+                              <td className="text-[var(--sw-muted)]">Never miss urgent deadlines on free tier.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Tailored Preparation Roadmaps</td>
+                              <td className="text-center text-[var(--sw-muted)]">Disabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-[var(--sw-muted)]">Custom prep milestones &amp; skill planning.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Cohort Benchmark Analytics</td>
+                              <td className="text-center text-[var(--sw-muted)]">Disabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-[var(--sw-muted)]">Acceptance rates vs peer education tier.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Multi-Resume Tailoring Tags</td>
+                              <td className="text-center text-[var(--sw-muted)]">Disabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-[var(--sw-muted)]">Tag submissions by tailored CV variant.</td>
+                            </tr>
+                            <tr>
+                              <td className="font-medium">Calendar (.ics) Sync &amp; CSV Export</td>
+                              <td className="text-center text-[var(--sw-muted)]">Disabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-center text-[var(--sw-accent)] font-bold">Enabled</td>
+                              <td className="text-[var(--sw-muted)]">Full sync to Google Calendar / Outlook.</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
-                  </div>
+                  </details>
                 </div>
               )}
 
               {/* Tab 2: Organization & Campus Radar Packages */}
               {monetizationTab === 'org_packages' && (
                 <div className="space-y-6">
-                  {/* Institutional Warning Banner */}
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs flex items-center gap-3">
-                    <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
-                    <p className="text-amber-200">
+                  <div className="rounded-xl support-status-warn p-4 text-xs flex items-center gap-3">
+                    <ShieldAlert className="w-5 h-5 shrink-0" />
+                    <p>
                       <strong>Verification Separation Invariant:</strong> Commercial subscription status NEVER grants verification approval or moderation pass. An unverified employer on an Employer Standard package remains unverified until manually vetted by the moderation team.
                     </p>
                   </div>
@@ -4689,42 +4812,42 @@ export function AdminDashboardWorkspace({
                     {Object.values(ORGANIZATION_PACKAGES).map((pkg) => (
                       <div
                         key={pkg.id}
-                        className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 flex flex-col justify-between space-y-4"
+                        className="support-surface p-5 flex flex-col justify-between space-y-4"
                       >
                         <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold text-[var(--sw-muted)] uppercase tracking-wider">
                               {pkg.targetAudience}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold support-status-ok">
                               {pkg.billingPeriod}
                             </span>
                           </div>
-                          <h4 className="text-base font-bold text-[#F8FAFC] mt-1">
+                          <h4 className="text-base font-bold text-[var(--sw-ink)] mt-1">
                             {pkg.name}
                           </h4>
-                          <div className="flex items-baseline gap-1 mt-2 text-[#F8FAFC]">
-                            <span className="text-2xl font-extrabold text-emerald-400">
+                          <div className="flex items-baseline gap-1 mt-2 text-[var(--sw-ink)]">
+                            <span className="text-2xl font-extrabold text-[var(--sw-accent)] tabular-nums">
                               ₹{pkg.proposedPriceINR.toLocaleString('en-IN')}
                             </span>
-                            <span className="text-xs text-[#A7B4CC]">
+                            <span className="text-xs text-[var(--sw-muted)]">
                               {pkg.billingPeriod === 'free' ? '/ lifetime' : `/${pkg.billingPeriod}`}
                             </span>
                           </div>
-                          <div className="mt-2 text-[11px] text-[#A7B4CC]">
+                          <div className="mt-2 text-[11px] text-[var(--sw-muted)]">
                             <strong>Active Listings Limit:</strong> {pkg.activeListingsLimit}
                           </div>
-                          <ul className="mt-4 space-y-2 text-xs text-[#CBD5E1] pt-3 border-t border-[#293650]">
+                          <ul className="mt-4 space-y-2 text-xs text-[var(--sw-ink)] pt-3 border-t border-[var(--sw-border)]">
                             {pkg.features.map((feat, i) => (
                               <li key={i} className="flex items-start gap-1.5">
-                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                                <Check className="w-3.5 h-3.5 text-[var(--sw-accent)] shrink-0 mt-0.5" />
                                 <span>{feat}</span>
                               </li>
                             ))}
                           </ul>
                         </div>
-                        <div className="pt-3 border-t border-[#293650]">
-                          <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-medium">
+                        <div className="pt-3 border-t border-[var(--sw-border)]">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--sw-amber)] font-medium">
                             <Lock className="w-3 h-3" />
                             <span>Verification Mandatory</span>
                           </span>
@@ -4738,35 +4861,35 @@ export function AdminDashboardWorkspace({
               {/* Tab 3: Sponsored Placements & Disclosure Audit */}
               {monetizationTab === 'sponsorships' && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <div className="flex items-center justify-between">
+                  <div className="support-surface p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-3">
                       <div>
-                        <h3 className="font-display font-bold text-base text-[#F8FAFC]">
+                        <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
                           Active Sponsored Placements &amp; Ethical Disclosures
                         </h3>
-                        <p className="text-xs text-[#A7B4CC] mt-1">
+                        <p className="text-xs text-[var(--sw-muted)] mt-1">
                           Sponsored opportunities carry clear disclosure notes and never override hard student eligibility rules or displace authentic organic opportunities.
                         </p>
                       </div>
-                      <span className="px-2.5 py-1 rounded text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      <span className="px-2.5 py-1 rounded text-xs font-semibold support-status-ok whitespace-nowrap">
                         {sponsoredPlacements.length} Active Placements
                       </span>
                     </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse">
+                    <div className="support-table-wrap">
+                      <table className="support-table">
                         <thead>
-                          <tr className="border-b border-[#293650] text-[#A7B4CC]">
-                            <th className="py-3 px-4 font-semibold">Sponsor Organization</th>
-                            <th className="py-3 px-4 font-semibold">Tier</th>
-                            <th className="py-3 px-4 font-semibold">Disclosure Text</th>
-                            <th className="py-3 px-4 font-semibold">Duration</th>
-                            <th className="py-3 px-4 font-semibold text-right">Impressions</th>
-                            <th className="py-3 px-4 font-semibold text-right">Clicks</th>
-                            <th className="py-3 px-4 font-semibold text-right">CTR</th>
+                          <tr>
+                            <th>Sponsor Organization</th>
+                            <th>Tier</th>
+                            <th>Disclosure Text</th>
+                            <th>Duration</th>
+                            <th className="text-right">Impressions</th>
+                            <th className="text-right">Clicks</th>
+                            <th className="text-right">CTR</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#293650]/60 text-[#CBD5E1]">
+                        <tbody>
                           {sponsoredPlacements.map((p) => {
                             const ctr =
                               p.impressionsCount > 0
@@ -4774,31 +4897,31 @@ export function AdminDashboardWorkspace({
                                 : '0.00';
                             return (
                               <tr key={p.id}>
-                                <td className="py-3 px-4 font-medium text-[#F8FAFC]">
+                                <td className="font-medium text-[var(--sw-ink)]">
                                   {p.organizationName}
-                                  <div className="text-[10px] text-emerald-400">
+                                  <div className="text-[10px] text-[var(--sw-accent)]">
                                     Label: &quot;{p.labelText}&quot;
                                   </div>
                                 </td>
-                                <td className="py-3 px-4">
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#18233B] text-[#A7B4CC] border border-[#293650]">
+                                <td>
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[var(--sw-soft)] text-[var(--sw-muted)] border border-[var(--sw-border)]">
                                     {p.sponsorshipTier}
                                   </span>
                                 </td>
-                                <td className="py-3 px-4 text-[#A7B4CC] max-w-xs">
+                                <td className="text-[var(--sw-muted)] max-w-xs">
                                   {p.disclosureNotes}
                                 </td>
-                                <td className="py-3 px-4 text-[11px] text-[#A7B4CC]">
+                                <td className="text-[11px] text-[var(--sw-muted)] whitespace-nowrap">
                                   {new Date(p.startsAt).toLocaleDateString('en-IN')} &rarr;{' '}
                                   {new Date(p.endsAt).toLocaleDateString('en-IN')}
                                 </td>
-                                <td className="py-3 px-4 text-right font-mono text-[#F8FAFC]">
+                                <td className="text-right font-mono text-[var(--sw-ink)]">
                                   {p.impressionsCount.toLocaleString('en-IN')}
                                 </td>
-                                <td className="py-3 px-4 text-right font-mono text-emerald-400">
+                                <td className="text-right font-mono text-[var(--sw-accent)]">
                                   {p.clicksCount.toLocaleString('en-IN')}
                                 </td>
-                                <td className="py-3 px-4 text-right font-mono text-emerald-300">
+                                <td className="text-right font-mono text-[var(--sw-sky)]">
                                   {ctr}%
                                 </td>
                               </tr>
@@ -4810,90 +4933,96 @@ export function AdminDashboardWorkspace({
                   </div>
 
                   {/* Ethical Invariant Live Tester */}
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <h3 className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2">
-                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                      <span>Ethical Invariant Auditor (assertSponsoredIntegrity)</span>
-                    </h3>
-                    <p className="text-xs text-[#A7B4CC]">
-                      Simulate activating a sponsored placement to test that our engine rejects unverified organizations and missing disclosures.
-                    </p>
+                  <details className="support-disclosure">
+                    <summary>
+                      <span className="flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[var(--sw-accent)]" />
+                        <span>Ethical Invariant Auditor (assertSponsoredIntegrity)</span>
+                      </span>
+                      <span className="text-xs font-normal text-[var(--sw-muted)]">
+                        Interactive rule verification
+                      </span>
+                    </summary>
+                    <div className="p-5 space-y-4">
+                      <p className="text-xs text-[var(--sw-muted)]">
+                        Simulate activating a sponsored placement to test that our engine rejects unverified organizations and missing disclosures.
+                      </p>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-medium text-[#CBD5E1] mb-1">
-                          Organization Verification Status
-                        </label>
-                        <select
-                          value={testPlacementOrgVerified ? 'true' : 'false'}
-                          onChange={(e) => setTestPlacementOrgVerified(e.target.value === 'true')}
-                          className="w-full text-xs p-2.5 rounded-lg bg-[#0B1020] border border-[#293650] text-[#F8FAFC] focus:outline-none focus:border-emerald-500"
-                        >
-                          <option value="true">Verified Organization (Passes check)</option>
-                          <option value="false">Unverified Organization (Must fail)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-[#CBD5E1] mb-1">
-                          Disclosure Notes
-                        </label>
-                        <input
-                          type="text"
-                          value={testPlacementNotes}
-                          onChange={(e) => setTestPlacementNotes(e.target.value)}
-                          className="w-full text-xs p-2.5 rounded-lg bg-[#0B1020] border border-[#293650] text-[#F8FAFC] focus:outline-none focus:border-emerald-500"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const res = assertSponsoredIntegrity(
-                            {
-                              labelText: 'Sponsored',
-                              disclosureNotes: testPlacementNotes,
-                              startsAt: '2026-11-01T00:00:00Z',
-                              endsAt: '2026-12-01T00:00:00Z',
-                            },
-                            testPlacementOrgVerified
-                          );
-                          setIntegrityCheckOutput(res);
-                        }}
-                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
-                      >
-                        Run Invariant Check
-                      </button>
-
-                      {integrityCheckOutput && (
-                        <div
-                          className={`text-xs p-2 rounded-lg font-medium ${
-                            integrityCheckOutput.valid
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-red-500/15 text-red-300 border border-red-500/30'
-                          }`}
-                        >
-                          {integrityCheckOutput.valid
-                            ? 'PASSED: Complies with EligibleIQ Ethical Sponsorship Charter.'
-                            : `BLOCKED: ${integrityCheckOutput.reasons.join('; ')}`}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-medium text-[var(--sw-ink)] mb-1">
+                            Organization Verification Status
+                          </label>
+                          <select
+                            value={testPlacementOrgVerified ? 'true' : 'false'}
+                            onChange={(e) => setTestPlacementOrgVerified(e.target.value === 'true')}
+                            className="w-full text-xs p-2.5 rounded-lg border border-[var(--sw-border)] text-[var(--sw-ink)]"
+                          >
+                            <option value="true">Verified Organization (Passes check)</option>
+                            <option value="false">Unverified Organization (Must fail)</option>
+                          </select>
                         </div>
-                      )}
+
+                        <div>
+                          <label className="block text-xs font-medium text-[var(--sw-ink)] mb-1">
+                            Disclosure Notes
+                          </label>
+                          <input
+                            type="text"
+                            value={testPlacementNotes}
+                            onChange={(e) => setTestPlacementNotes(e.target.value)}
+                            className="w-full text-xs p-2.5 rounded-lg border border-[var(--sw-border)] text-[var(--sw-ink)]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = assertSponsoredIntegrity(
+                              {
+                                labelText: 'Sponsored',
+                                disclosureNotes: testPlacementNotes,
+                                startsAt: '2026-11-01T00:00:00Z',
+                                endsAt: '2026-12-01T00:00:00Z',
+                              },
+                              testPlacementOrgVerified
+                            );
+                            setIntegrityCheckOutput(res);
+                          }}
+                          className="px-4 py-2 rounded-lg bg-[var(--sw-action)] hover:opacity-95 text-white text-xs font-bold transition cursor-pointer"
+                        >
+                          Run Invariant Check
+                        </button>
+
+                        {integrityCheckOutput && (
+                          <div
+                            className={`text-xs p-2 rounded-lg font-medium ${
+                              integrityCheckOutput.valid
+                                ? 'support-status-ok'
+                                : 'support-status-err'
+                            }`}
+                          >
+                            {integrityCheckOutput.valid
+                              ? 'PASSED: Complies with EligibleIQ Ethical Sponsorship Charter.'
+                              : `BLOCKED: ${integrityCheckOutput.reasons.join('; ')}`}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  </details>
                 </div>
               )}
 
               {/* Tab 4: Pricing Experiments & Promo Codes */}
               {monetizationTab === 'experiments' && (
                 <div className="space-y-6">
-                  {/* Experiments List */}
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <h3 className="font-display font-bold text-base text-[#F8FAFC]">
+                  <div className="support-surface p-6 space-y-4">
+                    <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
                       Hypothesis Registry (pricing_experiments)
                     </h3>
-                    <p className="text-xs text-[#A7B4CC]">
+                    <p className="text-xs text-[var(--sw-muted)]">
                       Tracking price elasticity and institutional interest hypotheses. All pricing is currently labeled as proposed/exploratory until validated with real conversion cohorts.
                     </p>
 
@@ -4901,25 +5030,25 @@ export function AdminDashboardWorkspace({
                       {pricingExperiments.map((exp) => (
                         <div
                           key={exp.id}
-                          className="p-4 rounded-xl border border-[#293650] bg-[#0B1020] space-y-2"
+                          className="support-soft-panel p-4 space-y-2"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-sm font-bold text-[#F8FAFC]">
+                            <h4 className="text-sm font-bold text-[var(--sw-ink)]">
                               {exp.experimentName}
                             </h4>
                             <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#18233B] text-[#A7B4CC] border border-[#293650] uppercase">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[var(--sw-surface)] text-[var(--sw-muted)] border border-[var(--sw-border)] uppercase">
                                 {exp.targetAudience}
                               </span>
-                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-warn">
                                 {exp.validationStatus}
                               </span>
                             </div>
                           </div>
-                          <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                          <p className="text-xs text-[var(--sw-ink)] leading-relaxed">
                             <strong>Hypothesis:</strong> {exp.hypothesis}
                           </p>
-                          <div className="text-[11px] text-[#A7B4CC] flex flex-wrap gap-4 pt-2 border-t border-[#293650]">
+                          <div className="text-[11px] text-[var(--sw-muted)] flex flex-wrap gap-4 pt-2 border-t border-[var(--sw-border)] tabular-nums">
                             {exp.variantConfig.monthlyINR && (
                               <span>Monthly: ₹{exp.variantConfig.monthlyINR}</span>
                             )}
@@ -4937,12 +5066,12 @@ export function AdminDashboardWorkspace({
                   </div>
 
                   {/* Interactive Coupon Tester */}
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <h3 className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2">
-                      <Tag className="w-5 h-5 text-emerald-400" />
+                  <div className="support-surface p-6 space-y-4">
+                    <h3 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
+                      <Tag className="w-5 h-5 text-[var(--sw-accent)]" />
                       <span>Promotional Code Verification Engine</span>
                     </h3>
-                    <p className="text-xs text-[#A7B4CC]">
+                    <p className="text-xs text-[var(--sw-muted)]">
                       Test server-side promotional codes (e.g. <code>EARLYBIRD50</code> for 50% discount, <code>CAMPUS2026</code> for 30% discount, <code>MAUKAFREE</code> for 100% scholarship).
                     </p>
 
@@ -4952,12 +5081,12 @@ export function AdminDashboardWorkspace({
                         value={couponTestCode}
                         onChange={(e) => setCouponTestCode(e.target.value)}
                         placeholder="Coupon code"
-                        className="text-xs p-2.5 rounded-lg bg-[#0B1020] border border-[#293650] text-[#F8FAFC] focus:outline-none focus:border-emerald-500 uppercase"
+                        className="text-xs p-2.5 rounded-lg border border-[var(--sw-border)] text-[var(--sw-ink)] uppercase"
                       />
                       <select
                         value={couponTestPlan}
                         onChange={(e) => setCouponTestPlan(e.target.value as StudentPlanId)}
-                        className="text-xs p-2.5 rounded-lg bg-[#0B1020] border border-[#293650] text-[#F8FAFC] focus:outline-none focus:border-emerald-500"
+                        className="text-xs p-2.5 rounded-lg border border-[var(--sw-border)] text-[var(--sw-ink)]"
                       >
                         <option value="pro_annual">Scholar Pro Annual (₹999)</option>
                         <option value="pro_monthly">Scholar Pro Monthly (₹149)</option>
@@ -4975,7 +5104,7 @@ export function AdminDashboardWorkspace({
                             setCouponTestOutput(`FAILED: ${res.message}`);
                           }
                         }}
-                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                        className="px-4 py-2 rounded-lg bg-[var(--sw-action)] hover:opacity-95 text-white text-xs font-bold transition cursor-pointer"
                       >
                         Validate Code
                       </button>
@@ -4985,8 +5114,8 @@ export function AdminDashboardWorkspace({
                       <div
                         className={`text-xs p-3 rounded-lg font-mono ${
                           couponTestOutput.startsWith('SUCCESS')
-                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-red-500/15 text-red-300 border border-red-500/30'
+                            ? 'support-status-ok'
+                            : 'support-status-err'
                         }`}
                       >
                         {couponTestOutput}
@@ -5000,68 +5129,68 @@ export function AdminDashboardWorkspace({
               {monetizationTab === 'projections' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <span className="text-[10px] font-semibold text-[#A7B4CC] uppercase tracking-wider">
+                    <div className="support-metric space-y-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider">
                         Infrastructure Budget
                       </span>
-                      <div className="text-xl font-extrabold text-emerald-400">
-                        ₹0 – ₹1,200 /mo
+                      <div className="text-xl font-extrabold text-[var(--sw-accent)] tabular-nums">
+                        ₹0 to ₹1,200 /mo
                       </div>
-                      <p className="text-[11px] text-[#A7B4CC]">
+                      <p className="text-[11px] text-[var(--sw-muted)]">
                         Supabase Free Tier + Vercel Hobby + First-party analytics.
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <span className="text-[10px] font-semibold text-[#A7B4CC] uppercase tracking-wider">
+                    <div className="support-metric space-y-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider">
                         Break-Even Threshold
                       </span>
-                      <div className="text-xl font-extrabold text-emerald-400">
+                      <div className="text-xl font-extrabold text-[var(--sw-accent)] tabular-nums">
                         8 Pro Subscribers
                       </div>
-                      <p className="text-[11px] text-[#A7B4CC]">
-                        8 annual subscribers cover 100% of platform hosting costs.
+                      <p className="text-[11px] text-[var(--sw-muted)]">
+                        8 annual subscribers cover platform hosting costs.
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <span className="text-[10px] font-semibold text-[#A7B4CC] uppercase tracking-wider">
+                    <div className="support-metric space-y-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider">
                         Campus Partner Potential
                       </span>
-                      <div className="text-xl font-extrabold text-emerald-400">
+                      <div className="text-xl font-extrabold text-[var(--sw-sky)] tabular-nums">
                         ₹24,999 /college
                       </div>
-                      <p className="text-[11px] text-[#A7B4CC]">
+                      <p className="text-[11px] text-[var(--sw-muted)]">
                         T&amp;P placement radar for NAAC / NIRF accreditation data.
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-                      <span className="text-[10px] font-semibold text-[#A7B4CC] uppercase tracking-wider">
+                    <div className="support-metric space-y-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider">
                         Data Monetization Revenue
                       </span>
-                      <div className="text-xl font-extrabold text-red-400">
+                      <div className="text-xl font-extrabold text-[var(--sw-coral)] tabular-nums">
                         ₹0 (Prohibited)
                       </div>
-                      <p className="text-[11px] text-[#A7B4CC]">
+                      <p className="text-[11px] text-[var(--sw-muted)]">
                         Student resumes &amp; Passport fields are strictly never sold.
                       </p>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                    <h3 className="font-display font-bold text-base text-[#F8FAFC]">
+                  <div className="support-surface p-6 space-y-4">
+                    <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
                       Sustainable Free-First Strategy Summary
                     </h3>
-                    <div className="text-xs text-[#CBD5E1] space-y-3 leading-relaxed">
+                    <div className="text-xs text-[var(--sw-muted)] space-y-3 leading-relaxed">
                       <p>
-                        <strong>1. Free Foundation:</strong> Over 95% of students will never pay and will never be pressured to pay. The core value of EligibleIQ—ensuring Indian college students discover genuine scholarships, hackathons, and internships on time—must never be compromised.
+                        <strong className="text-[var(--sw-ink)]">1. Free Foundation:</strong> Over 95% of students will never pay and will never be pressured to pay. The core value of EligibleIQ is ensuring Indian college students discover genuine scholarships, hackathons, and internships on time, and it must never be compromised.
                       </p>
                       <p>
-                        <strong>2. Institutional Sponsorship:</strong> Verified corporate hiring partners and national fellowship foundations (e.g. Google Summer of Code, TCS CodeVita) sponsor transparent spotlight placements, covering platform operational costs.
+                        <strong className="text-[var(--sw-ink)]">2. Institutional Sponsorship:</strong> Verified corporate hiring partners and national fellowship foundations sponsor transparent spotlight placements, covering platform operational costs.
                       </p>
                       <p>
-                        <strong>3. College Placement Partnerships:</strong> T&amp;P cells at engineering and degree colleges lack modern tools to distribute non-campus opportunities to students and record career progression for NAAC Criteria 5.2. An annual ₹24,999 institutional package solves their administrative compliance while funding EligibleIQ.
+                        <strong className="text-[var(--sw-ink)]">3. College Placement Partnerships:</strong> T&amp;P cells at engineering and degree colleges lack modern tools to distribute non-campus opportunities to students and record career progression for NAAC Criteria 5.2.
                       </p>
                     </div>
                   </div>
@@ -5075,9 +5204,9 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'users' &&
             !hasAdminPermission(actor.role, 'view_users_and_roles') && (
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 text-xs text-[#A7B4CC]">
+              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
                 Access restricted: Role{' '}
-                <strong className="text-[#F8FAFC]">
+                <strong className="text-[var(--sw-ink)]">
                   {ADMIN_ROLE_LABELS[actor.role]}
                 </strong>{' '}
                 does not have permission to view administrative role
@@ -5088,11 +5217,11 @@ export function AdminDashboardWorkspace({
           {activeSection === 'users' &&
             hasAdminPermission(actor.role, 'view_users_and_roles') && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6 space-y-2">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Administrative Role-Based Access Control (RBAC)
                 </h1>
-                <p className="text-xs text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Only Super Admins can assign or revoke administrative roles.
                   Student private notes, reminders, academic scores, and
                   passwords are never accessible to administrators.
@@ -5106,12 +5235,12 @@ export function AdminDashboardWorkspace({
                 ).map((r) => (
                   <div
                     key={r}
-                    className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 space-y-2"
+                    className="support-surface p-4 space-y-2"
                   >
-                    <div className="font-display font-bold text-sm text-[#F8FAFC]">
+                    <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
                       {ADMIN_ROLE_LABELS[r]}
                     </div>
-                    <p className="text-xs text-[#A7B4CC] leading-relaxed">
+                    <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                       {ADMIN_ROLE_DESCRIPTIONS[r]}
                     </p>
                   </div>
@@ -5120,8 +5249,8 @@ export function AdminDashboardWorkspace({
 
               {/* Assign Role Form (Super Admin Only) */}
               {hasAdminPermission(actor.role, 'manage_admin_roles') ? (
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-4">
-                  <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+                <div className="support-surface p-5 space-y-4">
+                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                     Assign Administrative Role (Super Admin Only)
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -5183,8 +5312,8 @@ export function AdminDashboardWorkspace({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 text-xs text-[#A7B4CC] flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-[#22D3EE]" />
+                <div className="support-surface p-4 text-xs text-[var(--sw-muted)] flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-[var(--sw-accent)]" />
                   <span>
                     Read-Only View: Only Super Admins can assign or revoke
                     administrative roles.
@@ -5193,24 +5322,24 @@ export function AdminDashboardWorkspace({
               )}
 
               {/* Active Role Directory */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3">
-                <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+              <div className="support-surface p-5 space-y-3">
+                <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                   Provisioned Administrative Accounts ({roleRecords.length})
                 </h2>
                 <div className="space-y-2">
                   {roleRecords.map((rec) => (
                     <div
                       key={`${rec.uid}-${rec.email}`}
-                      className="rounded-xl bg-[#0B1020] border border-[#293650] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                      className="support-soft-panel p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                     >
                       <div>
-                        <div className="font-semibold text-[#F8FAFC]">
+                        <div className="font-semibold text-[var(--sw-ink)]">
                           {rec.displayName} ({rec.email})
                         </div>
-                        <div className="text-[11px] text-[#A7B4CC]">
+                        <div className="text-[11px] text-[var(--sw-muted)]">
                           UID: <span className="font-mono">{rec.uid}</span> ·
                           Role:{' '}
-                          <strong className="text-[#22D3EE]">
+                          <strong className="text-[var(--sw-accent)]">
                             {ADMIN_ROLE_LABELS[rec.role]}
                           </strong>{' '}
                           · Status: {rec.status}
@@ -5249,17 +5378,17 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 9: IMMUTABLE AUDIT LOG (PHASE 10)
+              SECTION 9: IMMUTABLE AUDIT LOG
              ================================================================= */}
           {activeSection === 'audit_log' && (
             <div className="space-y-5">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6 space-y-2">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Immutable Administrative Audit Log
                 </h1>
-                <p className="text-xs text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Protected by Firestore security rules (
-                  <code className="font-mono text-[#22D3EE]">
+                  <code className="font-mono text-[var(--sw-accent)]">
                     allow update, delete: if false;
                   </code>
                   ). Every opportunity lifecycle change, moderation review,
@@ -5267,7 +5396,7 @@ export function AdminDashboardWorkspace({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="support-surface p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <TextInput
                   value={auditActorQuery}
                   onChange={(e) => setAuditActorQuery(e.target.value)}
@@ -5310,40 +5439,40 @@ export function AdminDashboardWorkspace({
                 </SelectInput>
               </div>
 
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-2.5">
+              <div className="support-surface p-5 space-y-2.5">
                 {filteredAuditLogs.length === 0 ? (
-                  <div className="text-center py-10 text-xs text-[#A7B4CC]">
+                  <div className="text-center py-10 text-xs text-[var(--sw-muted)]">
                     No matching audit log events found.
                   </div>
                 ) : (
                   filteredAuditLogs.map((ev) => (
                     <div
                       key={ev.id}
-                      className="rounded-xl bg-[#0B1020] border border-[#293650] p-3.5 text-xs space-y-1"
+                      className="support-soft-panel p-3.5 text-xs space-y-1"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[#22D3EE] font-semibold">
+                        <span className="font-mono text-[var(--sw-accent)] font-semibold">
                           {ev.action}
                         </span>
-                        <span className="font-mono text-[11px] text-[#A7B4CC]">
+                        <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
                           {ev.timestamp} · ID: {ev.id}
                         </span>
                       </div>
-                      <div className="font-semibold text-[#F8FAFC]">
+                      <div className="font-semibold text-[var(--sw-ink)]">
                         Target ({ev.targetEntityType}): {ev.targetLabel} [
                         {ev.targetEntityId}]
                       </div>
-                      <div className="text-[#A7B4CC]">
+                      <div className="text-[var(--sw-muted)]">
                         Actor: {ev.actorEmail} ({ADMIN_ROLE_LABELS[ev.actorRole]}
                         )
                         {ev.previousState
-                          ? ` · ${ev.previousState} → ${ev.newState}`
+                          ? ` · ${ev.previousState} -> ${ev.newState}`
                           : ev.newState
                             ? ` · State: ${ev.newState}`
                             : ''}
                       </div>
                       {ev.reason && (
-                        <div className="text-[11px] text-[#C4B5FD]">
+                        <div className="text-[11px] text-[var(--sw-accent)]">
                           Note/Reason: {ev.reason}
                         </div>
                       )}
@@ -5355,22 +5484,22 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 10: ADMIN SETTINGS & PROVISIONING GUIDE (PHASE 2.2)
+              SECTION 10: ADMIN SETTINGS & PROVISIONING GUIDE
              ================================================================= */}
           {activeSection === 'settings' && (
             <div className="space-y-6">
               {hasAdminPermission(actor.role, 'manage_admin_settings') ? (
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                  <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+                <div className="support-surface p-6 space-y-4">
+                  <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                     Administrative Governance &amp; Security Configuration
                   </h1>
                   <div className="space-y-3 text-xs">
-                    <label className="flex items-center justify-between rounded-xl bg-[#0B1020] border border-[#293650] p-4 cursor-pointer">
+                    <label className="support-soft-panel flex items-center justify-between p-4 cursor-pointer">
                       <div>
-                        <div className="font-semibold text-[#F8FAFC]">
+                        <div className="font-semibold text-[var(--sw-ink)]">
                           Prevent Moderator Self-Approval
                         </div>
-                        <p className="text-[#A7B4CC]">
+                        <p className="text-[var(--sw-muted)]">
                           Prohibits moderators from approving or publishing
                           opportunities they created themselves.
                         </p>
@@ -5398,15 +5527,15 @@ export function AdminDashboardWorkspace({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 text-xs text-[#A7B4CC]">
+                <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
                   Access restricted: Only Super Admins can modify platform
                   administrative security configuration.
                 </div>
               )}
 
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-3 text-xs text-[#A7B4CC]">
-                <h2 className="font-display font-bold text-sm text-[#F8FAFC] flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+              <div className="support-surface p-6 space-y-3 text-xs text-[var(--sw-muted)]">
+                <h2 className="font-display font-bold text-sm text-[var(--sw-ink)] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[var(--sw-accent)]" />
                   <span>
                     Secure First-Administrator Provisioning Procedure
                   </span>
@@ -5436,15 +5565,15 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 11: ORGANIZATION VERIFICATION & SUBMISSIONS (PROMPT 17 PHASE 4 & 12)
+              SECTION 11: ORGANIZATION VERIFICATION & SUBMISSIONS
              ================================================================= */}
           {activeSection === 'org_verification' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6 space-y-2">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Organization Verification Queue &amp; Partner Submissions
                 </h1>
-                <p className="text-xs text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Review employer, university, startup, government, and
                   nonprofit verification requests and moderate organization
                   opportunity submissions. Rejection, suspension, and
@@ -5470,10 +5599,10 @@ export function AdminDashboardWorkspace({
                     key={st}
                     type="button"
                     onClick={() => setOrgVerificationFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                       orgVerificationFilter === st
-                        ? 'bg-[#8B5CF6] text-white'
-                        : 'bg-[#121A2F] border border-[#293650] text-[#A7B4CC]'
+                        ? 'bg-[var(--sw-action)] text-white'
+                        : 'bg-[var(--sw-surface)] border border-[var(--sw-border)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                     }`}
                   >
                     {st === 'all' ? 'All Organizations' : st}
@@ -5542,46 +5671,46 @@ export function AdminDashboardWorkspace({
                     return (
                       <div
                         key={org.id}
-                        className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-4 text-xs"
+                        className="support-surface p-5 space-y-4 text-xs"
                       >
                         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                           <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-display font-bold text-base text-[#F8FAFC]">
+                              <span className="font-display font-bold text-base text-[var(--sw-ink)]">
                                 {org.displayName}
                               </span>
-                              <span className="text-[#22D3EE] font-mono">
+                              <span className="text-[var(--sw-accent)] font-mono">
                                 [{org.organizationType}]
                               </span>
-                              <span className="text-[#A7B4CC]">
+                              <span className="text-[var(--sw-muted)]">
                                 · Status:{' '}
-                                <strong className="text-[#F8FAFC]">
+                                <strong className="text-[var(--sw-ink)]">
                                   {org.verificationStatus}
                                 </strong>
                               </span>
                             </div>
-                            <div className="text-[#A7B4CC]">
+                            <div className="text-[var(--sw-muted)]">
                               Legal Name: {org.legalName} · Website:{' '}
                               <a
                                 href={org.officialWebsite}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[#22D3EE] underline"
+                                className="text-[var(--sw-accent)] underline"
                               >
                                 {org.officialWebsite}
                               </a>{' '}
                               · Registration ID:{' '}
-                              <span className="font-mono text-[#F8FAFC]">
+                              <span className="font-mono text-[var(--sw-ink)]">
                                 {org.registrationIdentifier || 'None provided'}
                               </span>
                             </div>
-                            <div className="text-[#A7B4CC]">
+                            <div className="text-[var(--sw-muted)]">
                               Representative: {org.representativeName} (
                               {org.representativeDesignation} ·{' '}
                               {org.representativeWorkEmail})
                             </div>
-                            <div className="rounded-xl bg-[#0B1020] p-3 text-[#A7B4CC]">
-                              <strong className="text-[#F8FAFC]">
+                            <div className="support-soft-panel p-3 text-[var(--sw-muted)]">
+                              <strong className="text-[var(--sw-ink)]">
                                 Authority Proof:{' '}
                               </strong>
                               {org.authorityProofSummary}
@@ -5593,7 +5722,7 @@ export function AdminDashboardWorkspace({
                           actor.role,
                           'approve_reject_opportunity'
                         ) && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#293650]">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--sw-border)]">
                             <TextInput
                               value={orgDecisionReasons[org.id] || ''}
                               onChange={(e) =>
@@ -5665,8 +5794,8 @@ export function AdminDashboardWorkspace({
               </div>
 
               {/* Organization Opportunity Submissions Queue */}
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4">
-                <h2 className="font-display font-bold text-base text-[#F8FAFC]">
+              <div className="support-surface p-6 space-y-4">
+                <h2 className="font-display font-bold text-base text-[var(--sw-ink)]">
                   Organization Opportunity Submissions ({orgSubmissions.length})
                 </h2>
                 <div className="space-y-3">
@@ -5745,17 +5874,17 @@ export function AdminDashboardWorkspace({
                     return (
                       <div
                         key={sub.id}
-                        className="rounded-xl bg-[#0B1020] border border-[#293650] p-4 space-y-3 text-xs"
+                        className="support-soft-panel p-4 space-y-3 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="font-semibold text-[#F8FAFC]">
-                            {sub.title} — {sub.organizationName}
+                          <div className="font-semibold text-[var(--sw-ink)]">
+                            {sub.title} · {sub.organizationName}
                           </div>
-                          <span className="font-mono text-[#22D3EE]">
+                          <span className="font-mono text-[var(--sw-accent)]">
                             State: {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}
                           </span>
                         </div>
-                        <p className="text-[#A7B4CC]">{sub.summary}</p>
+                        <p className="text-[var(--sw-muted)]">{sub.summary}</p>
                         {hasAdminPermission(
                           actor.role,
                           'approve_reject_opportunity'
@@ -5817,15 +5946,15 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 12: CAMPAIGN MODERATION (PROMPT 17 PHASE 9 & 12)
+              SECTION 12: CAMPAIGN MODERATION
              ================================================================= */}
           {activeSection === 'org_campaigns' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[#F8FAFC]">
+              <div className="support-surface p-6 space-y-2">
+                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Organization Campaign Moderation ({orgCampaigns.length})
                 </h1>
-                <p className="text-xs text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Review and approve organization recruitment drives,
                   fellowship cohorts, and scholarship campaigns before they
                   become publicly visible at <code className="font-mono">/campaigns/[slug]</code>.
@@ -5873,18 +6002,18 @@ export function AdminDashboardWorkspace({
                   return (
                     <div
                       key={camp.id}
-                      className="rounded-2xl border border-[#293650] bg-[#121A2F] p-5 space-y-3 text-xs"
+                      className="support-surface p-5 space-y-3 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-display font-bold text-base text-[#F8FAFC]">
+                        <div className="font-display font-bold text-base text-[var(--sw-ink)]">
                           {camp.title} ({camp.organizationName})
                         </div>
-                        <span className="font-mono text-[#22D3EE]">
+                        <span className="font-mono text-[var(--sw-accent)]">
                           Status: {camp.status}
                         </span>
                       </div>
-                      <p className="text-[#A7B4CC]">{camp.description}</p>
-                      <div className="text-[#A7B4CC]">
+                      <p className="text-[var(--sw-muted)]">{camp.description}</p>
+                      <div className="text-[var(--sw-muted)]">
                         Window: {camp.startDate} to {camp.endDate} · Linked
                         Opportunities: {camp.associatedOpportunityIds.length}
                       </div>
@@ -5937,16 +6066,16 @@ export function AdminDashboardWorkspace({
         </main>
       </div>
 
-      {/* Student-Facing Opportunity Preview Modal (Phase 4.6) */}
+      {/* Student-Facing Opportunity Preview Modal */}
       <AccessibleModal
         isOpen={Boolean(previewOpportunity)}
         onClose={() => setPreviewOpportunity(null)}
         title="Student-Facing Opportunity Detail Preview"
       >
         {previewOpportunity && (
-          <div className="space-y-4 text-xs text-[#F8FAFC]">
+          <div className="space-y-4 text-xs text-[var(--sw-ink)]">
             <div className="flex items-center justify-between gap-2">
-              <span className="px-2.5 py-1 rounded bg-[#8B5CF6]/20 text-[#C4B5FD] font-semibold">
+              <span className="px-2.5 py-1 rounded support-status-ok font-semibold">
                 {previewOpportunity.category} ·{' '}
                 {previewOpportunity.classification}
               </span>
@@ -5958,32 +6087,32 @@ export function AdminDashboardWorkspace({
               <h3 className="font-display font-bold text-lg">
                 {previewOpportunity.title}
               </h3>
-              <p className="text-[#A7B4CC]">
+              <p className="text-[var(--sw-muted)]">
                 {previewOpportunity.organization} · {previewOpportunity.workMode}{' '}
                 ({previewOpportunity.location})
               </p>
             </div>
-            <p className="text-[#A7B4CC] leading-relaxed">
+            <p className="text-[var(--sw-muted)] leading-relaxed">
               {previewOpportunity.summary}
             </p>
-            <div className="rounded-xl bg-[#0B1020] border border-[#293650] p-3.5 grid grid-cols-2 gap-2">
+            <div className="support-soft-panel p-3.5 grid grid-cols-2 gap-2">
               <div>
-                <span className="text-[#A7B4CC]">Deadline:</span>{' '}
+                <span className="text-[var(--sw-muted)]">Deadline:</span>{' '}
                 <strong className="font-mono">
                   {previewOpportunity.deadline}
                 </strong>{' '}
                 ({previewOpportunity.deadlineType})
               </div>
               <div>
-                <span className="text-[#A7B4CC]">Compensation:</span>{' '}
+                <span className="text-[var(--sw-muted)]">Compensation:</span>{' '}
                 <strong>{previewOpportunity.compensation}</strong>
               </div>
               <div>
-                <span className="text-[#A7B4CC]">Batches:</span>{' '}
+                <span className="text-[var(--sw-muted)]">Batches:</span>{' '}
                 {previewOpportunity.eligibleBatches.join(', ')}
               </div>
               <div>
-                <span className="text-[#A7B4CC]">Source:</span>{' '}
+                <span className="text-[var(--sw-muted)]">Source:</span>{' '}
                 {previewOpportunity.sourceName}
               </div>
             </div>
@@ -5992,7 +6121,7 @@ export function AdminDashboardWorkspace({
                 href={previewOpportunity.officialUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#8B5CF6] text-white font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--sw-action)] text-white font-semibold"
               >
                 <span>Test Official Link</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -6009,22 +6138,22 @@ export function AdminDashboardWorkspace({
         )}
       </AccessibleModal>
 
-      {/* Role Assignment Confirmation Modal (Phase 9.2) */}
+      {/* Role Assignment Confirmation Modal */}
       <AccessibleModal
         isOpen={Boolean(pendingRoleModal)}
         onClose={() => setPendingRoleModal(null)}
         title="Confirm Administrative Role Assignment"
       >
         {pendingRoleModal && (
-          <div className="space-y-4 text-xs text-[#F8FAFC]">
-            <p className="text-[#A7B4CC]">
+          <div className="space-y-4 text-xs text-[var(--sw-ink)]">
+            <p className="text-[var(--sw-muted)]">
               You are about to update administrative privileges for{' '}
-              <strong className="text-[#F8FAFC]">
+              <strong className="text-[var(--sw-ink)]">
                 {pendingRoleModal.email}
               </strong>{' '}
               (UID: <span className="font-mono">{pendingRoleModal.uid}</span>)
               to{' '}
-              <strong className="text-[#22D3EE]">
+              <strong className="text-[var(--sw-accent)]">
                 {ADMIN_ROLE_LABELS[pendingRoleModal.newRole]}
               </strong>
               . This action will be recorded in the immutable Audit Log.

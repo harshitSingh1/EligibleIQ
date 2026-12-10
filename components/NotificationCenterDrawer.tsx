@@ -58,29 +58,16 @@ const NOTIFICATION_TABS: {
 
 function getPriorityStyle(priority: StudentNotificationItem['priority']): {
   badgeTextClass: string;
-  dotColorClass: string;
 } {
   switch (priority) {
     case 'critical':
-      return {
-        badgeTextClass: 'text-[#F87171]',
-        dotColorClass: 'bg-[#F87171]',
-      };
+      return { badgeTextClass: 'text-[var(--sw-coral)]' };
     case 'high':
-      return {
-        badgeTextClass: 'text-[#FBBF24]',
-        dotColorClass: 'bg-[#FBBF24]',
-      };
+      return { badgeTextClass: 'text-[var(--sw-amber)]' };
     case 'normal':
-      return {
-        badgeTextClass: 'text-[#22D3EE]',
-        dotColorClass: 'bg-[#22D3EE]',
-      };
+      return { badgeTextClass: 'text-[var(--sw-sky)]' };
     case 'informational':
-      return {
-        badgeTextClass: 'text-[#A7B4CC]',
-        dotColorClass: 'bg-[#A7B4CC]',
-      };
+      return { badgeTextClass: 'text-[var(--sw-muted)]' };
   }
 }
 
@@ -159,7 +146,7 @@ export function NotificationCenterDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs"
       ref={dialogRef}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       role="dialog"
@@ -169,38 +156,38 @@ export function NotificationCenterDrawer({
     >
       <div className="support-workspace support-notification-panel w-full max-w-xl h-full min-h-0 flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="support-notification-header px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
+        <div className="support-notification-header px-4 sm:px-5 py-3.5 border-b flex items-start sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Bell className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
+              <Bell className="w-4 h-4 text-[var(--sw-accent)] shrink-0" aria-hidden="true" />
               <h2
                 id="notification-center-title"
-                className="font-display font-bold text-base text-[#F8FAFC] tracking-tight"
+                className="font-display font-bold text-base text-[var(--sw-ink)] tracking-tight"
               >
                 Notifications
               </h2>
-              <span className="text-xs font-mono tabular-nums text-[#22D3EE]">
+              <span className="text-xs font-mono tabular-nums text-[var(--sw-accent)]">
                 · {unreadCount} unread
               </span>
               {criticalCount > 0 && (
-                <span className="text-xs font-mono tabular-nums text-[#F87171]">
+                <span className="text-xs font-mono tabular-nums text-[var(--sw-coral)]">
                   · {criticalCount} critical
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#A7B4CC]">
+            <p className="text-xs text-[var(--sw-muted)]">
               Deadlines, application updates and matches.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={onMarkAllRead}
                 disabled={isLoading || Boolean(errorMessage)}
                 data-testid="notif-mark-all-read"
-                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#18233B] text-[#22D3EE] border border-[#293650] hover:bg-[#8B5CF6] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-semibold bg-[var(--sw-soft)] text-[var(--sw-accent)] border border-[var(--sw-border)] hover:bg-[var(--sw-action)] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Mark all read</span>
@@ -211,7 +198,7 @@ export function NotificationCenterDrawer({
               onClick={onOpenNotificationSettings}
               title="Notification & Quiet Hours Settings"
               aria-label="Notification settings"
-              className="p-2 rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] border border-[#293650] transition-colors cursor-pointer"
+              className="p-2 min-w-[38px] min-h-[38px] rounded-lg text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] border border-[var(--sw-border)] transition-colors cursor-pointer grid place-items-center"
             >
               <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -220,7 +207,7 @@ export function NotificationCenterDrawer({
               onClick={onClose}
               ref={closeRef}
               aria-label="Close Notification Center"
-              className="p-2 rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] border border-[#293650] transition-colors cursor-pointer"
+              className="p-2 min-w-[38px] min-h-[38px] rounded-lg text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] border border-[var(--sw-border)] transition-colors cursor-pointer grid place-items-center"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -228,15 +215,15 @@ export function NotificationCenterDrawer({
         </div>
 
         {/* Quiet Hours & Digest Bar */}
-        <div className="px-5 py-2.5 bg-[#0B1020] border-b border-[#293650] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-[#A7B4CC]">
-            <Clock className="w-3.5 h-3.5 text-[#22D3EE]" aria-hidden="true" />
+        <div className="px-4 sm:px-5 py-2.5 bg-[var(--sw-bg)] border-b border-[var(--sw-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-[var(--sw-muted)]">
+            <Clock className="w-3.5 h-3.5 text-[var(--sw-accent)] shrink-0" aria-hidden="true" />
             <span>
-              Quiet Hours: <strong className="text-[#F8FAFC]">{quietHoursSummary}</strong>
+              Quiet Hours: <strong className="text-[var(--sw-ink)]">{quietHoursSummary}</strong>
             </span>
             {quietHoursActive && (
-              <span className="text-[#FBBF24]">
-                · Active (browser &amp; outbox alerts deferred)
+              <span className="text-[var(--sw-amber)] font-medium">
+                · Active (alerts deferred)
               </span>
             )}
           </div>
@@ -245,7 +232,7 @@ export function NotificationCenterDrawer({
             type="button"
             onClick={() => setShowDigestPreview((prev) => !prev)}
             data-testid="notif-toggle-digest-preview"
-            className="text-xs font-semibold text-[#C4B5FD] hover:text-[#F8FAFC] transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="text-xs font-semibold text-[var(--sw-accent)] hover:underline transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Mail className="w-3.5 h-3.5" aria-hidden="true" />
             <span>
@@ -259,15 +246,15 @@ export function NotificationCenterDrawer({
         {/* Collapsible Personalized Digest Panel */}
         {showDigestPreview && (
           <div
-            className="px-5 py-4 bg-[#121A2F]/90 border-b border-[#293650] space-y-3"
+            className="px-4 sm:px-5 py-4 bg-[var(--sw-soft)] border-b border-[var(--sw-border)] space-y-3"
             data-testid="notif-digest-preview-panel"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display font-bold text-xs text-[#F8FAFC]">
+              <div className="space-y-0.5">
+                <h3 className="font-display font-bold text-xs text-[var(--sw-ink)]">
                   {digest.windowLabel}
                 </h3>
-                <p className="text-[11px] text-[#A7B4CC]">
+                <p className="text-[11px] text-[var(--sw-muted)]">
                   {digest.deliveryReadiness.honestCapabilityNotice}
                 </p>
               </div>
@@ -284,51 +271,51 @@ export function NotificationCenterDrawer({
             </div>
 
             {digestOutboxStatusLabel && (
-              <p className="text-xs font-mono text-[#22D3EE] bg-[#0B1020] px-3 py-2 rounded-lg border border-[#293650]">
+              <p className="text-xs font-mono text-[var(--sw-sky)] bg-[var(--sw-surface)] px-3 py-2 rounded-lg border border-[var(--sw-border)]">
                 Outbox Status: {digestOutboxStatusLabel}
               </p>
             )}
 
             {digest.isDisabled ? (
-              <p className="text-xs text-[#A7B4CC]">
-                Your digest preference is set to <strong>Paused</strong>. You can
-                enable Daily or Weekly digests in Notification Settings.
+              <p className="text-xs text-[var(--sw-muted)]">
+                Your digest preference is set to <strong>Paused</strong>. Enable
+                Daily or Weekly digests in Notification Settings.
               </p>
             ) : digest.totalEntriesCount === 0 ? (
-              <p className="text-xs text-[#A7B4CC]">
+              <p className="text-xs text-[var(--sw-muted)]">
                 No upcoming deadlines or pending follow-ups in this digest window.
               </p>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className="p-2.5 rounded-lg bg-[#0B1020] border border-[#293650]">
-                  <span className="text-[#A7B4CC] block text-[11px]">
+                <div className="p-2.5 rounded-xl bg-[var(--sw-surface)] border border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)] block text-[11px]">
                     Upcoming Deadlines
                   </span>
-                  <span className="font-mono font-bold text-sm text-[#F8FAFC] tabular-nums">
+                  <span className="font-mono font-bold text-sm text-[var(--sw-ink)] tabular-nums">
                     {digest.sections.upcomingDeadlines.length}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#0B1020] border border-[#293650]">
-                  <span className="text-[#A7B4CC] block text-[11px]">
+                <div className="p-2.5 rounded-xl bg-[var(--sw-surface)] border border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)] block text-[11px]">
                     Deadline Changes
                   </span>
-                  <span className="font-mono font-bold text-sm text-[#FBBF24] tabular-nums">
+                  <span className="font-mono font-bold text-sm text-[var(--sw-amber)] tabular-nums">
                     {digest.sections.deadlineChanges.length}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#0B1020] border border-[#293650]">
-                  <span className="text-[#A7B4CC] block text-[11px]">
+                <div className="p-2.5 rounded-xl bg-[var(--sw-surface)] border border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)] block text-[11px]">
                     Eligible Matches
                   </span>
-                  <span className="font-mono font-bold text-sm text-[#34D399] tabular-nums">
+                  <span className="font-mono font-bold text-sm text-[var(--sw-accent)] tabular-nums">
                     {digest.sections.newRelevantOpportunities.length}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#0B1020] border border-[#293650]">
-                  <span className="text-[#A7B4CC] block text-[11px]">
+                <div className="p-2.5 rounded-xl bg-[var(--sw-surface)] border border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)] block text-[11px]">
                     Follow-Ups &amp; Tasks
                   </span>
-                  <span className="font-mono font-bold text-sm text-[#22D3EE] tabular-nums">
+                  <span className="font-mono font-bold text-sm text-[var(--sw-sky)] tabular-nums">
                     {digest.sections.pendingFollowUps.length +
                       digest.sections.preparationTasks.length}
                   </span>
@@ -340,7 +327,7 @@ export function NotificationCenterDrawer({
 
         {/* Filter Tabs: All, Unread, Deadlines, Applications, Updates */}
         <div
-          className="px-5 py-2.5 bg-[#121A2F] border-b border-[#293650] flex items-center gap-1.5 overflow-x-auto"
+          className="px-4 sm:px-5 py-2.5 bg-[var(--sw-surface)] border-b border-[var(--sw-border)] flex items-center gap-1.5 overflow-x-auto"
           role="tablist"
           aria-label="Notification Center filter views"
         >
@@ -357,8 +344,8 @@ export function NotificationCenterDrawer({
                 onClick={() => setActiveTab(t.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
                   active
-                    ? 'bg-[#8B5CF6] text-white'
-                    : 'bg-[#0B1020] text-[#A7B4CC] hover:text-[#F8FAFC] border border-[#293650]'
+                    ? 'bg-[var(--sw-action)] text-white'
+                    : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)] border border-[var(--sw-border)]'
                 }`}
               >
                 <span>{t.label}</span>
@@ -371,42 +358,42 @@ export function NotificationCenterDrawer({
         </div>
 
         {/* Main Notification Feed */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
           {errorMessage ? (
-            <div className="rounded-xl border border-[#F87171]/40 bg-[#F87171]/10 p-4 text-xs text-[#F8FAFC] space-y-1.5">
-              <div className="flex items-center gap-2 font-bold text-[#F87171]">
-                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+            <div className="rounded-xl border border-[var(--sw-coral-border)] bg-[var(--sw-coral-bg)] p-4 text-xs text-[var(--sw-ink)] space-y-1.5">
+              <div className="flex items-center gap-2 font-bold text-[var(--sw-coral)]">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Unable to synchronize notifications</span>
               </div>
-              <p className="text-[#A7B4CC]">{errorMessage}</p>
+              <p className="text-[var(--sw-muted)]">{errorMessage}</p>
             </div>
           ) : isLoading ? (
             <div className="space-y-3" aria-busy="true">
               {[1, 2, 3].map((idx) => (
                 <div
                   key={idx}
-                  className="h-28 rounded-xl border border-[#293650] bg-[#121A2F] animate-pulse p-4"
+                  className="h-28 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] animate-pulse p-4"
                 />
               ))}
             </div>
           ) : visibleItems.length === 0 ? (
             <div
-              className="rounded-xl border border-[#293650] bg-[#121A2F]/60 p-8 text-center space-y-2.5"
+              className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] p-8 text-center space-y-2.5"
               data-testid="notif-empty-state"
             >
               <Bell
-                className="w-6 h-6 text-[#22D3EE] mx-auto"
+                className="w-6 h-6 text-[var(--sw-accent)] mx-auto"
                 aria-hidden="true"
               />
-              <h3 className="font-display font-bold text-sm text-[#F8FAFC]">
+              <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
                 {activeTab === 'unread'
                   ? 'You are all caught up'
                   : 'No notifications in this view'}
               </h3>
-              <p className="text-xs text-[#A7B4CC] max-w-sm mx-auto">
+              <p className="text-xs text-[var(--sw-muted)] max-w-sm mx-auto">
                 {activeTab === 'unread'
                   ? 'All deadline alerts, application follow-ups, and verified matches have been reviewed.'
-                  : 'Save opportunities or schedule reminders in your Application Tracker to receive personalized deadline intelligence.'}
+                  : 'Save opportunities or schedule reminders in your Application Tracker to receive deadline updates.'}
               </p>
             </div>
           ) : (
@@ -417,15 +404,11 @@ export function NotificationCenterDrawer({
                   key={item.idempotencyKey}
                   data-testid={`notif-item-${item.id}`}
                   data-unread={!item.isRead}
-                  className={`support-notification-item rounded-xl border p-3 transition-colors space-y-2 ${
-                    item.isRead
-                      ? 'bg-[#121A2F]/50 border-[#293650]/70 opacity-85'
-                      : 'bg-[#121A2F] border-[#293650]'
-                  }`}
+                  className="support-notification-item rounded-xl border p-3.5 transition-colors space-y-2"
                 >
                   {/* Top metadata line (unboxed typography with · separators) */}
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[#A7B4CC]">
+                  <div className="flex items-start sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[var(--sw-muted)]">
                       <span className={`font-semibold ${pStyle.badgeTextClass}`}>
                         {item.priorityBadgeLabel} Priority
                       </span>
@@ -434,7 +417,7 @@ export function NotificationCenterDrawer({
                       {item.organization && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#F8FAFC] font-medium">
+                          <span className="text-[var(--sw-ink)] font-medium">
                             {item.organization}
                           </span>
                         </>
@@ -442,7 +425,7 @@ export function NotificationCenterDrawer({
                       {!item.isRead && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#22D3EE] font-semibold">
+                          <span className="text-[var(--sw-accent)] font-semibold">
                             Unread
                           </span>
                         </>
@@ -456,7 +439,7 @@ export function NotificationCenterDrawer({
                           onToggleRead(item.idempotencyKey, !item.isRead)
                         }
                         title={item.isRead ? 'Mark as unread' : 'Mark as read'}
-                        className="px-2 py-1 rounded text-[11px] font-medium text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] transition-colors cursor-pointer"
+                        className="px-2.5 py-1 min-h-[32px] rounded-md text-[11px] font-medium text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         {item.isRead ? 'Mark unread' : 'Mark read'}
                       </button>
@@ -467,7 +450,7 @@ export function NotificationCenterDrawer({
                         }
                         title="Dismiss notification"
                         aria-label={`Dismiss ${item.title}`}
-                        className="p-1 rounded text-[#A7B4CC] hover:text-[#F87171] hover:bg-[#18233B] transition-colors cursor-pointer"
+                        className="p-1.5 min-w-[32px] min-h-[32px] rounded-md text-[var(--sw-muted)] hover:text-[var(--sw-coral)] hover:bg-[var(--sw-coral-bg)] transition-colors cursor-pointer grid place-items-center"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -476,23 +459,23 @@ export function NotificationCenterDrawer({
 
                   {/* Title & Message */}
                   <div className="space-y-1">
-                    <h3 className="font-display font-bold text-sm text-[#F8FAFC] leading-snug">
+                    <h3 className="font-display font-bold text-sm text-[var(--sw-ink)] leading-snug">
                       {item.title}
                     </h3>
-                    <p className="text-xs text-[#A7B4CC] leading-relaxed">
+                    <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                       {item.message}
                     </p>
                   </div>
 
                   {/* Reason & Deadline Metadata */}
-                  <div className="pt-1 border-t border-[#293650]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#A7B4CC]">
-                    <div className="space-y-0.5">
+                  <div className="pt-2 border-t border-[var(--sw-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[var(--sw-muted)]">
+                    <div className="space-y-0.5 min-w-0">
                       <p>
-                        <strong className="text-[#F8FAFC]">Why alerted:</strong>{' '}
+                        <strong className="text-[var(--sw-ink)]">Why alerted:</strong>{' '}
                         {item.whyAlerted}
                       </p>
                       {item.deadlineLabel && (
-                        <p className="font-mono tabular-nums text-[#22D3EE]">
+                        <p className="font-mono tabular-nums text-[var(--sw-sky)]">
                           Target date: {item.deadlineLabel}
                         </p>
                       )}
@@ -504,7 +487,7 @@ export function NotificationCenterDrawer({
                         onToggleRead(item.idempotencyKey, true);
                         onNavigateDeepLink(item.deepLinkTarget);
                       }}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#18233B] text-[#22D3EE] border border-[#293650] hover:bg-[#8B5CF6] hover:text-white transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                      className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-[var(--sw-soft)] text-[var(--sw-accent)] border border-[var(--sw-border)] hover:bg-[var(--sw-action)] hover:text-white transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap self-start sm:self-auto"
                     >
                       <span>{item.nextActionLabel}</span>
                       <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -516,10 +499,10 @@ export function NotificationCenterDrawer({
           )}
         </div>
 
-        {/* Footer: Honest Delivery Capabilities Disclosure (Section 9) */}
-        <div className="px-5 py-3 border-t border-[#293650] bg-[#121A2F] space-y-1.5 text-[11px] text-[#A7B4CC]">
+        {/* Footer: Honest Delivery Capabilities Disclosure */}
+        <div className="px-4 sm:px-5 py-3 border-t border-[var(--sw-border)] bg-[var(--sw-surface)] text-[11px] text-[var(--sw-muted)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-[#F8FAFC]">
+            <span className="font-semibold text-[var(--sw-ink)]">
               Delivery Channels:
             </span>
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">

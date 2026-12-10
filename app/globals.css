@@ -545,10 +545,10 @@ html:not(.dark) .eiq-home-shell {
 
 
 /* Phase 04: operational workspaces, scoped away from the public homepage. */
-.support-workspace{--sw-bg:#fffcf8;--sw-surface:#fff;--sw-soft:#f5f0ff;--sw-ink:#17132d;--sw-muted:#625c76;--sw-border:#e9e2f5;--sw-accent:#5835dc;--sw-action:#5835dc;--sw-display:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;color:var(--sw-ink);font-family:"DM Sans",Inter,system-ui,sans-serif;min-width:0}
-.dark .support-workspace{--sw-bg:#100d20;--sw-surface:#1b1630;--sw-soft:#27203e;--sw-ink:#f9f6ff;--sw-muted:#bdb3cf;--sw-border:#403653;--sw-accent:#b7a2ff;--sw-action:#5835dc}
+.support-workspace{--sw-bg:#fffcf8;--sw-surface:#fff;--sw-soft:#f5f0ff;--sw-ink:#17132d;--sw-muted:#625c76;--sw-border:#e9e2f5;--sw-accent:#5835dc;--sw-action:#5835dc;--sw-coral:#d92d57;--sw-coral-bg:rgba(255,102,134,.11);--sw-coral-border:rgba(217,45,87,.32);--sw-sky:#0369a1;--sw-sky-bg:rgba(104,199,255,.15);--sw-sky-border:rgba(3,105,161,.28);--sw-amber:#b45309;--sw-amber-bg:rgba(245,158,11,.12);--sw-amber-border:rgba(180,83,9,.32);--sw-violet-bg:rgba(88,53,220,.1);--sw-violet-border:rgba(88,53,220,.28);--sw-display:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;color:var(--sw-ink);font-family:"DM Sans",Inter,system-ui,sans-serif;min-width:0}
+.dark .support-workspace{--sw-bg:#100d20;--sw-surface:#1b1630;--sw-soft:#27203e;--sw-ink:#f9f6ff;--sw-muted:#bdb3cf;--sw-border:#403653;--sw-accent:#b7a2ff;--sw-action:#5835dc;--sw-coral:#ff7a98;--sw-coral-bg:rgba(255,102,134,.14);--sw-coral-border:rgba(255,102,134,.36);--sw-sky:#68c7ff;--sw-sky-bg:rgba(104,199,255,.14);--sw-sky-border:rgba(104,199,255,.35);--sw-amber:#fbbf24;--sw-amber-bg:rgba(251,191,36,.12);--sw-amber-border:rgba(251,191,36,.32);--sw-violet-bg:rgba(183,162,255,.14);--sw-violet-border:rgba(183,162,255,.34)}
 .support-workspace.min-h-screen{background:var(--sw-bg)}
-.support-workspace :is(h1,h2,h3,.font-display){font-family:var(--sw-display);letter-spacing:-.03em}
+.support-workspace :is(h1,h2,h3,h4,.font-display){font-family:var(--sw-display);letter-spacing:-.03em}
 .support-workspace h1{overflow-wrap:anywhere}
 .support-header{min-width:0}
 .support-header>div{min-width:0}
@@ -561,16 +561,34 @@ html:not(.dark) .eiq-home-shell {
 .support-sidebar>button:not([aria-current="page"]):hover,.support-mobile-nav>button:not([aria-current="page"]):hover{background:var(--sw-soft)!important;color:var(--sw-ink)!important}
 .support-mobile-nav{background:var(--sw-surface);border-block-end:1px solid var(--sw-border);scrollbar-width:thin;min-width:0}
 .support-secondary-links{border-top:1px solid var(--sw-border);padding:12px 4px}
-.support-metric{min-width:0;padding:12px 14px;background:var(--sw-surface);border:1px solid var(--sw-border);border-radius:14px}
+.support-metric{min-width:0;padding:14px 16px;background:var(--sw-surface);border:1px solid var(--sw-border);border-radius:14px}
 .support-metric>div:first-child{color:var(--sw-muted)!important;overflow-wrap:anywhere}
+.support-surface{background:var(--sw-surface);border:1px solid var(--sw-border);border-radius:16px}
+.support-soft-panel{background:var(--sw-soft);border:1px solid var(--sw-border);border-radius:14px}
+.support-section-divider{border-top:1px solid var(--sw-border);padding-top:1.25rem}
+.support-table-wrap{width:100%;overflow-x:auto;background:var(--sw-surface);border:1px solid var(--sw-border);border-radius:14px}
+.support-table{width:100%;border-collapse:collapse;font-size:.8125rem;font-variant-numeric:tabular-nums;text-align:left}
+.support-table thead th{padding:11px 14px;font-size:.75rem;font-weight:600;color:var(--sw-muted);background:var(--sw-soft);border-bottom:1px solid var(--sw-border);white-space:nowrap}
+.support-table tbody td{padding:11px 14px;color:var(--sw-ink);border-bottom:1px solid var(--sw-border);vertical-align:top}
+.support-table tbody tr:last-child td{border-bottom:0}
+.support-table tbody tr:hover{background:color-mix(in srgb,var(--sw-soft) 55%,transparent)}
+.support-disclosure{background:var(--sw-surface);border:1px solid var(--sw-border);border-radius:14px}
+.support-disclosure>summary{list-style:none;cursor:pointer;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-family:var(--sw-display);font-weight:700;font-size:.92rem;color:var(--sw-ink)}
+.support-disclosure>summary::-webkit-details-marker{display:none}
+.support-disclosure[open]>summary{border-bottom:1px solid var(--sw-border)}
+.support-status-ok{background:var(--sw-violet-bg);color:var(--sw-accent);border:1px solid var(--sw-violet-border)}
+.support-status-info{background:var(--sw-sky-bg);color:var(--sw-sky);border:1px solid var(--sw-sky-border)}
+.support-status-warn{background:var(--sw-amber-bg);color:var(--sw-amber);border:1px solid var(--sw-amber-border)}
+.support-status-err{background:var(--sw-coral-bg);color:var(--sw-coral);border:1px solid var(--sw-coral-border)}
+.support-workspace :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){background-color:var(--sw-bg);color:var(--sw-ink);border-color:var(--sw-border)}
 .support-workspace :is(button,a,input,textarea,select):focus-visible{outline:2px solid var(--sw-accent);outline-offset:3px}
 .support-workspace :is(button,a){touch-action:manipulation}
 .support-workspace :is(td,th){overflow-wrap:anywhere}
-.support-notification-panel{background:var(--sw-bg);border-left:1px solid var(--sw-border)}
+.support-notification-panel{background:var(--sw-bg);border-left:1px solid var(--sw-border);color:var(--sw-ink)}
 .support-notification-header{background:var(--sw-surface);border-color:var(--sw-border)}
 .support-notification-header>div:first-child{min-width:0}
 .support-notification-item{background:var(--sw-surface)!important;border-color:var(--sw-border)!important;opacity:1!important}
-.support-notification-item[data-unread="true"]{border-inline-start:3px solid var(--sw-accent)!important}
+.support-notification-item[data-unread="true"]{border-color:var(--sw-accent)!important;background:color-mix(in srgb,var(--sw-soft) 55%,var(--sw-surface))!important}
 .support-notification-panel button[role="tab"]{min-height:36px}
 .support-notification-panel button[role="tab"][aria-selected="true"]{background:var(--sw-action)!important;color:#fff!important}
 @media(min-width:1024px){.support-sidebar{max-height:calc(100dvh - 100px);overflow-y:auto;scrollbar-width:thin}}

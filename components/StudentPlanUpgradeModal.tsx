@@ -15,6 +15,7 @@ import {
   StudentPlanId,
   validatePromotionalCoupon,
 } from '@/lib/monetization';
+import { trapDialogFocusKeyDown } from '@/components/ui/design-system';
 
 interface StudentPlanUpgradeModalProps {
   isOpen: boolean;
@@ -39,19 +40,32 @@ export function StudentPlanUpgradeModal({
     isError?: boolean;
   } | null>(null);
   const [joinedWaitlist, setJoinedWaitlist] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    const previousActive =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
+        return;
       }
+      trapDialogFocusKeyDown(dialogRef.current, e);
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousActive?.isConnected) {
+        previousActive.focus();
+      }
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -115,6 +129,7 @@ export function StudentPlanUpgradeModal({
 
         {/* Modal Window */}
         <motion.div
+          ref={dialogRef}
           initial={{ scale: 0.95, opacity: 0, y: 15 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 15 }}

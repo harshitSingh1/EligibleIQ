@@ -69,6 +69,7 @@ import {
   TextInput,
   SelectInput,
   TextareaInput,
+  trapDialogFocusKeyDown,
 } from '@/components/ui/design-system';
 import { OpportunityDiscoveryWorkspace } from './OpportunityDiscoveryWorkspace';
 import OpportunityDetailDrawer from './OpportunityDetailDrawer';
@@ -179,6 +180,7 @@ export default function OpportunityRadarApp({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('maukaloop');
   const [selectedTaglineIndex, setSelectedTaglineIndex] = useState<number>(0);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
@@ -1234,14 +1236,35 @@ export default function OpportunityRadarApp({
   }, []);
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (isMobileMenuOpen) {
-      const previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = previousOverflow;
-      };
-    }
+    if (typeof document === 'undefined' || !isMobileMenuOpen) return;
+    const previousActive =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const firstFocusable = mobileDrawerRef.current?.querySelector<HTMLElement>(
+      'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    firstFocusable?.focus();
+
+    const handleDrawerKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsMobileMenuOpen(false);
+        return;
+      }
+      trapDialogFocusKeyDown(mobileDrawerRef.current, event);
+    };
+    window.addEventListener('keydown', handleDrawerKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleDrawerKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousActive?.isConnected) {
+        previousActive.focus();
+      }
+    };
   }, [isMobileMenuOpen]);
 
   const prioritizedNotificationResult = useMemo(() => {
@@ -2279,6 +2302,7 @@ export default function OpportunityRadarApp({
             }}
           >
             <div
+              ref={mobileDrawerRef}
               id="mobile-navigation-drawer"
               role="dialog"
               aria-modal="true"
@@ -2959,7 +2983,7 @@ export default function OpportunityRadarApp({
         )}
 
         {/* ===================================================================
-            TAB 5: BRAND STRATEGY STUDIO (SECTION 11 — DARK-FIRST)
+            TAB 5: BRAND STRATEGY STUDIO (SECTION 11: DARK-FIRST)
            =================================================================== */}
         {activeTab === 'brand' && (
           <div className="space-y-8">
@@ -3003,7 +3027,7 @@ export default function OpportunityRadarApp({
                           {cand.name}
                         </span>
                         {cand.priority === 1 && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#5835dc]/15 text-[#8B5CF6] border border-[#5835dc]/30">
                             Primary
                           </span>
                         )}
@@ -3166,7 +3190,7 @@ export default function OpportunityRadarApp({
                         <td className="py-2.5 px-4 font-mono text-[#22D3EE]">
                           Every {src.pollingFrequencyHours}h
                         </td>
-                        <td className="py-2.5 pl-4 text-[#34D399]">
+                        <td className="py-2.5 pl-4 text-[#C4B5FD]">
                           {src.trustClassification}
                         </td>
                       </tr>
@@ -3576,7 +3600,7 @@ export default function OpportunityRadarApp({
       {/* =====================================================================
           3.7 POLISHED FOOTER
          ===================================================================== */}
-      <footer className="bg-[#0B1020] border-t border-[#293650] px-4 sm:px-6 py-10 mt-12">
+      <footer className="bg-[#fffcf8] dark:bg-[#100d20] border-t border-[#e9e2f5] dark:border-[#403653] px-4 sm:px-6 py-10 mt-12">
         <div className="max-w-[1360px] mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2">
             <button
@@ -3585,25 +3609,25 @@ export default function OpportunityRadarApp({
               className="flex items-center gap-2.5 text-left group cursor-pointer"
             >
               <BrandLogo size="sm" showWordmark={true} />
-              <span className="text-xs text-[#6D4AFF] dark:text-[#22D3EE] font-semibold ml-1">
+              <span className="text-xs text-[#5835dc] dark:text-[#b7a2ff] font-semibold ml-1">
                 · Hard-Eligibility Matching &amp; Opportunity Intelligence
               </span>
             </button>
-            <p className="text-xs text-[#A7B4CC] max-w-xl">
+            <p className="text-xs text-[#625c76] dark:text-[#bdb3cf] max-w-xl">
               Opportunity intelligence for Indian students and freshers. Every
               listing links directly to its official application portal with
               transparent eligibility and deadline context.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#A7B4CC]">
+          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf]">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('discover');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
             >
               Discover
             </button>
@@ -3613,7 +3637,7 @@ export default function OpportunityRadarApp({
                 setActiveTab('collections');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
             >
               Collections
             </button>
@@ -3624,7 +3648,7 @@ export default function OpportunityRadarApp({
                 setActiveTab('tracker');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
             >
               Tracker
             </button>
@@ -3634,13 +3658,13 @@ export default function OpportunityRadarApp({
                 setActiveTab('passport');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
             >
               My Profile
             </button>
             <Link
               href="/organizations"
-              className="hover:text-[#F8FAFC] transition-colors cursor-pointer"
+              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
             >
               For Organizations
             </Link>

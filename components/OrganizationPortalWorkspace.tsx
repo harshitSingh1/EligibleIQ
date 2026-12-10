@@ -908,74 +908,72 @@ export function OrganizationPortalWorkspace({
       : null;
 
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#121A2F]/95 backdrop-blur border-b border-[#D9E1EC] dark:border-[#293650] px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+      <div className="support-workspace min-h-screen flex flex-col">
+        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] dark:text-[#A7B4CC] hover:text-[#6D28D9] dark:hover:text-[#22D3EE]"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Organizations Directory</span>
+              <span className="hidden sm:inline">Organizations Directory</span>
+              <span className="sm:hidden">Directory</span>
             </Link>
-            <span className="text-[#D9E1EC] dark:text-[#293650]">|</span>
-            <Link
-              href="/"
-              className="font-display font-bold text-base tracking-tight"
-            >
-              MaukaLoop
+            <span className="text-[var(--sw-border)]">|</span>
+            <Link href="/" className="flex items-center shrink-0">
+              <BrandLogo size="sm" showWordmark={true} />
             </Link>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
             <Link
               href="/organization"
-              className="px-3.5 py-2 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold hover:bg-[#5B21B6]"
+              className="px-3.5 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold hover:opacity-95 whitespace-nowrap shrink-0"
             >
               Organization Portal
             </Link>
           </div>
         </header>
 
-        <main className="max-w-5xl mx-auto w-full px-4 sm:px-8 py-10 space-y-8">
+        <main className="max-w-5xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-8">
           {!publicView ? (
-            <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center space-y-4">
-              <Building2 className="w-10 h-10 text-[#6D28D9] mx-auto" />
+            <div className="support-surface p-8 text-center space-y-4">
+              <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
               <h1 className="font-display font-bold text-xl">
                 Organization Profile Not Available
               </h1>
-              <p className="text-sm text-[#475569] dark:text-[#A7B4CC] max-w-md mx-auto">
+              <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto">
                 This organization profile either does not exist or is not
                 currently available for public viewing.
               </p>
               <Link
                 href="/organizations"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Browse Partner Organizations
               </Link>
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 sm:p-8 space-y-5">
+              <section className="support-page-heading space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                  <div className="flex items-start gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-[#6D28D9]/10 dark:bg-[#8B5CF6]/20 border border-[#6D28D9]/30 flex items-center justify-center font-display font-bold text-xl text-[#6D28D9] dark:text-[#C4B5FD] shrink-0">
+                  <div className="flex items-start gap-4 min-w-0">
+                    <div className="w-14 h-14 rounded-2xl bg-[var(--sw-soft)] border border-[var(--sw-border)] flex items-center justify-center font-display font-bold text-xl text-[var(--sw-accent)] shrink-0">
                       {publicView.displayName.slice(0, 2).toUpperCase()}
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <h1 className="font-display font-bold text-2xl tracking-tight">
+                        <h1 className="font-display font-bold tracking-tight">
                           {publicView.displayName}
                         </h1>
                         {publicView.isVerified && (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                            <ShieldCheck className="w-4 h-4" />
+                          <span className="support-status-ok inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-semibold">
+                            <ShieldCheck className="w-3.5 h-3.5" />
                             <span>Verified Organization</span>
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                      <div className="text-xs text-[var(--sw-muted)]">
                         {publicView.organizationType} ·{' '}
                         {publicView.industryDomain} ·{' '}
                         {publicView.publicLocation}
@@ -986,7 +984,7 @@ export function OrganizationPortalWorkspace({
                     href={publicView.officialWebsite}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold hover:border-[#6D28D9]"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
                   >
                     <Globe className="w-3.5 h-3.5" />
                     <span>Official Website</span>
@@ -994,32 +992,34 @@ export function OrganizationPortalWorkspace({
                   </a>
                 </div>
 
-                <p className="text-sm text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-sm text-[var(--sw-muted)] leading-relaxed max-w-3xl">
                   {publicView.description}
                 </p>
 
-                <div className="pt-4 border-t border-[#D9E1EC] dark:border-[#293650] flex flex-wrap items-center gap-6 text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <div className="pt-2 flex flex-wrap items-center gap-6 text-xs text-[var(--sw-muted)]">
                   <span>
                     Public Contact:{' '}
-                    <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                    <strong className="text-[var(--sw-ink)]">
                       {publicView.publicContactInfo}
                     </strong>
                   </span>
                   {publicView.foundedYear && (
-                    <span>Founded: {publicView.foundedYear}</span>
+                    <span className="tabular-nums">
+                      Founded: {publicView.foundedYear}
+                    </span>
                   )}
                   {publicView.organizationSize && (
                     <span>Scale: {publicView.organizationSize}</span>
                   )}
                 </div>
-              </div>
+              </section>
 
-              <div className="space-y-4">
-                <h2 className="font-display font-bold text-lg">
+              <section className="space-y-4">
+                <h2 className="font-display font-bold text-lg tabular-nums">
                   Published Opportunities ({publicView.publishedOpportunities.length})
                 </h2>
                 {publicView.publishedOpportunities.length === 0 ? (
-                  <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center text-xs text-[#475569] dark:text-[#A7B4CC]">
+                  <div className="support-surface p-8 text-center text-xs text-[var(--sw-muted)]">
                     No published opportunities are currently open for this
                     organization.
                   </div>
@@ -1028,29 +1028,31 @@ export function OrganizationPortalWorkspace({
                     {publicView.publishedOpportunities.map((opp) => (
                       <div
                         key={opp.id}
-                        className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-3"
+                        className="support-surface p-5 space-y-3 flex flex-col justify-between"
                       >
-                        <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
-                          {opp.category} · {opp.classification} · Deadline:{' '}
-                          <span className="font-mono font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                            {opp.deadline}
-                          </span>
+                        <div className="space-y-2">
+                          <div className="text-xs text-[var(--sw-muted)]">
+                            {opp.category} · {opp.classification} · Deadline:{' '}
+                            <span className="font-mono font-semibold text-[var(--sw-ink)] tabular-nums">
+                              {opp.deadline}
+                            </span>
+                          </div>
+                          <h3 className="font-display font-bold text-base">
+                            {opp.title}
+                          </h3>
+                          <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
+                            {opp.summary}
+                          </p>
                         </div>
-                        <h3 className="font-display font-bold text-base">
-                          {opp.title}
-                        </h3>
-                        <p className="text-xs text-[#475569] dark:text-[#A7B4CC] line-clamp-2">
-                          {opp.summary}
-                        </p>
-                        <div className="flex items-center justify-between pt-2 text-xs">
-                          <span className="font-semibold text-[#6D28D9] dark:text-[#22D3EE]">
+                        <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
+                          <span className="font-semibold text-[var(--sw-accent)]">
                             {opp.compensation}
                           </span>
                           <a
                             href={opp.officialUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold underline"
+                            className="inline-flex items-center gap-1 font-semibold underline whitespace-nowrap"
                           >
                             <span>Official Link</span>
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -1060,7 +1062,7 @@ export function OrganizationPortalWorkspace({
                     ))}
                   </div>
                 )}
-              </div>
+              </section>
             </>
           )}
         </main>
@@ -1087,62 +1089,63 @@ export function OrganizationPortalWorkspace({
       : null;
 
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#121A2F]/95 backdrop-blur border-b border-[#D9E1EC] dark:border-[#293650] px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+      <div className="support-workspace min-h-screen flex flex-col">
+        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] dark:text-[#A7B4CC] hover:text-[#6D28D9]"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Campaigns &amp; Organizations</span>
+              <span className="hidden sm:inline">Campaigns &amp; Organizations</span>
+              <span className="sm:hidden">Organizations</span>
             </Link>
-            <span className="text-[#D9E1EC] dark:text-[#293650]">|</span>
-            <Link href="/" className="font-display font-bold text-base">
-              MaukaLoop
+            <span className="text-[var(--sw-border)]">|</span>
+            <Link href="/" className="flex items-center shrink-0">
+              <BrandLogo size="sm" showWordmark={true} />
             </Link>
           </div>
           <ThemeToggle />
         </header>
 
-        <main className="max-w-5xl mx-auto w-full px-4 sm:px-8 py-10 space-y-8">
+        <main className="max-w-5xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-8">
           {!campaignPage ? (
-            <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center space-y-4">
-              <Megaphone className="w-10 h-10 text-[#6D28D9] mx-auto" />
+            <div className="support-surface p-8 text-center space-y-4">
+              <Megaphone className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
               <h1 className="font-display font-bold text-xl">
                 Campaign Page Unavailable
               </h1>
-              <p className="text-sm text-[#475569] dark:text-[#A7B4CC] max-w-md mx-auto">
+              <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto">
                 This campaign is either not yet approved for public display or
                 has been archived.
               </p>
               <Link
                 href="/organizations"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Return to Organizations Portal
               </Link>
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 sm:p-8 space-y-4">
-                <div className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE]">
+              <section className="support-page-heading space-y-4">
+                <div className="text-xs font-semibold text-[var(--sw-accent)]">
                   {campaignPage.campaign.campaignType} ·{' '}
                   {campaignPage.campaign.organizationName} · Active Window:{' '}
-                  <span className="font-mono">
+                  <span className="font-mono tabular-nums">
                     {campaignPage.campaign.startDate} to{' '}
                     {campaignPage.campaign.endDate}
                   </span>
                 </div>
-                <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight">
+                <h1 className="font-display font-bold tracking-tight">
                   {campaignPage.campaign.title}
                 </h1>
-                <p className="text-sm text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-sm text-[var(--sw-muted)] leading-relaxed max-w-3xl">
                   {campaignPage.campaign.description}
                 </p>
                 {campaignPage.campaign.applicationInstructions && (
-                  <div className="rounded-xl bg-[#EEF2F7] dark:bg-[#0B1020] p-4 text-xs text-[#475569] dark:text-[#A7B4CC]">
-                    <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)]">
+                    <strong className="text-[var(--sw-ink)]">
                       Application Instructions:{' '}
                     </strong>
                     {campaignPage.campaign.applicationInstructions}
@@ -1153,7 +1156,7 @@ export function OrganizationPortalWorkspace({
                     href={campaignPage.campaign.officialCampaignUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
                   >
                     <span>Visit Official Campaign Portal</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -1161,7 +1164,7 @@ export function OrganizationPortalWorkspace({
                   {campaignPage.organizationPublicView && (
                     <Link
                       href={`/organizations/${campaignPage.organizationPublicView.slug}`}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold whitespace-nowrap hover:border-[var(--sw-accent)]"
                     >
                       <span>
                         View {campaignPage.organizationPublicView.displayName}{' '}
@@ -1170,10 +1173,10 @@ export function OrganizationPortalWorkspace({
                     </Link>
                   )}
                 </div>
-              </div>
+              </section>
 
-              <div className="space-y-4">
-                <h2 className="font-display font-bold text-lg">
+              <section className="space-y-4">
+                <h2 className="font-display font-bold text-lg tabular-nums">
                   Published Opportunities in This Campaign (
                   {campaignPage.publishedOpportunities.length})
                 </h2>
@@ -1181,29 +1184,31 @@ export function OrganizationPortalWorkspace({
                   {campaignPage.publishedOpportunities.map((opp) => (
                     <div
                       key={opp.id}
-                      className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-3"
+                      className="support-surface p-5 space-y-3 flex flex-col justify-between"
                     >
-                      <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
-                        {opp.category} · Deadline:{' '}
-                        <span className="font-mono font-semibold">
-                          {opp.deadline}
-                        </span>
+                      <div className="space-y-2">
+                        <div className="text-xs text-[var(--sw-muted)]">
+                          {opp.category} · Deadline:{' '}
+                          <span className="font-mono font-semibold text-[var(--sw-ink)] tabular-nums">
+                            {opp.deadline}
+                          </span>
+                        </div>
+                        <h3 className="font-display font-bold text-base">
+                          {opp.title}
+                        </h3>
+                        <p className="text-xs text-[var(--sw-muted)]">
+                          {opp.summary}
+                        </p>
                       </div>
-                      <h3 className="font-display font-bold text-base">
-                        {opp.title}
-                      </h3>
-                      <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
-                        {opp.summary}
-                      </p>
-                      <div className="flex items-center justify-between pt-2 text-xs">
-                        <span className="font-semibold text-[#6D28D9] dark:text-[#22D3EE]">
+                      <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
+                        <span className="font-semibold text-[var(--sw-accent)]">
                           {opp.compensation}
                         </span>
                         <a
                           href={opp.officialUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold underline"
+                          className="inline-flex items-center gap-1 font-semibold underline whitespace-nowrap"
                         >
                           <span>Apply Officially</span>
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -1212,7 +1217,7 @@ export function OrganizationPortalWorkspace({
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
             </>
           )}
         </main>
@@ -1234,9 +1239,9 @@ export function OrganizationPortalWorkspace({
     );
 
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
+      <div className="support-workspace min-h-screen flex flex-col">
         {/* Top Bar Contract */}
-        <header className="sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
+        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
           <Link
             href="/"
             className="flex items-center gap-2.5 shrink-0"
@@ -1244,28 +1249,28 @@ export function OrganizationPortalWorkspace({
             <BrandLogo size="sm" showWordmark={true} />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#475569] dark:text-[#A7B4CC]">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--sw-muted)]">
             <a
               href="#benefits"
-              className="hover:text-[#0F172A] dark:hover:text-white whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               Benefits
             </a>
             <a
               href="#verification-process"
-              className="hover:text-[#0F172A] dark:hover:text-white whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               Verification
             </a>
             <a
               href="#partner-directory"
-              className="hover:text-[#0F172A] dark:hover:text-white whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               Organizations
             </a>
             <Link
               href="/organization"
-              className="hover:text-[#0F172A] dark:hover:text-white whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               Organization Dashboard
             </Link>
@@ -1275,24 +1280,24 @@ export function OrganizationPortalWorkspace({
             <ThemeToggle />
             <Link
               href="/organizations/register"
-              className="px-4 py-2 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold hover:bg-[#5B21B6] whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold hover:opacity-95 whitespace-nowrap shrink-0"
             >
               Get Started
             </Link>
           </div>
         </header>
 
-        <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 py-12 space-y-16">
-          {/* Hero Section (Phase 3.1 exact headline & supporting copy) */}
-          <section className="rounded-3xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 sm:p-12 space-y-6">
-            <div className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE]">
+        <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 py-10 sm:py-12 space-y-14">
+          {/* Open-Canvas Hero Section */}
+          <section className="support-page-heading pb-8 space-y-5">
+            <div className="text-xs font-semibold text-[var(--sw-accent)]">
               Employer, University &amp; Organization Portal · Editorial
               Verification Standard
             </div>
-            <h1 className="font-display font-bold text-3xl sm:text-5xl tracking-tight max-w-3xl leading-tight">
+            <h1 className="font-display font-bold tracking-tight max-w-3xl">
               Reach the students who are ready for their next opportunity.
             </h1>
-            <p className="text-base sm:text-lg text-[#475569] dark:text-[#A7B4CC] max-w-3xl leading-relaxed">
+            <p className="text-base sm:text-lg text-[var(--sw-muted)] max-w-3xl leading-relaxed">
               Publish internships, jobs, scholarships, competitions, and student
               programs through a platform designed around eligibility,
               discovery, and trusted opportunity information.
@@ -1300,14 +1305,14 @@ export function OrganizationPortalWorkspace({
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
                 href="/organizations/register"
-                className="px-5 py-3 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-semibold inline-flex items-center gap-2"
+                className="px-5 py-3 rounded-xl bg-[var(--sw-action)] hover:opacity-95 text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
               >
-                <span>Get Started — Register Organization</span>
+                <span>Get Started: Register Organization</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/organization"
-                className="px-5 py-3 rounded-xl border border-[#D9E1EC] dark:border-[#293650] hover:border-[#6D28D9] text-sm font-semibold"
+                className="px-5 py-3 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] hover:border-[var(--sw-accent)] text-sm font-semibold whitespace-nowrap"
               >
                 Open Organization Dashboard
               </Link>
@@ -1315,7 +1320,7 @@ export function OrganizationPortalWorkspace({
                 <button
                   type="button"
                   onClick={() => openAuthModal({ mode: 'login' })}
-                  className="px-5 py-3 rounded-xl text-sm font-semibold text-[#6D28D9] dark:text-[#22D3EE] underline cursor-pointer"
+                  className="px-3 py-3 text-sm font-semibold text-[var(--sw-accent)] underline cursor-pointer whitespace-nowrap"
                 >
                   Sign In to Existing Account
                 </button>
@@ -1325,23 +1330,23 @@ export function OrganizationPortalWorkspace({
 
           {/* Benefits by Institution Type */}
           <section id="benefits" className="space-y-6">
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <h2 className="font-display font-bold text-2xl tracking-tight">
                 Built for Every Institution Creating Student Opportunities
               </h2>
-              <p className="text-sm text-[#475569] dark:text-[#A7B4CC]">
+              <p className="text-sm text-[var(--sw-muted)] max-w-2xl">
                 Structured eligibility matching ensures students see clear
                 degree, graduation batch, and deadline requirements before
                 clicking your official application link.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="support-surface p-6 space-y-2.5">
                 <h3 className="font-display font-bold text-base">
-                  01. For Employers &amp; Engineering Teams
+                  01. Employers &amp; Engineering Teams
                 </h3>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                   Publish internships, graduate hiring roles, and apprenticeships
                   with explicit degree, branch, graduation year, and skill
                   criteria so eligible candidates discover your official portal
@@ -1349,11 +1354,11 @@ export function OrganizationPortalWorkspace({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-3">
+              <div className="support-surface p-6 space-y-2.5">
                 <h3 className="font-display font-bold text-base">
-                  02. For Colleges, Universities &amp; Research Labs
+                  02. Colleges, Universities &amp; Labs
                 </h3>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                   Share summer research fellowships, doctoral workshops, and
                   academic symposiums with verified institutional attribution
                   and direct links to your `.ac.in` or `.edu` application
@@ -1361,11 +1366,11 @@ export function OrganizationPortalWorkspace({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-3">
+              <div className="support-surface p-6 space-y-2.5">
                 <h3 className="font-display font-bold text-base">
-                  03. For Startups, Nonprofits &amp; Hackathons
+                  03. Startups, Nonprofits &amp; Hackathons
                 </h3>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                   Organize multi-opportunity recruitment drives, national
                   scholarships, open-source cohorts, and hackathon series
                   through dedicated Campaign pages.
@@ -1377,27 +1382,27 @@ export function OrganizationPortalWorkspace({
           {/* How Verification, Opportunity Review & Campaigns Work */}
           <section
             id="verification-process"
-            className="rounded-3xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 space-y-6"
+            className="support-soft-panel p-6 sm:p-8 space-y-6"
           >
             <h2 className="font-display font-bold text-2xl tracking-tight">
               How Verification, Editorial Review &amp; Campaigns Work
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
               <div className="space-y-2">
-                <div className="font-display font-bold text-sm text-[#6D28D9] dark:text-[#22D3EE]">
+                <div className="font-display font-bold text-sm text-[var(--sw-accent)]">
                   Step 1 · Organization Verification
                 </div>
-                <p className="text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-[var(--sw-muted)] leading-relaxed">
                   Submit your official domain, representative work email, and
                   type-specific authority details. EligibleIQ moderators verify
                   every organization before awarding a Verified Partner badge.
                 </p>
               </div>
               <div className="space-y-2">
-                <div className="font-display font-bold text-sm text-[#6D28D9] dark:text-[#22D3EE]">
+                <div className="font-display font-bold text-sm text-[var(--sw-accent)]">
                   Step 2 · 10-Point Opportunity Moderation
                 </div>
-                <p className="text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-[var(--sw-muted)] leading-relaxed">
                   Organizations submit opportunities into the EligibleIQ CMS
                   review queue. Every listing undergoes our 10-point source,
                   eligibility, deadline, and compensation honesty check before
@@ -1405,10 +1410,10 @@ export function OrganizationPortalWorkspace({
                 </p>
               </div>
               <div className="space-y-2">
-                <div className="font-display font-bold text-sm text-[#6D28D9] dark:text-[#22D3EE]">
+                <div className="font-display font-bold text-sm text-[var(--sw-accent)]">
                   Step 3 · Multi-Opportunity Campaigns
                 </div>
-                <p className="text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+                <p className="text-[var(--sw-muted)] leading-relaxed">
                   Group related internships, fellowships, or regional tracks
                   into a cohesive Campaign page with shared dates and
                   instructions.
@@ -1418,20 +1423,20 @@ export function OrganizationPortalWorkspace({
           </section>
 
           {/* Verified Partner Organizations Directory */}
-          <section id="partner-directory" className="space-y-6">
+          <section id="partner-directory" className="support-section-divider space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="font-display font-bold text-2xl tracking-tight">
                   Verified Organizations &amp; Active Campaigns
                 </h2>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Showing organizations and campaigns currently verified by
                   EligibleIQ moderators.
                 </p>
               </div>
               <Link
                 href="/organizations/register"
-                className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE] underline"
+                className="text-xs font-semibold text-[var(--sw-accent)] underline whitespace-nowrap"
               >
                 Register your organization →
               </Link>
@@ -1441,14 +1446,14 @@ export function OrganizationPortalWorkspace({
               {verifiedOrgs.map((org) => (
                 <div
                   key={org.id}
-                  className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 flex flex-col justify-between gap-4"
+                  className="support-surface p-5 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                      <span className="text-xs text-[var(--sw-muted)]">
                         {org.organizationType} · {org.city}, {org.stateRegion}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span className="support-status-ok inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold">
                         <ShieldCheck className="w-3.5 h-3.5" />
                         <span>Verified</span>
                       </span>
@@ -1456,17 +1461,17 @@ export function OrganizationPortalWorkspace({
                     <h3 className="font-display font-bold text-base">
                       {org.displayName}
                     </h3>
-                    <p className="text-xs text-[#475569] dark:text-[#A7B4CC] line-clamp-2">
+                    <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
                       {org.description}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-[#D9E1EC] dark:border-[#293650] text-xs">
-                    <span className="text-[#475569] dark:text-[#A7B4CC]">
+                  <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
+                    <span className="text-[var(--sw-muted)]">
                       {org.industryDomain}
                     </span>
                     <Link
                       href={`/organizations/${org.slug}`}
-                      className="font-semibold text-[#6D28D9] dark:text-[#22D3EE] hover:underline"
+                      className="font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap"
                     >
                       View Public Profile →
                     </Link>
@@ -1480,24 +1485,26 @@ export function OrganizationPortalWorkspace({
                 {publishedCampaigns.map((camp) => (
                   <div
                     key={camp.id}
-                    className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-3"
+                    className="support-surface p-5 space-y-3 flex flex-col justify-between"
                   >
-                    <div className="text-xs text-[#6D28D9] dark:text-[#22D3EE] font-semibold">
-                      Active Campaign · {camp.campaignType}
+                    <div className="space-y-2">
+                      <div className="text-xs text-[var(--sw-accent)] font-semibold">
+                        Active Campaign · {camp.campaignType}
+                      </div>
+                      <h3 className="font-display font-bold text-base">
+                        {camp.title}
+                      </h3>
+                      <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
+                        {camp.description}
+                      </p>
                     </div>
-                    <h3 className="font-display font-bold text-base">
-                      {camp.title}
-                    </h3>
-                    <p className="text-xs text-[#475569] dark:text-[#A7B4CC] line-clamp-2">
-                      {camp.description}
-                    </p>
-                    <div className="flex items-center justify-between pt-2 text-xs">
-                      <span className="font-mono text-[#475569] dark:text-[#A7B4CC]">
+                    <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
+                      <span className="font-mono text-[var(--sw-muted)] tabular-nums">
                         {camp.startDate} → {camp.endDate}
                       </span>
                       <Link
                         href={`/campaigns/${camp.slug}`}
-                        className="font-semibold text-[#6D28D9] dark:text-[#22D3EE] hover:underline"
+                        className="font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap"
                       >
                         Explore Campaign →
                       </Link>
@@ -1536,45 +1543,46 @@ export function OrganizationPortalWorkspace({
     );
 
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#121A2F]/95 backdrop-blur border-b border-[#D9E1EC] dark:border-[#293650] px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+      <div className="support-workspace min-h-screen flex flex-col">
+        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] dark:text-[#A7B4CC]"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to Organizations</span>
+              <span className="hidden sm:inline">Back to Organizations</span>
+              <span className="sm:hidden">Back</span>
             </Link>
-            <span className="text-[#D9E1EC] dark:text-[#293650]">|</span>
-            <span className="font-display font-bold text-sm">
+            <span className="text-[var(--sw-border)]">|</span>
+            <span className="font-display font-bold text-sm truncate">
               Organization Registration &amp; Verification Onboarding
             </span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
             <Link
               href="/organization"
-              className="px-3.5 py-2 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+              className="px-3.5 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
             >
               Go to Workspace
             </Link>
           </div>
         </header>
 
-        <main className="max-w-4xl mx-auto w-full px-4 sm:px-8 py-10 space-y-6">
+        <main className="max-w-4xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-6">
           {banner && (
             <div
               className={`rounded-xl border px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 ${
                 banner.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                  ? 'support-status-ok'
+                  : 'support-status-err'
               }`}
             >
               <span>{banner.text}</span>
               <Link
                 href="/organization"
-                className="font-semibold underline shrink-0"
+                className="font-semibold underline shrink-0 whitespace-nowrap"
               >
                 Open Organization Dashboard →
               </Link>
@@ -1582,12 +1590,12 @@ export function OrganizationPortalWorkspace({
           )}
 
           {!user ? (
-            <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center space-y-4">
-              <Lock className="w-10 h-10 text-[#6D28D9] mx-auto" />
+            <div className="support-surface p-8 text-center space-y-4">
+              <Lock className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
               <h1 className="font-display font-bold text-xl">
                 Sign In to Register an Organization
               </h1>
-              <p className="text-sm text-[#475569] dark:text-[#A7B4CC] max-w-lg mx-auto">
+              <p className="text-sm text-[var(--sw-muted)] max-w-lg mx-auto">
                 Your personal authentication identity remains separate from your
                 organization workspace, allowing you to manage organization
                 profiles and invite team members securely.
@@ -1602,13 +1610,13 @@ export function OrganizationPortalWorkspace({
           ) : (
             <form
               onSubmit={(e) => handleRegisterOrganization(e, true)}
-              className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 sm:p-8 space-y-8"
+              className="support-surface p-6 sm:p-8 space-y-8"
             >
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <h1 className="font-display font-bold text-2xl">
                   Register Your Organization on EligibleIQ
                 </h1>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                   Organizations are never automatically marked Verified on
                   signup. Submitting this form places your organization in the
                   EligibleIQ Admin Verification Queue while giving you immediate
@@ -1617,14 +1625,14 @@ export function OrganizationPortalWorkspace({
               </div>
 
               {regErrors.form && (
-                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-600 dark:text-rose-300">
+                <div className="support-status-err rounded-xl p-3 text-xs font-medium">
                   {regErrors.form}
                 </div>
               )}
 
               {/* Section 1: Organization Information */}
               <div className="space-y-4">
-                <h2 className="font-display font-bold text-base border-b border-[#D9E1EC] dark:border-[#293650] pb-2">
+                <h2 className="font-display font-bold text-base border-b border-[var(--sw-border)] pb-2">
                   1. Organization Information
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1839,7 +1847,7 @@ export function OrganizationPortalWorkspace({
 
               {/* Section 2: Representative Information */}
               <div className="space-y-4">
-                <h2 className="font-display font-bold text-base border-b border-[#D9E1EC] dark:border-[#293650] pb-2">
+                <h2 className="font-display font-bold text-base border-b border-[var(--sw-border)] pb-2">
                   2. Authorized Representative Information
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1904,18 +1912,18 @@ export function OrganizationPortalWorkspace({
 
               {/* Section 3: Configurable Verification Requirements by Type */}
               <div className="space-y-4">
-                <h2 className="font-display font-bold text-base border-b border-[#D9E1EC] dark:border-[#293650] pb-2">
+                <h2 className="font-display font-bold text-base border-b border-[var(--sw-border)] pb-2">
                   3. Verification Evidence ({regForm.organizationType} Standard)
                 </h2>
-                <div className="rounded-xl bg-[#EEF2F7] dark:bg-[#0B1020] p-4 text-xs text-[#475569] dark:text-[#A7B4CC] space-y-1">
+                <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1">
                   <div>
-                    <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                    <strong className="text-[var(--sw-ink)]">
                       Expected Domain / Website:{' '}
                     </strong>
                     {reqSpec.expectedDomainHint}
                   </div>
                   <div>
-                    <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                    <strong className="text-[var(--sw-ink)]">
                       Supporting Evidence Guidance:{' '}
                     </strong>
                     {reqSpec.supportingDocHint}
@@ -1984,7 +1992,7 @@ export function OrganizationPortalWorkspace({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-[#D9E1EC] dark:border-[#293650]">
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-[var(--sw-border)]">
                 <Button
                   type="button"
                   variant="secondary"
@@ -2023,13 +2031,23 @@ export function OrganizationPortalWorkspace({
   // ============================================================================
 
   if (user?.emailVerified && workspaceOwnerUid !== user.uid && workspaceError) {
-    return <div className="min-h-screen flex items-center justify-center p-6"><div className="max-w-md space-y-4"><h1 className="font-bold text-xl">Organization workspace unavailable</h1><p>{workspaceError}</p><Button onClick={() => void reloadWorkspace()}>Retry</Button></div></div>;
+    return (
+      <div className="support-workspace min-h-screen flex items-center justify-center p-6">
+        <div className="support-surface p-8 max-w-md w-full space-y-4 text-center">
+          <h1 className="font-display font-bold text-xl">
+            Organization workspace unavailable
+          </h1>
+          <p className="text-xs text-[var(--sw-muted)]">{workspaceError}</p>
+          <Button onClick={() => void reloadWorkspace()}>Retry</Button>
+        </div>
+      </div>
+    );
   }
   if (!isAuthReady || (user?.emailVerified && workspaceOwnerUid !== user.uid)) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] flex items-center justify-center p-6">
-        <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center space-y-3 max-w-md w-full">
-          <div className="w-8 h-8 rounded-full border-2 border-[#6D28D9] border-t-transparent animate-spin mx-auto" />
+      <div className="support-workspace min-h-screen flex items-center justify-center p-6">
+        <div className="support-surface p-8 text-center space-y-3 max-w-md w-full">
+          <div className="w-8 h-8 rounded-full border-2 border-[var(--sw-action)] border-t-transparent animate-spin mx-auto" />
           <div className="font-display font-bold text-base">
             Verifying Organization Dashboard Session...
           </div>
@@ -2040,13 +2058,13 @@ export function OrganizationPortalWorkspace({
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 max-w-lg w-full space-y-5 text-center">
-          <Building2 className="w-10 h-10 text-[#6D28D9] mx-auto" />
+      <div className="support-workspace min-h-screen flex items-center justify-center p-6">
+        <div className="support-surface p-8 max-w-lg w-full space-y-5 text-center">
+          <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
           <h1 className="font-display font-bold text-2xl">
             Organization Dashboard Sign-In Required
           </h1>
-          <p className="text-xs text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+          <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
             Sign in with your authorized account to access your employer,
             university, or organization dashboard, manage opportunity
             submissions, or accept a team invitation.
@@ -2060,7 +2078,7 @@ export function OrganizationPortalWorkspace({
             </Button>
             <Link
               href="/organizations"
-              className="px-4 py-2 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+              className="px-4 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap"
             >
               Public Organizations Overview
             </Link>
@@ -2086,13 +2104,13 @@ export function OrganizationPortalWorkspace({
 
   if (!user.emailVerified) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="rounded-2xl border border-amber-500/40 bg-white dark:bg-[#121A2F] p-8 max-w-lg w-full space-y-5 text-center">
-          <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
+      <div className="support-workspace min-h-screen flex items-center justify-center p-6">
+        <div className="support-surface border-[var(--sw-amber-border)] p-8 max-w-lg w-full space-y-5 text-center">
+          <ShieldAlert className="w-10 h-10 text-[var(--sw-amber)] mx-auto" />
           <h1 className="font-display font-bold text-2xl">
             Verified Email Required for Organization Dashboard
           </h1>
-          <p className="text-xs text-[#475569] dark:text-[#A7B4CC] leading-relaxed">
+          <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
             Your account ({user.email || user.uid}) does not have a verified
             email address. Organization workspace loading, invitations, and
             membership actions fail closed until email verification is complete.
@@ -2100,13 +2118,13 @@ export function OrganizationPortalWorkspace({
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/organizations"
-              className="px-4 py-2 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
             >
               Public Organizations Overview
             </Link>
             <Link
               href="/"
-              className="px-4 py-2 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+              className="px-4 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap"
             >
               Return to Student Radar
             </Link>
@@ -2118,11 +2136,11 @@ export function OrganizationPortalWorkspace({
 
   if (!activeOrganization || !activeMembership) {
     return (
-      <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
-        <header className="eiq-glass-nav px-6 h-16 flex items-center justify-between">
+      <div className="support-workspace min-h-screen flex flex-col">
+        <header className="support-header eiq-glass-nav px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-display font-bold text-base">
             <BrandLogo size="sm" showWordmark={true} />
-            <span className="text-xs font-medium text-[#64748B] dark:text-[#A7B4CC]">
+            <span className="text-xs font-medium text-[var(--sw-muted)]">
               · Organization Dashboard
             </span>
           </Link>
@@ -2130,7 +2148,7 @@ export function OrganizationPortalWorkspace({
         </header>
         <main className="max-w-3xl mx-auto w-full p-6 sm:p-10 space-y-6">
           {myPendingInvitations.length > 0 && (
-            <div className="rounded-2xl border border-[#6D28D9]/40 bg-white dark:bg-[#121A2F] p-6 space-y-3">
+            <div className="support-surface border-[var(--sw-violet-border)] p-6 space-y-3">
               <h2 className="font-display font-bold text-base">
                 Pending Organization Team Invitations (
                 {myPendingInvitations.length})
@@ -2138,11 +2156,11 @@ export function OrganizationPortalWorkspace({
               {myPendingInvitations.map((inv) => (
                 <div
                   key={inv.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-4 text-xs"
+                  className="support-soft-panel flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 text-xs"
                 >
                   <div>
                     <div className="font-semibold">{inv.organizationName}</div>
-                    <div className="text-[#475569] dark:text-[#A7B4CC]">
+                    <div className="text-[var(--sw-muted)] tabular-nums">
                       Role: {ORGANIZATION_ROLE_LABELS[inv.assignedRole]} ·
                       Expires: {inv.expiresAt}
                     </div>
@@ -2159,25 +2177,25 @@ export function OrganizationPortalWorkspace({
             </div>
           )}
 
-          <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-8 text-center space-y-4">
-            <Building2 className="w-10 h-10 text-[#6D28D9] mx-auto" />
+          <div className="support-surface p-8 text-center space-y-4">
+            <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
             <h1 className="font-display font-bold text-xl">
               No Organization Dashboard Linked to {user.email}
             </h1>
-            <p className="text-xs text-[#475569] dark:text-[#A7B4CC] max-w-md mx-auto leading-relaxed">
+            <p className="text-xs text-[var(--sw-muted)] max-w-md mx-auto leading-relaxed">
               Your personal account is active, but you are not yet a member of
               an employer, university, or nonprofit organization workspace.
             </p>
             <div className="flex flex-wrap justify-center gap-3 pt-2">
               <Link
                 href="/organizations/register"
-                className="px-4 py-2.5 rounded-xl bg-[#6D28D9] text-white text-xs font-semibold"
+                className="px-4 py-2.5 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Register New Organization
               </Link>
               <Link
                 href="/"
-                className="px-4 py-2.5 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+                className="px-4 py-2.5 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap"
               >
                 Return to Student Radar
               </Link>
@@ -2291,17 +2309,17 @@ export function OrganizationPortalWorkspace({
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#475569] dark:text-[#A7B4CC] hover:text-[#6D28D9] shrink-0"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] shrink-0 whitespace-nowrap"
           >
             <BrandLogo size="sm" showWordmark={false} />
             <span className="hidden sm:inline">Discover</span>
           </Link>
-          <span className="text-[#D9E1EC] dark:text-[#293650]">|</span>
+          <span className="text-[var(--sw-border)]">|</span>
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-display font-bold text-sm sm:text-base truncate">
               {activeOrganization.displayName}
             </span>
-            <span className="hidden md:inline text-xs text-[#475569] dark:text-[#A7B4CC] shrink-0">
+            <span className="hidden md:inline text-xs text-[var(--sw-muted)] shrink-0">
               · {activeOrganization.verificationStatus}
             </span>
           </div>
@@ -2314,7 +2332,7 @@ export function OrganizationPortalWorkspace({
               aria-label="Switch active organization workspace"
               value={activeOrganization.id}
               onChange={(e) => handleSwitchOrganization(e.target.value)}
-              className="max-w-[min(100%,240px)] px-2.5 py-1.5 rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+              className="max-w-[min(100%,240px)] px-2.5 py-1.5 rounded-xl border border-[var(--sw-border)] text-xs font-semibold"
             >
               {userOrganizations.map((org) => (
                 <option key={org.id} value={org.id}>
@@ -2324,9 +2342,9 @@ export function OrganizationPortalWorkspace({
             </select>
           )}
 
-          <span className="hidden lg:inline text-xs text-[#475569] dark:text-[#A7B4CC]">
+          <span className="hidden lg:inline text-xs text-[var(--sw-muted)]">
             Role:{' '}
-            <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+            <strong className="text-[var(--sw-ink)]">
               {ORGANIZATION_ROLE_LABELS[activeMembership.role]}
             </strong>
           </span>
@@ -2334,7 +2352,7 @@ export function OrganizationPortalWorkspace({
           {isAdmin && (
             <Link
               href="/admin/organizations"
-              className="px-2.5 py-1.5 rounded-lg bg-[#6D28D9]/10 text-[#6D28D9] dark:text-[#C4B5FD] text-xs font-semibold"
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--sw-violet-bg)] text-[var(--sw-accent)] border border-[var(--sw-violet-border)] text-xs font-semibold whitespace-nowrap shrink-0"
             >
               Admin Console
             </Link>
@@ -2366,8 +2384,8 @@ export function OrganizationPortalWorkspace({
                     aria-current={isActive ? 'page' : undefined}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-[#6D28D9] text-white'
-                        : 'text-[#475569] dark:text-[#A7B4CC] hover:bg-[#EEF2F7] dark:hover:bg-[#18233B]'
+                        ? 'bg-[var(--sw-action)] text-white'
+                        : 'text-[var(--sw-muted)]'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
@@ -2402,13 +2420,13 @@ export function OrganizationPortalWorkspace({
             <div className="font-semibold">Public profile</div>
             <Link
               href={`/organizations/${activeOrganization.slug}`}
-              className="block text-[#6D28D9] dark:text-[#22D3EE] hover:underline truncate"
+              className="block text-[var(--sw-accent)] hover:underline truncate"
             >
               /organizations/{activeOrganization.slug}
             </Link>
             <Link
               href="/organizations/register"
-              className="block text-[#475569] dark:text-[#A7B4CC] hover:underline"
+              className="block text-[var(--sw-muted)] hover:underline"
             >
               + Register Another Organization
             </Link>
@@ -2422,15 +2440,15 @@ export function OrganizationPortalWorkspace({
               role="status"
               className={`rounded-xl border px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 ${
                 banner.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                  ? 'support-status-ok'
+                  : 'support-status-err'
               }`}
             >
               <span>{banner.text}</span>
               <button
                 type="button"
                 onClick={() => setBanner(null)}
-                className="text-xs underline cursor-pointer"
+                className="text-xs underline cursor-pointer shrink-0"
               >
                 Dismiss
               </button>
@@ -2439,7 +2457,7 @@ export function OrganizationPortalWorkspace({
 
           {/* Pending Invitations Notice */}
           {myPendingInvitations.length > 0 && (
-            <div className="rounded-2xl border border-[#6D28D9]/40 bg-white dark:bg-[#121A2F] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="support-surface border-[var(--sw-violet-border)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div>
                 <span className="font-semibold">
                   You have {myPendingInvitations.length} pending team
@@ -2463,9 +2481,9 @@ export function OrganizationPortalWorkspace({
 
           {/* Verification Notice Banner if not yet Verified (Phase 5.3) */}
           {activeOrganization.verificationStatus !== 'Verified' && (
-            <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5 space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <div className="font-display font-bold text-sm text-amber-800 dark:text-amber-300 flex items-center gap-2">
+            <div className="support-status-warn rounded-2xl p-5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="font-display font-bold text-sm flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
                   <span>
                     {verifInfo.headline} ({activeOrganization.verificationStatus}
@@ -2475,16 +2493,16 @@ export function OrganizationPortalWorkspace({
                 <button
                   type="button"
                   onClick={() => setActiveTab('verification')}
-                  className="text-xs font-semibold underline text-amber-800 dark:text-amber-200 cursor-pointer"
+                  className="text-xs font-semibold underline cursor-pointer whitespace-nowrap"
                 >
                   Manage Verification →
                 </button>
               </div>
-              <p className="text-xs text-amber-800/90 dark:text-amber-200/90">
+              <p className="text-xs leading-relaxed">
                 {verifInfo.description}
               </p>
               {activeOrganization.verificationDecisionReason && (
-                <div className="text-xs font-semibold text-amber-900 dark:text-amber-100">
+                <div className="text-xs font-semibold">
                   Moderator Note: {activeOrganization.verificationDecisionReason}
                 </div>
               )}
@@ -2498,15 +2516,15 @@ export function OrganizationPortalWorkspace({
             <div className="space-y-6">
               <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                  <div className="text-xs text-[var(--sw-muted)]">
                     {activeOrganization.organizationType} ·{' '}
                     {activeOrganization.city}, {activeOrganization.stateRegion}{' '}
                     · Verification:{' '}
-                    <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                    <strong className="text-[var(--sw-ink)]">
                       {activeOrganization.verificationStatus}
                     </strong>
                   </div>
-                  <h1 className="font-display font-bold text-xl sm:text-2xl">
+                  <h1 className="font-display font-bold">
                     Welcome, {activeMembership.displayName}
                   </h1>
                 </div>
@@ -2519,6 +2537,7 @@ export function OrganizationPortalWorkspace({
                       variant="primary"
                       size="sm"
                       onClick={handleStartNewOpportunity}
+                      iconLeft={<Plus className="w-4 h-4" />}
                     >
                       Create Opportunity
                     </Button>
@@ -2533,13 +2552,9 @@ export function OrganizationPortalWorkspace({
                 </div>
               </div>
 
-              {/* 8 Real Organization Metrics (Phase 5.2) */}
+              {/* Priority 4-Metric Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  {
-                    label: 'Total Submitted',
-                    val: dashboardMetrics.totalSubmitted,
-                  },
                   {
                     label: 'Pending Review',
                     val: dashboardMetrics.pendingReview,
@@ -2549,31 +2564,19 @@ export function OrganizationPortalWorkspace({
                     val: dashboardMetrics.publishedOpportunities,
                   },
                   {
-                    label: 'Rejected Submissions',
-                    val: dashboardMetrics.rejectedSubmissions,
-                  },
-                  {
-                    label: 'Draft Opportunities',
-                    val: dashboardMetrics.draftOpportunities,
-                  },
-                  {
-                    label: 'Active Campaigns',
-                    val: dashboardMetrics.activeCampaigns,
-                  },
-                  {
-                    label: 'Campaigns Ending ≤7d',
-                    val: dashboardMetrics.campaignsEndingSoon,
-                  },
-                  {
-                    label: 'Closing Soon (≤7d)',
+                    label: 'Closing Soon (<=7d)',
                     val: dashboardMetrics.opportunitiesApproachingDeadline,
+                  },
+                  {
+                    label: 'Team Members',
+                    val: orgMembers.length,
                   },
                 ].map((m) => (
                   <div
                     key={m.label}
                     className="support-metric space-y-1"
                   >
-                    <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                    <div className="text-xs text-[var(--sw-muted)]">
                       {m.label}
                     </div>
                     <div className="font-display font-bold text-2xl font-mono tabular-nums">
@@ -2583,29 +2586,30 @@ export function OrganizationPortalWorkspace({
                 ))}
               </div>
 
-              {/* Recent Submissions & Action Required */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display font-bold text-sm">
-                      Recent submissions ({orgSubmissions.length})
+              {/* Priority Queue: Submission Status + Verification & Team Readiness */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 support-surface p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display font-bold text-sm tabular-nums">
+                      Submission Status ({orgSubmissions.length})
                     </h2>
                     <button
                       type="button"
                       onClick={() => setActiveTab('submissions')}
-                      className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE] cursor-pointer"
+                      className="text-xs font-semibold text-[var(--sw-accent)] cursor-pointer whitespace-nowrap"
                     >
                       View All →
                     </button>
                   </div>
 
                   {orgSubmissions.length === 0 ? (
-                    <div className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-6 text-center space-y-3">
+                    <div className="support-soft-panel p-6 text-center space-y-3">
                       <div className="font-semibold text-sm">
                         No opportunities yet
                       </div>
-                      <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
-                        Your next great student opportunity starts here.
+                      <p className="text-xs text-[var(--sw-muted)]">
+                        Submit your first listing to enter the EligibleIQ editorial
+                        review queue.
                       </p>
                       {hasOrganizationPermission(
                         activeMembership.role,
@@ -2622,18 +2626,18 @@ export function OrganizationPortalWorkspace({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {orgSubmissions.slice(0, 4).map((sub) => (
+                      {orgSubmissions.slice(0, 5).map((sub) => (
                         <div
                           key={sub.id}
-                          className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] p-3.5 flex items-center justify-between gap-3 text-xs"
+                          className="support-soft-panel p-3.5 flex items-center justify-between gap-3 text-xs"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 space-y-0.5">
                             <div className="font-semibold truncate">
                               {sub.title}
                             </div>
-                            <div className="text-[#475569] dark:text-[#A7B4CC]">
+                            <div className="text-[var(--sw-muted)] tabular-nums">
                               {sub.category} · Deadline: {sub.deadline} ·{' '}
-                              <strong className="text-[#6D28D9] dark:text-[#22D3EE]">
+                              <strong className="text-[var(--sw-accent)]">
                                 {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}
                               </strong>
                             </div>
@@ -2656,69 +2660,113 @@ export function OrganizationPortalWorkspace({
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display font-bold text-sm">
-                      Campaigns ({orgCampaigns.length})
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('campaigns')}
-                      className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE] cursor-pointer"
-                    >
-                      Manage Campaigns →
-                    </button>
-                  </div>
-
-                  {orgCampaigns.length === 0 ? (
-                    <div className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-6 text-center space-y-3">
-                      <div className="font-semibold text-sm">No campaigns</div>
-                      <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
-                        Bring your programs together in one place with your
-                        first campaign.
-                      </p>
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="support-surface p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display font-bold text-sm">
+                        Verification &amp; Team Readiness
+                      </h2>
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+                          activeOrganization.verificationStatus === 'Verified'
+                            ? 'support-status-ok'
+                            : 'support-status-warn'
+                        }`}
+                      >
+                        {activeOrganization.verificationStatus}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
+                      {verifInfo.headline}.{' '}
+                      {orgMembers.length} active team member
+                      {orgMembers.length === 1 ? '' : 's'} ·{' '}
+                      {dashboardMetrics.draftOpportunities} draft
+                      {dashboardMetrics.draftOpportunities === 1 ? '' : 's'}.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setActiveTab('verification')}
+                      >
+                        Verification Vault
+                      </Button>
                       {hasOrganizationPermission(
                         activeMembership.role,
-                        'create_edit_campaign'
+                        'view_team_members'
                       ) && (
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => setActiveTab('campaigns')}
+                          onClick={() => setActiveTab('team')}
                         >
-                          Create Campaign
+                          Manage Team ({orgMembers.length})
                         </Button>
                       )}
                     </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {orgCampaigns.map((camp) => (
-                        <div
-                          key={camp.id}
-                          className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] p-3.5 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold truncate">
-                              {camp.title}
-                            </div>
-                            <div className="text-[#475569] dark:text-[#A7B4CC]">
-                              {camp.campaignType} · {camp.startDate} to{' '}
-                              {camp.endDate} · Status:{' '}
-                              <strong>{camp.status}</strong>
-                            </div>
-                          </div>
-                          {camp.status === 'Published' && (
-                            <Link
-                              href={`/campaigns/${camp.slug}`}
-                              className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE] underline shrink-0"
-                            >
-                              Public Page
-                            </Link>
-                          )}
-                        </div>
-                      ))}
+                  </div>
+
+                  <div className="support-surface p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display font-bold text-sm tabular-nums">
+                        Campaigns ({orgCampaigns.length})
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('campaigns')}
+                        className="text-xs font-semibold text-[var(--sw-accent)] cursor-pointer whitespace-nowrap"
+                      >
+                        Manage Campaigns →
+                      </button>
                     </div>
-                  )}
+
+                    {orgCampaigns.length === 0 ? (
+                      <div className="support-soft-panel p-4 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-[var(--sw-muted)]">
+                          Group related listings under a unified campaign.
+                        </span>
+                        {hasOrganizationPermission(
+                          activeMembership.role,
+                          'create_edit_campaign'
+                        ) && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setActiveTab('campaigns')}
+                          >
+                            Create Campaign
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {orgCampaigns.slice(0, 3).map((camp) => (
+                          <div
+                            key={camp.id}
+                            className="support-soft-panel p-3 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold truncate">
+                                {camp.title}
+                              </div>
+                              <div className="text-[var(--sw-muted)] tabular-nums">
+                                {camp.startDate} to {camp.endDate} ·{' '}
+                                <strong>{camp.status}</strong>
+                              </div>
+                            </div>
+                            {camp.status === 'Published' && (
+                              <Link
+                                href={`/campaigns/${camp.slug}`}
+                                className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 whitespace-nowrap"
+                              >
+                                Public Page
+                              </Link>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2730,14 +2778,14 @@ export function OrganizationPortalWorkspace({
           {activeTab === 'profile' && (
             <form
               onSubmit={handleSaveProfileChanges}
-              className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-6"
+              className="support-surface p-6 space-y-6"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
                 <div>
                   <h1 className="font-display font-bold text-xl">
                     Organization Profile &amp; Public Showcase
                   </h1>
-                  <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                  <p className="text-xs text-[var(--sw-muted)]">
                     Harmless edits (description, location, public contact) keep
                     your current verification status intact. Changing your legal
                     identity or official website triggers moderator
@@ -2901,7 +2949,7 @@ export function OrganizationPortalWorkspace({
                 activeMembership.role,
                 'edit_org_profile'
               ) && (
-                <div className="flex justify-end">
+                <div className="flex justify-end pt-2 border-t border-[var(--sw-border)]">
                   <Button type="submit" variant="primary">
                     Save Organization Profile
                   </Button>
@@ -2915,16 +2963,15 @@ export function OrganizationPortalWorkspace({
              =============================================================== */}
           {(activeTab === 'opportunities' || activeTab === 'submissions') && (
             <div className="space-y-5">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h1 className="font-display font-bold text-xl">
+                  <h1 className="font-display font-bold">
                     Organization Opportunities &amp; Moderation Submissions
                   </h1>
-                  <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
-                    Every opportunity submitted by your organization enters the
-                    EligibleIQ CMS moderation workflow. Edits to published
-                    listings preserve stable IDs and student application
-                    references.
+                  <p className="text-xs text-[var(--sw-muted)] mt-1">
+                    Every opportunity submitted enters the EligibleIQ CMS
+                    moderation workflow. Edits preserve stable IDs and student
+                    application references.
                   </p>
                 </div>
                 {hasOrganizationPermission(
@@ -2961,10 +3008,10 @@ export function OrganizationPortalWorkspace({
                     key={st}
                     type="button"
                     onClick={() => setSubmissionFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                       submissionFilter === st
-                        ? 'bg-[#6D28D9] text-white'
-                        : 'bg-white dark:bg-[#121A2F] border border-[#D9E1EC] dark:border-[#293650] text-[#475569] dark:text-[#A7B4CC]'
+                        ? 'bg-[var(--sw-action)] text-white'
+                        : 'bg-[var(--sw-surface)] border border-[var(--sw-border)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                     }`}
                   >
                     {st === 'all'
@@ -2975,11 +3022,11 @@ export function OrganizationPortalWorkspace({
               </div>
 
               {filteredSubmissions.length === 0 ? (
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-10 text-center space-y-3">
+                <div className="support-surface p-10 text-center space-y-3">
                   <div className="font-display font-bold text-base">
                     No opportunities in this view
                   </div>
-                  <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                  <p className="text-xs text-[var(--sw-muted)]">
                     Your next great student opportunity starts here.
                   </p>
                   {hasOrganizationPermission(
@@ -3000,30 +3047,30 @@ export function OrganizationPortalWorkspace({
                   {filteredSubmissions.map((sub) => (
                     <div
                       key={sub.id}
-                      className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-3"
+                      className="support-surface p-5 space-y-3"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                        <div className="space-y-1 min-w-0">
+                          <div className="text-xs text-[var(--sw-muted)] tabular-nums">
                             {sub.category} · {sub.classification} · Deadline:{' '}
-                            <span className="font-mono font-semibold">
+                            <span className="font-mono font-semibold text-[var(--sw-ink)]">
                               {sub.deadline}
                             </span>{' '}
                             · Status:{' '}
-                            <strong className="text-[#6D28D9] dark:text-[#22D3EE]">
+                            <strong className="text-[var(--sw-accent)]">
                               {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}
                             </strong>
                           </div>
                           <h3 className="font-display font-bold text-base">
                             {sub.title}
                           </h3>
-                          <div className="text-[11px] font-mono text-[#475569] dark:text-[#A7B4CC]">
+                          <div className="text-[11px] font-mono text-[var(--sw-muted)] tabular-nums">
                             Stable ID: {sub.id} · Revision #{sub.revisionNumber}{' '}
                             · Updated: {sub.updatedAt}
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           {hasOrganizationPermission(
                             activeMembership.role,
                             'create_edit_opportunity'
@@ -3042,17 +3089,17 @@ export function OrganizationPortalWorkspace({
                       </div>
 
                       {sub.reviewerFeedback && (
-                        <div className="rounded-xl bg-[#EEF2F7] dark:bg-[#0B1020] p-3 text-xs">
-                          <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                        <div className="support-soft-panel p-3 text-xs">
+                          <strong className="text-[var(--sw-ink)]">
                             Moderator Feedback:{' '}
                           </strong>
-                          <span className="text-[#475569] dark:text-[#A7B4CC]">
+                          <span className="text-[var(--sw-muted)]">
                             {sub.reviewerFeedback}
                           </span>
                         </div>
                       )}
                       {sub.materialChangeSummary && (
-                        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+                        <div className="support-status-warn rounded-xl p-3 text-xs">
                           <strong>Pending Material Change Review: </strong>
                           {sub.materialChangeSummary}
                         </div>
@@ -3068,15 +3115,15 @@ export function OrganizationPortalWorkspace({
               TAB 4B: 6-STEP CREATE / EDIT OPPORTUNITY WIZARD (PHASE 6.2)
              =============================================================== */}
           {activeTab === 'create_opportunity' && (
-            <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#D9E1EC] dark:border-[#293650] pb-4">
+            <div className="support-surface p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
                 <div>
                   <h1 className="font-display font-bold text-xl">
                     {editingSubmissionId
                       ? `Edit Opportunity (${editingSubmissionId})`
                       : 'Submit New Opportunity (6-Step Guided Workflow)'}
                   </h1>
-                  <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                  <p className="text-xs text-[var(--sw-muted)]">
                     Organizations cannot publish directly. Submitting places
                     your opportunity in the EligibleIQ Moderation Queue.
                   </p>
@@ -3104,10 +3151,10 @@ export function OrganizationPortalWorkspace({
                     key={s.step}
                     type="button"
                     onClick={() => setWizardStep(s.step)}
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer border ${
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer border min-h-[40px] ${
                       wizardStep === s.step
-                        ? 'bg-[#6D28D9] text-white border-[#6D28D9]'
-                        : 'bg-[#F7F8FA] dark:bg-[#0B1020] border-[#D9E1EC] dark:border-[#293650] text-[#475569] dark:text-[#A7B4CC]'
+                        ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                        : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
                     }`}
                   >
                     {s.label}
@@ -3116,7 +3163,7 @@ export function OrganizationPortalWorkspace({
               </div>
 
               {oppErrors.form && (
-                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-600 dark:text-rose-300">
+                <div className="support-status-err rounded-xl p-3 text-xs font-medium">
                   {oppErrors.form}
                 </div>
               )}
@@ -3248,10 +3295,10 @@ export function OrganizationPortalWorkspace({
                                 };
                               })
                             }
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap ${
                               selected
-                                ? 'bg-[#6D28D9] text-white border-[#6D28D9]'
-                                : 'bg-[#F7F8FA] dark:bg-[#0B1020] border-[#D9E1EC] dark:border-[#293650]'
+                                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                                : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-ink)]'
                             }`}
                           >
                             {stage}
@@ -3634,20 +3681,20 @@ export function OrganizationPortalWorkspace({
               {/* Step 6: Complete Preview & Submit */}
               {wizardStep === 6 && (
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-[#F7F8FA] dark:bg-[#0B1020] p-5 space-y-3 text-xs">
-                    <div className="font-display font-bold text-base text-[#0F172A] dark:text-[#F8FAFC]">
+                  <div className="support-soft-panel p-5 space-y-3 text-xs">
+                    <div className="font-display font-bold text-base text-[var(--sw-ink)]">
                       Preview: {oppForm.title || 'Untitled Opportunity'}
                     </div>
-                    <div className="text-[#475569] dark:text-[#A7B4CC]">
+                    <div className="text-[var(--sw-muted)] tabular-nums">
                       Organization: {activeOrganization.displayName} · Category:{' '}
                       {oppForm.category} · Deadline:{' '}
                       <span className="font-mono">{oppForm.deadline}</span> ·
                       Compensation: {oppForm.compensation}
                     </div>
-                    <p className="text-[#475569] dark:text-[#A7B4CC]">
+                    <p className="text-[var(--sw-muted)]">
                       {oppForm.summary}
                     </p>
-                    <div className="text-[#475569] dark:text-[#A7B4CC]">
+                    <div className="text-[var(--sw-muted)] tabular-nums">
                       Eligible Degrees: {oppDegreesText} · Graduation Batches:{' '}
                       {oppBatchesText}
                     </div>
@@ -3656,7 +3703,7 @@ export function OrganizationPortalWorkspace({
               )}
 
               {/* Wizard Footer Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#D9E1EC] dark:border-[#293650]">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--sw-border)]">
                 <div className="flex items-center gap-2">
                   {wizardStep > 1 && (
                     <Button
@@ -3713,11 +3760,11 @@ export function OrganizationPortalWorkspace({
              =============================================================== */}
           {activeTab === 'campaigns' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-4">
+              <div className="support-surface p-6 space-y-4">
                 <h1 className="font-display font-bold text-xl">
                   Opportunity Campaigns &amp; Recruitment Drives
                 </h1>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Group your organization’s opportunities into a unified
                   campaign page. Campaigns become publicly visible only after
                   EligibleIQ administrator approval, and only link approved,
@@ -3728,12 +3775,12 @@ export function OrganizationPortalWorkspace({
                   activeMembership.role,
                   'create_edit_campaign'
                 ) && (
-                  <div className="space-y-4 pt-2 border-t border-[#D9E1EC] dark:border-[#293650]">
+                  <div className="space-y-4 pt-4 border-t border-[var(--sw-border)]">
                     <h2 className="font-display font-bold text-sm">
                       Create New Campaign
                     </h2>
                     {campaignErrors.form && (
-                      <div className="text-xs text-rose-500">
+                      <div className="support-status-err rounded-xl p-3 text-xs font-medium">
                         {campaignErrors.form}
                       </div>
                     )}
@@ -3876,7 +3923,7 @@ export function OrganizationPortalWorkspace({
 
                     {/* Associate Organization Opportunities */}
                     <div className="space-y-2">
-                      <div className="text-xs font-semibold">
+                      <div className="text-xs font-semibold tabular-nums">
                         Associate Organization Opportunities (
                         {orgSubmissions.length} available)
                       </div>
@@ -3900,10 +3947,10 @@ export function OrganizationPortalWorkspace({
                                     : [...p.associatedOpportunityIds, sub.id],
                                 }))
                               }
-                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap ${
                                 selected
-                                  ? 'bg-[#6D28D9] text-white border-[#6D28D9]'
-                                  : 'bg-[#F7F8FA] dark:bg-[#0B1020] border-[#D9E1EC] dark:border-[#293650]'
+                                  ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                                  : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-ink)]'
                               }`}
                             >
                               {sub.title} (
@@ -3941,27 +3988,27 @@ export function OrganizationPortalWorkspace({
                 {orgCampaigns.map((camp) => (
                   <div
                     key={camp.id}
-                    className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="support-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
-                    <div className="space-y-1">
-                      <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                    <div className="space-y-1 min-w-0">
+                      <div className="text-xs text-[var(--sw-muted)] tabular-nums">
                         {camp.campaignType} · Window: {camp.startDate} to{' '}
                         {camp.endDate} · Status:{' '}
-                        <strong className="text-[#6D28D9] dark:text-[#22D3EE]">
+                        <strong className="text-[var(--sw-accent)]">
                           {camp.status}
                         </strong>
                       </div>
                       <h3 className="font-display font-bold text-base">
                         {camp.title}
                       </h3>
-                      <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                      <p className="text-xs text-[var(--sw-muted)]">
                         {camp.description}
                       </p>
                     </div>
                     {camp.status === 'Published' && (
                       <Link
                         href={`/campaigns/${camp.slug}`}
-                        className="px-3.5 py-2 rounded-xl border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold shrink-0"
+                        className="px-3.5 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold shrink-0 whitespace-nowrap hover:border-[var(--sw-accent)]"
                       >
                         View Public Campaign Page →
                       </Link>
@@ -3973,50 +4020,50 @@ export function OrganizationPortalWorkspace({
           )}
 
           {/* ===============================================================
-              TAB 6: ORGANIZATION ANALYTICS (PHASE 10 — HONEST & SCOPED)
+              TAB 6: ORGANIZATION ANALYTICS (PHASE 10: HONEST & SCOPED)
              =============================================================== */}
           {activeTab === 'analytics' && analyticsReport && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl">
+              <div className="support-page-heading space-y-1.5">
+                <h1 className="font-display font-bold">
                   Organization Analytics ({activeOrganization.displayName})
                 </h1>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Scoped strictly to {activeOrganization.displayName}.{' '}
                   {analyticsReport.engagementDisclosure.privacyGuarantee}
                 </p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-4 space-y-1">
-                  <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <div className="support-metric space-y-1">
+                  <div className="text-xs text-[var(--sw-muted)]">
                     Submitted Listings
                   </div>
-                  <div className="font-display font-bold text-2xl font-mono">
+                  <div className="font-display font-bold text-2xl font-mono tabular-nums">
                     {analyticsReport.submissionCounts.total}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-4 space-y-1">
-                  <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <div className="support-metric space-y-1">
+                  <div className="text-xs text-[var(--sw-muted)]">
                     Published Opportunities
                   </div>
-                  <div className="font-display font-bold text-2xl font-mono text-emerald-600 dark:text-emerald-400">
+                  <div className="font-display font-bold text-2xl font-mono tabular-nums text-[var(--sw-accent)]">
                     {analyticsReport.submissionCounts.published}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-4 space-y-1">
-                  <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <div className="support-metric space-y-1">
+                  <div className="text-xs text-[var(--sw-muted)]">
                     Detail Views / Link Clicks
                   </div>
-                  <div className="font-display font-bold text-sm text-amber-600 dark:text-amber-300">
+                  <div className="font-display font-bold text-sm text-[var(--sw-amber)]">
                     {analyticsReport.engagementDisclosure.detailViewsStatus}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-4 space-y-1">
-                  <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <div className="support-metric space-y-1">
+                  <div className="text-xs text-[var(--sw-muted)]">
                     Completed Applications
                   </div>
-                  <div className="font-display font-bold text-sm text-amber-600 dark:text-amber-300">
+                  <div className="font-display font-bold text-sm text-[var(--sw-amber)]">
                     {
                       analyticsReport.engagementDisclosure
                         .completedApplicationsStatus
@@ -4025,8 +4072,8 @@ export function OrganizationPortalWorkspace({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-2 text-xs text-[#475569] dark:text-[#A7B4CC]">
-                <div className="font-display font-bold text-sm text-[#0F172A] dark:text-[#F8FAFC]">
+              <div className="support-soft-panel p-5 space-y-2 text-xs text-[var(--sw-muted)]">
+                <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
                   Telemetry &amp; Privacy Disclosure
                 </div>
                 <p>{analyticsReport.engagementDisclosure.explanation}</p>
@@ -4039,12 +4086,12 @@ export function OrganizationPortalWorkspace({
              =============================================================== */}
           {activeTab === 'team' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl">
+              <div className="support-page-heading space-y-1.5">
+                <h1 className="font-display font-bold">
                   Team Members &amp; Role Permissions (
                   {activeOrganization.displayName})
                 </h1>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   Manage authorized organization members. Organization roles are
                   strictly scoped to this organization and never grant EligibleIQ
                   platform administrator privileges. The last Organization Owner
@@ -4058,7 +4105,7 @@ export function OrganizationPortalWorkspace({
               ) && (
                 <form
                   onSubmit={handleSendTeamInvite}
-                  className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-4"
+                  className="support-surface p-5 space-y-4"
                 >
                   <h2 className="font-display font-bold text-sm">
                     Invite Team Member
@@ -4099,8 +4146,8 @@ export function OrganizationPortalWorkspace({
                 </form>
               )}
 
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-3">
-                <h2 className="font-display font-bold text-sm">
+              <div className="support-surface p-5 space-y-3">
+                <h2 className="font-display font-bold text-sm tabular-nums">
                   Active Organization Members ({orgMembers.length})
                 </h2>
                 <div className="space-y-2.5">
@@ -4130,20 +4177,20 @@ export function OrganizationPortalWorkspace({
                       return (
                         <div
                           key={mem.id}
-                          className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                          className="support-soft-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                         >
-                          <div>
+                          <div className="min-w-0">
                             <div className="font-semibold">
                               {mem.displayName} ({mem.email}){' '}
                               {isSelf && (
-                                <span className="font-mono text-[11px] text-[#6D28D9] dark:text-[#22D3EE]">
+                                <span className="font-mono text-[11px] text-[var(--sw-accent)]">
                                   (You)
                                 </span>
                               )}
                             </div>
-                            <div className="text-[#475569] dark:text-[#A7B4CC]">
+                            <div className="text-[var(--sw-muted)] tabular-nums">
                               Role:{' '}
-                              <strong className="text-[#6D28D9] dark:text-[#22D3EE]">
+                              <strong className="text-[var(--sw-accent)]">
                                 {ORGANIZATION_ROLE_LABELS[mem.role]}
                               </strong>{' '}
                               · Joined: {mem.joinedAt}
@@ -4151,7 +4198,7 @@ export function OrganizationPortalWorkspace({
                           </div>
 
                           {canMutateTarget ? (
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 shrink-0">
                               <SelectInput
                                 value={mem.role}
                                 onChange={(e) =>
@@ -4192,7 +4239,7 @@ export function OrganizationPortalWorkspace({
                               </Button>
                             </div>
                           ) : isLastActiveOwner ? (
-                            <span className="font-mono text-[11px] text-[#475569] dark:text-[#A7B4CC]">
+                            <span className="font-mono text-[11px] text-[var(--sw-muted)] shrink-0">
                               Last Owner Protected
                             </span>
                           ) : null}
@@ -4204,8 +4251,8 @@ export function OrganizationPortalWorkspace({
               </div>
 
               {orgInvitations.length > 0 && (
-                <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-3">
-                  <h2 className="font-display font-bold text-sm">
+                <div className="support-surface p-5 space-y-3">
+                  <h2 className="font-display font-bold text-sm tabular-nums">
                     Team Invitations ({orgInvitations.length})
                   </h2>
                   {orgInvitations.map((inv) => {
@@ -4221,13 +4268,13 @@ export function OrganizationPortalWorkspace({
                     return (
                       <div
                         key={inv.id}
-                        className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                        className="support-soft-panel p-3 text-xs flex flex-wrap items-center justify-between gap-2"
                       >
                         <span>
                           {inv.invitedEmail} ·{' '}
                           {ORGANIZATION_ROLE_LABELS[inv.assignedRole]}
                         </span>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 tabular-nums">
                           <span className="font-mono">
                             Status: {inv.status} (Expires {inv.expiresAt})
                           </span>
@@ -4254,31 +4301,33 @@ export function OrganizationPortalWorkspace({
              =============================================================== */}
           {activeTab === 'verification' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-3">
-                <div className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE]">
+              <div className="support-page-heading space-y-2.5">
+                <div className="text-xs font-semibold text-[var(--sw-accent)]">
                   Verification Status: {activeOrganization.verificationStatus}
                 </div>
-                <h1 className="font-display font-bold text-xl">
+                <h1 className="font-display font-bold">
                   {verifInfo.headline}
                 </h1>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   {verifInfo.description}
                 </p>
                 {activeOrganization.verificationDecisionReason && (
-                  <div className="rounded-xl bg-[#EEF2F7] dark:bg-[#0B1020] p-3.5 text-xs">
-                    <strong>Moderator Decision Note: </strong>
+                  <div className="support-soft-panel p-3.5 text-xs">
+                    <strong className="text-[var(--sw-ink)]">
+                      Moderator Decision Note:{' '}
+                    </strong>
                     {activeOrganization.verificationDecisionReason}
                   </div>
                 )}
               </div>
 
               {/* Honest Storage Capability Disclosure + Private Document Metadata Vault */}
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-4">
+              <div className="support-surface p-6 space-y-4">
                 <h2 className="font-display font-bold text-base">
                   Verification Evidence &amp; Document Vault (
                   {storageCapability.storageModeLabel})
                 </h2>
-                <p className="text-xs text-[#475569] dark:text-[#A7B4CC]">
+                <p className="text-xs text-[var(--sw-muted)]">
                   {storageCapability.honestDisclosure}
                 </p>
 
@@ -4343,13 +4392,13 @@ export function OrganizationPortalWorkspace({
                     {orgDocs.map((d) => (
                       <div
                         key={d.id}
-                        className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-3 text-xs flex items-center justify-between"
+                        className="support-soft-panel p-3 text-xs flex flex-wrap items-center justify-between gap-2"
                       >
                         <span>
                           <strong>{d.fileName}</strong> ({d.documentCategory}) ·{' '}
                           {d.referenceCodeOrSummary}
                         </span>
-                        <span className="font-mono text-[11px] text-[#475569] dark:text-[#A7B4CC]">
+                        <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
                           Private · Uploaded {d.uploadedAt}
                         </span>
                       </div>
@@ -4365,7 +4414,7 @@ export function OrganizationPortalWorkspace({
               ) && (
                 <form
                   onSubmit={handleSubmitVerificationResponse}
-                  className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-4"
+                  className="support-surface p-6 space-y-4"
                 >
                   <h2 className="font-display font-bold text-base">
                     Submit / Update Verification Response for EligibleIQ
@@ -4410,9 +4459,9 @@ export function OrganizationPortalWorkspace({
              =============================================================== */}
           {activeTab === 'activity' && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h1 className="font-display font-bold text-xl">
+              <div className="support-surface p-6 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h1 className="font-display font-bold text-xl tabular-nums">
                     Organization Notifications ({orgNotifications.length})
                   </h1>
                   <Button
@@ -4434,25 +4483,25 @@ export function OrganizationPortalWorkspace({
                   {orgNotifications.map((n) => (
                     <div
                       key={n.id}
-                      className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] p-4 flex items-center justify-between gap-4 text-xs"
+                      className="support-soft-panel p-4 flex items-center justify-between gap-4 text-xs"
                     >
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <div className="font-semibold">
                           {n.title}{' '}
                           {!n.read && (
-                            <span className="text-[#6D28D9] dark:text-[#22D3EE]">
+                            <span className="text-[var(--sw-accent)]">
                               (Unread)
                             </span>
                           )}
                         </div>
-                        <p className="text-[#475569] dark:text-[#A7B4CC]">
+                        <p className="text-[var(--sw-muted)]">
                           {n.message}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setActiveTab(n.deepLinkTab)}
-                        className="text-xs font-semibold text-[#6D28D9] dark:text-[#22D3EE] underline shrink-0 cursor-pointer"
+                        className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 cursor-pointer whitespace-nowrap"
                       >
                         Open →
                       </button>
@@ -4461,23 +4510,23 @@ export function OrganizationPortalWorkspace({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-4">
-                <h2 className="font-display font-bold text-base">
+              <div className="support-surface p-6 space-y-4">
+                <h2 className="font-display font-bold text-base tabular-nums">
                   Organization Activity History ({orgActivities.length})
                 </h2>
                 <div className="space-y-2">
                   {orgActivities.map((act) => (
                     <div
                       key={act.id}
-                      className="rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] p-3.5 text-xs space-y-1"
+                      className="support-soft-panel p-3.5 text-xs space-y-1"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold">{act.title}</span>
-                        <span className="font-mono text-[11px] text-[#475569] dark:text-[#A7B4CC]">
+                        <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
                           {act.timestamp}
                         </span>
                       </div>
-                      <div className="text-[#475569] dark:text-[#A7B4CC]">
+                      <div className="text-[var(--sw-muted)]">
                         {act.details} · Actor: {act.actorEmail}
                       </div>
                     </div>
@@ -4491,19 +4540,19 @@ export function OrganizationPortalWorkspace({
               TAB 10: ORGANIZATION SETTINGS (PHASE 5.1 & 13.5)
              =============================================================== */}
           {activeTab === 'settings' && (
-            <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 space-y-4">
+            <div className="support-surface p-6 space-y-4">
               <h1 className="font-display font-bold text-xl">
                 Organization Dashboard Governance &amp; Ownership Settings
               </h1>
-              <div className="space-y-3 text-xs text-[#475569] dark:text-[#A7B4CC]">
+              <div className="space-y-3 text-xs text-[var(--sw-muted)]">
                 <p>
-                  <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                  <strong className="text-[var(--sw-ink)]">
                     Canonical Organization ID:{' '}
                   </strong>
                   <code className="font-mono">{activeOrganization.id}</code>
                 </p>
                 <p>
-                  <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                  <strong className="text-[var(--sw-ink)]">
                     Multi-Tenant Isolation Guarantee:{' '}
                   </strong>
                   All submissions, verification metadata, campaigns, and team
@@ -4511,7 +4560,7 @@ export function OrganizationPortalWorkspace({
                   <code className="font-mono">{activeOrganization.id}</code>.
                 </p>
                 <p>
-                  <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
+                  <strong className="text-[var(--sw-ink)]">
                     Account Deletion &amp; Ownership Continuity Policy:{' '}
                   </strong>
                   Organization records survive individual member account
@@ -4533,26 +4582,26 @@ export function OrganizationPortalWorkspace({
         title="Public Organization Profile Preview (Student-Facing)"
       >
         <div className="space-y-4 text-xs">
-          <div className="rounded-xl bg-[#EEF2F7] dark:bg-[#0B1020] p-4 space-y-2">
-            <div className="flex items-center justify-between">
+          <div className="support-soft-panel p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-display font-bold text-base">
                 {activeOrganization.displayName}
               </span>
               {activeOrganization.verificationStatus === 'Verified' ? (
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                <span className="support-status-ok px-2 py-0.5 rounded-lg font-semibold">
                   ✓ Verified Partner Badge Visible
                 </span>
               ) : (
-                <span className="text-amber-600 dark:text-amber-400">
+                <span className="support-status-warn px-2 py-0.5 rounded-lg font-semibold">
                   Verified Badge Hidden (Status:{' '}
                   {activeOrganization.verificationStatus})
                 </span>
               )}
             </div>
-            <p className="text-[#475569] dark:text-[#A7B4CC]">
+            <p className="text-[var(--sw-muted)]">
               {activeOrganization.description}
             </p>
-            <div>
+            <div className="text-[var(--sw-ink)]">
               <strong>Public Fields Shown:</strong> Display Name, Type (
               {activeOrganization.organizationType}), Official Website (
               {activeOrganization.officialWebsite}), City/State (
@@ -4560,8 +4609,10 @@ export function OrganizationPortalWorkspace({
               Public Contact ({activeOrganization.publicContactInfo}), and
               Published Opportunities.
             </div>
-            <div className="text-emerald-700 dark:text-emerald-300">
-              <strong>Private / Verification-Only Fields Hidden:</strong>{' '}
+            <div className="text-[var(--sw-muted)] pt-1 border-t border-[var(--sw-border)]">
+              <strong className="text-[var(--sw-ink)]">
+                Private / Verification-Only Fields Hidden:
+              </strong>{' '}
               Registration ID ({activeOrganization.registrationIdentifier || 'Hidden'}),
               Representative Work Email ({activeOrganization.representativeWorkEmail}),
               Verification Documents, and Unpublished Draft/Pending Listings.

@@ -309,7 +309,7 @@ export default function SourceGovernancePanel({
         : {
             statusCode: 200,
             robotsTxtContent: 'User-agent: *\nAllow: /\n',
-            bodyText: `<!DOCTYPE html><html><head><title>${src.name} — 2027 Fellowship Notice</title><meta name="description" content="Official fellowship cohort for B.Tech and M.Tech students graduating in 2027 or 2028." /></head><body><h1>${src.name} National Fellowship 2027</h1><p>Eligibility: 3rd Year and Final Year B.Tech / M.Tech (2027, 2028 batches).</p><p>Stipend: INR 25,000 / month</p><p>Deadline: 30 November 2026</p></body></html>`,
+            bodyText: `<!DOCTYPE html><html><head><title>${src.name}: 2027 Fellowship Notice</title><meta name="description" content="Official fellowship cohort for B.Tech and M.Tech students graduating in 2027 or 2028." /></head><body><h1>${src.name} National Fellowship 2027</h1><p>Eligibility: 3rd Year and Final Year B.Tech / M.Tech (2027, 2028 batches).</p><p>Stipend: INR 25,000 / month</p><p>Deadline: 30 November 2026</p></body></html>`,
           };
 
     const result = await pipelineEngine.executeSourceSyncJob({
@@ -419,16 +419,16 @@ export default function SourceGovernancePanel({
   };
 
   return (
-    <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#293650] pb-4">
+    <div className="support-surface p-5 sm:p-6 space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Globe className="w-5 h-5 text-[#22D3EE]" />
-            <h2 className="font-display font-bold text-lg text-[#F8FAFC]">
+            <Globe className="w-5 h-5 text-[var(--sw-accent)] shrink-0" />
+            <h2 className="font-display font-bold text-lg text-[var(--sw-ink)]">
               Opportunity Source Registry &amp; Unified Ingestion Pipeline
             </h2>
           </div>
-          <p className="text-xs text-[#A7B4CC]">
+          <p className="text-xs text-[var(--sw-muted)]">
             Permission-aware source governance across Official APIs, RSS/Atom feeds,
             robots.txt-verified public web pages, and Organization Portal submissions.
           </p>
@@ -439,10 +439,10 @@ export default function SourceGovernancePanel({
           <button
             type="button"
             onClick={() => setActiveTab('source_registry')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               activeTab === 'source_registry'
-                ? 'bg-[#22D3EE] text-[#0B1020]'
-                : 'bg-[#18233B] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
             }`}
           >
             Source Registry ({healthMetrics.totalRegisteredSources})
@@ -450,10 +450,10 @@ export default function SourceGovernancePanel({
           <button
             type="button"
             onClick={() => setActiveTab('ingestion_jobs')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               activeTab === 'ingestion_jobs'
-                ? 'bg-[#22D3EE] text-[#0B1020]'
-                : 'bg-[#18233B] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
             }`}
           >
             Ingestion Jobs ({healthMetrics.totalSyncJobsRun})
@@ -461,10 +461,10 @@ export default function SourceGovernancePanel({
           <button
             type="button"
             onClick={() => setActiveTab('discovery_review_queue')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               activeTab === 'discovery_review_queue'
-                ? 'bg-[#22D3EE] text-[#0B1020]'
-                : 'bg-[#18233B] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
             }`}
           >
             Discovery Review Queue ({healthMetrics.pendingReviewQueueCount})
@@ -472,10 +472,10 @@ export default function SourceGovernancePanel({
           <button
             type="button"
             onClick={() => setActiveTab('source_health')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               activeTab === 'source_health'
-                ? 'bg-[#22D3EE] text-[#0B1020]'
-                : 'bg-[#18233B] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
             }`}
           >
             Source Health
@@ -485,17 +485,17 @@ export default function SourceGovernancePanel({
 
       {statusMessage && (
         <div
-          className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between ${
+          className={`rounded-xl px-4 py-3 text-xs flex items-center justify-between ${
             statusMessage.type === 'success'
-              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-              : 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+              ? 'support-status-ok'
+              : 'support-status-err'
           }`}
         >
           <span>{statusMessage.text}</span>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="text-[11px] underline ml-4"
+            className="text-[11px] underline ml-4 cursor-pointer"
           >
             Dismiss
           </button>
@@ -506,93 +506,100 @@ export default function SourceGovernancePanel({
       {activeTab === 'source_registry' && (
         <div className="space-y-5">
           {canManageSources && (
-            <form
-              onSubmit={handleRegisterSource}
-              className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-3"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#F8FAFC]">
-                <PlusCircle className="w-4 h-4 text-[#22D3EE]" />
-                <span>Register New Permission-Verified Source</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <TextInput
-                  value={newSourceName}
-                  onChange={(e) => setNewSourceName(e.target.value)}
-                  placeholder="Source Name (e.g. DST INSPIRE Portal)"
-                />
-                <SelectInput
-                  value={newSourceCategory}
-                  onChange={(e) =>
-                    setNewSourceCategory(e.target.value as SourceTaxonomyCategorySlug)
-                  }
-                  aria-label="Source Taxonomy Category"
-                >
-                  {DEFAULT_SOURCE_TAXONOMY_DEFINITIONS.map((cat) => (
-                    <option key={cat.slug} value={cat.slug}>
-                      {cat.label}
+            <details className="support-disclosure">
+              <summary>
+                <span className="inline-flex items-center gap-2 text-xs">
+                  <PlusCircle className="w-4 h-4 text-[var(--sw-accent)]" />
+                  <span>Register New Permission-Verified Source</span>
+                </span>
+                <span className="text-xs font-medium text-[var(--sw-muted)]">
+                  Expand form
+                </span>
+              </summary>
+              <form
+                onSubmit={handleRegisterSource}
+                className="p-4 space-y-3"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <TextInput
+                    value={newSourceName}
+                    onChange={(e) => setNewSourceName(e.target.value)}
+                    placeholder="Source Name (e.g. DST INSPIRE Portal)"
+                  />
+                  <SelectInput
+                    value={newSourceCategory}
+                    onChange={(e) =>
+                      setNewSourceCategory(e.target.value as SourceTaxonomyCategorySlug)
+                    }
+                    aria-label="Source Taxonomy Category"
+                  >
+                    {DEFAULT_SOURCE_TAXONOMY_DEFINITIONS.map((cat) => (
+                      <option key={cat.slug} value={cat.slug}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </SelectInput>
+                  <SelectInput
+                    value={newIngestionMethod}
+                    onChange={(e) =>
+                      setNewIngestionMethod(e.target.value as SourceAcquisitionMethod)
+                    }
+                    aria-label="Ingestion Acquisition Method"
+                  >
+                    <option value="rss_atom_feed">RSS / Atom Feed</option>
+                    <option value="official_api">Official API</option>
+                    <option value="authorized_partner_feed">Authorized Partner Feed</option>
+                    <option value="permitted_public_web_crawler">
+                      Permitted Public-Web Crawler (robots.txt verified)
                     </option>
-                  ))}
-                </SelectInput>
-                <SelectInput
-                  value={newIngestionMethod}
-                  onChange={(e) =>
-                    setNewIngestionMethod(e.target.value as SourceAcquisitionMethod)
-                  }
-                  aria-label="Ingestion Acquisition Method"
-                >
-                  <option value="rss_atom_feed">RSS / Atom Feed</option>
-                  <option value="official_api">Official API</option>
-                  <option value="authorized_partner_feed">Authorized Partner Feed</option>
-                  <option value="permitted_public_web_crawler">
-                    Permitted Public-Web Crawler (robots.txt verified)
-                  </option>
-                  <option value="organization_portal_submission">
-                    Organization Portal Submission
-                  </option>
-                  <option value="manual_submission">Manual Submission</option>
-                </SelectInput>
-                <TextInput
-                  value={newWebsiteUrl}
-                  onChange={(e) => setNewWebsiteUrl(e.target.value)}
-                  placeholder="Official Website URL (https://...)"
-                />
-                <TextInput
-                  value={newEndpointUrl}
-                  onChange={(e) => setNewEndpointUrl(e.target.value)}
-                  placeholder="Feed / Endpoint URL (https://...)"
-                />
-                <SelectInput
-                  value={newPermissionStatus}
-                  onChange={(e) =>
-                    setNewPermissionStatus(e.target.value as SourcePermissionStatus)
-                  }
-                  aria-label="Permission Status"
-                >
-                  <option value="public_rss_feed">Public RSS/Atom Syndication</option>
-                  <option value="robots_txt_permitted">robots.txt Permitted Public Page</option>
-                  <option value="explicit_api_terms">Explicit Official API Terms</option>
-                  <option value="partner_agreement">Signed Partner Agreement</option>
-                  <option value="organization_self_submitted">
-                    Organization Self-Submitted
-                  </option>
-                </SelectInput>
-                <TextInput
-                  value={newPermissionBasis}
-                  onChange={(e) => setNewPermissionBasis(e.target.value)}
-                  placeholder="Permission Basis / Terms Note"
-                />
-                <TextInput
-                  value={newEvidenceUrl}
-                  onChange={(e) => setNewEvidenceUrl(e.target.value)}
-                  placeholder="API Docs / Authorization Evidence URL (required for API/Partner)"
-                />
-                <div className="flex items-center justify-end">
-                  <Button type="submit" variant="primary" size="sm">
-                    Register Source (Pending Verification)
-                  </Button>
+                    <option value="organization_portal_submission">
+                      Organization Portal Submission
+                    </option>
+                    <option value="manual_submission">Manual Submission</option>
+                  </SelectInput>
+                  <TextInput
+                    value={newWebsiteUrl}
+                    onChange={(e) => setNewWebsiteUrl(e.target.value)}
+                    placeholder="Official Website URL (https://...)"
+                  />
+                  <TextInput
+                    value={newEndpointUrl}
+                    onChange={(e) => setNewEndpointUrl(e.target.value)}
+                    placeholder="Feed / Endpoint URL (https://...)"
+                  />
+                  <SelectInput
+                    value={newPermissionStatus}
+                    onChange={(e) =>
+                      setNewPermissionStatus(e.target.value as SourcePermissionStatus)
+                    }
+                    aria-label="Permission Status"
+                  >
+                    <option value="public_rss_feed">Public RSS/Atom Syndication</option>
+                    <option value="robots_txt_permitted">robots.txt Permitted Public Page</option>
+                    <option value="explicit_api_terms">Explicit Official API Terms</option>
+                    <option value="partner_agreement">Signed Partner Agreement</option>
+                    <option value="organization_self_submitted">
+                      Organization Self-Submitted
+                    </option>
+                  </SelectInput>
+                  <TextInput
+                    value={newPermissionBasis}
+                    onChange={(e) => setNewPermissionBasis(e.target.value)}
+                    placeholder="Permission Basis / Terms Note"
+                  />
+                  <TextInput
+                    value={newEvidenceUrl}
+                    onChange={(e) => setNewEvidenceUrl(e.target.value)}
+                    placeholder="API Docs / Authorization Evidence URL (required for API/Partner)"
+                  />
+                  <div className="flex items-center justify-end">
+                    <Button type="submit" variant="primary" size="sm">
+                      Register Source (Pending Verification)
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </form>
+              </form>
+            </details>
           )}
 
           {/* Filters */}
@@ -625,110 +632,124 @@ export default function SourceGovernancePanel({
             </SelectInput>
           </div>
 
-          {/* Registered Sources List */}
-          <div className="space-y-3">
-            {sources.map((src) => (
-              <div
-                key={src.id}
-                className="rounded-xl border border-[#293650] bg-[#0B1020]/50 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-display font-bold text-sm text-[#F8FAFC]">
-                      {src.name}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                        src.lifecycleState === 'Active'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : src.lifecycleState === 'Pending Verification' ||
-                              src.lifecycleState === 'Draft'
-                            ? 'bg-amber-500/15 text-amber-300'
-                            : src.lifecycleState === 'Degraded'
-                              ? 'bg-rose-500/15 text-rose-300'
-                              : 'bg-slate-500/20 text-slate-300'
-                      }`}
-                    >
-                      State: {src.lifecycleState}
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#18233B] text-[#22D3EE]">
-                      {src.ingestionMethod}
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-[#18233B] text-[#A7B4CC]">
-                      Permission: {src.permissionStatus}
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-[#18233B] text-[#A7B4CC]">
-                      robots.txt: {src.robotsTxtStatus}
-                    </span>
-                  </div>
-                  <div className="text-xs text-[#A7B4CC]">
-                    Domain: <span className="text-[#F8FAFC] font-mono">{src.canonicalDomain}</span> ·
-                    Endpoint:{' '}
-                    <a
-                      href={src.sourceEndpointUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#22D3EE] underline"
-                    >
-                      {src.sourceEndpointUrl}
-                    </a>{' '}
-                    · Poll every {Math.round(src.pollingIntervalMinutes / 60)}h · Rate limit:{' '}
-                    {src.rateLimitPerMinute}/min
-                  </div>
-                  <div className="text-[11px] text-[#A7B4CC]">
-                    Permission Basis: {src.permissionBasis} · Last Sync:{' '}
-                    {src.lastSyncAt || 'Never'} · Consecutive Failures: {src.consecutiveFailures}
-                  </div>
-                </div>
-
-                {canManageSources && (
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {src.verificationStatus !== 'verified' && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => handleVerifyAndActivate(src)}
-                        iconLeft={<ShieldCheck className="w-3.5 h-3.5" />}
+          {/* Registered Sources Table */}
+          <div className="support-table-wrap">
+            <table className="support-table">
+              <thead>
+                <tr>
+                  <th>Source &amp; Endpoint</th>
+                  <th>Method &amp; Cadence</th>
+                  <th>Permission &amp; Compliance</th>
+                  <th>Status &amp; Last Sync</th>
+                  {canManageSources && <th className="text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {sources.map((src) => (
+                  <tr key={src.id}>
+                    <td>
+                      <div className="font-display font-bold text-xs text-[var(--sw-ink)]">
+                        {src.name}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--sw-muted)]">
+                        {src.canonicalDomain}
+                      </div>
+                      <a
+                        href={src.sourceEndpointUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-[var(--sw-accent)] underline break-all"
                       >
-                        Verify &amp; Activate
-                      </Button>
+                        {src.sourceEndpointUrl}
+                      </a>
+                    </td>
+                    <td>
+                      <div className="font-mono text-xs text-[var(--sw-sky)]">
+                        {src.ingestionMethod}
+                      </div>
+                      <div className="text-[11px] text-[var(--sw-muted)]">
+                        Every {Math.round(src.pollingIntervalMinutes / 60)}h · {src.rateLimitPerMinute}/min
+                      </div>
+                    </td>
+                    <td>
+                      <div className="text-xs text-[var(--sw-ink)]">
+                        {src.permissionStatus} · robots.txt: {src.robotsTxtStatus}
+                      </div>
+                      <div className="text-[11px] text-[var(--sw-muted)] max-w-xs">
+                        {src.permissionBasis}
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                          src.lifecycleState === 'Active'
+                            ? 'support-status-ok'
+                            : src.lifecycleState === 'Pending Verification' ||
+                                src.lifecycleState === 'Draft'
+                              ? 'support-status-warn'
+                              : src.lifecycleState === 'Degraded'
+                                ? 'support-status-err'
+                                : 'support-status-info'
+                        }`}
+                      >
+                        {src.lifecycleState}
+                      </span>
+                      <div className="text-[11px] text-[var(--sw-muted)] mt-1">
+                        Last: {src.lastSyncAt || 'Never'} · Failures: {src.consecutiveFailures}
+                      </div>
+                    </td>
+                    {canManageSources && (
+                      <td className="text-right">
+                        <div className="flex flex-wrap justify-end items-center gap-1.5">
+                          {src.verificationStatus !== 'verified' && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => handleVerifyAndActivate(src)}
+                              iconLeft={<ShieldCheck className="w-3.5 h-3.5" />}
+                            >
+                              Verify &amp; Activate
+                            </Button>
+                          )}
+                          {src.lifecycleState === 'Active' && (
+                            <>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleRunSourceSync(src)}
+                                iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
+                              >
+                                Run Sync Job
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleLifecycleChange(src, 'Paused')}
+                                iconLeft={<PauseCircle className="w-3.5 h-3.5" />}
+                              >
+                                Pause
+                              </Button>
+                            </>
+                          )}
+                          {(src.lifecycleState === 'Paused' ||
+                            src.lifecycleState === 'Degraded') &&
+                            src.verificationStatus === 'verified' && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleLifecycleChange(src, 'Active')}
+                                iconLeft={<PlayCircle className="w-3.5 h-3.5" />}
+                              >
+                                Resume Active
+                              </Button>
+                            )}
+                        </div>
+                      </td>
                     )}
-                    {src.lifecycleState === 'Active' && (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleRunSourceSync(src)}
-                          iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
-                        >
-                          Run Sync Job
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleLifecycleChange(src, 'Paused')}
-                          iconLeft={<PauseCircle className="w-3.5 h-3.5" />}
-                        >
-                          Pause
-                        </Button>
-                      </>
-                    )}
-                    {(src.lifecycleState === 'Paused' ||
-                      src.lifecycleState === 'Degraded') &&
-                      src.verificationStatus === 'verified' && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleLifecycleChange(src, 'Active')}
-                          iconLeft={<PlayCircle className="w-3.5 h-3.5" />}
-                        >
-                          Resume Active
-                        </Button>
-                      )}
-                  </div>
-                )}
-              </div>
-            ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -737,60 +758,75 @@ export default function SourceGovernancePanel({
       {activeTab === 'ingestion_jobs' && (
         <div className="space-y-4">
           {syncJobs.length === 0 ? (
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/50 p-6 text-center space-y-2">
-              <p className="text-sm font-semibold text-[#F8FAFC]">
+            <div className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-[var(--sw-ink)]">
                 No Ingestion Sync Jobs Executed Yet in This Session
               </p>
-              <p className="text-xs text-[#A7B4CC]">
-                Click &ldquo;Run Sync Job&rdquo; on any Active source in the Source Registry tab to execute the full connector &rarr; normalization &rarr; 5-stage deduplication &rarr; review queue pipeline.
+              <p className="text-xs text-[var(--sw-muted)]">
+                Run a Sync Job on any Active source in the Source Registry tab to execute connector normalization, deduplication, and review routing.
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {syncJobs.map((job) => (
-                <div
-                  key={job.id}
-                  className="rounded-xl border border-[#293650] bg-[#0B1020]/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#F8FAFC]">
-                        {job.id}
-                      </span>
-                      <span className="text-xs font-semibold text-[#22D3EE]">
-                        {job.sourceName}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          job.status === 'succeeded'
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : job.status === 'dead_letter' || job.status === 'failed'
-                              ? 'bg-rose-500/15 text-rose-300'
-                              : 'bg-amber-500/15 text-amber-300'
-                        }`}
-                      >
-                        {job.status.toUpperCase()}
-                      </span>
-                      <span className="text-[11px] font-mono text-[#A7B4CC]">
-                        Connector: {job.connectorType} · Attempt {job.attemptNumber}/{job.maxAttempts}
-                      </span>
-                    </div>
-                    <div className="text-xs text-[#A7B4CC]">
-                      Discovered: {job.recordsDiscovered} · Normalized: {job.recordsNormalized} ·
-                      Duplicates Flagged: {job.duplicatesFlagged} · Material Changes:{' '}
-                      {job.changesDetected} · Review Items Created: {job.reviewItemsCreated}
-                    </div>
-                    {job.errorSummary && (
-                      <div className="text-xs text-rose-300">
-                        Error ({job.errorCode}): {job.errorSummary}
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-[11px] font-mono text-[#A7B4CC]">
-                    {job.startedAt}
-                  </div>
-                </div>
-              ))}
+            <div className="support-table-wrap">
+              <table className="support-table">
+                <thead>
+                  <tr>
+                    <th>Job &amp; Started</th>
+                    <th>Source &amp; Connector</th>
+                    <th>Status</th>
+                    <th>Discovered</th>
+                    <th>Normalized</th>
+                    <th>Duplicates</th>
+                    <th>Review Items</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {syncJobs.map((job) => (
+                    <tr key={job.id}>
+                      <td>
+                        <div className="font-mono text-xs font-bold text-[var(--sw-ink)]">
+                          {job.id}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--sw-muted)]">
+                          {job.startedAt}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="font-semibold text-[var(--sw-ink)]">
+                          {job.sourceName}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--sw-muted)]">
+                          {job.connectorType} · Attempt {job.attemptNumber}/{job.maxAttempts}
+                        </div>
+                        {job.errorSummary && (
+                          <div className="text-[11px] text-[var(--sw-coral)] mt-0.5">
+                            Error ({job.errorCode}): {job.errorSummary}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            job.status === 'succeeded'
+                              ? 'support-status-ok'
+                              : job.status === 'dead_letter' || job.status === 'failed'
+                                ? 'support-status-err'
+                                : 'support-status-warn'
+                          }`}
+                        >
+                          {job.status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="font-mono">{job.recordsDiscovered}</td>
+                      <td className="font-mono">{job.recordsNormalized}</td>
+                      <td className="font-mono">{job.duplicatesFlagged}</td>
+                      <td className="font-mono font-semibold text-[var(--sw-accent)]">
+                        {job.reviewItemsCreated}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -799,8 +835,8 @@ export default function SourceGovernancePanel({
       {/* TAB 3: DISCOVERY REVIEW QUEUE & VERIFICATION GOVERNANCE */}
       {activeTab === 'discovery_review_queue' && (
         <div className="space-y-4">
-          {/* Prompt 23 Section 10: 8 Operational Views & Safe Bulk Actions */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl border border-[#293650] bg-[#0B1020]/50 p-3">
+          {/* 8 Operational Views & Safe Bulk Actions */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -846,10 +882,10 @@ export default function SourceGovernancePanel({
                   key={view.id}
                   type="button"
                   onClick={() => setOperationalViewFilter(view.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
                     operationalViewFilter === view.id
-                      ? 'bg-[#8B5CF6] text-white'
-                      : 'bg-[#18233B] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                      ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                      : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
                   }`}
                 >
                   {view.label} ({view.count})
@@ -886,13 +922,13 @@ export default function SourceGovernancePanel({
           </div>
 
           {reviewQueue.length === 0 ? (
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/50 p-6 text-center space-y-2">
-              <FileSearch className="w-6 h-6 text-[#22D3EE] mx-auto" />
-              <p className="text-sm font-semibold text-[#F8FAFC]">
-                No Review Items Match Selected Operational View ({operationalViewFilter})
+            <div className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-6 text-center space-y-2">
+              <FileSearch className="w-6 h-6 text-[var(--sw-accent)] mx-auto" />
+              <p className="text-sm font-semibold text-[var(--sw-ink)]">
+                No Review Items Match Selected View ({operationalViewFilter})
               </p>
-              <p className="text-xs text-[#A7B4CC]">
-                Run a Source Sync Job from the Source Registry tab or switch the operational filter above to inspect discovered opportunities, link checks, deadline intelligence, and 11-dimension quality scores.
+              <p className="text-xs text-[var(--sw-muted)]">
+                Run a Source Sync Job from the Source Registry tab or switch the operational filter above.
               </p>
             </div>
           ) : (
@@ -900,80 +936,92 @@ export default function SourceGovernancePanel({
               {reviewQueue.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-3"
+                  className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-4 space-y-3"
                 >
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display font-bold text-sm text-[#F8FAFC]">
-                          {item.candidateTitle}
-                        </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#18233B] text-[#22D3EE]">
+                    <div className="space-y-1.5">
+                      <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                        {item.candidateTitle}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--sw-muted)]">
+                        <span className="font-semibold text-[var(--sw-sky)]">
                           Queue: {item.queueState}
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300">
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-[var(--sw-amber)]">
                           Verification: {item.verificationState}
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#18233B] text-[#A7B4CC]">
-                          Type: {item.reviewType}
-                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">Type: {item.reviewType}</span>
                         {item.qualityReport && (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                              item.qualityReport.qualityBand === 'High Quality'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : item.qualityReport.qualityBand === 'Acceptable'
-                                  ? 'bg-sky-500/15 text-sky-300'
-                                  : item.qualityReport.qualityBand === 'Blocked'
-                                    ? 'bg-rose-500/20 text-rose-300'
-                                    : 'bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            Quality Score: {item.qualityReport.overallScore}/100 ({item.qualityReport.qualityBand})
-                          </span>
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-mono font-bold ${
+                                item.qualityReport.qualityBand === 'High Quality'
+                                  ? 'text-[var(--sw-accent)]'
+                                  : item.qualityReport.qualityBand === 'Acceptable'
+                                    ? 'text-[var(--sw-sky)]'
+                                    : item.qualityReport.qualityBand === 'Blocked'
+                                      ? 'text-[var(--sw-coral)]'
+                                      : 'text-[var(--sw-amber)]'
+                              }`}
+                            >
+                              Quality: {item.qualityReport.overallScore}/100 ({item.qualityReport.qualityBand})
+                            </span>
+                          </>
                         )}
                         {item.linkVerification && (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono ${
-                              item.linkVerification.classification === 'valid' ||
-                              item.linkVerification.classification === 'redirected'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : item.linkVerification.classification === 'suspicious_destination' ||
-                                    item.linkVerification.classification === 'invalid_url' ||
-                                    item.linkVerification.classification === 'not_found'
-                                  ? 'bg-rose-500/20 text-rose-300'
-                                  : 'bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            Link: {item.linkVerification.classification}
-                          </span>
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-mono ${
+                                item.linkVerification.classification === 'valid' ||
+                                item.linkVerification.classification === 'redirected'
+                                  ? 'text-[var(--sw-accent)]'
+                                  : item.linkVerification.classification === 'suspicious_destination' ||
+                                      item.linkVerification.classification === 'invalid_url' ||
+                                      item.linkVerification.classification === 'not_found'
+                                    ? 'text-[var(--sw-coral)]'
+                                    : 'text-[var(--sw-amber)]'
+                              }`}
+                            >
+                              Link: {item.linkVerification.classification}
+                            </span>
+                          </>
                         )}
                         {item.deadlineIntelligence && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#18233B] text-[#22D3EE]">
-                            Deadline State: {item.deadlineIntelligence.state} ({item.deadlineIntelligence.interpretedTimezone})
-                          </span>
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono text-[var(--sw-sky)]">
+                              Deadline State: {item.deadlineIntelligence.state} ({item.deadlineIntelligence.interpretedTimezone})
+                            </span>
+                          </>
                         )}
                         {item.duplicateStage !== 'no_match' && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-300 flex items-center gap-1">
-                            <GitMerge className="w-3 h-3" />
-                            {item.duplicateStage} ({item.similarityScore}%)
-                          </span>
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono text-[var(--sw-accent)] inline-flex items-center gap-1">
+                              <GitMerge className="w-3 h-3" />
+                              {item.duplicateStage} ({item.similarityScore}%)
+                            </span>
+                          </>
                         )}
                       </div>
-                      <div className="text-xs text-[#A7B4CC]">
-                        Organization: <strong className="text-[#F8FAFC]">{item.organizationName}</strong> ·
+                      <div className="text-xs text-[var(--sw-muted)]">
+                        Organization: <strong className="text-[var(--sw-ink)]">{item.organizationName}</strong> ·
                         Source: {item.sourceName} ({item.provenance.acquisitionMethod}) · Deadline:{' '}
-                        <span className="font-mono text-[#F8FAFC]">
+                        <span className="font-mono text-[var(--sw-ink)]">
                           {item.normalizedCandidate.deadline}
                         </span>
                       </div>
                       {item.uncertainFields.length > 0 && (
-                        <div className="text-xs text-amber-300">
-                          Uncertain / Needs Review Fields: {item.uncertainFields.join(', ')}
+                        <div className="text-xs text-[var(--sw-amber)]">
+                          Uncertain Fields: {item.uncertainFields.join(', ')}
                         </div>
                       )}
                       {item.qualityReport && item.qualityReport.blockingIssues.length > 0 && (
-                        <div className="text-xs text-rose-300 font-medium">
+                        <div className="text-xs text-[var(--sw-coral)] font-medium">
                           Publication Gate Blockers: {item.qualityReport.blockingIssues.join(' · ')}
                         </div>
                       )}
@@ -1063,151 +1111,142 @@ export default function SourceGovernancePanel({
                       )}
                   </div>
 
-                  {/* Prompt 23 Section 5: Explainable 11-Dimension Data Quality Breakdown */}
-                  {item.qualityReport && (
-                    <div className="rounded-lg border border-[#293650]/80 bg-[#12192B]/60 p-2.5 text-[11px] space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[#A7B4CC]">
-                        <span className="font-semibold text-[#F8FAFC]">
-                          Explainable 11-Dimension Data Quality Breakdown ({item.qualityReport.overallScore}/100)
+                  {/* Collapsible 11-Dimension Quality Breakdown & Field Evidence */}
+                  {(item.qualityReport ||
+                    (item.provenance.fieldEvidence &&
+                      Object.keys(item.provenance.fieldEvidence).length > 0)) && (
+                    <details className="support-disclosure">
+                      <summary>
+                        <span className="text-xs font-semibold text-[var(--sw-ink)]">
+                          Quality &amp; Extraction Evidence ({item.qualityReport?.overallScore ?? 0}/100 · {item.freshnessTracking?.freshnessStatus || 'Fresh'})
                         </span>
-                        <span className="font-mono text-[10px]">
-                          Next Verification Due: {item.freshnessTracking?.nextScheduledVerificationAt || 'Scheduled'} ({item.freshnessTracking?.freshnessStatus || 'Fresh'})
+                        <span className="text-[11px] font-medium text-[var(--sw-muted)]">
+                          Inspect breakdown
                         </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {Object.values(item.qualityReport.dimensionScores).map((dim) => (
-                          <span
-                            key={dim.dimension}
-                            title={dim.explanation}
-                            className={`px-2 py-0.5 rounded font-mono text-[10px] ${
-                              dim.status === 'strong'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : dim.status === 'acceptable'
-                                  ? 'bg-sky-500/15 text-sky-300'
-                                  : dim.status === 'blocking'
-                                    ? 'bg-rose-500/20 text-rose-300'
-                                    : 'bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            {dim.label}: {dim.score}/{dim.maxScore}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                      </summary>
+                      <div className="p-3.5 space-y-3">
+                        {item.qualityReport && (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                            {Object.values(item.qualityReport.dimensionScores).map((dim) => (
+                              <span
+                                key={dim.dimension}
+                                title={dim.explanation}
+                                className={`px-2 py-0.5 rounded-md ${
+                                  dim.status === 'strong'
+                                    ? 'support-status-ok'
+                                    : dim.status === 'acceptable'
+                                      ? 'support-status-info'
+                                      : dim.status === 'blocking'
+                                        ? 'support-status-err'
+                                        : 'support-status-warn'
+                                }`}
+                              >
+                                {dim.label}: {dim.score}/{dim.maxScore}
+                              </span>
+                            ))}
+                          </div>
+                        )}
 
-                  {/* Field-Level Evidence & Confidence Table (Prompt 22 Section 13) */}
-                  {item.provenance.fieldEvidence &&
-                    Object.keys(item.provenance.fieldEvidence).length > 0 && (
-                      <div className="rounded-lg border border-[#293650]/80 bg-[#0B1020] p-3 space-y-2">
-                        <div className="text-[11px] font-semibold text-[#A7B4CC] flex items-center justify-between">
-                          <span>Field-Level Extraction Evidence &amp; Moderator Review</span>
-                          <span className="font-mono text-[10px]">
-                            Prompt: {item.provenance.extractionPromptVersion || 'prompt22-v2.1.0'} · Taxonomy: v{item.provenance.taxonomyVersion || '22.1.0'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                          {Object.values(item.provenance.fieldEvidence).map((ev) => (
-                            <div
-                              key={ev.fieldName}
-                              className="rounded border border-[#293650]/60 bg-[#12192B]/60 p-2 text-[11px] flex flex-col justify-between gap-1.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-mono font-semibold text-[#22D3EE]">
-                                  {ev.fieldName}
-                                </span>
-                                <div className="flex items-center gap-1.5">
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
-                                      ev.confidence === 'high'
-                                        ? 'bg-emerald-500/15 text-emerald-300'
-                                        : ev.confidence === 'medium'
-                                          ? 'bg-sky-500/15 text-sky-300'
-                                          : 'bg-amber-500/15 text-amber-300'
-                                    }`}
-                                  >
-                                    {ev.confidence.toUpperCase()}
-                                  </span>
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${
-                                      ev.validationStatus === 'verified'
-                                        ? 'bg-emerald-500/20 text-emerald-300'
-                                        : ev.validationStatus === 'rejected'
-                                          ? 'bg-rose-500/20 text-rose-300'
-                                          : 'bg-[#18233B] text-[#A7B4CC]'
-                                    }`}
-                                  >
-                                    {ev.validationStatus}
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="text-[#F8FAFC] font-medium truncate">
-                                Value: {ev.extractedValue || '(empty)'}
-                              </div>
-                              <div className="text-[10px] text-[#A7B4CC] italic truncate">
-                                Evidence: &ldquo;{ev.sourceEvidenceExcerpt || 'No excerpt'}&rdquo;
-                              </div>
-                              {canApproveOpportunities && item.queueState === 'Pending Review' && (
-                                <div className="flex items-center gap-1.5 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      pipelineEngine.applyModeratorFieldOverride({
-                                        reviewItemId: item.id,
-                                        fieldName: ev.fieldName as
-                                          | 'title'
-                                          | 'organization'
-                                          | 'deadline'
-                                          | 'compensation'
-                                          | 'officialApplicationUrl'
-                                          | 'eligibility',
-                                        action: 'accepted',
-                                        reviewerUid: actorUid,
-                                        reviewerEmail: actorEmail,
-                                        reason: 'Moderator accepted field evidence',
-                                      });
-                                      setRevisionTick((t) => t + 1);
-                                    }}
-                                    className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] font-semibold"
-                                  >
-                                    Accept Field
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      pipelineEngine.applyModeratorFieldOverride({
-                                        reviewItemId: item.id,
-                                        fieldName: ev.fieldName as
-                                          | 'title'
-                                          | 'organization'
-                                          | 'deadline'
-                                          | 'compensation'
-                                          | 'officialApplicationUrl'
-                                          | 'eligibility',
-                                        action: 'rejected',
-                                        reviewerUid: actorUid,
-                                        reviewerEmail: actorEmail,
-                                        reason: 'Moderator flagged field for correction',
-                                      });
-                                      setRevisionTick((t) => t + 1);
-                                    }}
-                                    className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] font-semibold"
-                                  >
-                                    Flag / Reject
-                                  </button>
-                                </div>
-                              )}
+                        {item.provenance.fieldEvidence &&
+                          Object.keys(item.provenance.fieldEvidence).length > 0 && (
+                            <div className="support-table-wrap">
+                              <table className="support-table">
+                                <thead>
+                                  <tr>
+                                    <th>Field</th>
+                                    <th>Extracted Value</th>
+                                    <th>Confidence / Status</th>
+                                    {canApproveOpportunities && item.queueState === 'Pending Review' && (
+                                      <th className="text-right">Override</th>
+                                    )}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {Object.values(item.provenance.fieldEvidence).map((ev) => (
+                                    <tr key={ev.fieldName}>
+                                      <td className="font-mono font-semibold text-[var(--sw-accent)]">
+                                        {ev.fieldName}
+                                      </td>
+                                      <td>
+                                        <div className="font-medium text-[var(--sw-ink)]">
+                                          {ev.extractedValue || '(empty)'}
+                                        </div>
+                                        <div className="text-[11px] text-[var(--sw-muted)]">
+                                          &ldquo;{ev.sourceEvidenceExcerpt || 'No excerpt'}&rdquo;
+                                        </div>
+                                      </td>
+                                      <td>
+                                        <span className="font-mono text-[11px]">
+                                          {ev.confidence.toUpperCase()} · {ev.validationStatus}
+                                        </span>
+                                      </td>
+                                      {canApproveOpportunities && item.queueState === 'Pending Review' && (
+                                        <td className="text-right">
+                                          <div className="inline-flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                pipelineEngine.applyModeratorFieldOverride({
+                                                  reviewItemId: item.id,
+                                                  fieldName: ev.fieldName as
+                                                    | 'title'
+                                                    | 'organization'
+                                                    | 'deadline'
+                                                    | 'compensation'
+                                                    | 'officialApplicationUrl'
+                                                    | 'eligibility',
+                                                  action: 'accepted',
+                                                  reviewerUid: actorUid,
+                                                  reviewerEmail: actorEmail,
+                                                  reason: 'Moderator accepted field evidence',
+                                                });
+                                                setRevisionTick((t) => t + 1);
+                                              }}
+                                              className="px-2 py-1 rounded support-status-ok text-[10px] font-semibold cursor-pointer"
+                                            >
+                                              Accept
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                pipelineEngine.applyModeratorFieldOverride({
+                                                  reviewItemId: item.id,
+                                                  fieldName: ev.fieldName as
+                                                    | 'title'
+                                                    | 'organization'
+                                                    | 'deadline'
+                                                    | 'compensation'
+                                                    | 'officialApplicationUrl'
+                                                    | 'eligibility',
+                                                  action: 'rejected',
+                                                  reviewerUid: actorUid,
+                                                  reviewerEmail: actorEmail,
+                                                  reason: 'Moderator flagged field for correction',
+                                                });
+                                                setRevisionTick((t) => t + 1);
+                                              }}
+                                              className="px-2 py-1 rounded support-status-err text-[10px] font-semibold cursor-pointer"
+                                            >
+                                              Flag
+                                            </button>
+                                          </div>
+                                        </td>
+                                      )}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
                             </div>
-                          ))}
-                        </div>
+                          )}
                       </div>
-                    )}
+                    </details>
+                  )}
 
                   {/* 9-Signal Similarity Breakdown if matched */}
                   {item.signalBreakdown9 && (
-                    <div className="rounded-lg border border-purple-500/30 bg-purple-950/10 p-2.5 text-[11px] text-[#A7B4CC] flex flex-wrap items-center gap-3">
-                      <span className="font-semibold text-purple-300">
-                        9-Signal Similarity Breakdown ({item.signalBreakdown9.totalScore}/100):
+                    <div className="support-soft-panel p-2.5 text-[11px] text-[var(--sw-muted)] flex flex-wrap items-center gap-3">
+                      <span className="font-semibold text-[var(--sw-accent)]">
+                        9-Signal Similarity ({item.signalBreakdown9.totalScore}/100):
                       </span>
                       <span>Title: {Math.round(item.signalBreakdown9.titleSimilarity * 100)}%</span>
                       <span>Org: {Math.round(item.signalBreakdown9.organizationSimilarity * 100)}%</span>
@@ -1223,58 +1262,37 @@ export default function SourceGovernancePanel({
         </div>
       )}
 
-      {/* TAB 4: COMPUTED SOURCE HEALTH & VERIFICATION METRICS (PROMPT 29) */}
+      {/* TAB 4: COMPUTED SOURCE HEALTH & VERIFICATION METRICS */}
       {activeTab === 'source_health' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Total Registered Sources</div>
-              <div className="text-2xl font-display font-bold text-[#F8FAFC]">
-                {detailedIngestionReport.activeSourcesCount + detailedIngestionReport.pausedSourcesCount + detailedIngestionReport.degradedSourcesCount}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Active Verified Sources</div>
-              <div className="text-2xl font-display font-bold text-emerald-400">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="support-metric space-y-1">
+              <div className="text-[11px]">Active Verified Sources</div>
+              <div className="text-2xl font-display font-bold text-[var(--sw-accent)] tabular-nums">
                 {detailedIngestionReport.activeSourcesCount}
+                <span className="text-xs font-normal text-[var(--sw-muted)] ml-1.5">
+                  of {detailedIngestionReport.activeSourcesCount + detailedIngestionReport.pausedSourcesCount + detailedIngestionReport.degradedSourcesCount}
+                </span>
               </div>
             </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Degraded / Failing Sources</div>
-              <div className="text-2xl font-display font-bold text-amber-400">
+            <div className="support-metric space-y-1">
+              <div className="text-[11px]">Degraded / Failing</div>
+              <div className="text-2xl font-display font-bold text-[var(--sw-amber)] tabular-nums">
                 {detailedIngestionReport.degradedSourcesCount}
               </div>
             </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Paused Sources</div>
-              <div className="text-2xl font-display font-bold text-[#22D3EE]">
-                {detailedIngestionReport.pausedSourcesCount}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Sync Jobs Failure Rate</div>
-              <div className="text-2xl font-display font-bold text-rose-400">
+            <div className="support-metric space-y-1">
+              <div className="text-[11px]">Sync Failure Rate</div>
+              <div className="text-2xl font-display font-bold text-[var(--sw-coral)] tabular-nums">
                 {detailedIngestionReport.jobFailureRatePercent}%
               </div>
-              <div className="text-[10px] text-[#A7B4CC]">
+              <div className="text-[10px] text-[var(--sw-muted)]">
                 {detailedIngestionReport.failedSyncJobsCount} failed of {detailedIngestionReport.totalSyncJobsCount} jobs
               </div>
             </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Avg Ingestion Duration</div>
-              <div className="text-2xl font-display font-bold text-[#F8FAFC]">
-                {detailedIngestionReport.averageJobDurationMs} ms
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Deduplicated Records</div>
-              <div className="text-2xl font-display font-bold text-emerald-400">
-                {detailedIngestionReport.totalDeduplicated}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-4 space-y-1">
-              <div className="text-[11px] text-[#A7B4CC]">Queued for Moderation</div>
-              <div className="text-2xl font-display font-bold text-amber-300">
+            <div className="support-metric space-y-1">
+              <div className="text-[11px]">Queued for Moderation</div>
+              <div className="text-2xl font-display font-bold text-[var(--sw-sky)] tabular-nums">
                 {detailedIngestionReport.totalQueuedForReview}
               </div>
             </div>
@@ -1282,126 +1300,118 @@ export default function SourceGovernancePanel({
 
           {/* Operational Flow & Error Categorization */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-5 space-y-3">
-              <h3 className="font-display font-bold text-sm text-[#F8FAFC]">
-                Pipeline Throughput &amp; Ingestion Funnel
+            <div className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-5 space-y-3">
+              <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                Pipeline Throughput &amp; Funnel
               </h3>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between items-center py-1.5 border-b border-[#293650]/40">
-                  <span className="text-[#A7B4CC]">Raw Discovered</span>
-                  <span className="font-mono text-[#22D3EE] font-semibold">{detailedIngestionReport.totalDiscovered}</span>
+              <div className="space-y-2 text-xs tabular-nums">
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">Raw Discovered</span>
+                  <span className="font-mono text-[var(--sw-sky)] font-semibold">{detailedIngestionReport.totalDiscovered}</span>
                 </div>
-                <div className="flex justify-between items-center py-1.5 border-b border-[#293650]/40">
-                  <span className="text-[#A7B4CC]">Normalized Canonical</span>
-                  <span className="font-mono text-purple-300 font-semibold">{detailedIngestionReport.totalNormalized}</span>
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">Normalized Canonical</span>
+                  <span className="font-mono text-[var(--sw-accent)] font-semibold">{detailedIngestionReport.totalNormalized}</span>
                 </div>
-                <div className="flex justify-between items-center py-1.5 border-b border-[#293650]/40">
-                  <span className="text-[#A7B4CC]">Deduplicated Against Catalog</span>
-                  <span className="font-mono text-emerald-400 font-semibold">{detailedIngestionReport.totalDeduplicated}</span>
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">Deduplicated Against Catalog</span>
+                  <span className="font-mono text-[var(--sw-ink)] font-semibold">{detailedIngestionReport.totalDeduplicated}</span>
                 </div>
-                <div className="flex justify-between items-center py-1.5 border-b border-[#293650]/40">
-                  <span className="text-[#A7B4CC]">Sent to Review Queue</span>
-                  <span className="font-mono text-amber-300 font-semibold">{detailedIngestionReport.totalQueuedForReview}</span>
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">Sent to Review Queue</span>
+                  <span className="font-mono text-[var(--sw-amber)] font-semibold">{detailedIngestionReport.totalQueuedForReview}</span>
                 </div>
                 <div className="flex justify-between items-center py-1.5">
-                  <span className="text-[#A7B4CC]">Verification Failures / Broken Links</span>
-                  <span className="font-mono text-rose-400 font-semibold">{detailedIngestionReport.verificationFailuresCount}</span>
+                  <span className="text-[var(--sw-muted)]">Verification Failures / Broken Links</span>
+                  <span className="font-mono text-[var(--sw-coral)] font-semibold">{detailedIngestionReport.verificationFailuresCount}</span>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-5 space-y-3">
-              <h3 className="font-display font-bold text-sm text-[#F8FAFC]">
-                Ingestion Failure Diagnostics &amp; Categories
+            <div className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-5 space-y-3">
+              <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                Failure Diagnostics &amp; Latency ({detailedIngestionReport.averageJobDurationMs} ms avg)
               </h3>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2.5 rounded-lg bg-[#12192B] border border-[#293650]/60">
-                  <div className="text-[10px] text-[#A7B4CC]">HTTP Errors (403/404/500)</div>
-                  <div className="text-lg font-bold font-mono text-rose-400">
-                    {detailedIngestionReport.errorCategories.http_error}
-                  </div>
+              <div className="space-y-2 text-xs tabular-nums">
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">HTTP Errors (403 / 404 / 500)</span>
+                  <span className="font-mono font-bold text-[var(--sw-coral)]">{detailedIngestionReport.errorCategories.http_error}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#12192B] border border-[#293650]/60">
-                  <div className="text-[10px] text-[#A7B4CC]">Network Timeouts</div>
-                  <div className="text-lg font-bold font-mono text-amber-400">
-                    {detailedIngestionReport.errorCategories.timeout}
-                  </div>
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">Network Timeouts</span>
+                  <span className="font-mono font-bold text-[var(--sw-amber)]">{detailedIngestionReport.errorCategories.timeout}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#12192B] border border-[#293650]/60">
-                  <div className="text-[10px] text-[#A7B4CC]">DNS Resolution Failures</div>
-                  <div className="text-lg font-bold font-mono text-rose-300">
-                    {detailedIngestionReport.errorCategories.dns_failure}
-                  </div>
+                <div className="flex justify-between items-center py-1.5 border-b border-[var(--sw-border)]">
+                  <span className="text-[var(--sw-muted)]">DNS Resolution Failures</span>
+                  <span className="font-mono font-bold text-[var(--sw-coral)]">{detailedIngestionReport.errorCategories.dns_failure}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#12192B] border border-[#293650]/60">
-                  <div className="text-[10px] text-[#A7B4CC]">Rate Limiting (429)</div>
-                  <div className="text-lg font-bold font-mono text-[#22D3EE]">
-                    {detailedIngestionReport.errorCategories.rate_limit}
-                  </div>
+                <div className="flex justify-between items-center py-1.5">
+                  <span className="text-[var(--sw-muted)]">Rate Limiting (429)</span>
+                  <span className="font-mono font-bold text-[var(--sw-sky)]">{detailedIngestionReport.errorCategories.rate_limit}</span>
                 </div>
               </div>
-              <p className="text-[11px] text-[#A7B4CC]">
+              <p className="text-[11px] text-[var(--sw-muted)]">
                 Recorded across actual worker execution attempts. Failed sources trigger exponential backoff before retry.
               </p>
             </div>
           </div>
 
           {/* Source Health Diagnostics Table */}
-          <div className="rounded-xl border border-[#293650] bg-[#0B1020]/60 p-5 space-y-3">
-            <h3 className="font-display font-bold text-sm text-[#F8FAFC]">
+          <div className="space-y-2.5">
+            <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
               Source-Level Operational Health &amp; Diagnostics
             </h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <div className="support-table-wrap">
+              <table className="support-table">
                 <thead>
-                  <tr className="border-b border-[#293650] text-[#A7B4CC]">
-                    <th className="py-2 px-3">Source</th>
-                    <th className="py-2 px-3">Category</th>
-                    <th className="py-2 px-3">Lifecycle State</th>
-                    <th className="py-2 px-3">Last Sync</th>
-                    <th className="py-2 px-3">Failure Rate</th>
-                    <th className="py-2 px-3">Avg Latency</th>
-                    <th className="py-2 px-3">Health Diagnostic</th>
+                  <tr>
+                    <th>Source</th>
+                    <th>Category</th>
+                    <th>Lifecycle State</th>
+                    <th>Last Sync</th>
+                    <th>Failure Rate</th>
+                    <th>Avg Latency</th>
+                    <th>Health Diagnostic</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#293650]/40">
+                <tbody>
                   {detailedIngestionReport.sourceDiagnostics.map((diag) => (
-                    <tr key={diag.sourceId} className="hover:bg-[#12192B]/40">
-                      <td className="py-2.5 px-3 font-semibold text-[#F8FAFC]">
+                    <tr key={diag.sourceId}>
+                      <td className="font-semibold text-[var(--sw-ink)]">
                         {diag.sourceName}
                       </td>
-                      <td className="py-2.5 px-3 text-[#A7B4CC]">
+                      <td className="text-[var(--sw-muted)]">
                         {diag.category.replace(/_/g, ' ')}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td>
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold ${
                             diag.lifecycleState === 'Active'
-                              ? 'bg-emerald-500/15 text-emerald-300'
+                              ? 'support-status-ok'
                               : diag.lifecycleState === 'Degraded'
-                                ? 'bg-rose-500/15 text-rose-300'
-                                : 'bg-amber-500/15 text-amber-300'
+                                ? 'support-status-err'
+                                : 'support-status-warn'
                           }`}
                         >
                           {diag.lifecycleState}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-[#A7B4CC]">
+                      <td className="font-mono text-[11px] text-[var(--sw-muted)]">
                         {diag.lastSyncAtIso ? new Date(diag.lastSyncAtIso).toLocaleDateString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Never Run'}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-[#F8FAFC]">
+                      <td className="font-mono text-[11px] text-[var(--sw-ink)]">
                         {diag.failureRatePercent}%
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-[#22D3EE]">
+                      <td className="font-mono text-[11px] text-[var(--sw-sky)]">
                         {diag.averageDurationMs} ms
                       </td>
-                      <td className="py-2.5 px-3 text-[11px]">
+                      <td className="text-[11px]">
                         {diag.lastErrorMessage ? (
-                          <span className="text-rose-400 font-medium truncate block max-w-xs" title={diag.lastErrorMessage}>
+                          <span className="text-[var(--sw-coral)] font-medium truncate block max-w-xs" title={diag.lastErrorMessage}>
                             {diag.lastErrorMessage}
                           </span>
                         ) : (
-                          <span className="text-emerald-400">All systems operational</span>
+                          <span className="text-[var(--sw-accent)]">All systems operational</span>
                         )}
                       </td>
                     </tr>

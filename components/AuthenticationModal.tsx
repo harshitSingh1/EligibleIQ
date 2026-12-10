@@ -32,6 +32,7 @@ import {
   isAuthStateBusy,
 } from '@/lib/auth/auth-state-machine';
 import { firebaseAuthAdapter } from '@/lib/auth/firebase-auth-adapter';
+import { trapDialogFocusKeyDown } from '@/components/ui/design-system';
 
 interface AuthenticationModalProps {
   isOpen: boolean;
@@ -105,6 +106,8 @@ export default function AuthenticationModal({
   const [otpCodeInput, setOtpCodeInput] = useState('');
   const [cooldownLeft, setCooldownLeft] = useState(0);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
   const prevMachineEmailRef = useRef<string>(controller.getState().email || '');
@@ -203,20 +206,40 @@ export default function AuthenticationModal({
     };
   }, [machineState.resendAvailableAt]);
 
-  // Close on Escape key — also cancels any in-flight authentication safely
+  // Close on Escape key, trap Tab/Shift+Tab focus, and restore trigger focus on close
   useEffect(() => {
     if (!isOpen) return;
+    const previousActive =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (
+      machineState.mode !== 'otp_entry' &&
+      machineState.mode !== 'link_expired' &&
+      machineState.mode !== 'resend_link'
+    ) {
+      closeButtonRef.current?.focus();
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         if (isAuthStateBusy(controller.getState().status)) {
           controller.cancelCurrentOperation();
         }
         onClose();
+        return;
       }
+      trapDialogFocusKeyDown(dialogRef.current, e);
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, controller, onClose]);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousActive?.isConnected) {
+        previousActive.focus();
+      }
+    };
+  }, [isOpen, controller, onClose, machineState.mode]);
 
   const isBusy = isAuthStateBusy(machineState.status);
 
@@ -300,6 +323,7 @@ export default function AuthenticationModal({
 
   return (
     <div
+      ref={dialogRef}
       className="student-journey fixed inset-0 z-50 flex items-center justify-center bg-[#100d20]/70 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
@@ -351,6 +375,7 @@ export default function AuthenticationModal({
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={handleDismissModal}
             aria-label="Close authentication dialog"
