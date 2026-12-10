@@ -35,14 +35,12 @@ import {
   User,
   EmailAuthProvider,
   reauthenticateWithCredential,
-  reauthenticateWithPopup,
   updatePassword,
   sendPasswordResetEmail,
   sendEmailVerification,
-  deleteUser,
 } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
-import { auth, googleProvider } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
 import {
   StudentProfile,
   TrackedApplication,
@@ -96,14 +94,6 @@ import {
   TextInput,
   SelectInput,
 } from '@/components/ui/design-system';
-import {
-  evaluateAccountDeletionOrganizationOwnership,
-  INITIAL_ORGANIZATION_ACCOUNTS,
-  INITIAL_ORGANIZATION_MEMBERSHIPS,
-  OrganizationAccount,
-  OrganizationMemberRecord,
-} from '@/lib/organizations/organization-engine';
-import { ORG_STORAGE_KEYS } from './OrganizationPortalWorkspace';
 
 export interface SettingsWorkspaceProps {
   user: User | null;
@@ -167,7 +157,6 @@ const SECTION_ICONS: Record<SettingsSectionId, React.ReactNode> = {
 
 export function SettingsWorkspace({
   user,
-  db: _db,
   authenticatedUserSummary,
   profile,
   applications,
@@ -612,158 +601,35 @@ export function SettingsWorkspace({
   const handleExecuteAccountDeletion = async (e: React.FormEvent) => {
     e.preventDefault();
     setDeleteError(null);
-
-    const confirmation = validateAccountDeletionConfirmation(
-      deletePhraseInput,
-      deleteConfirmedCheckbox
-    );
+    const confirmation = validateAccountDeletionConfirmation(deletePhraseInput, deleteConfirmedCheckbox);
     if (!confirmation.valid) {
       setDeleteError(confirmation.error || 'Please confirm account deletion.');
       return;
     }
-
-    if (!user) {
+    if (!user && !authenticatedUserSummary) {
       setDeleteError('No authenticated account is currently signed in.');
       return;
     }
-
-    // Phase 13.5: Account Deletion & Organization Ownership Check
-    let currentOrgs: OrganizationAccount[] = INITIAL_ORGANIZATION_ACCOUNTS;
-    let currentMemberships: OrganizationMemberRecord[] =
-      INITIAL_ORGANIZATION_MEMBERSHIPS;
-    if (typeof window !== 'undefined') {
-      try {
-        const rawOrgs = localStorage.getItem(ORG_STORAGE_KEYS.ORGANIZATIONS);
-        if (rawOrgs) {
-          const parsedOrgs = JSON.parse(rawOrgs) as OrganizationAccount[];
-          if (Array.isArray(parsedOrgs) && parsedOrgs.length > 0) {
-            currentOrgs = parsedOrgs;
-          }
-        }
-        const rawMembers = localStorage.getItem(ORG_STORAGE_KEYS.MEMBERSHIPS);
-        if (rawMembers) {
-          const parsedMembers = JSON.parse(
-            rawMembers
-          ) as OrganizationMemberRecord[];
-          if (Array.isArray(parsedMembers) && parsedMembers.length > 0) {
-            currentMemberships = parsedMembers;
-          }
-        }
-      } catch {
-        // Fallback to initial seed records
-      }
-    }
-
-    const ownershipCheck = evaluateAccountDeletionOrganizationOwnership({
-      uid: user.uid,
-      email: user.email || '',
-      organizations: currentOrgs,
-      memberships: currentMemberships,
-    });
-    if (!ownershipCheck.canProceedWithDeletion) {
-      setDeleteError(
-        ownershipCheck.blockingOrganizations[0]?.reason ||
-          'You are the sole Owner of an active organization. Transfer organization ownership or archive the organization before deleting your personal account.'
-      );
-      return;
-    }
-
     setIsDeletingAccount(true);
     try {
-      // Persist revoked organization memberships so shared organizations remain intact
-      if (typeof window !== 'undefined') {
-        try {
-          const revokeIds = new Set(
-            ownershipCheck.membershipsToRevoke.map((m) => m.id)
-          );
-          const updatedMemberships = currentMemberships.map((m) =>
-            revokeIds.has(m.id) ? { ...m, status: 'revoked' as const } : m
-          );
-          localStorage.setItem(
-            ORG_STORAGE_KEYS.MEMBERSHIPS,
-            JSON.stringify(updatedMemberships)
-          );
-        } catch {
-          // Ignore storage quota warning
-        }
-      }
-
-      // 1. Re-authenticate if password provider and password provided
-      if (
-        authCapabilities.hasPasswordProvider &&
-        user.email &&
-        deletePasswordReauth.trim().length > 0
-      ) {
-        const cred = EmailAuthProvider.credential(
-          user.email,
-          deletePasswordReauth
-        );
-        await reauthenticateWithCredential(user, cred);
-      }
-
-      // 2. Delete user-owned Firestore records via authoritative server API
-      void _db;
-      try {
-        const idToken = await user.getIdToken();
-        const delResp = await fetch('/api/v1/users/me/delete', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
-            confirmationText: deletePhraseInput,
-            targetUid: user.uid,
-          }),
-        });
-        if (!delResp.ok) {
-          const payload = (await delResp.json().catch(() => null)) as {
-            error?: { code?: string; message?: string };
-          } | null;
-          setDeleteError(payload?.error?.message || 'Account deletion is unavailable. No further account removal was attempted.');
-          return;
-        }
-        const result = await delResp.json().catch(() => null);
-        if (result?.data?.deletionJob?.status !== 'completed' || result?.data?.firestorePurge?.executed !== true) {
-          setDeleteError('Account deletion has not been confirmed by the server.');
-          return;
-        }
-      } catch {
-        setDeleteError('Account deletion could not be confirmed. No further account removal was attempted.');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
+      const response = await fetch('/api/v1/users/me/delete', {
+        method: 'POST', headers, credentials: 'same-origin', cache: 'no-store',
+        body: JSON.stringify({ confirmationText: deletePhraseInput }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.success !== true ||
+          payload?.data?.deletionJob?.status !== 'completed' ||
+          payload?.data?.firestorePurge?.executed !== true ||
+          payload?.data?.providerDeletion?.completed !== true) {
+        setDeleteError(payload?.error?.message || 'Account deletion has not been confirmed by the server.');
         return;
       }
-
-      // 3. Delete Firebase Auth user record
-      try {
-        await deleteUser(user);
-      } catch (authDelErr: unknown) {
-        const code = (authDelErr as { code?: string })?.code || '';
-        if (code === 'auth/requires-recent-login') {
-          if (authCapabilities.hasGoogleProvider) {
-            await reauthenticateWithPopup(user, googleProvider);
-            await deleteUser(user);
-          } else {
-            setDeleteError(
-              'For your security, Firebase requires recent authentication before deleting your account. Please enter your current password below and click Delete Account again.'
-            );
-            setIsDeletingAccount(false);
-            return;
-          }
-        } else {
-          throw authDelErr;
-        }
-      }
-
-      // 4. Clear local data, reset state, and navigate to public homepage
       setShowDeleteAccountModal(false);
       await onAccountDeleted();
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      setDeleteError(
-        code === 'auth/wrong-password' || code === 'auth/invalid-credential'
-          ? 'Incorrect password for re-authentication. Account was not deleted.'
-          : 'Account deletion could not be completed. Please verify your recent sign-in session and try again.'
-      );
+    } catch {
+      setDeleteError('Account deletion could not be confirmed. No client-side removal was attempted.');
     } finally {
       setIsDeletingAccount(false);
     }
@@ -2630,7 +2496,7 @@ export function SettingsWorkspace({
                     </h3>
                     <p className="text-xs text-[#A7B4CC] leading-relaxed">
                       {authCapabilities.accountType === 'registered'
-                        ? 'Permanently deletes your Firestore user profile (/users/{uid}), clears local application and reminder records, and deletes your Firebase Authentication account.'
+                        ? 'Account deletion is temporarily unavailable while secure server-side account cleanup is being verified. No data is removed until the server confirms completion.'
                         : 'You are currently using a local Guest Session (no registered cloud account exists). Use Clear Local Browser Data to wipe your guest session.'}
                     </p>
                   </div>
@@ -2638,6 +2504,7 @@ export function SettingsWorkspace({
                     {authCapabilities.accountType === 'registered' ? (
                       <Button
                         variant="danger"
+                        disabled
                         size="sm"
                         onClick={() => {
                           setDeletePhraseInput('');
