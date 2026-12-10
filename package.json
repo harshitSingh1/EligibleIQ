@@ -12,7 +12,8 @@
     "clean": "next clean",
     "typecheck": "NODE_OPTIONS=--max-old-space-size=1024 tsc --noEmit",
     "verify:dev": "bun run typecheck && bun run lint",
-    "verify": "bun run typecheck && bun run lint && bun test && bun run build"
+    "verify": "bun run typecheck && bun run lint && bun test && bun run build",
+    "check:boundaries": "node scripts/check-client-boundaries.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",
