@@ -2546,12 +2546,16 @@ export default function OpportunityRadarApp({
               }
             }}
             onInspectOpportunity={(oppId) => setInspectedOppId(oppId)}
-            onExploreOpportunities={() => {
+            onExploreOpportunities={(query) => {
+              const params = new URLSearchParams();
+              if (query?.trim()) params.set('q', query.trim().slice(0, 120));
+              window.history.replaceState(null, '', window.location.pathname + (params.size ? '?' + params.toString() : ''));
               setInitialPillarForRadar('all');
               setActiveTab('discover');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onSelectPillar={(pillar) => {
+              window.history.replaceState(null, '', window.location.pathname + '?pillar=' + encodeURIComponent(pillar));
               setInitialPillarForRadar(pillar);
               setActiveTab('discover');
               window.scrollTo({ top: 0, behavior: 'smooth' });
