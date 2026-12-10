@@ -623,7 +623,13 @@ describe('Prompt 01B.05B — Live Firebase Firestore Security Rules Emulator Sui
       // Legacy collection query cannot bypass userId isolation if a foreign doc exists
       await assertFails(studentADb.collection('users/student_a/applications').get());
       await assertFails(studentADb.doc('users/student_a/applications/legacy_foreign').get());
-      await assertSucceeds(studentBDb.collection('users/student_b/applications').get());
+      // Unfiltered queries cannot prove ownership even when today's documents are all owned.
+      await assertFails(studentBDb.collection('users/student_b/applications').get());
+      await assertSucceeds(studentBDb.collection('users/student_b/applications').where('userId', '==', 'student_b').get());
+      await assertSucceeds(studentBDb.doc('users/student_b/applications/app-opp_published').get());
+      await assertSucceeds(studentADb.collection('users/student_a/applications').where('userId', '==', 'student_a').get());
+      await assertFails(studentADb.collection('users/student_a/applications').where('userId', '==', 'student_b').get());
+      await assertFails(studentADb.collection('users/student_b/applications').where('userId', '==', 'student_b').get());
 
       // Student A cannot read Student B
       await assertFails(studentADb.doc('users/student_b').get());
