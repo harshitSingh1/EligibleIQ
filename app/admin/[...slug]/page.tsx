@@ -1,7 +1,17 @@
+import type { Metadata } from 'next';
 import {
   AdminDashboardWorkspace,
   AdminSectionId,
 } from '@/components/AdminDashboardWorkspace';
+
+export const metadata: Metadata = {
+  title: 'Admin Console | EligibleIQ',
+  description: 'Internal EligibleIQ administration workspace.',
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 function mapSlugToSection(slug?: string[]): AdminSectionId {
   if (!slug || slug.length === 0) return 'overview';

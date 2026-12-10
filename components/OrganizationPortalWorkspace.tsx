@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
 import {
@@ -36,7 +37,9 @@ import {
 import { auth } from '@/lib/firebase';
 import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
-import AuthenticationModal from './AuthenticationModal';
+const AuthenticationModal = dynamic(() => import('./AuthenticationModal'), {
+  ssr: false,
+});
 import {
   AcademicStage,
   DeadlineType,
@@ -46,10 +49,6 @@ import {
   WorkMode,
 } from '@/lib/opportunities-data';
 import {
-  buildInitialOrganizationCampaigns,
-  buildInitialOrganizationSubmissions,
-  buildPublicCampaignPageView,
-  buildPublicOrganizationProfileView,
   CAMPAIGN_TYPES,
   CampaignType,
   computeOrganizationAnalytics,
@@ -58,7 +57,6 @@ import {
   filterRecordsByTenant,
   getVerificationRequirementsForOrgType,
   hasOrganizationPermission,
-  INITIAL_ORGANIZATION_ACCOUNTS,
   inspectVerificationStorageCapability,
   ORG_SUBMISSION_STATE_LABELS,
   ORGANIZATION_ROLE_DESCRIPTIONS,
@@ -75,6 +73,7 @@ import {
   OrganizationType,
   OrganizationVerificationDocument,
   OrgSubmissionWorkflowState,
+  PublicOrganizationProfileView,
   registerOrganizationAccount,
   RegisterOrganizationInput,
   saveOrSubmitOrganizationOpportunity,
@@ -136,12 +135,26 @@ export interface OrganizationPortalWorkspaceProps {
     | 'public_campaign';
   initialDashboardTab?: OrganizationDashboardTab;
   slug?: string;
+  initialPublicProfile?: PublicOrganizationProfileView | null;
+  initialPublicDirectory?: {
+    organizations: PublicOrganizationProfileView[];
+    campaigns: OrganizationCampaignRecord[];
+  };
+  initialPublicCampaign?: {
+    campaign: OrganizationCampaignRecord;
+    organizationPublicView: PublicOrganizationProfileView | null;
+    publishedOpportunities: OpportunityRecord[];
+  } | null;
+  publicDataUnavailable?: boolean;
 }
 
 export function OrganizationPortalWorkspace({
   mode,
   initialDashboardTab = 'overview',
-  slug,
+  initialPublicProfile = null,
+  initialPublicDirectory,
+  initialPublicCampaign = null,
+  publicDataUnavailable = false,
 }: OrganizationPortalWorkspaceProps) {
   const {
     user,
@@ -171,19 +184,15 @@ export function OrganizationPortalWorkspace({
   const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   // Canonical state stores
-  const [organizations, setOrganizations] = useState<OrganizationAccount[]>(
-    privateMode ? [] : INITIAL_ORGANIZATION_ACCOUNTS
-  );
+  const [organizations, setOrganizations] = useState<OrganizationAccount[]>([]);
   const [memberships, setMemberships] = useState<OrganizationMemberRecord[]>([]);
   const [invitations, setInvitations] = useState<
     OrganizationInvitationRecord[]
   >([]);
   const [submissions, setSubmissions] = useState<
     OrganizationOpportunitySubmission[]
-  >(() => privateMode ? [] : buildInitialOrganizationSubmissions());
-  const [campaigns, setCampaigns] = useState<OrganizationCampaignRecord[]>(() =>
-    privateMode ? [] : buildInitialOrganizationCampaigns()
-  );
+  >([]);
+  const [campaigns, setCampaigns] = useState<OrganizationCampaignRecord[]>([]);
   const [verificationDocs, setVerificationDocs] = useState<
     OrganizationVerificationDocument[]
   >([]);
@@ -897,15 +906,7 @@ export function OrganizationPortalWorkspace({
   // VIEW 1: PUBLIC ORGANIZATION PROFILE (`/organizations/[slug]`)
   // ============================================================================
   if (mode === 'public_profile') {
-    const targetOrg = organizations.find(
-      (o) => o.slug === slug || o.id === slug
-    );
-    const publicView = targetOrg
-      ? buildPublicOrganizationProfileView({
-          organization: targetOrg,
-          allOpportunities,
-        })
-      : null;
+    const publicView = initialPublicProfile;
 
     return (
       <div className="support-workspace min-h-screen flex flex-col">
@@ -940,11 +941,14 @@ export function OrganizationPortalWorkspace({
             <div className="support-surface p-8 text-center space-y-4">
               <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
               <h1 className="font-display font-bold text-xl">
-                Organization Profile Not Available
+                {publicDataUnavailable
+                  ? 'Organization Directory Temporarily Unavailable'
+                  : 'Organization Profile Not Available'}
               </h1>
               <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto">
-                This organization profile either does not exist or is not
-                currently available for public viewing.
+                {publicDataUnavailable
+                  ? 'The verified organization directory cannot be reached right now. Please try again later.'
+                  : 'This organization profile either does not exist or is not currently available for public viewing.'}
               </p>
               <Link
                 href="/organizations"
@@ -1074,19 +1078,7 @@ export function OrganizationPortalWorkspace({
   // VIEW 2: PUBLIC CAMPAIGN LANDING PAGE (`/campaigns/[slug]`)
   // ============================================================================
   if (mode === 'public_campaign') {
-    const targetCamp = campaigns.find(
-      (c) => c.slug === slug || c.id === slug
-    );
-    const parentOrg = targetCamp
-      ? organizations.find((o) => o.id === targetCamp.organizationId) || null
-      : null;
-    const campaignPage = targetCamp
-      ? buildPublicCampaignPageView({
-          campaign: targetCamp,
-          organization: parentOrg,
-          allOpportunities,
-        })
-      : null;
+    const campaignPage = initialPublicCampaign;
 
     return (
       <div className="support-workspace min-h-screen flex flex-col">
@@ -1113,11 +1105,14 @@ export function OrganizationPortalWorkspace({
             <div className="support-surface p-8 text-center space-y-4">
               <Megaphone className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
               <h1 className="font-display font-bold text-xl">
-                Campaign Page Unavailable
+                {publicDataUnavailable
+                  ? 'Campaign Directory Temporarily Unavailable'
+                  : 'Campaign Page Unavailable'}
               </h1>
               <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto">
-                This campaign is either not yet approved for public display or
-                has been archived.
+                {publicDataUnavailable
+                  ? 'Published campaign listings are temporarily unavailable. Please try again shortly.'
+                  : 'This campaign is either not yet approved for public display or has been archived.'}
               </p>
               <Link
                 href="/organizations"
@@ -1229,12 +1224,10 @@ export function OrganizationPortalWorkspace({
   // VIEW 3: PUBLIC ORGANIZATION LANDING PAGE (`/organizations`) (PHASE 3.1)
   // ============================================================================
   if (mode === 'landing') {
-    const verifiedOrgs = organizations.filter(
-      (o) =>
-        o.verificationStatus === 'Verified' &&
-        o.organizationStatus === 'Verified'
+    const verifiedOrgs = (initialPublicDirectory?.organizations || []).filter(
+      (o) => o.isVerified
     );
-    const publishedCampaigns = campaigns.filter(
+    const publishedCampaigns = (initialPublicDirectory?.campaigns || []).filter(
       (c) => c.status === 'Published' && c.publicVisibility
     );
 
@@ -1442,43 +1435,54 @@ export function OrganizationPortalWorkspace({
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {verifiedOrgs.map((org) => (
-                <div
-                  key={org.id}
-                  className="support-surface p-5 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-[var(--sw-muted)]">
-                        {org.organizationType} · {org.city}, {org.stateRegion}
-                      </span>
-                      <span className="support-status-ok inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Verified</span>
-                      </span>
+            {publicDataUnavailable ? (
+              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
+                The live verified partner directory is currently offline. Organization registration and portal sign-in remain operational.
+              </div>
+            ) : verifiedOrgs.length === 0 ? (
+              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
+                No verified public partner organizations are currently listed. Approved organizations appear here once moderator verification completes.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {verifiedOrgs.map((org) => (
+                  <div
+                    key={org.id}
+                    className="support-surface p-5 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-[var(--sw-muted)]">
+                          {org.organizationType}
+                          {org.publicLocation ? ` · ${org.publicLocation}` : ''}
+                        </span>
+                        <span className="support-status-ok inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Verified</span>
+                        </span>
+                      </div>
+                      <h3 className="font-display font-bold text-base">
+                        {org.displayName}
+                      </h3>
+                      <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
+                        {org.description}
+                      </p>
                     </div>
-                    <h3 className="font-display font-bold text-base">
-                      {org.displayName}
-                    </h3>
-                    <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
-                      {org.description}
-                    </p>
+                    <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
+                      <span className="text-[var(--sw-muted)]">
+                        {org.industryDomain}
+                      </span>
+                      <Link
+                        href={`/organizations/${org.slug}`}
+                        className="font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap"
+                      >
+                        View Public Profile →
+                      </Link>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
-                    <span className="text-[var(--sw-muted)]">
-                      {org.industryDomain}
-                    </span>
-                    <Link
-                      href={`/organizations/${org.slug}`}
-                      className="font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap"
-                    >
-                      View Public Profile →
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
 
             {publishedCampaigns.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">

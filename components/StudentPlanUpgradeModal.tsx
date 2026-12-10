@@ -140,7 +140,7 @@ export function StudentPlanUpgradeModal({
           aria-labelledby="modal-headline"
         >
           {/* Header Banner */}
-          <div className="relative bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 px-6 py-8 sm:px-10 text-white">
+          <div className="relative bg-gradient-to-r from-[#3D1FD1] via-[#5835dc] to-[#6D4AFF] px-6 py-8 sm:px-10 text-white">
             <button
               ref={closeButtonRef}
               onClick={onClose}
@@ -150,16 +150,16 @@ export function StudentPlanUpgradeModal({
               <X className="w-5 h-5" />
             </button>
 
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 text-xs font-semibold backdrop-blur-md mb-3">
-              <ShieldCheck className="w-4 h-4 text-emerald-200" aria-hidden="true" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-xs font-semibold backdrop-blur-md mb-3">
+              <ShieldCheck className="w-4 h-4 text-[#e9e2f5]" aria-hidden="true" />
               <span>Core Opportunity Discovery is Forever Free</span>
             </div>
 
             <h2 id="modal-headline" className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Invest in your preparation, not just notifications.
             </h2>
-            <p className="mt-2 text-emerald-100 text-sm sm:text-base max-w-2xl">
-              MaukaLoop never gates basic eligibility or essential deadline alerts. Scholar Pro provides
+            <p className="mt-2 text-white/90 text-sm sm:text-base max-w-2xl">
+              EligibleIQ never gates basic eligibility or essential deadline alerts. Scholar Pro provides
               early 60-day roadmaps, multi-resume tailoring tags, and cohort benchmarking to boost your acceptance rate.
             </p>
 
@@ -171,7 +171,7 @@ export function StudentPlanUpgradeModal({
                 onClick={() => setSelectedCycle('monthly')}
                 className={`px-4 py-1.5 rounded-full transition ${
                   selectedCycle === 'monthly'
-                    ? 'bg-white text-emerald-950 font-bold shadow'
+                    ? 'bg-white text-[#17132d] font-bold shadow'
                     : 'text-white/90 hover:text-white'
                 }`}
               >
@@ -183,12 +183,12 @@ export function StudentPlanUpgradeModal({
                 onClick={() => setSelectedCycle('annual')}
                 className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full transition ${
                   selectedCycle === 'annual'
-                    ? 'bg-white text-emerald-950 font-bold shadow'
+                    ? 'bg-white text-[#17132d] font-bold shadow'
                     : 'text-white/90 hover:text-white'
                 }`}
               >
                 <span>Annual (₹999/yr)</span>
-                <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
+                <span className="bg-[#5835dc] text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
                   Save 44%
                 </span>
               </button>
@@ -210,7 +210,7 @@ export function StudentPlanUpgradeModal({
                     </span>
                   </div>
                   <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-                    MaukaLoop Free
+                    EligibleIQ Free
                   </h3>
                   <div className="mt-3 flex items-baseline gap-1 text-slate-900 dark:text-white">
                     <span className="text-3xl font-extrabold">₹0</span>
@@ -223,7 +223,7 @@ export function StudentPlanUpgradeModal({
                   <ul className="mt-6 space-y-3 text-xs text-slate-700 dark:text-slate-300">
                     {STUDENT_PLANS.free.highlights.map((feat, i) => (
                       <li key={i} className="flex items-start gap-2">
-                        <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                        <Check className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff] shrink-0 mt-0.5" aria-hidden="true" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -248,13 +248,13 @@ export function StudentPlanUpgradeModal({
               </div>
 
               {/* Scholar Pro Card */}
-              <div className="relative rounded-2xl border-2 border-emerald-500 dark:border-emerald-500 p-6 flex flex-col justify-between bg-emerald-50/20 dark:bg-emerald-950/20 shadow-lg">
-                <div className="absolute -top-3 right-6 bg-emerald-600 text-white text-[11px] font-bold px-3 py-0.5 rounded-full uppercase tracking-wider shadow">
+              <div className="relative rounded-2xl border-2 border-[#5835dc] p-6 flex flex-col justify-between bg-[#f5f0ff]/60 dark:bg-[#231d3b]/40 shadow-lg">
+                <div className="absolute -top-3 right-6 bg-[#5835dc] text-white text-[11px] font-bold px-3 py-0.5 rounded-full uppercase tracking-wider shadow">
                   Proposed Early Access
                 </div>
 
                 <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#5835dc] dark:text-[#b7a2ff]">
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Scholar Pro</span>
                   </div>
@@ -263,7 +263,7 @@ export function StudentPlanUpgradeModal({
                   </h3>
 
                   <div className="mt-3 flex items-baseline gap-2 text-slate-900 dark:text-white">
-                    <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
+                    <span className="text-3xl font-black text-[#5835dc] dark:text-[#b7a2ff]">
                       ₹{calculateEffectivePrice(targetPlan.proposedPriceINR)}
                     </span>
                     <span className="text-xs text-slate-500">
@@ -282,7 +282,7 @@ export function StudentPlanUpgradeModal({
                   <ul className="mt-6 space-y-3 text-xs text-slate-700 dark:text-slate-300">
                     {targetPlan.highlights.map((feat, i) => (
                       <li key={i} className="flex items-start gap-2">
-                        <div className="p-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5">
+                        <div className="p-0.5 rounded-full bg-[#e9e2f5] dark:bg-[#5835dc]/30 text-[#5835dc] dark:text-[#b7a2ff] shrink-0 mt-0.5">
                           <Check className="w-3 h-3" aria-hidden="true" />
                         </div>
                         <span className="font-medium">{feat}</span>
@@ -292,7 +292,7 @@ export function StudentPlanUpgradeModal({
                 </div>
 
                 {/* Promo Code Input */}
-                <div className="mt-5 pt-4 border-t border-emerald-200/60 dark:border-emerald-900/40">
+                <div className="mt-5 pt-4 border-t border-[#e9e2f5] dark:border-[#403653]">
                   <form onSubmit={handleApplyCoupon} className="flex gap-2">
                     <div className="relative flex-1">
                       <Tag className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" aria-hidden="true" />
@@ -302,7 +302,7 @@ export function StudentPlanUpgradeModal({
                         value={couponCode}
                         onChange={(e) => setCouponCode(e.target.value)}
                         placeholder="Promo code (e.g. EARLYBIRD50)"
-                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 uppercase"
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#5835dc] uppercase"
                       />
                     </div>
                     <button
@@ -317,7 +317,7 @@ export function StudentPlanUpgradeModal({
                       role="status"
                       aria-live="polite"
                       className={`text-[11px] mt-1.5 ${
-                        couponStatus.isError ? 'text-red-500' : 'text-emerald-600 font-medium'
+                        couponStatus.isError ? 'text-red-500' : 'text-[#5835dc] dark:text-[#b7a2ff] font-medium'
                       }`}
                     >
                       {couponStatus.message}
@@ -328,7 +328,7 @@ export function StudentPlanUpgradeModal({
                 <button
                   type="button"
                   onClick={() => handleAction(targetPlanId)}
-                  className="mt-5 w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-extrabold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
+                  className="mt-5 w-full py-3 px-4 rounded-xl bg-[#5835dc] hover:bg-[#4827c4] text-white text-xs font-extrabold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
                 >
                   {joinedWaitlist === targetPlanId ? (
                     <>
@@ -348,8 +348,8 @@ export function StudentPlanUpgradeModal({
             {/* Honest Commercial Disclosures */}
             <div className="rounded-xl p-4 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 text-xs space-y-2">
               <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>MaukaLoop Honest Monetization Pledge</span>
+                <ShieldCheck className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                <span>EligibleIQ Honest Monetization Pledge</span>
               </div>
               <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                 1. <strong>Zero Gateway Required:</strong> We are currently validating student demand. No payment cards or banking data are collected.

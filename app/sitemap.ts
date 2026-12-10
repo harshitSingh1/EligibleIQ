@@ -1,12 +1,23 @@
 import { MetadataRoute } from 'next';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
-import {
-  isOpportunityPubliclyDiscoverable,
-} from '@/lib/seo/public-discovery-engine';
-
+import { isOpportunityPubliclyDiscoverable } from '@/lib/seo/public-discovery-engine';
 import { configuredSiteOrigin } from '@/lib/seo/site-origin';
+import { evaluateCanonicalDeadlineIntelligence } from '@/lib/tracker/deadline-notification-engine';
 
 export const dynamic = 'force-dynamic';
+
+export function filterIndexableOpportunities<T extends Parameters<typeof isOpportunityPubliclyDiscoverable>[0]>(
+  catalogue: T[]
+): T[] {
+  return catalogue.filter((opp) => {
+    if (!isOpportunityPubliclyDiscoverable(opp)) return false;
+    const deadlineIntelligence = evaluateCanonicalDeadlineIntelligence({
+      opportunity: opp,
+    });
+    return deadlineIntelligence.isApplicationsOpen && !deadlineIntelligence.hasUncertainty;
+  });
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = configuredSiteOrigin();
   if (!baseUrl) return [];
@@ -25,17 +36,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  // 2. Published opportunities only (strictly excludes drafts, rejected, archived, demo fixtures)
+  // 2. Published, open, and deadline-verified opportunities only
   const catalogue = await loadPublishedOpportunityCatalogue().catch(() => []);
-  const opportunityRoutes: MetadataRoute.Sitemap = catalogue.filter(
-    isOpportunityPubliclyDiscoverable
+  const opportunityRoutes: MetadataRoute.Sitemap = filterIndexableOpportunities(
+    catalogue
   ).map((opp) => ({
     url: `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`,
-    ...(opp.lastVerifiedAt && Number.isFinite(Date.parse(opp.lastVerifiedAt)) ? { lastModified: new Date(opp.lastVerifiedAt) } : {}),
+    ...(opp.lastVerifiedAt && Number.isFinite(Date.parse(opp.lastVerifiedAt))
+      ? { lastModified: new Date(opp.lastVerifiedAt) }
+      : {}),
     changeFrequency: 'daily',
     priority: 0.9,
   }));
 
-  // Organization fixtures are not evidence of a live public profile.
   return [...staticRoutes, ...opportunityRoutes];
 }

@@ -118,8 +118,8 @@ const TEMPLATE_REGISTRY: Record<TransactionalTemplateType, TemplateDefinition> =
     isMandatoryAccountOrSecurityAlert: true,
     preferenceCategory: 'mandatory',
     render: (vars) => ({
-      subject: `Welcome to MaukaLoop — Verify your email (${vars.displayName || 'Student'})`,
-      textBody: `Hi ${vars.displayName || 'there'},\n\nWelcome to MaukaLoop ("Never find out too late."). Please verify your email address (${vars.email || ''}) to unlock verified opportunity tracking and cloud sync.\n\n— MaukaLoop Team`,
+      subject: `Welcome to EligibleIQ — Verify your email (${vars.displayName || 'Student'})`,
+      textBody: `Hi ${vars.displayName || 'there'},\n\nWelcome to EligibleIQ ("Never find out too late."). Please verify your email address (${vars.email || ''}) to unlock verified opportunity tracking and cloud sync.\n\n— EligibleIQ Team`,
     }),
   },
   password_reset_assistance: {
@@ -127,8 +127,8 @@ const TEMPLATE_REGISTRY: Record<TransactionalTemplateType, TemplateDefinition> =
     isMandatoryAccountOrSecurityAlert: true,
     preferenceCategory: 'mandatory',
     render: (vars) => ({
-      subject: 'MaukaLoop — Password Reset Security Notice',
-      textBody: `Hi ${vars.displayName || 'there'},\n\nA password reset was requested for your MaukaLoop account (${vars.email || ''}). If you did not initiate this request, you can safely ignore this message.\n\n— MaukaLoop Security`,
+      subject: 'EligibleIQ — Password Reset Security Notice',
+      textBody: `Hi ${vars.displayName || 'there'},\n\nA password reset was requested for your EligibleIQ account (${vars.email || ''}). If you did not initiate this request, you can safely ignore this message.\n\n— EligibleIQ Security`,
     }),
   },
   deadline_reminder_student: {
@@ -137,7 +137,7 @@ const TEMPLATE_REGISTRY: Record<TransactionalTemplateType, TemplateDefinition> =
     preferenceCategory: 'deadline_reminder',
     render: (vars) => ({
       subject: `Deadline Approaching: ${vars.opportunityTitle || 'Opportunity'} (${vars.daysRemaining ?? 'Soon'})`,
-      textBody: `Hi ${vars.displayName || 'Student'},\n\nThe official deadline for "${vars.opportunityTitle || 'your saved opportunity'}" by ${vars.organizationName || 'Verified Organizer'} is on ${vars.deadlineDate || 'upcoming date'}.\n\nReview eligibility & apply: ${vars.applicationUrl || 'https://maukaloop.in'}`,
+      textBody: `Hi ${vars.displayName || 'Student'},\n\nThe official deadline for "${vars.opportunityTitle || 'your saved opportunity'}" by ${vars.organizationName || 'Verified Organizer'} is on ${vars.deadlineDate || 'upcoming date'}.\n\nReview eligibility & apply: ${vars.applicationUrl || 'https://eligibleiq.in'}`,
     }),
   },
   tracked_application_deadline_alert: {
@@ -154,7 +154,7 @@ const TEMPLATE_REGISTRY: Record<TransactionalTemplateType, TemplateDefinition> =
     isMandatoryAccountOrSecurityAlert: false,
     preferenceCategory: 'organization_update',
     render: (vars) => ({
-      subject: `MaukaLoop Partner Verification Update: ${vars.organizationName || 'Organization'} — ${vars.verificationStatus || 'Updated'}`,
+      subject: `EligibleIQ Partner Verification Update: ${vars.organizationName || 'Organization'} — ${vars.verificationStatus || 'Updated'}`,
       textBody: `Hello ${vars.representativeName || 'Organization Team'},\n\nThe verification status for "${vars.organizationName || 'your organization'}" has been updated to: ${vars.verificationStatus || 'Under Review'}.\n\nModerator Notes: ${vars.reviewerNotes || 'See your Organization Portal for full details.'}`,
     }),
   },
@@ -164,7 +164,7 @@ const TEMPLATE_REGISTRY: Record<TransactionalTemplateType, TemplateDefinition> =
     preferenceCategory: 'organization_update',
     render: (vars) => ({
       subject: `Opportunity Review Decision: "${vars.opportunityTitle || 'Submission'}" — ${vars.decision || 'Reviewed'}`,
-      textBody: `Hello ${vars.organizationName || 'Partner Team'},\n\nMaukaLoop editorial moderation has reviewed your listing "${vars.opportunityTitle || 'Opportunity'}".\nDecision: ${vars.decision || 'Updated'}\nFeedback: ${vars.feedback || 'No additional notes.'}`,
+      textBody: `Hello ${vars.organizationName || 'Partner Team'},\n\nEligibleIQ editorial moderation has reviewed your listing "${vars.opportunityTitle || 'Opportunity'}".\nDecision: ${vars.decision || 'Updated'}\nFeedback: ${vars.feedback || 'No additional notes.'}`,
     }),
   },
   organization_member_invitation: {
@@ -642,7 +642,7 @@ export async function enqueueStudentDigestToOutbox(params: {
   const recipientEmail = (
     digest.studentEmail ||
     profile.email ||
-    'student@maukaloop.local'
+    'student@eligibleiq.local'
   ).trim();
 
   const quietHours = parseQuietHoursFromProfile(profile);
@@ -654,10 +654,10 @@ export async function enqueueStudentDigestToOutbox(params: {
     variables: {
       displayName: profile.displayName || 'Student',
       opportunityTitle: `${digest.cadence} Digest (${digest.totalEntriesCount} item(s))`,
-      organizationName: 'MaukaLoop Deadline Intelligence',
+      organizationName: 'EligibleIQ Deadline Intelligence',
       daysRemaining: `${digest.sections.upcomingDeadlines.length} upcoming deadline(s)`,
       deadlineDate: digest.windowLabel,
-      applicationUrl: 'https://maukaloop.in/?tab=dashboard',
+      applicationUrl: 'https://eligibleiq.in/?tab=dashboard',
     },
     preferences: {
       emailNotificationsEnabled: true,

@@ -36,9 +36,6 @@ export default function RootLayout({
       data-theme="light"
       suppressHydrationWarning
       className="antialiased"
-      style={{
-        fontFamily: 'Inter, system-ui, sans-serif',
-      }}
     >
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />

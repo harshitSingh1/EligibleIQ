@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
   INITIAL_OPPORTUNITIES,
-  DEFAULT_STUDENT_PROFILE,
   OpportunityRecord,
 } from '@/lib/opportunities-data';
 import {
@@ -14,9 +13,8 @@ import {
   buildOpportunityJsonLd,
   buildOrganizationJsonLd,
   isOpportunityPubliclyDiscoverable,
-  getAppBaseUrl,
 } from '@/lib/seo/public-discovery-engine';
-import sitemap from '@/app/sitemap';
+import sitemap, { filterIndexableOpportunities } from '@/app/sitemap';
 import robots from '@/app/robots';
 
 describe('Prompt 26 — Search, Filtering, SEO & Public Discovery Engine', () => {
@@ -53,8 +51,37 @@ describe('Prompt 26 — Search, Filtering, SEO & Public Discovery Engine', () =>
     expect(isOpportunityPubliclyDiscoverable(needsReviewSample)).toBe(false);
   });
 
+  it('excludes expired or deadline-uncertain opportunities from sitemap indexing', () => {
+    const openSample: OpportunityRecord = {
+      ...INITIAL_OPPORTUNITIES[0],
+      id: 'test-open-opp',
+      status: 'published',
+      isDemoData: false,
+      lifecycleState: 'published',
+      deadline: '2029-12-31',
+      deadlineType: 'Officially announced',
+    };
+    const expiredSample: OpportunityRecord = {
+      ...openSample,
+      id: 'test-expired-opp',
+      deadline: '2020-01-01',
+    };
+    const unverifiedDeadlineSample: OpportunityRecord = {
+      ...openSample,
+      id: 'test-uncertain-opp',
+      deadline: 'Unknown',
+      deadlineType: 'Check official portal',
+    };
+
+    const filtered = filterIndexableOpportunities([
+      openSample,
+      expiredSample,
+      unverifiedDeadlineSample,
+    ]);
+    expect(filtered.map((o) => o.id)).toEqual(['test-open-opp']);
+  });
+
   it('performs case-insensitive, tokenized, and typo-tolerant search across opportunities', () => {
-    // 1. Title search
     const titleRes = searchPublicOpportunities({ query: 'ISRO' });
     expect(titleRes.items.length).toBeGreaterThan(0);
     expect(
@@ -66,11 +93,9 @@ describe('Prompt 26 — Search, Filtering, SEO & Public Discovery Engine', () =>
       )
     ).toBe(true);
 
-    // 2. Skill search
     const skillRes = searchPublicOpportunities({ query: 'python' });
     expect(skillRes.items.length).toBeGreaterThan(0);
 
-    // 3. Typo / prefix tolerance
     const typoRes = searchPublicOpportunities({ query: 'intern' });
     expect(typoRes.items.length).toBeGreaterThan(0);
   });
@@ -80,9 +105,11 @@ describe('Prompt 26 — Search, Filtering, SEO & Public Discovery Engine', () =>
       category: 'Internships',
       workMode: 'Remote',
     });
-    expect(res.items.every((o) => o.category === 'Internships' && o.workMode === 'Remote')).toBe(
-      true
-    );
+    expect(
+      res.items.every(
+        (o) => o.category === 'Internships' && o.workMode === 'Remote'
+      )
+    ).toBe(true);
 
     const paidRes = searchPublicOpportunities({
       paidOnly: true,
@@ -103,31 +130,33 @@ describe('Prompt 26 — Search, Filtering, SEO & Public Discovery Engine', () =>
     expect(resolved?.relatedOpportunities.every((r) => r.id !== firstOpp.id)).toBe(true);
   });
 
-  it('builds valid Schema.org JSON-LD without fabricated salaries or synthetic ratings', () => {
-    const internshipOpp = INITIAL_OPPORTUNITIES.find(
-      (o) => isOpportunityPubliclyDiscoverable(o) && o.category === 'Internships'
-    );
-    expect(internshipOpp).toBeDefined();
-    if (!internshipOpp) return;
+  it('builds truthful Schema.org WebPage JSON-LD without fabricated salaries, directApply, or synthetic ratings', () => {
+    const prevAppUrl = process.env.APP_URL;
+    process.env.APP_URL = 'https://eligibleiq.in';
+    try {
+      const internshipOpp = INITIAL_OPPORTUNITIES.find(
+        (o) => isOpportunityPubliclyDiscoverable(o) && o.category === 'Internships'
+      );
+      expect(internshipOpp).toBeDefined();
+      if (!internshipOpp) return;
 
-    const jsonLd = buildOpportunityJsonLd(internshipOpp);
-    expect(jsonLd['@context']).toBe('https://schema.org');
-    expect(jsonLd['@type']).toBe('JobPosting');
-    expect(jsonLd.title).toBe(internshipOpp.title);
-    expect(jsonLd.directApply).toBe(true);
-
-    // Hackathon event JSON-LD
-    const hackathonOpp = INITIAL_OPPORTUNITIES.find(
-      (o) => isOpportunityPubliclyDiscoverable(o) && o.category === 'Hackathons'
-    );
-    if (hackathonOpp) {
-      const hackLd = buildOpportunityJsonLd(hackathonOpp);
-      expect(hackLd['@type']).toBe('Event');
-      expect(hackLd.name).toBe(hackathonOpp.title);
+      const jsonLd = buildOpportunityJsonLd(internshipOpp);
+      expect(jsonLd['@context']).toBe('https://schema.org');
+      expect(jsonLd['@type']).toBe('WebPage');
+      expect(jsonLd.name).toBe(internshipOpp.title);
+      expect(jsonLd.description).toBe(internshipOpp.summary);
+      expect(jsonLd.url).toBe(
+        `https://eligibleiq.in/opportunities/${encodeURIComponent(internshipOpp.slug || internshipOpp.id)}`
+      );
+      expect(jsonLd.directApply).toBeUndefined();
+      expect(jsonLd.baseSalary).toBeUndefined();
+    } finally {
+      if (prevAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = prevAppUrl;
     }
   });
 
-  it('builds valid Schema.org Organization JSON-LD for verified public organization profiles', () => {
+  it('builds valid Schema.org Organization JSON-LD without leaking legal names or representative contacts', () => {
     const verifiedOrg = INITIAL_ORGANIZATION_ACCOUNTS.find(
       (org) => org.organizationStatus === 'Verified'
     );
@@ -145,30 +174,49 @@ describe('Prompt 26 — Search, Filtering, SEO & Public Discovery Engine', () =>
     expect(jsonLd['@context']).toBe('https://schema.org');
     expect(jsonLd['@type']).toBe('Organization');
     expect(jsonLd.name).toBe(publicView.displayName);
-    expect(jsonLd.legalName).toBe(publicView.legalName);
-    // Never leaks representative personal email or phone
+    expect(jsonLd.url).toBe(publicView.officialWebsite);
+    expect(jsonLd.legalName).toBeUndefined();
     expect(JSON.stringify(jsonLd).includes(verifiedOrg.representativeWorkEmail)).toBe(false);
   });
 
-  it('generates compliant sitemap and robots directives excluding private routes and unpublished records', async () => {
-    const sm = await sitemap();
-    expect(sm.length).toBeGreaterThan(0);
-    // Must contain base root and public routes
-    expect(sm.some((entry) => entry.url.endsWith('/'))).toBe(true);
-    // CI has no live database: never index static sample opportunities or organizations.
-    expect(sm.some((entry) => entry.url.includes('/opportunities/'))).toBe(false);
-    expect(sm.some((entry) => entry.url.includes('/organizations/'))).toBe(false);
+  it('fails closed when canonical origin is unconfigured and emits compliant sitemap and robots directives when configured', async () => {
+    const prevAppUrl = process.env.APP_URL;
+    const prevPublicAppUrl = process.env.NEXT_PUBLIC_APP_URL;
 
-    // No private routes in sitemap
-    expect(sm.some((entry) => entry.url.includes('/admin'))).toBe(false);
-    expect(sm.some((entry) => entry.url.includes('/settings'))).toBe(false);
+    try {
+      delete process.env.APP_URL;
+      delete process.env.NEXT_PUBLIC_APP_URL;
 
-    const rob = robots();
-    expect(rob.sitemap).toBeDefined();
-    expect(rob.rules).toBeDefined();
-    const rules = Array.isArray(rob.rules) ? rob.rules[0] : rob.rules;
-    expect(rules.disallow).toContain('/admin');
-    expect(rules.disallow).toContain('/settings');
-    expect(rules.disallow).toContain('/api/*');
+      const unconfiguredSitemap = await sitemap();
+      expect(unconfiguredSitemap).toEqual([]);
+      const unconfiguredRobots = robots();
+      expect(unconfiguredRobots.sitemap).toBeUndefined();
+      expect(unconfiguredRobots.rules).toEqual({ userAgent: '*', disallow: '/' });
+
+      process.env.APP_URL = 'https://eligibleiq.in';
+      const sm = await sitemap();
+      expect(sm.length).toBeGreaterThan(0);
+      expect(sm.some((entry) => entry.url === 'https://eligibleiq.in/')).toBe(true);
+      expect(sm.some((entry) => entry.url === 'https://eligibleiq.in/organizations')).toBe(true);
+      expect(sm.some((entry) => entry.url.includes('/opportunities/'))).toBe(false);
+      expect(sm.some((entry) => entry.url.includes('/organizations/'))).toBe(false);
+      expect(sm.some((entry) => entry.url.includes('/admin'))).toBe(false);
+      expect(sm.some((entry) => entry.url.includes('/settings'))).toBe(false);
+
+      const rob = robots();
+      expect(rob.sitemap).toBe('https://eligibleiq.in/sitemap.xml');
+      const rules = Array.isArray(rob.rules) ? rob.rules[0] : rob.rules;
+      expect(rules.disallow).toContain('/admin');
+      expect(rules.disallow).toContain('/settings');
+      expect(rules.disallow).toContain('/api/');
+      expect(rules.disallow).toContain('/organization/');
+      expect(rules.disallow).toContain('/organizations/register');
+      expect(rules.disallow).toContain('/organizations/onboarding');
+    } finally {
+      if (prevAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = prevAppUrl;
+      if (prevPublicAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prevPublicAppUrl;
+    }
   });
 });

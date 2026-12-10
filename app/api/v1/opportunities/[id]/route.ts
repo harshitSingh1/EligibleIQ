@@ -15,6 +15,11 @@ export async function GET(
 ) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('opp_dtl');
   const { id } = await context.params;
+  if (!id || id.length > 160 || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+    return jsonError('VALIDATION_ERROR', 'Invalid opportunity identifier.', {
+      requestId,
+    });
+  }
 
   let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>;
   try { catalogue = await loadPublishedOpportunityCatalogue(); }

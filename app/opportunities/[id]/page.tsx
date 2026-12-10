@@ -7,6 +7,9 @@ import {
 } from '@/lib/seo/public-discovery-engine';
 import { PublicOpportunityDetailClient } from './PublicOpportunityDetailClient';
 import { configuredSiteOrigin } from '@/lib/seo/site-origin';
+import {
+  loadPublicOrganizationForOpportunity,
+} from '@/lib/seo/public-organization-server';
 import { notFound } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -77,7 +80,16 @@ export default async function PublicOpportunityPage({
     notFound();
   }
 
-  const jsonLd = configuredSiteOrigin() && resolved.deadlineIntelligence.isApplicationsOpen && !resolved.deadlineIntelligence.hasUncertainty ? buildOpportunityJsonLd(resolved.opp) : null;
+  const [jsonLd, authoritativeOrgProfile] = await Promise.all([
+    Promise.resolve(
+      configuredSiteOrigin() &&
+        resolved.deadlineIntelligence.isApplicationsOpen &&
+        !resolved.deadlineIntelligence.hasUncertainty
+        ? buildOpportunityJsonLd(resolved.opp)
+        : null
+    ),
+    loadPublicOrganizationForOpportunity(resolved.opp).catch(() => null),
+  ]);
 
   return (
     <>
@@ -89,7 +101,7 @@ export default async function PublicOpportunityPage({
         opportunity={resolved.opp}
         deadlineIntelligence={resolved.deadlineIntelligence}
         relatedOpportunities={resolved.relatedOpportunities}
-        organizationProfile={null}
+        organizationProfile={authoritativeOrgProfile}
       />
     </>
   );

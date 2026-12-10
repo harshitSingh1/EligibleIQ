@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowRight,
   Bookmark,
@@ -19,7 +20,10 @@ import {
   Layers,
   Sparkles,
 } from 'lucide-react';
-import { StudentPlanUpgradeModal } from './StudentPlanUpgradeModal';
+const StudentPlanUpgradeModal = dynamic(
+  () => import('./StudentPlanUpgradeModal').then((mod) => mod.StudentPlanUpgradeModal),
+  { ssr: false }
+);
 import {
   OpportunityRecord,
   StudentProfile,

@@ -57,7 +57,7 @@ describe('Prompt 11 — Light Mode Default, Theme Toggle & Plus Jakarta Sans Typ
     expect(initScript).toContain('data-theme');
   });
 
-  it('configures Plus Jakarta Sans for headings and Inter for body text without Space Grotesk', () => {
+  it('configures Space Grotesk, DM Sans, Plus Jakarta Sans, and Inter typography with display=swap and light-first theme default', () => {
     const layoutSource = fs.readFileSync(
       path.join(process.cwd(), 'app/layout.tsx'),
       'utf8'
@@ -67,12 +67,16 @@ describe('Prompt 11 — Light Mode Default, Theme Toggle & Plus Jakarta Sans Typ
       'utf8'
     );
 
-    expect(layoutSource).toContain('Plus_Jakarta_Sans');
-    expect(layoutSource).toContain('--font-plus-jakarta');
+    expect(layoutSource).toContain('Space+Grotesk');
+    expect(layoutSource).toContain('DM+Sans');
+    expect(layoutSource).toContain('Plus+Jakarta+Sans');
+    expect(layoutSource).toContain('Inter');
+    expect(layoutSource).toContain('display=swap');
     expect(layoutSource).toContain('data-theme="light"');
-    expect(layoutSource).not.toContain('Space_Grotesk');
 
     expect(globalsCss).toContain('"Plus Jakarta Sans"');
+    expect(globalsCss).toContain('"Space Grotesk"');
+    expect(globalsCss).toContain('"DM Sans"');
     expect(globalsCss).toContain('--font-display');
     expect(globalsCss).toContain('--font-sans');
   });

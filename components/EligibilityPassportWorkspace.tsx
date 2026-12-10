@@ -923,7 +923,7 @@ export function EligibilityPassportWorkspace({
             What Opportunity Types Are You Looking For? <span className="text-[#8B5CF6]">*</span>
           </label>
           <p className="text-xs text-[#A7B4CC] mb-3">
-            Select all opportunity tracks you want MaukaLoop to prioritize in your radar.
+            Select all opportunity tracks you want EligibleIQ to prioritize in your radar.
           </p>
           <div className="flex flex-wrap gap-2">
             {OPPORTUNITY_TYPES_OF_INTEREST_OPTIONS.map((type) => {
@@ -1206,7 +1206,7 @@ export function EligibilityPassportWorkspace({
                 Optional Scholarship & Public-Sector Eligibility Context
               </h4>
               <p className="text-xs text-[#A7B4CC] mt-0.5">
-                Completely optional. MaukaLoop never infers sensitive attributes. Any field left as{' '}
+                Completely optional. EligibleIQ never infers sensitive attributes. Any field left as{' '}
                 <span className="font-mono text-[#F8FAFC]">&quot;Not provided&quot;</span> is simply marked for manual confirmation when an opportunity requires it, and does not lower your profile completion score.
               </p>
             </div>
@@ -1329,7 +1329,7 @@ export function EligibilityPassportWorkspace({
             Let&apos;s find opportunities that fit you.
           </h1>
           <p className="text-sm sm:text-base text-[#A7B4CC] mt-3 leading-relaxed">
-            Your MaukaLoop Eligibility Passport powers deterministic, rule-by-rule eligibility checks across internships, off-campus drives, scholarships, fellowships, research programs, and public-sector notifications.
+            Your EligibleIQ Eligibility Passport powers deterministic, rule-by-rule eligibility checks across internships, off-campus drives, scholarships, fellowships, research programs, and public-sector notifications.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-6">

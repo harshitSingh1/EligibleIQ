@@ -631,7 +631,7 @@ export function loadBackendEnvConfig(
       fromAddress:
         (isNonPlaceholderSecret(env.TRANSACTIONAL_EMAIL_FROM) &&
           env.TRANSACTIONAL_EMAIL_FROM!.trim()) ||
-        'notifications@maukaloop.in',
+        'notifications@eligibleiq.in',
       apiKeyConfigured: emailConfigured,
       webhookSecretConfigured: resendWebhookSecretConfigured,
       status: emailStatus,

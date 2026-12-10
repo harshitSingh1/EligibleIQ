@@ -1,4 +1,38 @@
-import type {NextConfig} from 'next';
+import type { NextConfig } from 'next';
+
+const SECURITY_HEADERS = [
+  {
+    key: 'X-Content-Type-Options',
+    value: 'nosniff',
+  },
+  {
+    key: 'Referrer-Policy',
+    value: 'strict-origin-when-cross-origin',
+  },
+  {
+    key: 'Permissions-Policy',
+    value: 'camera=(), microphone=(), geolocation=()',
+  },
+  {
+    key: 'X-DNS-Prefetch-Control',
+    value: 'off',
+  },
+];
+
+const NO_STORE_HEADERS = [
+  {
+    key: 'Cache-Control',
+    value: 'no-store, no-cache, must-revalidate, private',
+  },
+  {
+    key: 'Pragma',
+    value: 'no-cache',
+  },
+  {
+    key: 'Expires',
+    value: '0',
+  },
+];
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -33,7 +67,55 @@ const nextConfig: NextConfig = {
     ],
   },
   transpilePackages: ['motion'],
-  webpack: (config, {dev}) => {
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: SECURITY_HEADERS,
+      },
+      {
+        source: '/api/v1/auth/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/api/v1/users/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/api/v1/admin/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/api/v1/organizations/workspace',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/api/v1/organizations/:id/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/api/v1/notifications/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/api/v1/analytics/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/admin/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/organization/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+      {
+        source: '/settings/:path*',
+        headers: NO_STORE_HEADERS,
+      },
+    ];
+  },
+  webpack: (config, { dev }) => {
     config.parallelism = 1;
     // HMR is disabled in AI Studio via DISABLE_HMR env var.
     // Do not modify—file watching is disabled to prevent flickering during agent edits.

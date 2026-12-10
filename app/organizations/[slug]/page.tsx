@@ -1,15 +1,21 @@
 import { Metadata } from 'next';
-import {
-  INITIAL_ORGANIZATION_ACCOUNTS,
-  buildPublicOrganizationProfileView,
-} from '@/lib/organizations/organization-engine';
-import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
-import {
-  buildOrganizationJsonLd,
-  getAppBaseUrl,
-} from '@/lib/seo/public-discovery-engine';
-import { OrganizationPortalWorkspace } from '@/components/OrganizationPortalWorkspace';
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
+import { OrganizationPortalWorkspace } from '@/components/OrganizationPortalWorkspace';
+import { buildOrganizationJsonLd } from '@/lib/seo/public-discovery-engine';
+import { loadPublicOrganizationProfile } from '@/lib/seo/public-organization-server';
+import { configuredSiteOrigin } from '@/lib/seo/site-origin';
+
+export const dynamic = 'force-dynamic';
+
+const loadOrganizationSafe = cache(async (slug: string) => {
+  try {
+    const profile = await loadPublicOrganizationProfile(slug);
+    return { available: true as const, profile };
+  } catch {
+    return { available: false as const, profile: null };
+  }
+});
 
 export async function generateMetadata({
   params,
@@ -17,14 +23,16 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const org = INITIAL_ORGANIZATION_ACCOUNTS.find(
-    (o) => o.slug === slug || o.id === slug
-  );
+  const resolved = await loadOrganizationSafe(slug);
 
-  if (!org || org.organizationStatus === 'Suspended' || org.organizationStatus === 'Rejected') {
+  if (!resolved.available || !resolved.profile) {
     return {
-      title: 'Organization Not Found — EligibleIQ',
-      description: 'The requested organization is not available.',
+      title: resolved.available
+        ? 'Organization Not Found — EligibleIQ'
+        : 'Organization Directory Unavailable — EligibleIQ',
+      description: resolved.available
+        ? 'The requested organization is not available.'
+        : 'The verified organization directory is temporarily unavailable.',
       robots: {
         index: false,
         follow: false,
@@ -32,10 +40,22 @@ export async function generateMetadata({
     };
   }
 
-  const baseUrl = getAppBaseUrl();
-  const canonicalUrl = `${baseUrl}/organizations/${encodeURIComponent(org.slug)}`;
+  const org = resolved.profile;
+  const baseUrl = configuredSiteOrigin();
   const title = `${org.displayName} — Verified Opportunities & Profile | EligibleIQ`;
-  const description = `${org.description.slice(0, 150)}... Explore verified opportunities from ${org.displayName} on EligibleIQ.`;
+  const description = org.description
+    ? `${org.description.slice(0, 150)}... Explore verified opportunities from ${org.displayName} on EligibleIQ.`
+    : `Explore verified student opportunities from ${org.displayName} on EligibleIQ.`;
+
+  if (!baseUrl) {
+    return {
+      title,
+      description,
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const canonicalUrl = `${baseUrl}/organizations/${encodeURIComponent(org.slug)}`;
 
   return {
     title,
@@ -56,7 +76,7 @@ export async function generateMetadata({
       description,
     },
     robots: {
-      index: true,
+      index: Boolean(org.isVerified),
       follow: true,
     },
   };
@@ -68,31 +88,34 @@ export default async function PublicOrganizationProfilePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const org = INITIAL_ORGANIZATION_ACCOUNTS.find(
-    (o) => o.slug === slug || o.id === slug
-  );
+  const resolved = await loadOrganizationSafe(slug);
 
-  if (!org) {
+  if (resolved.available && !resolved.profile) {
     notFound();
   }
 
-  const liveCatalogue = await loadPublishedOpportunityCatalogue().catch(() => []);
-  const publicView = buildPublicOrganizationProfileView({
-    organization: org,
-    allOpportunities: liveCatalogue,
-  });
-
-  const jsonLd = publicView ? buildOrganizationJsonLd(publicView) : null;
+  const origin = configuredSiteOrigin();
+  const jsonLd =
+    origin && resolved.profile && resolved.profile.isVerified
+      ? buildOrganizationJsonLd(resolved.profile)
+      : null;
 
   return (
     <>
       {jsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+          }}
         />
       )}
-      <OrganizationPortalWorkspace mode="public_profile" slug={slug} />
+      <OrganizationPortalWorkspace
+        mode="public_profile"
+        slug={slug}
+        initialPublicProfile={resolved.profile}
+        publicDataUnavailable={!resolved.available}
+      />
     </>
   );
 }

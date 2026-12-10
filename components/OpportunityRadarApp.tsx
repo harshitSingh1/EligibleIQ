@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   CheckCircle2,
@@ -71,9 +72,22 @@ import {
   TextareaInput,
   trapDialogFocusKeyDown,
 } from '@/components/ui/design-system';
-import { OpportunityDiscoveryWorkspace } from './OpportunityDiscoveryWorkspace';
-import OpportunityDetailDrawer from './OpportunityDetailDrawer';
-import AuthenticationModal from './AuthenticationModal';
+const WorkspaceLoadingFallback = () => (
+  <div className="min-h-[320px] flex items-center justify-center py-12">
+    <div className="h-6 w-6 rounded-full border-2 border-[#5835dc]/30 border-t-[#5835dc] animate-spin" aria-label="Loading workspace" />
+  </div>
+);
+
+const OpportunityDiscoveryWorkspace = dynamic(
+  () => import('./OpportunityDiscoveryWorkspace').then((mod) => mod.OpportunityDiscoveryWorkspace),
+  { loading: WorkspaceLoadingFallback }
+);
+const OpportunityDetailDrawer = dynamic(() => import('./OpportunityDetailDrawer'), {
+  ssr: false,
+});
+const AuthenticationModal = dynamic(() => import('./AuthenticationModal'), {
+  ssr: false,
+});
 import { EligibleIQHomepage } from './EligibleIQHomepage';
 import { AuthFlowMode, AuthMethodTab } from '@/lib/auth/auth-types';
 import {
@@ -89,10 +103,19 @@ import {
   setGuestStorageOwnership,
 } from '@/lib/auth/guest-migration';
 import { ThemeToggle } from './ThemeToggle';
-import { EligibilityPassportWorkspace } from './EligibilityPassportWorkspace';
+const EligibilityPassportWorkspace = dynamic(
+  () => import('./EligibilityPassportWorkspace').then((mod) => mod.EligibilityPassportWorkspace),
+  { loading: WorkspaceLoadingFallback }
+);
 import { PassportSectionId } from '@/lib/passport/passport-engine';
-import { StudentDashboardWorkspace } from './StudentDashboardWorkspace';
-import { SavedTrackerCalendarWorkspace } from './SavedTrackerCalendarWorkspace';
+const StudentDashboardWorkspace = dynamic(
+  () => import('./StudentDashboardWorkspace').then((mod) => mod.StudentDashboardWorkspace),
+  { loading: WorkspaceLoadingFallback }
+);
+const SavedTrackerCalendarWorkspace = dynamic(
+  () => import('./SavedTrackerCalendarWorkspace').then((mod) => mod.SavedTrackerCalendarWorkspace),
+  { loading: WorkspaceLoadingFallback }
+);
 import {
   TrackerWorkspaceSubTab,
   PersonalReminder,
@@ -113,13 +136,19 @@ import {
   reconcileGuestRemindersAndNotifications,
   handleDeadlineLifecycleEvent,
 } from '@/lib/tracker/tracker-calendar-engine';
-import { SettingsWorkspace } from './SettingsWorkspace';
+const SettingsWorkspace = dynamic(
+  () => import('./SettingsWorkspace').then((mod) => mod.SettingsWorkspace),
+  { loading: WorkspaceLoadingFallback }
+);
 import {
   clearMaukaLoopLocalData,
   isClientWebPushConfigured,
 } from '@/lib/settings/settings-engine';
 import { filterPublicPublishedOpportunities } from '@/lib/admin/admin-engine';
-import { NotificationCenterDrawer } from './NotificationCenterDrawer';
+const NotificationCenterDrawer = dynamic(
+  () => import('./NotificationCenterDrawer').then((mod) => mod.NotificationCenterDrawer),
+  { ssr: false }
+);
 
 export type NavTab =
   | 'home'

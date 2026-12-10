@@ -1004,7 +1004,7 @@ export function computeSystemMonitoringReport(params: {
       fromEmail:
         (isConfiguredVal(process.env.TRANSACTIONAL_EMAIL_FROM) &&
           process.env.TRANSACTIONAL_EMAIL_FROM!.trim()) ||
-        'notifications@maukaloop.in',
+        'notifications@eligibleiq.in',
     },
     webPushAvailability: {
       configured: pushConfigured,

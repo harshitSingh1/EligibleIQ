@@ -1,13 +1,12 @@
 /**
- * MaukaLoop — Public Discovery, Search, Metadata & Structured Data Engine (Prompt 26)
+ * EligibleIQ — Public Discovery, Search, Metadata & Structured Data Engine (Prompt 26)
  *
  * Implements:
  * 1. Fast, indexed public opportunity search & advanced multi-facet filtering.
  * 2. Strict public publication & safety boundaries (excludes drafts, rejected, archived,
  *    synthetic demo data fixtures, and internal reviewer notes).
- * 3. Schema.org JSON-LD structured data generators (JobPosting, EducationalOccupationalProgram,
- *    Event/Hackathon, Organization) adhering strictly to confirmed evidence (no fabricated salaries,
- *    no synthetic ratings, no invented deadlines).
+ * 3. Schema.org JSON-LD structured data generators adhering strictly to confirmed evidence
+ *    (no fabricated salaries, no synthetic ratings, no invented deadlines).
  * 4. OpenGraph, Twitter social share cards, and canonical URL resolution.
  * 5. Public organization directory resolution and privacy-safe profile views.
  */
@@ -34,16 +33,11 @@ import {
   tokenizeQuery,
   extractNumericalStipendInr,
 } from '@/lib/discovery/search';
+import { configuredSiteOrigin } from '@/lib/seo/site-origin';
 
 // Base application URL resolution adhering to skill guidelines
 export function getAppBaseUrl(): string {
-  if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/$/, '');
-  }
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
-  }
-  return '';
+  return configuredSiteOrigin() || '';
 }
 
 /**
@@ -435,14 +429,17 @@ export function resolvePublicOpportunity(
  * NEVER invents compensation numbers, ratings, or unverified claims.
  */
 export function buildOpportunityJsonLd(opp: OpportunityRecord): Record<string, unknown> {
-  // Generic CreativeWork avoids claiming unsupported job posting dates, salary
+  const baseUrl = getAppBaseUrl();
+  // Generic WebPage avoids claiming unsupported job posting dates, salary
   // periods, event dates, employment types, or direct-apply capabilities.
   return {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
     name: opp.title,
     description: opp.summary,
-    url: `${getAppBaseUrl()}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`,
+    ...(baseUrl
+      ? { url: `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}` }
+      : {}),
   };
 }
 
@@ -461,6 +458,8 @@ export function buildOrganizationJsonLd(
     description: org.description,
     ...(org.publicLocation ? { address: org.publicLocation } : {}),
     sameAs: org.officialWebsite ? [org.officialWebsite] : [],
-    mainEntityOfPage: `${baseUrl}/organizations/${encodeURIComponent(org.slug)}`,
+    ...(baseUrl
+      ? { mainEntityOfPage: `${baseUrl}/organizations/${encodeURIComponent(org.slug)}` }
+      : {}),
   };
 }

@@ -1,8 +1,18 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import {
   OrganizationDashboardTab,
   OrganizationPortalWorkspace,
 } from '@/components/OrganizationPortalWorkspace';
+
+export const metadata: Metadata = {
+  title: 'Organization Dashboard | EligibleIQ',
+  description: 'Private organization workspace for managing submissions, campaigns, and team access.',
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 function resolveOrganizationTabFromSlug(
   slug: string[]
