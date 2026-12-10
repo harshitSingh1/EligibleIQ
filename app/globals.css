@@ -513,3 +513,31 @@ html:not(.dark) .eiq-home-shell {
 @media(max-width:850px){.uh-hero{grid-template-columns:1fr;min-height:0;gap:16px}.uh-hero h1{max-width:13ch}.universe-stage{width:min(100%,560px);margin:0 auto}.uh-hero-index{display:none}.uh-story{grid-template-columns:1fr}.uh-category{grid-column:span 3}.uh-category:last-child{grid-column:span 6}.uh-deadline-controls{justify-items:start}}
 @media(max-width:560px){.universe-home{gap:40px}.uh-hero{padding:8px 0 0;gap:8px}.uh-hero-copy{gap:14px}.uh-hero h1{font-size:clamp(2.65rem,10.5vw,3.9rem)}.uh-actions{width:100%}.uh-actions button{flex:1;white-space:normal}.universe-ticket{padding:10px 12px;gap:4px}.uh-bento{gap:10px}.uh-category,.uh-category:first-child,.uh-category:nth-child(2){grid-column:span 6;min-height:184px;padding:18px;border-radius:20px}.uh-cat-arrow{padding:8px;top:12px;right:12px}.uh-category-art{top:-2%;right:-2%;width:58%;height:74%}.uh-list,.uh-skeleton-grid,.uh-fields{grid-template-columns:1fr}.uh-timeline{grid-template-columns:1fr}.uh-timeline>div{padding-left:58px;min-height:70px;gap:4px}.uh-time-dot{position:absolute;left:0;top:0}.uh-timeline>div:not(:last-child):after{top:42px;left:20px;width:2px;height:calc(100% - 25px)}.uh-story{padding:20px}.uh-final{min-height:300px}}
 @media(prefers-reduced-motion:reduce){.universe-home *,.universe-home *::before,.universe-home *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.universe-scene{transform:none!important}}
+
+
+/* Phase 03: calm, open-canvas student workspaces. No changes to admin surfaces. */
+.student-journey{--sj-ink:#17132d;--sj-muted:#625c76;--sj-surface:#fff;--sj-soft:#f5f0ff;--sj-border:#e9e2f5;--sj-accent:#5835dc;--sj-display:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;font-family:"DM Sans",Inter,system-ui,sans-serif;min-width:0;color:var(--sj-ink)}
+.dark .student-journey{--sj-ink:#f9f6ff;--sj-muted:#bdb3cf;--sj-surface:#1b1630;--sj-soft:#27203e;--sj-border:#403653;--sj-accent:#b7a2ff}
+.student-journey :is(h1,h2,h3,.font-display){font-family:var(--sj-display);letter-spacing:-.035em}
+.student-journey h1{font-size:clamp(1.8rem,3.3vw,3rem);line-height:1.1}
+.student-page-heading{padding:12px 0 16px;border:0;border-bottom:1px solid var(--sj-border);border-radius:0;background:transparent;min-width:0}
+.student-search-toolbar{padding:0;min-width:0;background:transparent;border:0}
+.student-category-strip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:thin}
+.student-category-strip>button{min-width:132px;flex:1 0 132px;border-radius:14px;padding:12px;min-height:64px;box-shadow:none}
+.student-category-strip>button>div:first-child{gap:8px}
+.student-filter-sidebar{background:transparent;border:0;border-right:1px solid var(--sj-border);padding:8px 16px 8px 0;max-height:calc(100dvh - 96px);overflow-y:auto;scrollbar-width:thin}
+.student-quick-links>button{min-width:0;border-radius:12px;padding:12px;min-height:64px}
+.student-tab-strip{border-bottom:1px solid var(--sj-border);padding-bottom:8px}
+.student-tab-strip>button{min-height:44px;white-space:nowrap}
+.student-journey :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--sj-accent);outline-offset:3px}
+.student-journey :is(button,a){touch-action:manipulation}
+.student-journey .student-page-heading h1{color:var(--sj-ink)!important}
+.student-journey .student-page-heading p{color:var(--sj-muted)!important}
+.student-journey .student-page-heading :is(.text-\[\#22D3EE\],.text-\[\#C4B5FD\]){color:var(--sj-accent)!important}
+.student-journey .student-page-heading [class*="lg:min-w-"]{min-width:0;max-width:100%}
+.student-journey .student-page-heading [class*="lg:min-w-"]{background:var(--sj-soft)!important;border-color:var(--sj-border)!important}
+.student-journey .student-quick-links>button,.student-journey .student-category-strip>button{border-color:var(--sj-border)}
+.student-journey .student-category-strip>button[aria-pressed="true"]{border-color:var(--sj-accent);background:var(--sj-soft)!important}
+.student-journey .student-quick-links>button:hover{background:var(--sj-soft)!important;border-color:var(--sj-accent)}
+@media(max-width:640px){.student-page-heading{padding:4px 0 12px}.student-category-strip>button{min-width:124px;flex-basis:124px}.student-quick-links>button{padding:10px}.student-journey h1{font-size:1.9rem}.student-tab-strip{gap:4px}.student-tab-strip>button{padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){.student-journey *,.student-journey *::before,.student-journey *::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
