@@ -311,10 +311,9 @@ const outboxStore = new Map<string, NotificationOutboxRecord>();
 const outboxByIdempotencyKey = new Map<string, string>();
 
 /**
- * Enqueues a transactional notification synchronously in the outbox
- * while mirroring asynchronously to Firestore when available.
+ * Enqueues a transactional notification with awaited durable Firestore persistence.
  */
-export function enqueueTransactionalNotification(params: {
+export async function enqueueTransactionalNotification(params: {
   idempotencyKey: string;
   templateType: TransactionalTemplateType;
   recipientUid?: string | null;
@@ -325,24 +324,45 @@ export function enqueueTransactionalNotification(params: {
   currentTimeHhMm?: string;
   nowIso?: string;
   customEnv?: Record<string, string | undefined>;
-}): {
+}): Promise<{
   enqueued: boolean;
   deduplicated: boolean;
   record: NotificationOutboxRecord;
-} {
+}> {
   const nowIso = params.nowIso || new Date().toISOString();
   const cleanKey = params.idempotencyKey.trim();
 
+  let db: any = null;
+  try {
+    db = getFirebaseAdminFirestore();
+  } catch {}
+
+  if (!db && process.env.NODE_ENV === 'production') {
+    throw new Error('Durable notification outbox persistence requires a configured Firestore database in production.');
+  }
+
+  // Check persistence store or in-memory test store for idempotency
+  let existingRecord: NotificationOutboxRecord | null = null;
   const existingId = outboxByIdempotencyKey.get(cleanKey);
   if (existingId) {
-    const existingRecord = outboxStore.get(existingId);
-    if (existingRecord) {
-      return {
-        enqueued: false,
-        deduplicated: true,
-        record: existingRecord,
-      };
-    }
+    existingRecord = outboxStore.get(existingId) || null;
+  }
+
+  if (db && !existingRecord) {
+    try {
+      const snap = await db.collection('notificationOutbox').where('idempotencyKey', '==', cleanKey).limit(1).get();
+      if (!snap.empty) {
+        existingRecord = snap.docs[0].data() as NotificationOutboxRecord;
+      }
+    } catch {}
+  }
+
+  if (existingRecord) {
+    return {
+      enqueued: false,
+      deduplicated: true,
+      record: existingRecord,
+    };
   }
 
   const def = TEMPLATE_REGISTRY[params.templateType];
@@ -395,13 +415,10 @@ export function enqueueTransactionalNotification(params: {
   outboxStore.set(outboxId, record);
   outboxByIdempotencyKey.set(cleanKey, outboxId);
 
-  // Non-blocking Firestore synchronization
-  try {
-    const db = getFirebaseAdminFirestore();
-    if (db) {
-      void db.collection('notificationOutbox').doc(outboxId).set(record).catch(() => {});
-    }
-  } catch {}
+  // Awaited durable Firestore persistence
+  if (db) {
+    await db.collection('notificationOutbox').doc(outboxId).set(record);
+  }
 
   return {
     enqueued: true,
@@ -598,18 +615,18 @@ export function resetNotificationOutboxForTests(): void {
  * (`enqueueTransactionalNotification`) idempotently without claiming external email delivery
  * succeeded unless a provider is configured and confirms acceptance.
  */
-export function enqueueStudentDigestToOutbox(params: {
+export async function enqueueStudentDigestToOutbox(params: {
   digest: any;
   profile: any;
   currentTimeHhMm?: string;
   nowIso?: string;
   customEnv?: Record<string, string | undefined>;
-}): {
+}): Promise<{
   queued: boolean;
   deduplicated: boolean;
   outboxRecord: NotificationOutboxRecord | null;
   honestStatusLabel: string;
-} {
+}> {
   const { digest, profile, currentTimeHhMm, nowIso, customEnv } = params;
   if (digest.isDisabled || digest.totalEntriesCount === 0) {
     return {
@@ -629,7 +646,7 @@ export function enqueueStudentDigestToOutbox(params: {
   ).trim();
 
   const quietHours = parseQuietHoursFromProfile(profile);
-  const enq = enqueueTransactionalNotification({
+  const enq = await enqueueTransactionalNotification({
     idempotencyKey: digest.idempotencyKey,
     templateType: 'deadline_reminder_student',
     recipientUid: digest.studentUid === 'guest' ? null : digest.studentUid,

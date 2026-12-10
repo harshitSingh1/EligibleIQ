@@ -415,7 +415,7 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
   // ---------------------------------------------------------------------------
   // 7. Personalized digest generation, eligibility filtering & outbox enqueueing
   // ---------------------------------------------------------------------------
-  test('7. Personalized digests respect Daily/Weekly/Closing Soon Only/Paused modes, hard eligibility, and transactional outbox', () => {
+  test('7. Personalized digests respect Daily/Weekly/Closing Soon Only/Paused modes, hard eligibility, and transactional outbox', async () => {
     resetNotificationOutboxForTests();
 
     const profile: StudentProfile = {
@@ -475,7 +475,7 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
     ).toBe(false);
 
     // Enqueue to transactional outbox
-    const enqueueRes = enqueueStudentDigestToOutbox({
+    const enqueueRes = await enqueueStudentDigestToOutbox({
       digest: dailyDigest,
       profile,
       currentTimeHhMm: '10:00',
@@ -485,7 +485,7 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
     expect(enqueueRes.outboxRecord?.status).not.toBe('sent');
 
     // Duplicate enqueue for same digest idempotency key must be deduplicated
-    const duplicateEnqueue = enqueueStudentDigestToOutbox({
+    const duplicateEnqueue = await enqueueStudentDigestToOutbox({
       digest: dailyDigest,
       profile,
       currentTimeHhMm: '10:00',
@@ -706,7 +706,7 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
   // ---------------------------------------------------------------------------
   // 10. Worker retries, idempotency, and honest delivery capability reporting
   // ---------------------------------------------------------------------------
-  test('10. Scheduled worker runner enforces windowed idempotency and outbox retries transient failures with backoff', () => {
+  test('10. Scheduled worker runner enforces windowed idempotency and outbox retries transient failures with backoff', async () => {
     resetWorkerStateForTests();
     resetNotificationOutboxForTests();
 
@@ -768,14 +768,14 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
       personalReminders: [],
       referenceDateKey: '2026-11-01',
     });
-    const enqueued = enqueueStudentDigestToOutbox({
+    const enqueued = await enqueueStudentDigestToOutbox({
       digest,
       profile,
       currentTimeHhMm: '10:00',
     });
     expect(enqueued.outboxRecord).not.toBeNull();
 
-    const failedOnce = processNotificationOutboxItem({
+    const failedOnce = await processNotificationOutboxItem({
       outboxId: enqueued.outboxRecord!.outboxId,
       simulatedProviderResult: {
         ok: false,
@@ -785,7 +785,8 @@ describe('Prompt 25 — Deadline Intelligence & Personalized Notification Engine
     expect(failedOnce?.status).toBe('retrying');
     expect(failedOnce?.attemptCount).toBe(1);
     expect(failedOnce?.nextAttemptAtIso).not.toBeNull();
-    expect(listNotificationOutboxRecords().length).toBeGreaterThan(0);
+    const allOutbox = await listNotificationOutboxRecords();
+    expect(allOutbox.length).toBeGreaterThan(0);
 
     const capabilities = getHonestDeliveryCapabilitiesReport();
     expect(capabilities.length).toBe(4);
