@@ -66,10 +66,7 @@ import {
   parseQuietHoursFromProfile,
   isTimeWithinQuietHours,
 } from '@/lib/settings/settings-engine';
-import {
-  enqueueTransactionalNotification,
-  NotificationOutboxRecord,
-} from '@/lib/backend/notifications/notification-service';
+
 
 // ============================================================================
 // 1. CANONICAL DEADLINE INTELLIGENCE LAYER (SECTION 2)
@@ -2392,86 +2389,6 @@ export function generatePersonalizedStudentDigest(params: {
   };
 }
 
-/**
- * Enqueues a generated student digest into the existing transactional notification outbox
- * (`enqueueTransactionalNotification`) idempotently without claiming external email delivery
- * succeeded unless a provider is configured and confirms acceptance.
- */
-export function enqueueStudentDigestToOutbox(params: {
-  digest: PersonalizedDigestPayload;
-  profile: StudentProfile;
-  currentTimeHhMm?: string;
-  nowIso?: string;
-  customEnv?: Record<string, string | undefined>;
-}): {
-  queued: boolean;
-  deduplicated: boolean;
-  outboxRecord: NotificationOutboxRecord | null;
-  honestStatusLabel: string;
-} {
-  const { digest, profile, currentTimeHhMm, nowIso, customEnv } = params;
-  if (digest.isDisabled || digest.totalEntriesCount === 0) {
-    return {
-      queued: false,
-      deduplicated: false,
-      outboxRecord: null,
-      honestStatusLabel: digest.isDisabled
-        ? 'Digest paused by user preference'
-        : 'No actionable items to enqueue for this digest window',
-    };
-  }
-
-  const recipientEmail = (
-    digest.studentEmail ||
-    profile.email ||
-    'student@maukaloop.local'
-  ).trim();
-
-  const quietHours = parseQuietHoursFromProfile(profile);
-  const enq = enqueueTransactionalNotification({
-    idempotencyKey: digest.idempotencyKey,
-    templateType: 'deadline_reminder_student',
-    recipientUid: digest.studentUid === 'guest' ? null : digest.studentUid,
-    recipientEmail,
-    variables: {
-      displayName: profile.displayName || 'Student',
-      opportunityTitle: `${digest.cadence} Digest (${digest.totalEntriesCount} item(s))`,
-      organizationName: 'MaukaLoop Deadline Intelligence',
-      daysRemaining: `${digest.sections.upcomingDeadlines.length} upcoming deadline(s)`,
-      deadlineDate: digest.windowLabel,
-      applicationUrl: 'https://maukaloop.in/?tab=dashboard',
-    },
-    preferences: {
-      emailNotificationsEnabled: true,
-      deadlineRemindersEnabled: true,
-      trackerAlertsEnabled: true,
-      organizationUpdatesEnabled: true,
-      securityAndAccountAlertsEnabled: true,
-      quietHours: {
-        enabled: quietHours.enabled,
-        startTime: quietHours.startTime,
-        endTime: quietHours.endTime,
-      },
-    },
-    currentTimeHhMm,
-    nowIso,
-    customEnv,
-  });
-
-  const honestStatusLabel =
-    enq.record.status === 'deferred_quiet_hours'
-      ? `Queued in outbox — deferred until Quiet Hours (${quietHours.startTime}–${quietHours.endTime} IST) end`
-      : enq.record.providerReadinessNote.includes('awaiting credentials')
-        ? 'Queued in transactional outbox (awaiting external email provider credentials — not marked sent)'
-        : `Queued for delivery (${enq.record.status})`;
-
-  return {
-    queued: enq.enqueued,
-    deduplicated: enq.deduplicated,
-    outboxRecord: enq.record,
-    honestStatusLabel,
-  };
-}
 
 // ============================================================================
 // 6. GUEST-TO-ACCOUNT RECONCILIATION, LIFECYCLE EVENTS & HONEST CAPABILITIES (SECTIONS 8 & 9)

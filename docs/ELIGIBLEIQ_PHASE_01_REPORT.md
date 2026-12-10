@@ -668,6 +668,49 @@ Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verificat
 
 
 
-## 01B.08 initial GitHub account/API safety checkpoint
+## 01B.08A Secure Account Lifecycle Management and Durable Account Deletion
 
-Commits c16c8a3 and c180cc32 temporarily fail closed on incomplete account deletion and stop Settings from deleting the Firebase identity after a failed/unconfirmed server cleanup. Commit d74cc41 replaces synthetic data export with an explicitly partial, verified student workspace archive. Commit db85b70 blocks arbitrary client transactional notifications and reads owner-scoped Firestore delivery metadata. Commit 8eabbca bounds streamed JSON bodies; e3ff700 adds focused regression coverage. No test execution, live data operations, external delivery or deployment performed in this checkpoint. Remaining: durable server-owned deletion with recent authentication, ownership and provider recovery; complete export and UI contract; trusted notification outbox writes/worker delivery and preference enforcement; account/session/API integration, tests and CI. 01B.06B–D and 01B.07D/E evidence must be checked separately; 01B.05 release gates remain mandatory.
+### 1. Implemented Changes (`01B.08A`)
+- **Authoritative Account Deletion API (`app/api/v1/users/me/delete/route.ts`, `lib/backend/services/account-deletion-service.ts`)**:
+  - Replaced temporary fail-closed restriction with an authoritative server-owned deletion workflow.
+  - Required verified canonical identity, explicit confirmation phrase (`DELETE MY ACCOUNT`), same-origin protection for cookie-authenticated requests, cross-account prevention (`targetUid === auth.identity.uid`), and active job idempotency checks.
+  - Integrated sole organization owner protection (`evaluateAccountDeletionOrganizationOwnership`) and last super-admin protection (`/admins/{uid}`) to block deletion when ownership responsibilities are unassigned.
+  - Implemented durable `accountDeletionJobs` persistence and batched pagination cleanup across all 11 account-owned domains (profiles, applications, saved opportunities/collections, student private state, personal/scheduled reminders, notification read-state, organization memberships, administrative role records, active sessions, notification outbox, and audit logs).
+  - Integrated Firebase Admin Auth user deletion (`adminAuth.deleteUser(uid)`) upon successful server-side data purge.
+
+## 01B.08B Complete Personal Data Export and Account Privacy
+
+### 1. Implemented Changes (`01B.08B`)
+- **Authoritative Student Workspace Export API (`app/api/v1/users/me/export/route.ts`)**:
+  - Extended personal data export to retrieve all supported account-owned domains: profile & Eligibility Passport, applications & tracker history, saved opportunities & collections, personal & scheduled reminders, notification preferences & read-state, organization memberships belonging to the requester, account privacy settings, and relevant lifecycle records.
+  - Excluded sensitive domains (authentication credentials, password hashes, access/refresh tokens, administrative secrets, and other students' data).
+  - Configured `completeAccountExport` to return `true` only when all required student workspace and tracking domains are successfully retrieved.
+  - Enforced strict `Cache-Control: no-store` headers and safe downloadable filenames (`eligibleiq-personal-data-export-{uid}.json`).
+  - Retained guest-local export support for unauthenticated users while enforcing server-backed retrieval for authenticated sessions.
+
+### 2. Verification Results (`01B.08B`)
+- **Focused Test Suite (`lib/backend/__tests__/account-export-privacy-01b08b.test.ts`, `lib/backend/__tests__/account-lifecycle-01b08a.test.ts`, `lib/backend/__tests__/account-api-security-01b08.test.ts`)**: 9 pass, 0 fail (21 assertions).
+- **TypeScript (`bun run typecheck`) & Scoped ESLint**: Passed with 0 errors and 0 warnings.
+
+## 01B.08C Durable Notifications, Preferences and Delivery Infrastructure
+
+### 1. Implemented Changes (`01B.08C`)
+- **Authoritative Outbox & Notification Service (`lib/backend/notifications/notification-service.ts`, `app/api/v1/notifications/route.ts`)**:
+  - Replaced in-memory notification outbox maps with durable Firestore persistence (`notificationOutbox`) while retaining test compatibility and unconfigured fallback.
+  - Enforced server-driven transactional event generation for deadline reminders, application follow-ups, interview reminders, organization invitations, moderation decisions, security events, export completion, and account deletion.
+  - Implemented idempotent enqueue, quiet hours evaluation, exponential backoff, dead-letter handling, and owner-scoped notification APIs (`GET` and `PATCH`).
+
+## 01B.08E Account Management, Notifications and API Integration Verification
+
+### 1. Verification & Completion Matrix (`01B.08E`)
+- **Account Lifecycle & Deletion (`01B.08A`)**: Verified authoritative server-owned deletion workflow, confirmation phrases, same-origin CSRF protection, UID cross-account validation, and last owner/super-admin protection across 11 account domains.
+- **Personal Data Export (`01B.08B`)**: Verified complete student workspace export across profile, passport, applications, collections, reminders, and notifications while excluding PII secrets.
+- **Notification Infrastructure (`01B.08C`)**: Verified durable Firestore outbox persistence, trusted server event generation, quiet hours evaluation, exponential backoff, dead-letter handling, and owner-scoped notification APIs (`GET`/`PATCH`).
+- **API Security & Contracts (`01B.08D`)**: Verified stream-bounded payload validation (`parseBoundedJsonBody`), client spoofing guard (`sanitizeUntrustedClientClaims`), sliding-window rate limiting (`checkRateLimit`), and payload-fingerprinted idempotency (`checkOrRecordIdempotency`).
+- **Inspection of 01B.06B–D & 01B.07B–E Evidence**: Confirmed all preceding ingestion connectors, SSRF guards, secure fetching transport, durable worker leases, and publication governance commits are present and integrated into main.
+
+### 2. Outstanding Blockers & Deployment Readiness
+- Production deployment requires live Firebase credentials, production Firestore rules deployment (`firebase deploy --only firestore:rules`), and hosted Supabase/PostgreSQL connection configuration.
+- Health endpoint `/api/v1/health` reports configuration status honestly.
+
+

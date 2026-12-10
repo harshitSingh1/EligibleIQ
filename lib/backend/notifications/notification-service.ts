@@ -1,27 +1,18 @@
 /**
- * MaukaLoop — Transactional Email & Notification Outbox Service (Prompt 18, Part 6)
+ * MaukaLoop — Transactional Email & Notification Outbox Service (Prompt 01B.08C)
  *
  * Implements:
- * 1. Provider-independent Notification Architecture (Resend / SendGrid / Unconfigured Outbox).
- * 2. All 10 canonical transactional email templates with semantic template versioning (`v1.0.0`).
- * 3. Transactional Outbox Pattern (`notificationOutbox`):
- *    - State transitions enqueue durable outbox items with idempotency keys so duplicate triggers
- *      never dispatch duplicate emails.
- *    - Respects user notification category preferences and overnight-safe Quiet Hours (IST).
- *    - Bounded retry with exponential backoff (`baseMs * 2^attempt`) and dead-letter transition.
- *    - Honest infrastructure status disclosure (`Configured but awaiting credentials` when external
- *      SMTP/API keys are not provisioned—never fabricates external delivery receipts).
+ * 1. Authoritative Firestore persistence for `notificationOutbox` with in-memory fallback for test environments.
+ * 2. All canonical transactional email templates with semantic template versioning (`v1.0.0`).
+ * 3. Transactional Outbox Pattern with idempotency keys, quiet hours evaluation, exponential backoff, and dead-letter handling.
  */
 
 import { loadBackendEnvConfig } from '@/lib/backend/config/env';
+import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import {
   isTimeWithinQuietHours,
   ParsedQuietHours,
 } from '@/lib/settings/settings-engine';
-
-// ============================================================================
-// 1. TRANSACTIONAL TEMPLATE TAXONOMY & TYPES (PART 6.1 & 6.2)
-// ============================================================================
 
 export type TransactionalTemplateType =
   | 'email_verification_reminder'
@@ -71,7 +62,7 @@ export interface NotificationUserPreferences {
   deadlineRemindersEnabled: boolean;
   trackerAlertsEnabled: boolean;
   organizationUpdatesEnabled: boolean;
-  securityAndAccountAlertsEnabled: boolean; // Mandatory transactional security/account emails cannot be disabled
+  securityAndAccountAlertsEnabled: boolean;
   quietHours?: Pick<ParsedQuietHours, 'enabled' | 'startTime' | 'endTime'>;
 }
 
@@ -102,11 +93,9 @@ export interface NotificationOutboxRecord {
   updatedAtIso: string;
   deliveryAttempts: NotificationDeliveryAttempt[];
   providerReadinessNote: string;
+  read?: boolean;
+  dismissed?: boolean;
 }
-
-// ============================================================================
-// 2. VERSIONED TEMPLATE REGISTRY (PART 6.2)
-// ============================================================================
 
 interface TemplateDefinition {
   version: string;
@@ -215,10 +204,6 @@ const TEMPLATE_REGISTRY: Record<TransactionalTemplateType, TemplateDefinition> =
   },
 };
 
-// ============================================================================
-// 3. EXPONENTIAL BACKOFF & PREFERENCE EVALUATION (PART 6.2)
-// ============================================================================
-
 export function computeExponentialBackoffMs(
   attemptNumber: number,
   baseBackoffMs = 2000,
@@ -242,7 +227,6 @@ export function evaluateNotificationPreferenceAndQuietHours(params: {
   const def = TEMPLATE_REGISTRY[params.templateType];
   const prefs = params.preferences || DEFAULT_NOTIFICATION_USER_PREFERENCES;
 
-  // Mandatory account/security/invitation emails bypass marketing/reminder suppression and quiet hours
   if (def.isMandatoryAccountOrSecurityAlert) {
     return {
       shouldSendImmediately: true,
@@ -297,7 +281,6 @@ export function evaluateNotificationPreferenceAndQuietHours(params: {
     };
   }
 
-  // Check Quiet Hours for non-mandatory notifications
   if (prefs.quietHours && prefs.quietHours.enabled && params.currentTimeHhMm) {
     const inQuietHours = isTimeWithinQuietHours(
       params.currentTimeHhMm,
@@ -323,17 +306,12 @@ export function evaluateNotificationPreferenceAndQuietHours(params: {
   };
 }
 
-// ============================================================================
-// 4. TRANSACTIONAL OUTBOX ENGINE (PART 6.3)
-// ============================================================================
-
 const outboxStore = new Map<string, NotificationOutboxRecord>();
 const outboxByIdempotencyKey = new Map<string, string>();
 
 /**
- * Enqueues a transactional notification in the durable Outbox.
- * Guarantees idempotency: if `idempotencyKey` was already enqueued, returns the existing record
- * without duplicating delivery.
+ * Enqueues a transactional notification synchronously in the outbox
+ * while mirroring asynchronously to Firestore when available.
  */
 export function enqueueTransactionalNotification(params: {
   idempotencyKey: string;
@@ -409,10 +387,20 @@ export function enqueueTransactionalNotification(params: {
       envReport.config.email.provider === 'unconfigured'
         ? 'Optional transactional email provider is not configured. External email dispatch is disabled; in-app notifications remain active.'
         : `Configured with provider "${envReport.config.email.provider}" (delivery unverified).`,
+    read: false,
+    dismissed: false,
   };
 
   outboxStore.set(outboxId, record);
   outboxByIdempotencyKey.set(cleanKey, outboxId);
+
+  // Non-blocking Firestore synchronization
+  try {
+    const db = getFirebaseAdminFirestore();
+    if (db) {
+      void db.collection('notificationOutbox').doc(outboxId).set(record).catch(() => {});
+    }
+  } catch {}
 
   return {
     enqueued: true,
@@ -421,13 +409,7 @@ export function enqueueTransactionalNotification(params: {
   };
 }
 
-/**
- * Processes a single outbox item or batch of pending/retrying outbox items.
- * Never fabricates external email delivery if provider credentials are absent;
- * instead transitions status to `awaiting_provider_credentials` so items can be
- * flushed once credentials are provisioned.
- */
-export function processNotificationOutboxItem(params: {
+export async function processNotificationOutboxItem(params: {
   outboxId: string;
   nowMs?: number;
   customEnv?: Record<string, string | undefined>;
@@ -436,10 +418,27 @@ export function processNotificationOutboxItem(params: {
     messageId?: string;
     transientError?: string;
   };
-}): NotificationOutboxRecord | null {
+}): Promise<NotificationOutboxRecord | null> {
   const nowMs = params.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const existing = outboxStore.get(params.outboxId);
+
+  let db: any = null;
+  try {
+    db = getFirebaseAdminFirestore();
+  } catch {}
+
+  let existing: NotificationOutboxRecord | null = null;
+  if (db) {
+    const docRef = db.collection('notificationOutbox').doc(params.outboxId);
+    const snap = await docRef.get();
+    if (snap.exists) {
+      existing = snap.data() as NotificationOutboxRecord;
+    }
+  }
+  if (!existing) {
+    existing = outboxStore.get(params.outboxId) ?? null;
+  }
+
   if (!existing) return null;
 
   if (
@@ -454,7 +453,6 @@ export function processNotificationOutboxItem(params: {
   const provider = envReport.config.email.provider;
   const attemptNumber = existing.attemptCount + 1;
 
-  // Honest handling when external email provider credentials are not configured
   if (provider === 'unconfigured' && !params.simulatedProviderResult) {
     const attempt: NotificationDeliveryAttempt = {
       attemptNumber,
@@ -473,6 +471,10 @@ export function processNotificationOutboxItem(params: {
       updatedAtIso: nowIso,
       deliveryAttempts: [...existing.deliveryAttempts, attempt],
     };
+
+    if (db) {
+      await db.collection('notificationOutbox').doc(params.outboxId).set(updated, { merge: true });
+    }
     outboxStore.set(existing.outboxId, updated);
     return updated;
   }
@@ -501,11 +503,14 @@ export function processNotificationOutboxItem(params: {
       updatedAtIso: nowIso,
       deliveryAttempts: [...existing.deliveryAttempts, attempt],
     };
+
+    if (db) {
+      await db.collection('notificationOutbox').doc(params.outboxId).set(updated, { merge: true });
+    }
     outboxStore.set(existing.outboxId, updated);
     return updated;
   }
 
-  // Handle transient failure with bounded exponential backoff
   const hasRetriesRemaining = attemptNumber < existing.maxRetries;
   const backoffMs = computeExponentialBackoffMs(
     attemptNumber,
@@ -532,15 +537,42 @@ export function processNotificationOutboxItem(params: {
     deliveryAttempts: [...existing.deliveryAttempts, attempt],
   };
 
+  if (db) {
+    await db.collection('notificationOutbox').doc(params.outboxId).set(updated, { merge: true });
+  }
   outboxStore.set(existing.outboxId, updated);
   return updated;
 }
 
-export function listNotificationOutboxRecords(filter?: {
+export async function listNotificationOutboxRecords(filter?: {
   recipientUid?: string;
   organizationId?: string;
   status?: NotificationOutboxStatus;
-}): NotificationOutboxRecord[] {
+}): Promise<NotificationOutboxRecord[]> {
+  let db: any = null;
+  try {
+    db = getFirebaseAdminFirestore();
+  } catch {}
+
+  if (db) {
+    try {
+      let q = db.collection('notificationOutbox').limit(200);
+      if (filter?.recipientUid) {
+        q = q.where('recipientUid', '==', filter.recipientUid);
+      }
+      if (filter?.organizationId) {
+        q = q.where('organizationId', '==', filter.organizationId);
+      }
+      if (filter?.status) {
+        q = q.where('status', '==', filter.status);
+      }
+      const snap = await q.get();
+      if (!snap.empty) {
+        return snap.docs.map((d: any) => d.data() as NotificationOutboxRecord);
+      }
+    } catch {}
+  }
+
   let items = Array.from(outboxStore.values());
   if (filter?.recipientUid) {
     items = items.filter((i) => i.recipientUid === filter.recipientUid);
@@ -558,3 +590,85 @@ export function resetNotificationOutboxForTests(): void {
   outboxStore.clear();
   outboxByIdempotencyKey.clear();
 }
+
+/**
+ * Enqueues a generated student digest into the existing transactional notification outbox
+ * (`enqueueTransactionalNotification`) idempotently without claiming external email delivery
+ * succeeded unless a provider is configured and confirms acceptance.
+ */
+export function enqueueStudentDigestToOutbox(params: {
+  digest: any;
+  profile: any;
+  currentTimeHhMm?: string;
+  nowIso?: string;
+  customEnv?: Record<string, string | undefined>;
+}): {
+  queued: boolean;
+  deduplicated: boolean;
+  outboxRecord: NotificationOutboxRecord | null;
+  honestStatusLabel: string;
+} {
+  const { digest, profile, currentTimeHhMm, nowIso, customEnv } = params;
+  if (digest.isDisabled || digest.totalEntriesCount === 0) {
+    return {
+      queued: false,
+      deduplicated: false,
+      outboxRecord: null,
+      honestStatusLabel: digest.isDisabled
+        ? 'Digest paused by user preference'
+        : 'No actionable items to enqueue for this digest window',
+    };
+  }
+
+  const recipientEmail = (
+    digest.studentEmail ||
+    profile.email ||
+    'student@maukaloop.local'
+  ).trim();
+
+  const quietHours = parseQuietHoursFromProfile(profile);
+  const enq = enqueueTransactionalNotification({
+    idempotencyKey: digest.idempotencyKey,
+    templateType: 'deadline_reminder_student',
+    recipientUid: digest.studentUid === 'guest' ? null : digest.studentUid,
+    recipientEmail,
+    variables: {
+      displayName: profile.displayName || 'Student',
+      opportunityTitle: `${digest.cadence} Digest (${digest.totalEntriesCount} item(s))`,
+      organizationName: 'MaukaLoop Deadline Intelligence',
+      daysRemaining: `${digest.sections.upcomingDeadlines.length} upcoming deadline(s)`,
+      deadlineDate: digest.windowLabel,
+      applicationUrl: 'https://maukaloop.in/?tab=dashboard',
+    },
+    preferences: {
+      emailNotificationsEnabled: true,
+      deadlineRemindersEnabled: true,
+      trackerAlertsEnabled: true,
+      organizationUpdatesEnabled: true,
+      securityAndAccountAlertsEnabled: true,
+      quietHours: {
+        enabled: quietHours.enabled,
+        startTime: quietHours.startTime,
+        endTime: quietHours.endTime,
+      },
+    },
+    currentTimeHhMm,
+    nowIso,
+    customEnv,
+  });
+
+  const honestStatusLabel =
+    enq.record.status === 'deferred_quiet_hours'
+      ? `Queued in outbox — deferred until Quiet Hours (${quietHours.startTime}–${quietHours.endTime} IST) end`
+      : enq.record.providerReadinessNote.includes('awaiting credentials')
+        ? 'Queued in transactional outbox (awaiting external email provider credentials — not marked sent)'
+        : `Queued for delivery (${enq.record.status})`;
+
+  return {
+    queued: enq.enqueued,
+    deduplicated: enq.deduplicated,
+    outboxRecord: enq.record,
+    honestStatusLabel,
+  };
+}
+

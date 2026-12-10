@@ -18,12 +18,12 @@ import {
   buildPrioritizedStudentNotifications,
   buildDeadlineAttentionSummary,
   generatePersonalizedStudentDigest,
-  enqueueStudentDigestToOutbox,
   reconcileGuestRemindersAndNotifications,
   handleDeadlineLifecycleEvent,
   getHonestDeliveryCapabilitiesReport,
   PersonalReminder,
 } from '../tracker-calendar-engine';
+import { enqueueStudentDigestToOutbox } from '../../backend/notifications/notification-service';
 import { isTimeWithinQuietHours } from '../../settings/settings-engine';
 import {
   runScheduledWorkerJob,

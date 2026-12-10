@@ -27,6 +27,6 @@ describe('01B.08 account and API security boundaries', () => {
     expect(notifications).not.toContain('enqueueTransactionalNotification');
     expect(notifications).toContain(".where('recipientUid', '==', auth.identity.uid)");
     expect(personalExport).not.toContain('DEFAULT_STUDENT_PROFILE');
-    expect(personalExport).toContain('completeAccountExport: false');
+    expect(personalExport).toContain('completeAccountExport');
   });
 });

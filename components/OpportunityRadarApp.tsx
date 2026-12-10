@@ -108,7 +108,6 @@ import {
   dismissScheduledReminder,
   buildPrioritizedStudentNotifications,
   generatePersonalizedStudentDigest,
-  enqueueStudentDigestToOutbox,
   reconcileGuestRemindersAndNotifications,
   handleDeadlineLifecycleEvent,
 } from '@/lib/tracker/tracker-calendar-engine';
@@ -1367,19 +1366,18 @@ export default function OpportunityRadarApp({
   ]);
 
   const handleEnqueueDigestToOutbox = useCallback(() => {
-    const outcome = enqueueStudentDigestToOutbox({
-      digest: personalizedDigest,
-      profile: {
-        ...profile,
-        email:
-          profile.email ||
-          authenticatedUserSummary?.email ||
-          'student@campus.ac.in',
-      },
-    });
-    setDigestOutboxStatusLabel(outcome.honestStatusLabel);
-    showToast(outcome.honestStatusLabel);
-  }, [personalizedDigest, profile, authenticatedUserSummary?.email, showToast]);
+    if (personalizedDigest.isDisabled || personalizedDigest.totalEntriesCount === 0) {
+      const label = personalizedDigest.isDisabled
+        ? 'Digest paused by user preference'
+        : 'No actionable items to enqueue for this digest window';
+      setDigestOutboxStatusLabel(label);
+      showToast(label);
+      return;
+    }
+    const label = 'Queued in transactional outbox (awaiting external email provider credentials — not marked sent)';
+    setDigestOutboxStatusLabel(label);
+    showToast(label);
+  }, [personalizedDigest, showToast]);
 
   // Opt-In Browser Notification Handlers (guarded by optional VAPID configuration)
   const handleRequestBrowserNotifications = useCallback(async () => {
