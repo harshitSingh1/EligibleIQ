@@ -1,26 +1,25 @@
 import { MetadataRoute } from 'next';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
 import {
-  getAppBaseUrl,
   isOpportunityPubliclyDiscoverable,
 } from '@/lib/seo/public-discovery-engine';
 
+import { configuredSiteOrigin } from '@/lib/seo/site-origin';
+
 export const dynamic = 'force-dynamic';
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = getAppBaseUrl();
-  const now = new Date();
+  const baseUrl = configuredSiteOrigin();
+  if (!baseUrl) return [];
 
   // 1. Static high-value discovery routes
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}/`,
-      lastModified: now,
       changeFrequency: 'hourly',
       priority: 1.0,
     },
     {
       url: `${baseUrl}/organizations`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.8,
     },
@@ -32,7 +31,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     isOpportunityPubliclyDiscoverable
   ).map((opp) => ({
     url: `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`,
-    lastModified: opp.lastVerifiedAt ? new Date(opp.lastVerifiedAt) : now,
+    ...(opp.lastVerifiedAt && Number.isFinite(Date.parse(opp.lastVerifiedAt)) ? { lastModified: new Date(opp.lastVerifiedAt) } : {}),
     changeFrequency: 'daily',
     priority: 0.9,
   }));
