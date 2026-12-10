@@ -541,7 +541,7 @@ export function StudentDashboardWorkspace({
                           onOpenTracker(attn.targetSubTab || 'reminders');
                         }
                       }}
-                      className="text-xs font-semibold text-[#22D3EE] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                      className="text-xs font-semibold text-[#22D3EE] hover:text-[#F8FAFC] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <span>{attn.actionLabel}</span>
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

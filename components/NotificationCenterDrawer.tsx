@@ -208,7 +208,7 @@ export function NotificationCenterDrawer({
             type="button"
             onClick={() => setShowDigestPreview((prev) => !prev)}
             data-testid="notif-toggle-digest-preview"
-            className="text-xs font-semibold text-[#C4B5FD] hover:text-white transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="text-xs font-semibold text-[#C4B5FD] hover:text-[#F8FAFC] transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <Mail className="w-3.5 h-3.5" aria-hidden="true" />
             <span>

@@ -137,6 +137,13 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
     expect(globalsCss).toContain('.eiq-glass-popover');
     expect(globalsCss).toContain('.eiq-bento-card');
     expect(globalsCss).toContain('html:not(.dark) .hover\\:text-\\[\\#F8FAFC\\]:hover');
+    expect(globalsCss).toContain('html:not(.dark) .bg-\\[\\#0F1626\\]');
+    expect(globalsCss).toContain('html:not(.dark) .bg-\\[\\#090D16\\]');
+    expect(globalsCss).toContain('html:not(.dark) .bg-\\[\\#161F33\\]');
+    expect(globalsCss).toContain('html:not(.dark) .bg-\\[\\#0A0E1A\\]');
+    expect(globalsCss).toContain('html:not(.dark) .bg-\\[\\#111827\\]');
+    expect(globalsCss).toContain('html:not(.dark) .border-\\[\\#1E293B\\]');
+    expect(globalsCss).toContain('html:not(.dark) .border-\\[\\#24324A\\]');
     expect(globalsCss).toContain('@media (prefers-reduced-motion: reduce)');
     expect(designSystemSource).toContain('eiq-bento-card');
   });

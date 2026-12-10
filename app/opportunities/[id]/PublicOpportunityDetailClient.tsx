@@ -24,6 +24,7 @@ import {
   Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/design-system';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 interface PublicOpportunityDetailClientProps {
   opportunity: OpportunityRecord;
@@ -54,7 +55,7 @@ export function PublicOpportunityDetailClient({
     <div className="min-h-screen bg-[#0A0E1A] text-[#F8FAFC]">
       {/* Top Navigation Bar */}
       <header className="eiq-glass-nav sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link href="/" className="shrink-0">
               <BrandLogo size="sm" showWordmark={true} />
@@ -68,7 +69,8 @@ export function PublicOpportunityDetailClient({
               <span>Back to Discover</span>
             </Link>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <ThemeToggle />
             <Button
               variant="outline"
               size="sm"
@@ -118,7 +120,7 @@ export function PublicOpportunityDetailClient({
                 )}
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC] tracking-tight leading-snug">
                 {opportunity.title}
               </h1>
 
@@ -128,7 +130,7 @@ export function PublicOpportunityDetailClient({
                   {organizationProfile ? (
                     <Link
                       href={`/organizations/${organizationProfile.slug}`}
-                      className="hover:text-white underline underline-offset-4 decoration-[#334155]"
+                      className="hover:text-[#F8FAFC] underline underline-offset-4 decoration-[#334155]"
                     >
                       {opportunity.organization}
                     </Link>
@@ -151,7 +153,7 @@ export function PublicOpportunityDetailClient({
 
             {/* Overview & Summary */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-4">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <h2 className="text-lg font-bold text-[#F8FAFC] flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-[#38BDF8]" />
                 <span>Opportunity Overview</span>
               </h2>
@@ -178,7 +180,7 @@ export function PublicOpportunityDetailClient({
 
             {/* Eligibility Requirements */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-5">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <h2 className="text-lg font-bold text-[#F8FAFC] flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
                 <span>Verified Eligibility Criteria</span>
               </h2>
@@ -186,14 +188,14 @@ export function PublicOpportunityDetailClient({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
                   <div className="text-xs text-[#94A3B8] font-medium">Eligible Academic Cohorts</div>
-                  <div className="text-sm font-semibold text-white">
+                  <div className="text-sm font-semibold text-[#F8FAFC]">
                     {opportunity.eligibleStages.join(', ')}
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
                   <div className="text-xs text-[#94A3B8] font-medium">Accepted Degrees</div>
-                  <div className="text-sm font-semibold text-white">
+                  <div className="text-sm font-semibold text-[#F8FAFC]">
                     {opportunity.eligibleDegrees?.join(', ') || 'Open to all disciplines'}
                   </div>
                 </div>
@@ -201,7 +203,7 @@ export function PublicOpportunityDetailClient({
                 {opportunity.eligibleBatches && opportunity.eligibleBatches.length > 0 && (
                   <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
                     <div className="text-xs text-[#94A3B8] font-medium">Graduation Batches</div>
-                    <div className="text-sm font-semibold text-white">
+                    <div className="text-sm font-semibold text-[#F8FAFC]">
                       Class of {opportunity.eligibleBatches.join(', ')}
                     </div>
                   </div>
@@ -239,7 +241,7 @@ export function PublicOpportunityDetailClient({
             {/* Interactive Detail Drawer Button for Full Analysis */}
             <div className="p-5 rounded-xl border border-[#2563EB]/40 bg-[#1E3A8A]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                <div className="text-sm font-bold text-[#F8FAFC] flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-[#60A5FA]" />
                   <span>Check Your Eligibility & Prepare Application</span>
                 </div>
@@ -263,7 +265,7 @@ export function PublicOpportunityDetailClient({
           <div className="space-y-6">
             {/* Quick Actions Card */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 space-y-4">
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+              <h3 className="text-sm font-bold text-[#F8FAFC] uppercase tracking-wider">
                 Official Application
               </h3>
               <p className="text-xs text-[#94A3B8] leading-relaxed">
@@ -300,7 +302,7 @@ export function PublicOpportunityDetailClient({
             {/* Related Opportunities */}
             {relatedOpportunities.length > 0 && (
               <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 space-y-4">
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                <h3 className="text-sm font-bold text-[#F8FAFC] uppercase tracking-wider">
                   Related Opportunities
                 </h3>
                 <div className="space-y-3">
@@ -313,7 +315,7 @@ export function PublicOpportunityDetailClient({
                       <div className="text-xs font-semibold text-[#60A5FA] group-hover:text-[#93C5FD]">
                         {rel.organization}
                       </div>
-                      <div className="text-sm font-bold text-white line-clamp-2 mt-0.5">
+                      <div className="text-sm font-bold text-[#F8FAFC] line-clamp-2 mt-0.5">
                         {rel.title}
                       </div>
                       <div className="text-xs text-[#64748B] mt-1 flex items-center justify-between">

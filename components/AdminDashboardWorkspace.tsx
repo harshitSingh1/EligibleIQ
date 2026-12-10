@@ -1940,7 +1940,7 @@ export function AdminDashboardWorkspace({
         );
       case 'draft':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-500/40">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#18233B] text-[#A7B4CC] border border-[#293650]">
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Draft</span>
           </span>
@@ -4340,7 +4340,7 @@ export function AdminDashboardWorkspace({
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                             systemMonitoring.emailChannel.status === 'active'
                               ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-slate-500/15 text-slate-300'
+                              : 'bg-[#18233B] text-[#A7B4CC]'
                           }`}
                         >
                           {systemMonitoring.emailChannel.status === 'active'
@@ -4371,7 +4371,7 @@ export function AdminDashboardWorkspace({
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                             systemMonitoring.webPushAvailability.configured
                               ? 'bg-sky-500/15 text-sky-300'
-                              : 'bg-slate-500/15 text-slate-300'
+                              : 'bg-[#18233B] text-[#A7B4CC]'
                           }`}
                         >
                           {systemMonitoring.webPushAvailability.configured
@@ -4709,7 +4709,7 @@ export function AdminDashboardWorkspace({
                               {pkg.billingPeriod === 'free' ? '/ lifetime' : `/${pkg.billingPeriod}`}
                             </span>
                           </div>
-                          <div className="mt-2 text-[11px] text-slate-300">
+                          <div className="mt-2 text-[11px] text-[#A7B4CC]">
                             <strong>Active Listings Limit:</strong> {pkg.activeListingsLimit}
                           </div>
                           <ul className="mt-4 space-y-2 text-xs text-[#CBD5E1] pt-3 border-t border-[#293650]">
@@ -4779,7 +4779,7 @@ export function AdminDashboardWorkspace({
                                   </div>
                                 </td>
                                 <td className="py-3 px-4">
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#18233B] text-[#A7B4CC] border border-[#293650]">
                                     {p.sponsorshipTier}
                                   </span>
                                 </td>
@@ -4906,7 +4906,7 @@ export function AdminDashboardWorkspace({
                               {exp.experimentName}
                             </h4>
                             <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 uppercase">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#18233B] text-[#A7B4CC] border border-[#293650] uppercase">
                                 {exp.targetAudience}
                               </span>
                               <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
@@ -5553,7 +5553,7 @@ export function AdminDashboardWorkspace({
                               </span>
                               <span className="text-[#A7B4CC]">
                                 · Status:{' '}
-                                <strong className="text-white">
+                                <strong className="text-[#F8FAFC]">
                                   {org.verificationStatus}
                                 </strong>
                               </span>

@@ -2,6 +2,8 @@ import { defineConfig } from "eslint/config";
 import next from "eslint-config-next";
 import firebaseRulesPlugin from "@firebase/eslint-plugin-security-rules";
 
+const firebaseRulesConfig = firebaseRulesPlugin.configs["flat/recommended"];
+
 export default defineConfig([
   {
     ignores: [
@@ -19,6 +21,18 @@ export default defineConfig([
   {
     extends: [...next],
   },
-  firebaseRulesPlugin.configs["flat/recommended"],
+  {
+    ...firebaseRulesConfig,
+    languageOptions: {
+      ...firebaseRulesConfig.languageOptions,
+      parser: {
+        meta: {
+          name: "@firebase/eslint-plugin-security-rules/parser",
+          version: "0.0.2",
+        },
+        parseForESLint: firebaseRulesConfig.languageOptions.parser.parseForESLint,
+      },
+    },
+  },
 ]);
 

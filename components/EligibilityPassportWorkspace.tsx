@@ -1495,7 +1495,7 @@ export function EligibilityPassportWorkspace({
           </div>
 
           {/* Step Indicator Bar: Education -> Skills -> Goals -> Preferences -> Review */}
-          <nav aria-label="Onboarding steps" className="grid grid-cols-5 gap-2">
+          <nav aria-label="Onboarding steps" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {ONBOARDING_STEPS_META.map((step, index) => {
               const isCurrent = step.id === onboardingStage;
               const isCompleted = index < activeStepIndex;
