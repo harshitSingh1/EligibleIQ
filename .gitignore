@@ -6,3 +6,14 @@ coverage/
 .env*
 !.env.example
 *.tsbuildinfo
+
+# Generated output and local tooling
+out/
+dist/
+.vercel/
+.firebase/
+.turbo/
+playwright-report/
+test-results/
+*.pem
+*.key
