@@ -565,16 +565,16 @@ export function SavedTrackerCalendarWorkspace({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="student-journey space-y-5">
       {/* =====================================================================
           TOP WORKSPACE HEADER & SUB-NAVIGATION BAR
          ===================================================================== */}
-      <section className="rounded-2xl border border-[#293650] bg-[#121A2F] p-6 sm:p-8 space-y-6">
+      <section className="student-page-heading space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
               <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>OPPORTUNITY MANAGEMENT WORKSPACE</span>
+              <span>Your journey</span>
             </div>
             <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight">
               {activeSubTab === 'saved'
@@ -611,7 +611,7 @@ export function SavedTrackerCalendarWorkspace({
               onClick={onExploreRadar}
               iconLeft={<Compass className="w-3.5 h-3.5" />}
             >
-              Explore Opportunity Radar
+              Discover opportunities
             </Button>
           </div>
         </div>
@@ -620,29 +620,29 @@ export function SavedTrackerCalendarWorkspace({
         <div
           role="tablist"
           aria-label="Opportunity management sections"
-          className="flex flex-wrap items-center gap-1.5 bg-[#0B1020] p-1.5 rounded-xl border border-[#293650]"
+          className="student-tab-strip flex flex-wrap items-center gap-1.5"
         >
           {(
             [
               {
                 id: 'saved',
-                label: 'Saved Opportunities',
+                label: 'Saved',
                 count: savedOverview.totalSavedCount,
               },
               {
                 id: 'applications',
-                label: 'Application Tracker',
+                label: 'Tracker',
                 count: applications.length,
               },
               {
                 id: 'reminders',
-                label: 'Reminders & Follow-Ups',
+                label: 'Reminders',
                 count: reminderCounts.active,
                 urgentCount: reminderCounts.overdue + reminderCounts.dueToday,
               },
               {
                 id: 'calendar',
-                label: 'Calendar & Timeline',
+                label: 'Calendar',
                 count: upcomingTimelineEvents.length,
               },
             ] as const
@@ -693,7 +693,7 @@ export function SavedTrackerCalendarWorkspace({
             <AlertTriangle className="w-4 h-4 text-[#F87171] shrink-0 mt-0.5" />
             <div>
               <div className="font-bold text-[#F8FAFC]">
-                Cloud sync encountered an issue — your changes are safely preserved locally
+                Cloud sync needs attention
               </div>
               <p className="text-[#A7B4CC] mt-0.5">{persistenceError}</p>
             </div>
