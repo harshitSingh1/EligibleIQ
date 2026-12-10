@@ -714,3 +714,8 @@ Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verificat
 - Health endpoint `/api/v1/health` reports configuration status honestly.
 
 
+
+
+## 01B.09 initial GitHub architecture checkpoint
+
+Added AST-based transitive client boundary scanner (072a53a), package command (94414b9), Foundation CI integration (210803f), generated artifact/key ignore patterns (43247a5), README (89450e1) and modular architecture guidance (8ffa413b). No source files, dependencies, migrations or regression tests were deleted. The scanner and CI have not been executed in this connector environment. Remaining: run boundary scanner, resolve confirmed import defects, incrementally extract large workspace responsibilities, audit tracked files and dependency references before cleanup, run focused tests/lint/typecheck. Strict full build remains 01B.10. Prior live release gates remain unchanged; 01B.08 report claims require independent CI/runtime evidence before deployment.
