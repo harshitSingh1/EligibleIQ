@@ -59,7 +59,7 @@ export async function generateMetadata({
       description,
     },
     robots: {
-      index: !deadlineIntelligence.isExpired,
+      index: deadlineIntelligence.isApplicationsOpen && !deadlineIntelligence.hasUncertainty,
       follow: true,
     },
   };
@@ -77,7 +77,7 @@ export default async function PublicOpportunityPage({
     notFound();
   }
 
-  const jsonLd = configuredSiteOrigin() && !resolved.deadlineIntelligence.isExpired ? buildOpportunityJsonLd(resolved.opp) : null;
+  const jsonLd = configuredSiteOrigin() && resolved.deadlineIntelligence.isApplicationsOpen && !resolved.deadlineIntelligence.hasUncertainty ? buildOpportunityJsonLd(resolved.opp) : null;
 
   return (
     <>
