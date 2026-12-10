@@ -38,5 +38,9 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run test
       - name: Production build
+        id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run build
+      - name: Credential-free production runtime smoke
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/production-smoke.mjs
