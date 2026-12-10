@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Bell,
   Check,
@@ -122,27 +122,62 @@ export function NotificationCenterDrawer({
     [browserPermission]
   );
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter(el => el.getClientRects().length > 0 && el.tabIndex >= 0);
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (!first || !last) { event.preventDefault(); return; }
+      if (event.shiftKey && (document.activeElement === first || !dialogRef.current.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+      ref={dialogRef}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="notification-center-title"
       data-testid="notification-center-drawer"
     >
-      <div className="w-full max-w-xl bg-[#0B1020] text-[#F8FAFC] border-l border-[#293650] h-full flex flex-col shadow-2xl">
+      <div className="support-workspace support-notification-panel w-full max-w-xl h-full min-h-0 flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[#293650] bg-[#121A2F] flex items-center justify-between gap-3">
+        <div className="support-notification-header px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Bell className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
               <h2
                 id="notification-center-title"
                 className="font-display font-bold text-base text-[#F8FAFC] tracking-tight"
               >
-                Notification Center
+                Notifications
               </h2>
               <span className="text-xs font-mono tabular-nums text-[#22D3EE]">
                 · {unreadCount} unread
@@ -154,8 +189,7 @@ export function NotificationCenterDrawer({
               )}
             </div>
             <p className="text-xs text-[#A7B4CC]">
-              Deadline intelligence, tracked application alerts, and verified
-              Passport matches.
+              Deadlines, application updates and matches.
             </p>
           </div>
 
@@ -164,6 +198,7 @@ export function NotificationCenterDrawer({
               <button
                 type="button"
                 onClick={onMarkAllRead}
+                disabled={isLoading || Boolean(errorMessage)}
                 data-testid="notif-mark-all-read"
                 className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#18233B] text-[#22D3EE] border border-[#293650] hover:bg-[#8B5CF6] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
@@ -175,6 +210,7 @@ export function NotificationCenterDrawer({
               type="button"
               onClick={onOpenNotificationSettings}
               title="Notification & Quiet Hours Settings"
+              aria-label="Notification settings"
               className="p-2 rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] border border-[#293650] transition-colors cursor-pointer"
             >
               <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
@@ -182,6 +218,7 @@ export function NotificationCenterDrawer({
             <button
               type="button"
               onClick={onClose}
+              ref={closeRef}
               aria-label="Close Notification Center"
               className="p-2 rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] border border-[#293650] transition-colors cursor-pointer"
             >
@@ -241,7 +278,7 @@ export function NotificationCenterDrawer({
                   onClick={onQueueDigestToOutbox}
                   iconLeft={<Mail className="w-3.5 h-3.5" />}
                 >
-                  Queue Digest in Outbox
+                  Request email digest
                 </Button>
               )}
             </div>
@@ -334,7 +371,7 @@ export function NotificationCenterDrawer({
         </div>
 
         {/* Main Notification Feed */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2">
           {errorMessage ? (
             <div className="rounded-xl border border-[#F87171]/40 bg-[#F87171]/10 p-4 text-xs text-[#F8FAFC] space-y-1.5">
               <div className="flex items-center gap-2 font-bold text-[#F87171]">
@@ -379,7 +416,8 @@ export function NotificationCenterDrawer({
                 <article
                   key={item.idempotencyKey}
                   data-testid={`notif-item-${item.id}`}
-                  className={`rounded-xl border p-4 transition-colors space-y-2.5 ${
+                  data-unread={!item.isRead}
+                  className={`support-notification-item rounded-xl border p-3 transition-colors space-y-2 ${
                     item.isRead
                       ? 'bg-[#121A2F]/50 border-[#293650]/70 opacity-85'
                       : 'bg-[#121A2F] border-[#293650]'
@@ -492,8 +530,8 @@ export function NotificationCenterDrawer({
                     : cap.channel === 'browser_notifications'
                       ? `Browser: ${cap.badgeLabel}`
                       : cap.channel === 'email_digests'
-                        ? 'Email: Outbox Queued'
-                        : 'SMS/Push: Prompt 27'}
+                        ? 'Email: ' + cap.badgeLabel
+                        : cap.badgeLabel}
                 </span>
               ))}
             </div>
