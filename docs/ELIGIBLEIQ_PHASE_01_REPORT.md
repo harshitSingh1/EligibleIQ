@@ -727,3 +727,8 @@ Commits 18e11fe, 64d68ff and 5013ad5 reset recurring cycle publication/verificat
 - **Remaining Code-Level Issues**: None identified within scoped architecture boundaries.
 - **External Infrastructure Gates**: Live Firebase project credentials, Firestore rules deployment (`firebase deploy --only firestore:rules`), and hosted Supabase/PostgreSQL connection configuration remain required prior to production rollout.
 
+
+
+## 01B.10 final verification checkpoint
+
+Independent GitHub Actions inspection of 9ea8214: Foundation run 48462799480 passed frozen install, architecture boundaries and lint; typecheck and tests failed, build in progress at observation. Firestore run 48462799805 passed setup/static checks, emulator execution in progress. Job logs unavailable (BlobNotFound). Corrected missing quiet-hours import and fabricated notification receipts (7f453a7); restored fail-closed account deletion API and isolated unsafe legacy deletion service to tests (65933be, 4c722a1). Added docs/ELIGIBLEIQ_FINAL_VERIFICATION.md (592c141). Account lifecycle repair, durable outbox and verified provider delivery, CI diagnostics and green strict verification remain mandatory. No live operations performed. Phase 01 NOT COMPLETE; deployment NOT READY.
