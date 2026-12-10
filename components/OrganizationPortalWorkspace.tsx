@@ -2285,9 +2285,9 @@ export function OrganizationPortalWorkspace({
   );
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0B1020] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col">
+    <div className="support-workspace min-h-screen flex flex-col">
       {/* Top Organization Dashboard Header */}
-      <header className="sticky top-0 z-30 eiq-glass-nav px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
@@ -2308,13 +2308,13 @@ export function OrganizationPortalWorkspace({
         </div>
 
         {/* Multi-Organization Switcher + Role Indicator + ThemeToggle */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {userOrganizations.length > 1 && (
             <select
               aria-label="Switch active organization workspace"
               value={activeOrganization.id}
               onChange={(e) => handleSwitchOrganization(e.target.value)}
-              className="px-2.5 py-1.5 rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
+              className="max-w-[min(100%,240px)] px-2.5 py-1.5 rounded-xl bg-[#F7F8FA] dark:bg-[#0B1020] border border-[#D9E1EC] dark:border-[#293650] text-xs font-semibold"
             >
               {userOrganizations.map((org) => (
                 <option key={org.id} value={org.id}>
@@ -2349,7 +2349,7 @@ export function OrganizationPortalWorkspace({
         <aside className="lg:col-span-3 xl:col-span-2 space-y-4">
           <nav
             aria-label="Organization workspace navigation"
-            className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-2.5 space-y-1"
+            className="support-sidebar support-org-nav"
           >
             {navItems
               .filter((item) => item.visible)
@@ -2363,6 +2363,7 @@ export function OrganizationPortalWorkspace({
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
+                    aria-current={isActive ? 'page' : undefined}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                       isActive
                         ? 'bg-[#6D28D9] text-white'
@@ -2397,8 +2398,8 @@ export function OrganizationPortalWorkspace({
             </Button>
           )}
 
-          <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-4 space-y-2 text-xs">
-            <div className="font-semibold">Public Organization Links</div>
+          <div className="support-secondary-links space-y-2 text-xs">
+            <div className="font-semibold">Public profile</div>
             <Link
               href={`/organizations/${activeOrganization.slug}`}
               className="block text-[#6D28D9] dark:text-[#22D3EE] hover:underline truncate"
@@ -2415,7 +2416,7 @@ export function OrganizationPortalWorkspace({
         </aside>
 
         {/* Main Workspace Viewport */}
-        <main className="lg:col-span-9 xl:col-span-10 space-y-6 min-w-0">
+        <main className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0">
           {banner && (
             <div
               role="status"
@@ -2495,7 +2496,7 @@ export function OrganizationPortalWorkspace({
              =============================================================== */}
           {activeTab === 'overview' && dashboardMetrics && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
                     {activeOrganization.organizationType} ·{' '}
@@ -2533,7 +2534,7 @@ export function OrganizationPortalWorkspace({
               </div>
 
               {/* 8 Real Organization Metrics (Phase 5.2) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   {
                     label: 'Total Submitted',
@@ -2570,7 +2571,7 @@ export function OrganizationPortalWorkspace({
                 ].map((m) => (
                   <div
                     key={m.label}
-                    className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-4 space-y-1"
+                    className="support-metric space-y-1"
                   >
                     <div className="text-xs text-[#475569] dark:text-[#A7B4CC]">
                       {m.label}
@@ -2587,7 +2588,7 @@ export function OrganizationPortalWorkspace({
                 <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="font-display font-bold text-sm">
-                      Recent Opportunity Submissions ({orgSubmissions.length})
+                      Recent submissions ({orgSubmissions.length})
                     </h2>
                     <button
                       type="button"
@@ -2658,7 +2659,7 @@ export function OrganizationPortalWorkspace({
                 <div className="rounded-2xl border border-[#D9E1EC] dark:border-[#293650] bg-white dark:bg-[#121A2F] p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="font-display font-bold text-sm">
-                      Campaigns Overview ({orgCampaigns.length})
+                      Campaigns ({orgCampaigns.length})
                     </h2>
                     <button
                       type="button"
