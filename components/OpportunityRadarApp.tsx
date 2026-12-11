@@ -1722,9 +1722,9 @@ export default function OpportunityRadarApp({
          ===================================================================== */}
       <header
         data-testid="global-navbar"
-        className="sticky top-0 z-40 eiq-glass-nav eiq-discovery-nav transition-colors"
+        className="sticky top-0 z-40 eiq-glass-nav transition-colors"
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* ZONE 1 (LEFT): Brand Identity — Clicking Logo Returns to Homepage (`/`) */}
           <div className="flex items-center shrink-0">
             <button
@@ -1747,7 +1747,7 @@ export default function OpportunityRadarApp({
             <nav
               aria-label="Primary student navigation"
               data-testid="authenticated-desktop-nav"
-              className="hidden md:flex items-center gap-1 bg-[#f5f0ff]/90 dark:bg-[#1b1630]/90 p-1 rounded-full border border-[#e9e2f5] dark:border-[#403653] shadow-xs"
+              className="hidden md:flex items-center gap-1 bg-[var(--eiq-soft-alt)] p-1 rounded-full border border-[var(--eiq-border)] shadow-[var(--eiq-shadow-sm)] shrink-0"
             >
               {(
                 [
@@ -1794,19 +1794,19 @@ export default function OpportunityRadarApp({
                     }}
                     className={`${
                       item.hideOnTablet ? 'hidden lg:inline-flex' : 'inline-flex'
-                    } items-center gap-1.5 px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
+                    } items-center gap-1.5 px-3.5 lg:px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                       active
-                        ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
-                        : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                        ? 'bg-[var(--eiq-action)] text-white shadow-[var(--eiq-shadow-sm)]'
+                        : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
                     }`}
                   >
                     <span>{item.label}</span>
                     {'count' in item && item.count > 0 && (
                       <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums ${
+                        className={`px-1.5 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums ${
                           active
                             ? 'bg-white/20 text-white'
-                            : 'bg-[#5835dc]/12 dark:bg-[#100d20] text-[#5835dc] dark:text-[#b7a2ff] border border-[#5835dc]/25 dark:border-[#403653]'
+                            : 'bg-[var(--eiq-surface)] text-[var(--eiq-primary)] border border-[var(--eiq-border)]'
                         }`}
                       >
                         {item.count}
@@ -1827,12 +1827,12 @@ export default function OpportunityRadarApp({
                     setIsMoreMenuOpen((prev) => !prev);
                     setIsAccountMenuOpen(false);
                   }}
-                  className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
+                  className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                     isMoreMenuOpen ||
                     activeTab === 'dashboard' ||
                     (activeTab === 'tracker' && trackerSubTab === 'calendar')
-                      ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
-                      : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                      ? 'bg-[var(--eiq-action)] text-white shadow-[var(--eiq-shadow-sm)]'
+                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
                   }`}
                 >
                   <span>More</span>
@@ -1993,7 +1993,7 @@ export default function OpportunityRadarApp({
             <nav
               aria-label="Public navigation"
               data-testid="logged-out-desktop-nav"
-              className="hidden md:flex items-center gap-1 bg-[#f5f0ff]/90 dark:bg-[#1b1630]/90 p-1 rounded-full border border-[#e9e2f5] dark:border-[#403653] shadow-xs"
+              className="hidden md:flex items-center gap-1 bg-[var(--eiq-soft-alt)] p-1 rounded-full border border-[var(--eiq-border)] shadow-[var(--eiq-shadow-sm)] shrink-0"
             >
               <button
                 type="button"
@@ -2002,10 +2002,10 @@ export default function OpportunityRadarApp({
                   setActiveTab('discover');
                   setShowStudioNav(false);
                 }}
-                className={`px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
+                className={`px-3.5 lg:px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                   activeTab === 'discover'
-                    ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
-                    : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                    ? 'bg-[var(--eiq-action)] text-white shadow-[var(--eiq-shadow-sm)]'
+                    : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
                 }`}
               >
                 Discover
@@ -2018,10 +2018,10 @@ export default function OpportunityRadarApp({
                   setActiveTab('passport');
                   setShowStudioNav(false);
                 }}
-                className={`px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] ${
+                className={`px-3.5 lg:px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                   activeTab === 'passport'
-                    ? 'bg-[#5835dc] text-white shadow-[0_6px_16px_rgba(88,53,220,0.28)]'
-                    : 'text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                    ? 'bg-[var(--eiq-action)] text-white shadow-[var(--eiq-shadow-sm)]'
+                    : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
                 }`}
               >
                 Passport
@@ -2029,7 +2029,7 @@ export default function OpportunityRadarApp({
 
               <Link
                 href="/organizations"
-                className="px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#fffcf8] dark:hover:bg-[#27203e] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
+                className="px-3.5 lg:px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
               >
                 For Organizations
               </Link>
@@ -2038,17 +2038,17 @@ export default function OpportunityRadarApp({
 
           {/* ZONE 3 (RIGHT): Theme Toggle + Auth-Aware Actions + Mobile Menu Button */}
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => { openDiscoverySearch(); window.setTimeout(() => document.querySelector<HTMLInputElement>('.eiq-explore-search input[type="search"]')?.focus(), 0); }}><Search size={20} aria-hidden="true" /><span>Search</span></button>
+            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => openDiscoverySearch()}><Search size={20} aria-hidden="true" /></button>
             <ThemeToggle />
 
             {!isAuthReady || !hasHydratedClient ? (
               <div
                 data-testid="header-auth-loading-skeleton"
                 aria-hidden="true"
-                className="hidden sm:flex items-center gap-2"
+                className="hidden md:flex items-center gap-2"
               >
-                <div className="h-9 w-20 rounded-full bg-[#e9e2f5] dark:bg-[#27203e] animate-pulse" />
-                <div className="h-9 w-24 rounded-full bg-[#e9e2f5] dark:bg-[#27203e] animate-pulse" />
+                <div className="h-9 w-[74px] rounded-full bg-[var(--eiq-soft)] animate-pulse" />
+                <div className="h-9 w-[104px] rounded-full bg-[var(--eiq-soft)] animate-pulse" />
               </div>
             ) : canonicalIdentity.authenticated ? (
               <>
@@ -2230,16 +2230,16 @@ export default function OpportunityRadarApp({
                 </div>
               </>
             ) : (
-              /* Logged-Out Actions: Clean Sign In + Get Started CTA (No Bell, No Settings, No Unread Counts) */
+              /* Logged-Out Actions: Clean Sign In + Get Started CTA */
               <div
                 data-testid="logged-out-auth-actions"
-                className="hidden md:flex items-center gap-2"
+                className="hidden md:flex items-center gap-2 shrink-0"
               >
                 <Button
                   variant="ghost"
                   size="sm"
                   data-testid="header-sign-in-button"
-                  className="!rounded-full !px-4 !bg-[#fffcf8] dark:!bg-[#1b1630] !text-[#17132d] dark:!text-[#f9f6ff] !border !border-[#e9e2f5] dark:!border-[#403653] hover:!bg-[#f5f0ff] dark:hover:!bg-[#27203e]"
+                  className="!rounded-full !px-4 !min-h-[40px] !text-sm !whitespace-nowrap !bg-[var(--eiq-surface)] !text-[var(--eiq-ink)] !border !border-[var(--eiq-border)] hover:!bg-[var(--eiq-soft-alt)]"
                   onClick={() =>
                     openAuthModal({
                       mode: 'login',
@@ -2254,7 +2254,7 @@ export default function OpportunityRadarApp({
                   variant="primary"
                   size="sm"
                   data-testid="header-get-started-button"
-                  className="!rounded-full !px-4 !bg-[#5835dc] hover:!bg-[#4827c2] !text-white !shadow-[0_6px_18px_rgba(88,53,220,0.3)]"
+                  className="!rounded-full !px-4 !min-h-[40px] !text-sm !whitespace-nowrap !bg-[var(--eiq-action)] hover:!bg-[var(--eiq-action-hover)] !text-white !shadow-[var(--eiq-shadow-glow)]"
                   onClick={() =>
                     openAuthModal({
                       mode: 'signup',
@@ -3655,36 +3655,34 @@ export default function OpportunityRadarApp({
       />
 
       {/* =====================================================================
-          3.7 POLISHED FOOTER
+          3.7 UNIFIED STUDIO FOOTER
          ===================================================================== */}
-      <footer className="bg-[#fffcf8] dark:bg-[#100d20] border-t border-[#e9e2f5] dark:border-[#403653] px-4 sm:px-6 py-10 mt-12">
+      <footer className="bg-[var(--eiq-canvas)] border-t border-[var(--eiq-border)] px-4 sm:px-6 py-10 mt-10">
         <div className="max-w-[1360px] mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2">
             <button
               type="button"
               onClick={navigateToHome}
-              className="flex items-center gap-2.5 text-left group cursor-pointer"
+              className="flex flex-wrap items-center gap-2.5 text-left group cursor-pointer"
             >
               <BrandLogo size="sm" showWordmark={true} />
-              <span className="text-xs text-[#5835dc] dark:text-[#b7a2ff] font-semibold ml-1">
-                · Hard-Eligibility Matching &amp; Opportunity Intelligence
+              <span className="text-sm text-[var(--eiq-primary)] font-semibold">
+                · World Beyond Placements
               </span>
             </button>
-            <p className="text-xs text-[#625c76] dark:text-[#bdb3cf] max-w-xl">
-              Opportunity intelligence for Indian students and freshers. Every
-              listing links directly to its official application portal with
-              transparent eligibility and deadline context.
+            <p className="text-sm text-[var(--eiq-muted)] max-w-xl leading-relaxed">
+              Verified internships, scholarships, fellowships, and hackathons with transparent eligibility rules and direct official links.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf]">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm font-semibold text-[var(--eiq-muted)]">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('discover');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
+              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
             >
               Discover
             </button>
@@ -3694,7 +3692,7 @@ export default function OpportunityRadarApp({
                 setActiveTab('collections');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
+              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
             >
               Collections
             </button>
@@ -3705,7 +3703,7 @@ export default function OpportunityRadarApp({
                 setActiveTab('tracker');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
+              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
             >
               Tracker
             </button>
@@ -3715,13 +3713,13 @@ export default function OpportunityRadarApp({
                 setActiveTab('passport');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
+              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
             >
-              My Profile
+              Passport
             </button>
             <Link
               href="/organizations"
-              className="hover:text-[#17132d] dark:hover:text-[#f9f6ff] transition-colors cursor-pointer whitespace-nowrap"
+              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
             >
               For Organizations
             </Link>

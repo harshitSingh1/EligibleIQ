@@ -198,7 +198,7 @@ function CategoryDimensionalArt({
           <polygon
             points="152,79 196,57 196,86 152,108"
             fill="#5835dc"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <circle cx="174" cy="34" r="9" fill="#ff6686" />
@@ -245,25 +245,25 @@ function CategoryDimensionalArt({
           <polygon
             points="124,20 78,84 124,104"
             fill="#fffcf8"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="124,20 170,84 124,104"
             fill="url(#uh-aid-prism)"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="78,84 124,104 124,148"
             fill="#ffd5e4"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="170,84 124,104 124,148"
             fill="#5835dc"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <circle cx="176" cy="40" r="8" fill="#68c7ff" />
@@ -296,38 +296,38 @@ function CategoryDimensionalArt({
           <polygon
             points="44,82 74,66 104,82 74,98"
             fill="#fffcf8"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="44,82 74,98 74,130 44,114"
             fill="#a4dfff"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="74,98 104,82 104,114 74,130"
             fill="#5835dc"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           {/* Right interlocked cube */}
           <polygon
             points="114,52 148,34 182,52 148,70"
             fill="#fffcf8"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="114,52 148,70 148,106 114,88"
             fill="#d9ccff"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <polygon
             points="148,70 182,52 182,88 148,106"
             fill="url(#uh-code-cube)"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <circle cx="104" cy="82" r="7" fill="#ff6686" />
@@ -385,7 +385,7 @@ function CategoryDimensionalArt({
             cy="90"
             r="28"
             fill="url(#uh-res-core)"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <circle cx="64" cy="122" r="7" fill="#ff6686" />
@@ -413,13 +413,13 @@ function CategoryDimensionalArt({
           <path
             d="M74 78 A50 46 0 0 1 174 78 Z"
             fill="#d9ccff"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2.2"
           />
           <path
             d="M92 78 A32 32 0 0 1 156 78 Z"
             fill="#5835dc"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <circle cx="124" cy="24" r="6" fill="#ff6686" />
@@ -430,7 +430,7 @@ function CategoryDimensionalArt({
             height="10"
             rx="5"
             fill="#fffcf8"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <rect
@@ -440,7 +440,7 @@ function CategoryDimensionalArt({
             height="44"
             rx="4"
             fill="#fffcf8"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <rect
@@ -450,7 +450,7 @@ function CategoryDimensionalArt({
             height="44"
             rx="4"
             fill="#e4d8ff"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <rect
@@ -460,7 +460,7 @@ function CategoryDimensionalArt({
             height="44"
             rx="4"
             fill="#5835dc"
-            stroke="#17132d"
+            stroke="#5030D5"
             strokeWidth="2"
           />
           <rect
@@ -469,7 +469,7 @@ function CategoryDimensionalArt({
             width="136"
             height="12"
             rx="6"
-            fill="#17132d"
+            fill="#5030D5"
           />
         </svg>
       );
@@ -776,7 +776,7 @@ export function EligibleIQHomepage({
           <div>
             <span className="uh-eyebrow">02 / Explore</span>
             <h2>
-              Real opportunities.
+              Real opportunities.{' '}
               <br />
               <em>Real possibilities.</em>
             </h2>
@@ -871,7 +871,8 @@ export function EligibleIQHomepage({
                 <Clock size={14} aria-hidden="true" /> Checking live catalogue
               </span>
               <p>
-                Checking the latest verified opportunities.
+                Loading verified opportunities from the live catalogue. Synthetic
+                records are never shown.
               </p>
             </div>
             <div className="uh-skeleton-grid" aria-hidden="true">
@@ -892,7 +893,8 @@ export function EligibleIQHomepage({
                 temporarily unavailable
               </span>
               <p>
-                {catalogueError}
+                {catalogueError} EligibleIQ never substitutes synthetic listings
+                when live verification storage is unreachable.
               </p>
             </div>
             <button
@@ -910,7 +912,8 @@ export function EligibleIQHomepage({
             data-testid="homepage-catalogue-empty"
           >
             <p>
-              No verified openings to show right now. Explore career paths while the catalogue grows.
+              No verified listings to preview right now. Open Discover to check
+              the catalogue.
             </p>
             <button
               type="button"
@@ -927,7 +930,7 @@ export function EligibleIQHomepage({
         <div className="uh-story-copy">
           <span className="uh-eyebrow">03 / Understand</span>
           <h2>
-            Know where
+            Know where{' '}
             <br />
             you <em>stand.</em>
           </h2>
@@ -1014,7 +1017,7 @@ export function EligibleIQHomepage({
           <div>
             <span className="uh-eyebrow">04 / Prepare</span>
             <h2>
-              Before the
+              Before the{' '}
               <br />
               <em>window closes.</em>
             </h2>
@@ -1095,7 +1098,7 @@ export function EligibleIQHomepage({
         <div className="uh-story-copy">
           <span className="uh-eyebrow">05 / Act</span>
           <h2>
-            Small steps.
+            Small steps.{' '}
             <br />
             <em>Big things.</em>
           </h2>
@@ -1153,7 +1156,7 @@ export function EligibleIQHomepage({
         <div className="uh-final-orbit" aria-hidden="true" />
         <span className="uh-eyebrow">Never find out too late</span>
         <h2>
-          Your future
+          Your future{' '}
           <br />
           <em>won&apos;t wait.</em>
         </h2>
@@ -1165,8 +1168,6 @@ export function EligibleIQHomepage({
           Start discovering <ArrowUpRight size={18} />
         </button>
       </section>
-
-
     </div>
   );
 }

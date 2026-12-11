@@ -28,7 +28,7 @@ import {
 } from '@/lib/opportunities-data';
 import { buildComprehensiveEligibilityBreakdown } from '@/lib/detail/detail-engine';
 
-describe('Prompt 11 — Light Mode Default, Theme Toggle & Plus Jakarta Sans Typography', () => {
+describe('Prompt 11 — Light Mode Default, Theme Toggle & EligibleIQ D01.01 Typography', () => {
   it('defaults to light mode for first-time visitors and persists theme toggles in storage', () => {
     resetThemePreferenceStore();
 
@@ -57,7 +57,7 @@ describe('Prompt 11 — Light Mode Default, Theme Toggle & Plus Jakarta Sans Typ
     expect(initScript).toContain('data-theme');
   });
 
-  it('configures Space Grotesk, DM Sans, Plus Jakarta Sans, and Inter typography with display=swap and light-first theme default', () => {
+  it('configures Space Grotesk, DM Sans, and Instrument Serif typography with display=swap and light-first theme default', () => {
     const layoutSource = fs.readFileSync(
       path.join(process.cwd(), 'app/layout.tsx'),
       'utf8'
@@ -69,16 +69,16 @@ describe('Prompt 11 — Light Mode Default, Theme Toggle & Plus Jakarta Sans Typ
 
     expect(layoutSource).toContain('Space+Grotesk');
     expect(layoutSource).toContain('DM+Sans');
-    expect(layoutSource).toContain('Plus+Jakarta+Sans');
-    expect(layoutSource).toContain('Inter');
+    expect(layoutSource).toContain('Instrument+Serif');
     expect(layoutSource).toContain('display=swap');
     expect(layoutSource).toContain('data-theme="light"');
 
-    expect(globalsCss).toContain('"Plus Jakarta Sans"');
     expect(globalsCss).toContain('"Space Grotesk"');
     expect(globalsCss).toContain('"DM Sans"');
+    expect(globalsCss).toContain('"Instrument Serif"');
     expect(globalsCss).toContain('--font-display');
     expect(globalsCss).toContain('--font-sans');
+    expect(globalsCss).toContain('--font-serif');
   });
 
   it('renders a dedicated accessible ThemeToggle in OpportunityRadarApp header', () => {
