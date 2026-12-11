@@ -2348,3 +2348,10 @@ html:not(.dark) .divide-\[\#293650\]\/40 > :not([hidden]) ~ :not([hidden]) {
   }
 }
 
+
+/* D02 dedicated hub navigation */
+.eiq-nav-path-menu>a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:10px;border-radius:10px;color:var(--eiq-ink);font-weight:600}
+.eiq-nav-path-menu>a:hover{background:var(--eiq-soft)}
+.eiq-hub-links{display:flex;flex-wrap:wrap;gap:12px}
+.eiq-hub-links>a{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:12px 18px;border-radius:100px;border:1px solid var(--eiq-border);background:var(--eiq-surface);font-weight:650;color:var(--eiq-ink)}
+.eiq-hub-links>a:hover{background:var(--eiq-soft);color:var(--eiq-primary)}
