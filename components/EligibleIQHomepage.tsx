@@ -656,10 +656,10 @@ export function EligibleIQHomepage({
             <span /> The opportunity universe
           </span>
           <h1 id="uh-title">
-            There is more to your career <em>than placements.</em>
+            Your future is bigger <em>than placements.</em>
           </h1>
           <p>
-            Find the programs, exams and experiences that open doors for your degree.
+            Discover career paths you never knew existed.
           </p>
           <form
             className="uh-search"
@@ -697,8 +697,8 @@ export function EligibleIQHomepage({
               Find my matches
             </button>
           </div>
-          <a className="uh-scroll" href="#how-eligibleiq-works">
-            See how it works <span aria-hidden="true">↓</span>
+          <a className="uh-scroll" href="#eiq-pathways-title">
+            Explore your options <span aria-hidden="true">↓</span>
           </a>
         </div>
         <OpportunityUniverse />
@@ -871,8 +871,7 @@ export function EligibleIQHomepage({
                 <Clock size={14} aria-hidden="true" /> Checking live catalogue
               </span>
               <p>
-                Loading verified opportunities from the live catalogue. Synthetic
-                records are never shown.
+                Checking the latest verified opportunities.
               </p>
             </div>
             <div className="uh-skeleton-grid" aria-hidden="true">
@@ -893,8 +892,7 @@ export function EligibleIQHomepage({
                 temporarily unavailable
               </span>
               <p>
-                {catalogueError} EligibleIQ never substitutes synthetic listings
-                when live verification storage is unreachable.
+                {catalogueError}
               </p>
             </div>
             <button
@@ -912,8 +910,7 @@ export function EligibleIQHomepage({
             data-testid="homepage-catalogue-empty"
           >
             <p>
-              No verified listings to preview right now. Open Discover to check
-              the catalogue.
+              No verified openings to show right now. Explore career paths while the catalogue grows.
             </p>
             <button
               type="button"
@@ -1169,13 +1166,7 @@ export function EligibleIQHomepage({
         </button>
       </section>
 
-      <footer className="uh-footer">
-        <strong>EligibleIQ</strong>
-        <span>The right opportunity. At the right time.</span>
-        <button type="button" onClick={() => onExploreOpportunities()}>
-          Discover <ArrowRight size={15} />
-        </button>
-      </footer>
+
     </div>
   );
 }
