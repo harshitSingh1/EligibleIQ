@@ -42,7 +42,7 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link
-          href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
           rel="stylesheet"
         />
         <script
@@ -53,7 +53,7 @@ export default function RootLayout({
       </head>
       <body
         suppressHydrationWarning
-        className="font-sans bg-[var(--color-bg-page)] text-[var(--color-text-primary)] antialiased selection:bg-[#6D4AFF]/20 selection:text-[var(--color-text-primary)] transition-colors duration-200"
+        className="font-sans bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] antialiased selection:bg-[var(--eiq-soft)] selection:text-[var(--eiq-ink)] transition-colors duration-200"
       >
         <FirebaseProvider>{children}</FirebaseProvider>
       </body>

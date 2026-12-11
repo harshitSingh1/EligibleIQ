@@ -82,29 +82,29 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const busy = isLoading || loading;
     const baseStyles =
-      'inline-flex items-center justify-center font-semibold transition-all duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D4AFF] dark:focus-visible:ring-[#22D3EE] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg-canvas)] disabled:opacity-50 disabled:cursor-not-allowed select-none cursor-pointer';
+      'inline-flex items-center justify-center font-semibold whitespace-nowrap transition-all duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--eiq-canvas)] disabled:opacity-50 disabled:cursor-not-allowed select-none cursor-pointer';
 
     const variantStyles: Record<ButtonVariant, string> = {
       primary:
-        'bg-gradient-to-r from-[#6D4AFF] to-[#7C3AED] text-white hover:from-[#5B37E8] hover:to-[#6D28D9] active:from-[#4C28D9] active:to-[#5B21B6] shadow-[0_4px_16px_rgba(109,74,255,0.28)] hover:shadow-[0_6px_22px_rgba(109,74,255,0.4)] border border-[#8B5CF6]/50',
+        'bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white shadow-[var(--eiq-shadow-glow)] border border-transparent',
       secondary:
-        'bg-[#F1F5F9] dark:bg-[#18233B] text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#E2E8F0] dark:hover:bg-[#22304E] hover:text-[#0F172A] dark:hover:text-white active:bg-[#CBD5E1] dark:active:bg-[#1E2B45] border border-[#CBD5E1] dark:border-[#293650]',
+        'bg-[var(--eiq-surface)] text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] hover:border-[var(--eiq-border-strong)] shadow-[var(--eiq-shadow-sm)]',
       outline:
-        'bg-white/90 dark:bg-[#121A2F]/85 text-[#0F172A] dark:text-[#F8FAFC] border border-[#CBD5E1] dark:border-[#293650] hover:bg-[#F1F5F9] dark:hover:bg-[#18233B] hover:text-[#0F172A] dark:hover:text-white hover:border-[#6D4AFF]/50 dark:hover:border-[#3B4C6E]',
+        'bg-transparent text-[var(--eiq-ink)] border border-[var(--eiq-border-strong)] hover:bg-[var(--eiq-soft-alt)]',
       ghost:
-        'bg-transparent text-[#334155] dark:text-[#A7B4CC] hover:bg-[#F1F5F9] dark:hover:bg-[#18233B] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]',
+        'bg-transparent text-[var(--eiq-muted)] hover:bg-[var(--eiq-soft-alt)] hover:text-[var(--eiq-ink)]',
       danger:
-        'bg-[#DC2626]/12 dark:bg-[#F87171]/15 text-[#DC2626] dark:text-[#F87171] border border-[#DC2626]/35 dark:border-[#F87171]/40 hover:bg-[#DC2626]/20 dark:hover:bg-[#F87171]/25',
+        'bg-[var(--color-error-bg)] text-[var(--color-error)] border border-[var(--color-error-border)] hover:opacity-90',
       destructive:
-        'bg-[#DC2626]/12 dark:bg-[#F87171]/15 text-[#DC2626] dark:text-[#F87171] border border-[#DC2626]/35 dark:border-[#F87171]/40 hover:bg-[#DC2626]/20 dark:hover:bg-[#F87171]/25',
-      link: 'bg-transparent text-[#6D4AFF] dark:text-[#22D3EE] hover:underline px-1',
-      teal: 'bg-[#0891B2]/12 dark:bg-[#22D3EE]/15 text-[#0E7490] dark:text-[#22D3EE] border border-[#0891B2]/35 dark:border-[#22D3EE]/40 hover:bg-[#0891B2]/20 dark:hover:bg-[#22D3EE]/25',
+        'bg-[var(--color-error-bg)] text-[var(--color-error)] border border-[var(--color-error-border)] hover:opacity-90',
+      link: 'bg-transparent text-[var(--eiq-primary)] hover:underline px-1',
+      teal: 'bg-[var(--eiq-ice)] text-[var(--eiq-blue)] border border-[var(--eiq-blue)]/30 hover:opacity-90',
     };
 
     const sizeStyles: Record<ButtonSize, string> = {
-      sm: 'text-xs px-3 py-1.5 min-h-[34px] gap-1.5',
-      md: 'text-xs sm:text-sm px-4 py-2 min-h-[38px] gap-2',
-      lg: 'text-sm sm:text-base px-5 py-2.5 min-h-[44px] gap-2.5',
+      sm: 'text-sm px-3.5 py-2 min-h-[38px] gap-1.5',
+      md: 'text-sm px-4 py-2.5 min-h-[42px] gap-2',
+      lg: 'text-base px-5 py-3 min-h-[48px] gap-2.5',
     };
 
     const resolvedLeftIcon = iconLeft ?? leftIcon;
@@ -148,61 +148,72 @@ export function getCategoryVisualMeta(category: OpportunityCategory | string) {
     case 'Apprenticeships':
       return {
         icon: Briefcase,
-        badgeClass: 'bg-[#8B5CF6]/15 text-[#C4B5FD] border-[#8B5CF6]/35',
-        accentColor: '#8B5CF6',
+        badgeClass:
+          'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border-[var(--eiq-border)]',
+        accentColor: 'var(--eiq-primary)',
       };
     case 'Scholarships':
       return {
         icon: Award,
-        badgeClass: 'bg-[#22D3EE]/15 text-[#22D3EE] border-[#22D3EE]/35',
-        accentColor: '#22D3EE',
+        badgeClass:
+          'bg-[var(--eiq-rose)] text-[var(--eiq-coral)] border-[var(--eiq-coral)]/25',
+        accentColor: 'var(--eiq-coral)',
       };
     case 'Fellowships':
     case 'Research':
       return {
         icon: FlaskConical,
-        badgeClass: 'bg-[#22D3EE]/15 text-[#22D3EE] border-[#22D3EE]/35',
-        accentColor: '#22D3EE',
+        badgeClass:
+          'bg-[var(--eiq-soft-alt)] text-[var(--eiq-primary)] border-[var(--eiq-border)]',
+        accentColor: 'var(--eiq-primary)',
       };
     case 'Hackathons':
     case 'Competitions':
     case 'Open source':
       return {
         icon: Code2,
-        badgeClass: 'bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/35',
-        accentColor: '#FBBF24',
+        badgeClass:
+          'bg-[var(--eiq-ice)] text-[var(--eiq-blue)] border-[var(--eiq-blue)]/25',
+        accentColor: 'var(--eiq-blue)',
       };
     case 'Government':
     case 'Exam-based recruitment':
       return {
         icon: Landmark,
-        badgeClass: 'bg-[#60A5FA]/15 text-[#93C5FD] border-[#60A5FA]/35',
-        accentColor: '#60A5FA',
+        badgeClass:
+          'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]',
+        accentColor: 'var(--eiq-sun)',
       };
     case 'Student programs':
     case 'Virtual experiences':
       return {
         icon: GraduationCap,
-        badgeClass: 'bg-[#F472B6]/15 text-[#F9A8D4] border-[#F472B6]/35',
-        accentColor: '#F472B6',
+        badgeClass:
+          'bg-[var(--eiq-rose)] text-[var(--eiq-coral)] border-[var(--eiq-coral)]/25',
+        accentColor: 'var(--eiq-coral)',
       };
     default:
       return {
         icon: Sparkles,
-        badgeClass: 'bg-[#8B5CF6]/15 text-[#C4B5FD] border-[#8B5CF6]/35',
-        accentColor: '#8B5CF6',
+        badgeClass:
+          'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border-[var(--eiq-border)]',
+        accentColor: 'var(--eiq-primary)',
       };
   }
 }
 
 // ============================================================================
-// 3. ELIGIBILITY STATUS INDICATOR
+// 3. ELIGIBILITY STATUS INDICATOR (Semantic green only for verified Eligible)
 // ============================================================================
 export function EligibilityIndicator({
   status,
   passportState,
 }: {
-  status: EligibilityAssessment['status'] | 'ELIGIBLE' | 'CHECK_NEEDED' | 'INELIGIBLE';
+  status:
+    | EligibilityAssessment['status']
+    | 'ELIGIBLE'
+    | 'CHECK_NEEDED'
+    | 'INELIGIBLE';
   passportState?: EligibilityAssessment['passportState'];
   headlineReason?: string;
   confirmCount?: number;
@@ -210,7 +221,7 @@ export function EligibilityIndicator({
 }) {
   if (passportState === 'Not evaluated') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] bg-[#64748B]/12 border border-[#64748B]/30 px-2.5 py-1 rounded-lg">
+      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--eiq-muted)] bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] px-3 py-1 rounded-lg">
         <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Not evaluated</span>
       </span>
@@ -218,17 +229,23 @@ export function EligibilityIndicator({
   }
   if (passportState === 'More information needed') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FBBF24] bg-[#FBBF24]/12 border border-[#FBBF24]/30 px-2.5 py-1 rounded-lg">
+      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-3 py-1 rounded-lg">
         <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>More info needed</span>
       </span>
     );
   }
-  if (status === 'Eligible' || status === 'ELIGIBLE' || passportState === 'Likely eligible') {
+  if (
+    status === 'Eligible' ||
+    status === 'ELIGIBLE' ||
+    passportState === 'Likely eligible'
+  ) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C4B5FD] bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 px-2.5 py-1 rounded-lg">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#22D3EE]" aria-hidden="true" />
-        <span>{passportState === 'Likely eligible' ? 'Likely eligible' : 'Eligible'}</span>
+      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-success)] bg-[var(--color-success-bg)] border border-[var(--color-success-border)] px-3 py-1 rounded-lg">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>
+          {passportState === 'Likely eligible' ? 'Likely eligible' : 'Eligible'}
+        </span>
       </span>
     );
   }
@@ -237,16 +254,20 @@ export function EligibilityIndicator({
     status === 'CHECK_NEEDED'
   ) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FBBF24] bg-[#FBBF24]/12 border border-[#FBBF24]/30 px-2.5 py-1 rounded-lg">
+      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-3 py-1 rounded-lg">
         <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Needs Profile Check</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#F87171] bg-[#F87171]/12 border border-[#F87171]/30 px-2.5 py-1 rounded-lg">
+    <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-error)] bg-[var(--color-error-bg)] border border-[var(--color-error-border)] px-3 py-1 rounded-lg">
       <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      <span>{passportState === 'Potential mismatch' ? 'Potential mismatch' : 'Check Criteria'}</span>
+      <span>
+        {passportState === 'Potential mismatch'
+          ? 'Potential mismatch'
+          : 'Check Criteria'}
+      </span>
     </span>
   );
 }
@@ -267,7 +288,7 @@ export function DeadlineIndicator({
   if (!trimmed) {
     return (
       <span
-        className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[#64748B]"
+        className="inline-flex items-center gap-1.5 text-sm font-mono tabular-nums text-[var(--eiq-muted)]"
         title="No official deadline listed"
       >
         <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -278,18 +299,18 @@ export function DeadlineIndicator({
 
   const metrics = getDeadlineMetrics(trimmed);
 
-  let colorStyles = 'text-[#A7B4CC]';
+  let colorStyles = 'text-[var(--eiq-muted)]';
   if (metrics.isExpired) {
-    colorStyles = 'text-[#64748B] line-through';
+    colorStyles = 'text-[var(--eiq-muted)] opacity-75 line-through';
   } else if (metrics.daysRemaining !== null && metrics.daysRemaining <= 3) {
-    colorStyles = 'text-[#F87171] font-semibold';
+    colorStyles = 'text-[var(--color-error)] font-semibold';
   } else if (metrics.isClosingSoon) {
-    colorStyles = 'text-[#FBBF24] font-semibold';
+    colorStyles = 'text-[var(--color-warning-text)] font-semibold';
   }
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 text-xs font-mono tabular-nums ${colorStyles}`}
+      className={`inline-flex items-center gap-1.5 text-sm font-mono tabular-nums ${colorStyles}`}
       title={`Official Deadline: ${trimmed}`}
     >
       <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -299,7 +320,7 @@ export function DeadlineIndicator({
 }
 
 // ============================================================================
-// 5. SOURCE PROVENANCE LINE & STUDENT-FACING TRUST INDICATORS (PROMPT 23 SEC 8)
+// 5. SOURCE PROVENANCE LINE & STUDENT-FACING TRUST INDICATORS
 // ============================================================================
 export function SourceProvenanceLine({
   sourceName,
@@ -317,11 +338,11 @@ export function SourceProvenanceLine({
     const trust = computeStudentTrustIndicators(opportunity);
     const visibleIndicators = trust.indicators.slice(0, 3);
     return (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#A7B4CC]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--eiq-muted)]">
         {visibleIndicators.map((ind, idx) => (
           <React.Fragment key={ind.slug}>
             {idx > 0 && (
-              <span aria-hidden="true" className="text-[#293650]">
+              <span aria-hidden="true" className="text-[var(--eiq-border-strong)]">
                 ·
               </span>
             )}
@@ -329,13 +350,14 @@ export function SourceProvenanceLine({
               title={ind.meaning}
               className={`inline-flex items-center gap-1 font-medium ${
                 ind.tone === 'emerald' || ind.tone === 'teal'
-                  ? 'text-[#22D3EE]'
+                  ? 'text-[var(--eiq-primary)]'
                   : ind.tone === 'amber'
-                    ? 'text-[#FBBF24]'
-                    : 'text-[#A7B4CC]'
+                    ? 'text-[var(--color-warning-text)]'
+                    : 'text-[var(--eiq-muted)]'
               }`}
             >
-              {ind.slug === 'official_source' || ind.slug === 'source_checked' ? (
+              {ind.slug === 'official_source' ||
+              ind.slug === 'source_checked' ? (
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               ) : ind.slug === 'information_needs_review' ? (
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -344,19 +366,19 @@ export function SourceProvenanceLine({
             </span>
           </React.Fragment>
         ))}
-        <span aria-hidden="true" className="text-[#293650]">
+        <span aria-hidden="true" className="text-[var(--eiq-border-strong)]">
           ·
         </span>
-        <span className="truncate max-w-[200px] text-[#F8FAFC]">
+        <span className="truncate max-w-[200px] text-[var(--eiq-ink)] font-medium">
           {trust.sourceAttributionLabel}
         </span>
         {trust.lastVerifiedDisplay && (
           <>
-            <span aria-hidden="true" className="text-[#293650]">
+            <span aria-hidden="true" className="text-[var(--eiq-border-strong)]">
               ·
             </span>
             <span
-              className="font-mono text-[11px] text-[#A7B4CC]"
+              className="font-mono text-xs text-[var(--eiq-muted)]"
               title={`Last verified / checked: ${trust.lastVerifiedDisplay}`}
             >
               Verified {trust.lastVerifiedDisplay}
@@ -373,21 +395,23 @@ export function SourceProvenanceLine({
     verificationStatus === 'verified_third_party' ||
     verificationStatus === 'Verified';
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#A7B4CC]">
-      <span className="inline-flex items-center gap-1 font-medium text-[#22D3EE]">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--eiq-muted)]">
+      <span className="inline-flex items-center gap-1 font-medium text-[var(--eiq-primary)]">
         <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>{isVerified ? 'Source checked' : verificationStatus}</span>
       </span>
-      <span aria-hidden="true" className="text-[#293650]">
+      <span aria-hidden="true" className="text-[var(--eiq-border-strong)]">
         ·
       </span>
-      <span className="truncate max-w-[220px] text-[#F8FAFC]">{sourceName}</span>
+      <span className="truncate max-w-[220px] text-[var(--eiq-ink)] font-medium">
+        {sourceName}
+      </span>
       {lastChecked && (
         <>
-          <span aria-hidden="true" className="text-[#293650]">
+          <span aria-hidden="true" className="text-[var(--eiq-border-strong)]">
             ·
           </span>
-          <span className="font-mono text-[11px] text-[#A7B4CC]">
+          <span className="font-mono text-xs text-[var(--eiq-muted)]">
             Checked {lastChecked}
           </span>
         </>
@@ -437,19 +461,19 @@ export function FormField({
       .join(' ') || undefined;
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <label
         htmlFor={id}
-        className="block text-xs font-semibold text-[#F8FAFC]"
+        className="block text-sm font-semibold text-[var(--eiq-ink)]"
       >
         {label}
         {required && (
-          <span className="text-[#F87171] ml-0.5" aria-hidden="true">
+          <span className="text-[var(--color-error)] ml-0.5" aria-hidden="true">
             *
           </span>
         )}
         {optionalLabel && !required && (
-          <span className="text-[11px] font-normal text-[#A7B4CC] ml-1.5">
+          <span className="text-xs font-normal text-[var(--eiq-muted)] ml-1.5">
             ({typeof optionalLabel === 'string' ? optionalLabel : 'Optional'})
           </span>
         )}
@@ -460,7 +484,7 @@ export function FormField({
         'aria-invalid': Boolean(resolvedError),
       })}
       {resolvedHint && !resolvedError && (
-        <p id={hintId} className="text-[11px] text-[#A7B4CC]">
+        <p id={hintId} className="text-xs text-[var(--eiq-muted)]">
           {resolvedHint}
         </p>
       )}
@@ -468,9 +492,9 @@ export function FormField({
         <p
           id={errorId}
           role="alert"
-          className="text-xs font-medium text-[#F87171] flex items-center gap-1"
+          className="text-sm font-medium text-[var(--color-error)] flex items-center gap-1.5"
         >
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{resolvedError}</span>
         </p>
       )}
@@ -487,10 +511,10 @@ export const TextInput = React.forwardRef<
 >(({ className = '', mono = false, hasError = false, ...props }, ref) => (
   <input
     ref={ref}
-    className={`w-full text-sm bg-[#0B1020] border rounded-xl px-3.5 py-2.5 text-[#F8FAFC] placeholder:text-[#64748B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:border-transparent ${
+    className={`w-full text-base bg-[var(--eiq-canvas)] border rounded-xl px-3.5 py-2.5 text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] focus-visible:border-transparent ${
       props['aria-invalid'] || hasError
-        ? 'border-[#F87171] bg-[#F87171]/5'
-        : 'border-[#293650] hover:border-[#3B4C6E]'
+        ? 'border-[var(--color-error)] bg-[var(--color-error-bg)]'
+        : 'border-[var(--eiq-border)] hover:border-[var(--eiq-border-strong)]'
     } ${mono ? 'font-mono tabular-nums' : ''} ${className}`}
     {...props}
   />
@@ -503,10 +527,10 @@ export const SelectInput = React.forwardRef<
 >(({ className = '', mono = false, children, ...props }, ref) => (
   <select
     ref={ref}
-    className={`w-full text-sm bg-[#0B1020] border rounded-xl px-3.5 py-2.5 text-[#F8FAFC] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:border-transparent ${
+    className={`w-full text-base bg-[var(--eiq-canvas)] border rounded-xl px-3.5 py-2.5 text-[var(--eiq-ink)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] focus-visible:border-transparent ${
       props['aria-invalid']
-        ? 'border-[#F87171] bg-[#F87171]/5'
-        : 'border-[#293650] hover:border-[#3B4C6E]'
+        ? 'border-[var(--color-error)] bg-[var(--color-error-bg)]'
+        : 'border-[var(--eiq-border)] hover:border-[var(--eiq-border-strong)]'
     } ${mono ? 'font-mono tabular-nums' : ''} ${className}`}
     {...props}
   >
@@ -521,10 +545,10 @@ export const TextareaInput = React.forwardRef<
 >(({ className = '', ...props }, ref) => (
   <textarea
     ref={ref}
-    className={`w-full text-sm bg-[#0B1020] border rounded-xl px-3.5 py-2.5 text-[#F8FAFC] placeholder:text-[#64748B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:border-transparent ${
+    className={`w-full text-base bg-[var(--eiq-canvas)] border rounded-xl px-3.5 py-2.5 text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] focus-visible:border-transparent ${
       props['aria-invalid']
-        ? 'border-[#F87171] bg-[#F87171]/5'
-        : 'border-[#293650] hover:border-[#3B4C6E]'
+        ? 'border-[var(--color-error)] bg-[var(--color-error-bg)]'
+        : 'border-[var(--eiq-border)] hover:border-[var(--eiq-border-strong)]'
     } ${className}`}
     {...props}
   />
@@ -545,11 +569,13 @@ export function ToggleSwitch({
   return (
     <label className="flex items-start justify-between gap-3 cursor-pointer select-none py-1.5 group">
       <div>
-        <div className="text-xs font-medium text-[#F8FAFC] group-hover:text-[#22D3EE] transition-colors">
+        <div className="text-sm font-medium text-[var(--eiq-ink)] group-hover:text-[var(--eiq-primary)] transition-colors">
           {label}
         </div>
         {description && (
-          <div className="text-[11px] text-[#A7B4CC] mt-0.5">{description}</div>
+          <div className="text-xs text-[var(--eiq-muted)] mt-0.5 leading-relaxed">
+            {description}
+          </div>
         )}
       </div>
       <button
@@ -557,13 +583,13 @@ export function ToggleSwitch({
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1020] ${
-          checked ? 'bg-[#8B5CF6]' : 'bg-[#293650]'
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--eiq-canvas)] ${
+          checked ? 'bg-[var(--eiq-action)]' : 'bg-[var(--eiq-border-strong)]'
         }`}
       >
         <span
-          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-150 ${
-            checked ? 'translate-x-4' : 'translate-x-0'
+          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-150 ${
+            checked ? 'translate-x-5' : 'translate-x-0'
           }`}
         />
       </button>
@@ -662,7 +688,7 @@ export function AccessibleModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#050811]/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#100D20]/70 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -673,19 +699,19 @@ export function AccessibleModal({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={subtitle ? subtitleId : undefined}
-        className={`bg-[#121A2F] border border-[#293650] rounded-2xl w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto shadow-[0_24px_64px_rgba(0,0,0,0.65)] text-[#F8FAFC]`}
+        className={`bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto shadow-[var(--shadow-drawer)] text-[var(--eiq-ink)]`}
       >
-        <div className="sticky top-0 z-10 bg-[#121A2F]/95 backdrop-blur-md border-b border-[#293650] px-6 py-4 flex items-start justify-between gap-4">
+        <div className="sticky top-0 z-10 bg-[var(--eiq-surface)]/95 backdrop-blur-md border-b border-[var(--eiq-border)] px-6 py-4 flex items-start justify-between gap-4">
           <div className="space-y-1 flex-1 min-w-0">
             {headerKicker && <div className="mb-1.5">{headerKicker}</div>}
             <h2
               id={titleId}
-              className="font-display text-lg sm:text-xl font-bold text-[#F8FAFC] leading-snug"
+              className="font-display text-xl sm:text-2xl font-bold text-[var(--eiq-ink)] leading-snug"
             >
               {title}
             </h2>
             {subtitle && (
-              <p id={subtitleId} className="text-xs sm:text-sm text-[#A7B4CC]">
+              <p id={subtitleId} className="text-sm text-[var(--eiq-muted)]">
                 {subtitle}
               </p>
             )}
@@ -695,7 +721,7 @@ export function AccessibleModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-2 rounded-xl text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] cursor-pointer"
+            className="p-2 rounded-xl text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -730,10 +756,13 @@ export function InlineAlert({
   const resolvedMessage = message ?? description ?? '';
 
   const styles = {
-    info: 'bg-[#18233B] border-[#22D3EE]/35 text-[#F8FAFC]',
-    warning: 'bg-[#FBBF24]/10 border-[#FBBF24]/35 text-[#FBBF24]',
-    error: 'bg-[#F87171]/10 border-[#F87171]/35 text-[#F87171]',
-    success: 'bg-[#22D3EE]/10 border-[#22D3EE]/35 text-[#22D3EE]',
+    info: 'bg-[var(--eiq-soft-alt)] border-[var(--eiq-border)] text-[var(--eiq-ink)]',
+    warning:
+      'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]',
+    error:
+      'bg-[var(--color-error-bg)] border-[var(--color-error-border)] text-[var(--color-error)]',
+    success:
+      'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success)]',
   }[resolvedVariant];
 
   const Icon = {
@@ -746,16 +775,14 @@ export function InlineAlert({
   return (
     <div
       role="status"
-      className={`border rounded-xl px-4 py-3 text-xs flex items-start justify-between gap-3 ${styles}`}
+      className={`border rounded-xl px-4 py-3.5 text-sm flex items-start justify-between gap-3 ${styles}`}
     >
       <div className="flex items-start gap-2.5 flex-1">
         <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
         <div className="space-y-2 flex-1">
           <div>
             {title && <div className="font-semibold mb-0.5">{title}</div>}
-            <div className="leading-relaxed text-[#F8FAFC]/90">
-              {resolvedMessage}
-            </div>
+            <div className="leading-relaxed opacity-95">{resolvedMessage}</div>
           </div>
           {action && <div>{action}</div>}
         </div>
@@ -765,9 +792,9 @@ export function InlineAlert({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss alert"
-          className="p-0.5 rounded hover:bg-white/10 transition-colors cursor-pointer"
+          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       )}
     </div>
@@ -792,21 +819,21 @@ export function EmptyStateCard({
   secondaryAction?: React.ReactNode;
 }) {
   return (
-    <div className="bg-[#121A2F] border border-[#293650] rounded-2xl p-10 text-center max-w-lg mx-auto my-6">
+    <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-10 text-center max-w-lg mx-auto my-6 shadow-[var(--eiq-shadow-sm)]">
       {icon && (
-        <div className="w-12 h-12 rounded-2xl bg-[#18233B] border border-[#293650] text-[#22D3EE] flex items-center justify-center mx-auto mb-4">
+        <div className="w-12 h-12 rounded-2xl bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-[var(--eiq-primary)] flex items-center justify-center mx-auto mb-4">
           {icon}
         </div>
       )}
-      <h3 className="font-display text-base font-bold text-[#F8FAFC] mb-1.5">
+      <h3 className="font-display text-lg font-bold text-[var(--eiq-ink)] mb-2">
         {title}
       </h3>
       {description && (
-        <p className="text-xs sm:text-sm text-[#A7B4CC] leading-relaxed mb-5">
+        <p className="text-sm sm:text-base text-[var(--eiq-muted)] leading-relaxed mb-6">
           {description}
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-center gap-3">
         {primaryAction ? (
           primaryAction
         ) : (
@@ -827,27 +854,27 @@ export function OpportunityCardSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="bg-[#121A2F] border border-[#293650] rounded-2xl p-6 space-y-4 animate-pulse"
+      className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-6 space-y-4 animate-pulse"
     >
       <div className="flex items-center justify-between gap-4">
-        <div className="h-5 bg-[#18233B] rounded-lg w-32" />
-        <div className="h-5 bg-[#18233B] rounded-lg w-24" />
+        <div className="h-5 bg-[var(--eiq-soft-alt)] rounded-lg w-32" />
+        <div className="h-5 bg-[var(--eiq-soft-alt)] rounded-lg w-24" />
       </div>
-      <div className="h-6 bg-[#18233B] rounded-lg w-3/4" />
+      <div className="h-6 bg-[var(--eiq-soft-alt)] rounded-lg w-3/4" />
       <div className="space-y-2">
-        <div className="h-3.5 bg-[#18233B] rounded w-full" />
-        <div className="h-3.5 bg-[#18233B] rounded w-5/6" />
+        <div className="h-3.5 bg-[var(--eiq-soft-alt)] rounded w-full" />
+        <div className="h-3.5 bg-[var(--eiq-soft-alt)] rounded w-5/6" />
       </div>
-      <div className="pt-3 border-t border-[#293650] flex items-center justify-between">
-        <div className="h-4 bg-[#18233B] rounded w-28" />
-        <div className="h-8 bg-[#18233B] rounded-xl w-32" />
+      <div className="pt-3 border-t border-[var(--eiq-border)] flex items-center justify-between">
+        <div className="h-4 bg-[var(--eiq-soft-alt)] rounded w-28" />
+        <div className="h-8 bg-[var(--eiq-soft-alt)] rounded-xl w-32" />
       </div>
     </div>
   );
 }
 
 // ============================================================================
-// 9. REDESIGNED OPPORTUNITY CARD (SECTION 6 OF PROMPT)
+// 9. OPPORTUNITY CARD
 // ============================================================================
 export interface OpportunityCardProps {
   opportunity?: OpportunityRecord;
@@ -908,14 +935,14 @@ export function OpportunityCard({
 
   return (
     <article
-      className={`group relative eiq-bento-card bg-[#121A2F] hover:bg-[#18233B]/90 border rounded-2xl p-5 sm:p-6 transition-all duration-200 flex flex-col justify-between gap-4 ${
+      className={`group relative eiq-bento-card rounded-2xl p-6 transition-all duration-200 flex flex-col justify-between gap-4 ${
         deadlineMetrics.isExpired
-          ? 'border-[#293650]/60 opacity-80'
-          : 'border-[#293650] hover:border-[#8B5CF6]/60'
+          ? 'opacity-80'
+          : 'hover:border-[var(--eiq-primary)]/50'
       }`}
     >
       <div className="space-y-3.5">
-        {/* 6.1 TOP ROW: Category Icon + Label, Organization, Save/Bookmark */}
+        {/* TOP ROW: Category, Organization, Save/Bookmark */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span
@@ -925,12 +952,12 @@ export function OpportunityCard({
               <span>{record.category}</span>
             </span>
 
-            <span className="text-xs font-medium text-[#A7B4CC] truncate max-w-[220px]">
+            <span className="text-sm font-medium text-[var(--eiq-muted)] truncate max-w-[220px]">
               {record.organization}
             </span>
 
             {record.isDemoData && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono uppercase tracking-wider bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/30">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono uppercase tracking-wider bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                 Demo Data
               </span>
             )}
@@ -940,9 +967,9 @@ export function OpportunityCard({
           {(onSaveToggle || onSaveOrUpdateStage) && (
             <div className="flex items-center gap-1.5 shrink-0">
               {resolvedSavedStage ? (
-                <div className="inline-flex items-center bg-[#18233B] border border-[#8B5CF6]/50 rounded-xl px-2.5 py-1 gap-1.5">
+                <div className="inline-flex items-center bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl px-2.5 py-1.5 gap-1.5">
                   <Bookmark
-                    className="w-3.5 h-3.5 text-[#A78BFA] fill-[#A78BFA] shrink-0"
+                    className="w-3.5 h-3.5 text-[var(--eiq-primary)] fill-[var(--eiq-primary)] shrink-0"
                     aria-hidden="true"
                   />
                   <select
@@ -955,18 +982,21 @@ export function OpportunityCard({
                         val as ApplicationStage | 'Remove'
                       );
                     }}
-                    className="text-xs font-semibold text-[#F8FAFC] bg-transparent focus:outline-none cursor-pointer pr-1"
+                    className="text-sm font-semibold text-[var(--eiq-ink)] bg-transparent focus:outline-none cursor-pointer pr-1"
                   >
                     {APPLICATION_STAGES.map((st) => (
                       <option
                         key={st}
                         value={st}
-                        className="bg-[#121A2F] text-[#F8FAFC]"
+                        className="bg-[var(--eiq-surface)] text-[var(--eiq-ink)]"
                       >
                         {st}
                       </option>
                     ))}
-                    <option value="Remove" className="bg-[#121A2F] text-[#F87171]">
+                    <option
+                      value="Remove"
+                      className="bg-[var(--eiq-surface)] text-[var(--color-error)]"
+                    >
                       Remove from Tracker
                     </option>
                   </select>
@@ -976,7 +1006,7 @@ export function OpportunityCard({
                   type="button"
                   onClick={() => handleSave(record.id, 'Saved')}
                   aria-label={`Save ${record.title}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[#18233B] text-[#A7B4CC] hover:text-[#F8FAFC] hover:border-[#8B5CF6]/50 border border-[#293650] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium bg-[var(--eiq-soft-alt)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)]/40 border border-[var(--eiq-border)] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Save</span>
@@ -986,40 +1016,40 @@ export function OpportunityCard({
           )}
         </div>
 
-        {/* 6.2 MAIN CONTENT: Opportunity Title & 2-3 Line Summary */}
+        {/* MAIN CONTENT: Opportunity Title & Summary */}
         <div className="space-y-1.5">
-          <h3 className="font-display text-lg sm:text-[20px] font-bold text-[#F8FAFC] leading-snug tracking-tight">
+          <h3 className="font-display text-xl font-bold text-[var(--eiq-ink)] leading-snug tracking-tight">
             <button
               type="button"
               onClick={() => onInspect(record.id)}
-              className="text-left hover:text-[#C4B5FD] transition-colors focus-visible:outline-none focus-visible:underline cursor-pointer"
+              className="text-left hover:text-[var(--eiq-primary)] transition-colors focus-visible:outline-none focus-visible:underline cursor-pointer"
             >
               {record.title}
             </button>
           </h3>
 
-          <p className="text-xs sm:text-sm text-[#A7B4CC] leading-relaxed line-clamp-2">
+          <p className="text-sm sm:text-base text-[var(--eiq-muted)] leading-relaxed line-clamp-2">
             {record.summary}
           </p>
         </div>
 
-        {/* 6.3 KEY FACTS ROW: Deadline Status, Location/Remote, Compensation (when known), Eligibility */}
+        {/* KEY FACTS ROW */}
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <EligibilityIndicator
             status={eligibility.status}
             passportState={eligibility.passportState}
           />
 
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0B1020]/70 border border-[#293650]">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--eiq-canvas)] border border-[var(--eiq-border)]">
             <DeadlineIndicator deadline={record.deadline} />
           </div>
 
-          <span className="inline-flex items-center gap-1 text-xs text-[#A7B4CC] bg-[#0B1020]/70 border border-[#293650] px-2.5 py-1 rounded-lg">
+          <span className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] px-3 py-1 rounded-lg">
             <MapPin
-              className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
+              className="w-3.5 h-3.5 text-[var(--eiq-blue)] shrink-0"
               aria-hidden="true"
             />
-            <span className="truncate max-w-[160px]">
+            <span className="truncate max-w-[170px]">
               {record.workMode === 'Remote'
                 ? 'Remote'
                 : `${record.location} (${record.workMode})`}
@@ -1027,21 +1057,23 @@ export function OpportunityCard({
           </span>
 
           {hasKnownCompensation && (
-            <span className="inline-flex items-center gap-1 text-xs font-mono text-[#F8FAFC] bg-[#0B1020]/70 border border-[#293650] px-2.5 py-1 rounded-lg">
+            <span className="inline-flex items-center gap-1.5 text-sm font-mono text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] px-3 py-1 rounded-lg">
               <Wallet
-                className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
+                className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0"
                 aria-hidden="true"
               />
-              <span className="truncate max-w-[200px]">{record.compensation}</span>
+              <span className="truncate max-w-[200px]">
+                {record.compensation}
+              </span>
             </span>
           )}
         </div>
 
-        {/* Match explanation pill if search query / reasons matched */}
+        {/* Match explanation line */}
         {((matchedFields && matchedFields.length > 0) ||
           (matchReasons && matchReasons.length > 0)) && (
-          <div className="text-[11px] text-[#22D3EE] flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
+          <div className="text-xs text-[var(--eiq-blue)] flex items-center gap-1.5 font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--eiq-blue)]" />
             <span className="truncate">
               {matchedFields && matchedFields.length > 0
                 ? `Matched on: ${matchedFields.slice(0, 3).join(', ')}`
@@ -1051,8 +1083,8 @@ export function OpportunityCard({
         )}
       </div>
 
-      {/* 6.4 FOOTER ROW: View Opportunity Primary Action + Secondary Official Link & Utility Actions */}
-      <div className="pt-3.5 border-t border-[#293650]/80 flex flex-wrap items-center justify-between gap-3">
+      {/* FOOTER ROW */}
+      <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <SourceProvenanceLine
             sourceName={record.sourceName}
@@ -1069,9 +1101,9 @@ export function OpportunityCard({
               onClick={() => onHide(record.id)}
               title="Hide this opportunity from feed"
               aria-label={`Hide ${record.title}`}
-              className="p-2 rounded-lg text-[#64748B] hover:text-[#A7B4CC] hover:bg-[#18233B] transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors cursor-pointer"
             >
-              <EyeOff className="w-3.5 h-3.5" />
+              <EyeOff className="w-4 h-4" />
             </button>
           )}
           {onReport && (
@@ -1089,11 +1121,11 @@ export function OpportunityCard({
               aria-label={`Report ${record.title}`}
               className={`p-2 rounded-lg transition-colors cursor-pointer ${
                 isReported
-                  ? 'text-[#FBBF24] bg-[#FBBF24]/10'
-                  : 'text-[#64748B] hover:text-[#F87171] hover:bg-[#18233B]'
+                  ? 'text-[var(--color-warning-text)] bg-[var(--color-warning-bg)]'
+                  : 'text-[var(--eiq-muted)] hover:text-[var(--color-error)] hover:bg-[var(--eiq-soft-alt)]'
               }`}
             >
-              <Flag className="w-3.5 h-3.5" />
+              <Flag className="w-4 h-4" />
             </button>
           )}
 
@@ -1102,7 +1134,7 @@ export function OpportunityCard({
               href={record.officialUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-[#A7B4CC] hover:text-[#F8FAFC] bg-[#0B1020] hover:bg-[#18233B] border border-[#293650] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
             >
               <span>Official Portal</span>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
