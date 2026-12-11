@@ -3,7 +3,7 @@ import { getIstCalendarDateKey } from '@/lib/opportunities-data';
 import { hasRecordedVerificationEvidence, isLivePublicRecord } from '@/lib/catalogue/records';
 import { evaluateCanonicalDeadlineIntelligence } from '@/lib/tracker/deadline-notification-engine';
 
-export type CareerHubId = 'freshers' | 'exam-to-career' | 'government-tech' | 'open-source' | 'internships' | 'hackathons' | 'developer-programs' | 'virtual-experience' | 'research-fellowships';
+export type CareerHubId = 'freshers' | 'exam-to-career' | 'government-tech' | 'open-source' | 'internships' | 'hackathons' | 'developer-programs' | 'virtual-experience' | 'research-fellowships' | 'scholarships' | 'apprenticeships';
 export type CareerGuide = { title: string; subtitle: string; url: string; tag: string };
 
 export const CAREER_HUBS: Record<
@@ -333,6 +333,74 @@ export const CAREER_HUBS: Record<
       },
     ],
   },
+  'scholarships': {
+  "code": "D02.10",
+  "title": "Scholarships",
+  "lead": "Fund your",
+  "accent": "future.",
+  "intro": "Explore education funding, merit awards and financial support.",
+  "category": "Scholarships",
+  "guides": [
+    {
+      "title": "National schemes",
+      "subtitle": "Check scheme-specific income, degree and domicile rules.",
+      "url": "https://scholarships.gov.in/",
+      "tag": "Public funding"
+    },
+    {
+      "title": "State schemes",
+      "subtitle": "Check your state and official scheme notice.",
+      "url": "https://scholarships.gov.in/",
+      "tag": "State funding"
+    },
+    {
+      "title": "Merit awards",
+      "subtitle": "Check the published academic criteria.",
+      "url": "https://www.aicte-india.org/",
+      "tag": "Academic achievement"
+    },
+    {
+      "title": "Need-based aid",
+      "subtitle": "Check income and documentation requirements.",
+      "url": "https://scholarships.gov.in/",
+      "tag": "Financial support"
+    }
+  ]
+},
+  'apprenticeships': {
+  "code": "D02.11",
+  "title": "Apprenticeships",
+  "lead": "Learn on",
+  "accent": "the job.",
+  "intro": "Discover supervised industry training and graduate apprenticeship routes.",
+  "category": "Apprenticeships",
+  "guides": [
+    {
+      "title": "NATS",
+      "subtitle": "Check qualification and employer-specific requirements.",
+      "url": "https://nats.education.gov.in/",
+      "tag": "Graduate training"
+    },
+    {
+      "title": "NAPS",
+      "subtitle": "Explore apprenticeship opportunities under published scheme rules.",
+      "url": "https://www.apprenticeshipindia.gov.in/",
+      "tag": "Industry training"
+    },
+    {
+      "title": "Graduate apprenticeships",
+      "subtitle": "Check accepted degrees and training terms.",
+      "url": "https://nats.education.gov.in/",
+      "tag": "Degree route"
+    },
+    {
+      "title": "Technician apprenticeships",
+      "subtitle": "Check diploma or trade qualifications in the notice.",
+      "url": "https://www.apprenticeshipindia.gov.in/",
+      "tag": "Technical training"
+    }
+  ]
+},
 };
 
 export const HUB_DEGREES = [
@@ -651,6 +719,8 @@ export function matchesCareerHub(record: OpportunityRecord, hub: CareerHubId): b
   const isSimulation = isVirtualSimulationRecord(record);
   if (hub === 'virtual-experience') return record.category === 'Virtual experiences';
   if (isSimulation) return false;
+  if (hub === 'scholarships') return record.category === 'Scholarships';
+  if (hub === 'apprenticeships') return record.category === 'Apprenticeships';
 
   if (hub === 'freshers')
     return (
@@ -1621,6 +1691,298 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       ],
     },
   ],
+  'scholarships': [
+  {
+    "id": "national",
+    "index": "01",
+    "label": "National schemes",
+    "cue": "Public funding",
+    "detail": "Check scheme-specific income, degree and domicile rules.",
+    "summary": "Check scheme-specific income, degree and domicile rules.",
+    "distinction": "Check scheme-specific income, degree and domicile rules.",
+    "basis": "Public funding",
+    "portalUrl": "https://scholarships.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  },
+  {
+    "id": "state",
+    "index": "02",
+    "label": "State schemes",
+    "cue": "State funding",
+    "detail": "Check your state and official scheme notice.",
+    "summary": "Check your state and official scheme notice.",
+    "distinction": "Check your state and official scheme notice.",
+    "basis": "State funding",
+    "portalUrl": "https://scholarships.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  },
+  {
+    "id": "merit",
+    "index": "03",
+    "label": "Merit awards",
+    "cue": "Academic achievement",
+    "detail": "Check the published academic criteria.",
+    "summary": "Check the published academic criteria.",
+    "distinction": "Check the published academic criteria.",
+    "basis": "Academic achievement",
+    "portalUrl": "https://www.aicte-india.org/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  },
+  {
+    "id": "need",
+    "index": "04",
+    "label": "Need-based aid",
+    "cue": "Financial support",
+    "detail": "Check income and documentation requirements.",
+    "summary": "Check income and documentation requirements.",
+    "distinction": "Check income and documentation requirements.",
+    "basis": "Financial support",
+    "portalUrl": "https://scholarships.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  }
+],
+  'apprenticeships': [
+  {
+    "id": "nats",
+    "index": "01",
+    "label": "NATS",
+    "cue": "Graduate training",
+    "detail": "Check qualification and employer-specific requirements.",
+    "summary": "Check qualification and employer-specific requirements.",
+    "distinction": "Check qualification and employer-specific requirements.",
+    "basis": "Graduate training",
+    "portalUrl": "https://nats.education.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  },
+  {
+    "id": "naps",
+    "index": "02",
+    "label": "NAPS",
+    "cue": "Industry training",
+    "detail": "Explore apprenticeship opportunities under published scheme rules.",
+    "summary": "Explore apprenticeship opportunities under published scheme rules.",
+    "distinction": "Explore apprenticeship opportunities under published scheme rules.",
+    "basis": "Industry training",
+    "portalUrl": "https://www.apprenticeshipindia.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  },
+  {
+    "id": "graduate",
+    "index": "03",
+    "label": "Graduate apprenticeships",
+    "cue": "Degree route",
+    "detail": "Check accepted degrees and training terms.",
+    "summary": "Check accepted degrees and training terms.",
+    "distinction": "Check accepted degrees and training terms.",
+    "basis": "Degree route",
+    "portalUrl": "https://nats.education.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  },
+  {
+    "id": "technician",
+    "index": "04",
+    "label": "Technician apprenticeships",
+    "cue": "Technical training",
+    "detail": "Check diploma or trade qualifications in the notice.",
+    "summary": "Check diploma or trade qualifications in the notice.",
+    "distinction": "Check diploma or trade qualifications in the notice.",
+    "basis": "Technical training",
+    "portalUrl": "https://www.apprenticeshipindia.gov.in/",
+    "portalLabel": "Official portal",
+    "steps": [
+      "Find notice",
+      "Check eligibility",
+      "Prepare documents",
+      "Apply"
+    ],
+    "stepDetails": [
+      {
+        "label": "Find notice",
+        "detail": "Use the official portal."
+      },
+      {
+        "label": "Check eligibility",
+        "detail": "Read the current scheme rules."
+      },
+      {
+        "label": "Prepare documents",
+        "detail": "Collect only required documents."
+      },
+      {
+        "label": "Apply",
+        "detail": "Follow the published application process."
+      }
+    ]
+  }
+],
 };
 
 export function matchesExperienceTrack(
@@ -1637,6 +1999,18 @@ export function matchesExperienceTrack(
     record.summary,
     record.selectionProcess,
   ].join(' ');
+  if (hub === 'scholarships') {
+    if (track === 'national') return /\b(national scholarship|central sector|central government)\b/i.test(text);
+    if (track === 'state') return /\b(state scholarship|state government)\b/i.test(text);
+    if (track === 'merit') return /\bmerit\b/i.test(text);
+    return /\b(need.based|means.tested|income criteria|merit.cum.means)\b/i.test(text);
+  }
+  if (hub === 'apprenticeships') {
+    if (track === 'nats') return /\b(nats|national apprenticeship training scheme)\b/i.test(text);
+    if (track === 'naps') return /\b(naps|national apprenticeship promotion scheme)\b/i.test(text);
+    if (track === 'graduate') return /\bgraduate apprentice/i.test(text);
+    return /\b(technician apprentice|diploma apprentice|trade apprentice)/i.test(text);
+  }
   if (hub === 'developer-programs') {
     if (track === 'arcade') return /\b(google cloud arcade|cloud arcade|the arcade)\b/i.test(text);
     if (track === 'community')
