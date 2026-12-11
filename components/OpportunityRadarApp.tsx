@@ -26,6 +26,7 @@ import {
   FolderHeart,
   CheckSquare,
   Clock,
+  Search,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { useFirebase } from './FirebaseProvider';
@@ -1689,6 +1690,21 @@ export default function OpportunityRadarApp({
     [applications]
   );
 
+  const openDiscoverySearch = (query?: string) => {
+    const cleanedQuery = query?.trim().slice(0, 120) || '';
+    const params = new URLSearchParams({ tab: 'discover' });
+    if (cleanedQuery) params.set('q', cleanedQuery);
+    window.history.replaceState(null, '', window.location.pathname + '?' + params.toString());
+    setInitialPillarForRadar('all');
+    setInitialSearchQueryForRadar(cleanedQuery);
+    setActiveTab('discover');
+    setIsMobileMenuOpen(false);
+    setIsMoreMenuOpen(false);
+    setIsAccountMenuOpen(false);
+    setShowStudioNav(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   return (
     <div
       className={`min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col ${
@@ -1706,9 +1722,9 @@ export default function OpportunityRadarApp({
          ===================================================================== */}
       <header
         data-testid="global-navbar"
-        className="sticky top-0 z-40 eiq-glass-nav transition-colors"
+        className="sticky top-0 z-40 eiq-glass-nav eiq-discovery-nav transition-colors"
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex items-center justify-between gap-2 sm:gap-4">
           {/* ZONE 1 (LEFT): Brand Identity — Clicking Logo Returns to Homepage (`/`) */}
           <div className="flex items-center shrink-0">
             <button
@@ -2022,6 +2038,7 @@ export default function OpportunityRadarApp({
 
           {/* ZONE 3 (RIGHT): Theme Toggle + Auth-Aware Actions + Mobile Menu Button */}
           <div className="flex items-center gap-2 shrink-0">
+            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => openDiscoverySearch()}><Search size={20} aria-hidden="true" /><span>Search</span></button>
             <ThemeToggle />
 
             {!isAuthReady || !hasHydratedClient ? (
@@ -2648,18 +2665,9 @@ export default function OpportunityRadarApp({
               }
             }}
             onInspectOpportunity={(oppId) => setInspectedOppId(oppId)}
-            onExploreOpportunities={(query) => {
-              const cleanedQuery = query?.trim() ? query.trim().slice(0, 120) : '';
-              const params = new URLSearchParams();
-              if (cleanedQuery) params.set('q', cleanedQuery);
-              window.history.replaceState(null, '', window.location.pathname + (params.size ? '?' + params.toString() : ''));
-              setInitialPillarForRadar('all');
-              setInitialSearchQueryForRadar(cleanedQuery);
-              setActiveTab('discover');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onExploreOpportunities={openDiscoverySearch}
             onSelectPillar={(pillar) => {
-              window.history.replaceState(null, '', window.location.pathname + '?pillar=' + encodeURIComponent(pillar));
+              window.history.replaceState(null, '', window.location.pathname + '?tab=discover&pillar=' + encodeURIComponent(pillar));
               setInitialSearchQueryForRadar(undefined);
               setInitialPillarForRadar(pillar);
               setActiveTab('discover');
