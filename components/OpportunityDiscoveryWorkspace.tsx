@@ -981,10 +981,10 @@ export function OpportunityDiscoveryWorkspace({
               <span>Discover</span>
             </div>
             <h1 className="font-display font-bold text-2xl sm:text-4xl text-[#F8FAFC] tracking-tight">
-              Find opportunities worth your time.
+              Find your next opportunity.
             </h1>
             <p className="text-sm sm:text-base text-[#A7B4CC]">
-              Find your fit by interests, skills and graduation year.
+              Explore jobs, programs and paths for your degree.
             </p>
           </div>
 
@@ -1018,7 +1018,7 @@ export function OpportunityDiscoveryWorkspace({
       {/* =====================================================================
           5.2 SEARCH BAR & QUICK ACTIONS TOOLBAR
          ===================================================================== */}
-      <section className="student-search-toolbar space-y-3">
+      <section className="student-search-toolbar eiq-explore-search space-y-3">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Search Combobox */}
           <div ref={searchContainerRef} className="relative flex-1">
@@ -1033,7 +1033,7 @@ export function OpportunityDiscoveryWorkspace({
                 role="combobox"
                 aria-expanded={isSearchFocused && suggestions.length > 0}
                 aria-controls="radar-search-suggestions"
-                aria-label="Search opportunities by title, organization, skill, exam, or acronym"
+                aria-label="Search opportunities by title, organization, degree, skill, exam, or acronym"
                 value={searchInput}
                 onChange={(e) => {
                   setSearchInput(e.target.value);
@@ -1042,7 +1042,7 @@ export function OpportunityDiscoveryWorkspace({
                 }}
                 onFocus={() => setIsSearchFocused(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search roles, organizations or skills..."
+                placeholder="Try GSoC, NQT, GATE, Python…"
                 className="w-full bg-[#0B1020] border border-[#293650] rounded-xl pl-10 pr-10 py-3 text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#22D3EE] focus:border-transparent transition-all"
               />
               {searchInput && (
@@ -1634,8 +1634,7 @@ export function OpportunityDiscoveryWorkspace({
           {sortBy === 'relevance' && isProfileIncomplete && (
             <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <span className="text-[#F8FAFC]">
-                <strong>Personalization is limited until your profile is complete:</strong>{' '}
-                Best Relevance ranking uses your degree, branch, graduation year, and skills. Missing fields are not penalized.
+                <strong>Complete your Passport for better matches.</strong>
               </span>
               <button
                 type="button"
