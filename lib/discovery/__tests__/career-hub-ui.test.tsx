@@ -331,16 +331,167 @@ describe('D02 experience hub rendering', () => {
   }
 });
 
+const SAMPLE_LEARNING_RESEARCH_OPENINGS: Record<
+  Extract<CareerHubId, 'developer-programs' | 'virtual-experience' | 'research-fellowships'>,
+  OpportunityRecord[]
+> = {
+  'developer-programs': [
+    {
+      id: 'dev-1',
+      slug: 'google-cloud-arcade-2026',
+      title: 'Google Cloud Arcade Season Cohort',
+      organization: 'Google Cloud',
+      category: 'Student programs',
+      classification: 'Cloud Learning',
+      summary: 'Hands-on Google Cloud Arcade lab sprints and verifiable skill badges.',
+      location: 'Remote',
+      workMode: 'Remote',
+      compensation: 'Not specified',
+      compensationType: 'Unpaid',
+      deadline: '2026-12-28',
+      deadlineType: 'Officially announced',
+      eligibleStages: ['Undergraduate', 'Final Year'],
+      eligibleDegrees: ['B.Tech / B.E.', 'BCA', 'B.Sc.'],
+      eligibleBatches: [2026, 2027, 2028],
+      maxExperienceMonths: 24,
+      minExperienceMonths: 0,
+      requiredSkills: ['Cloud'],
+      requiredExam: 'None',
+      officialUrl: 'https://www.cloudskillsboost.google/',
+      sourceType: 'Official source',
+      sourceName: 'Cloud Skills Boost',
+      lastChecked: '2026-12-11',
+      lastVerifiedAt: '2026-12-11T00:00:00Z',
+      verificationStatus: 'officially_verified',
+      status: 'published',
+      createdBy: '',
+      lifecycleState: 'published',
+    },
+  ],
+  'virtual-experience': [
+    {
+      id: 'vx-1',
+      slug: 'forage-backend-simulation',
+      title: 'Forage Backend Engineering Job Simulation',
+      organization: 'Forage Partner',
+      category: 'Virtual experiences',
+      classification: 'Job Simulation',
+      summary: 'Self-paced backend architecture simulation for student practice.',
+      location: 'Remote',
+      workMode: 'Remote',
+      compensation: 'Not specified',
+      compensationType: 'Unpaid',
+      deadline: '2026-12-29',
+      deadlineType: 'Officially announced',
+      eligibleStages: ['Undergraduate', 'Final Year'],
+      eligibleDegrees: ['B.Tech / B.E.', 'BCA', 'MCA'],
+      eligibleBatches: [2026, 2027],
+      maxExperienceMonths: 24,
+      minExperienceMonths: 0,
+      requiredSkills: ['Node.js'],
+      requiredExam: 'None',
+      officialUrl: 'https://www.theforage.com/',
+      sourceType: 'Official source',
+      sourceName: 'Forage Official',
+      lastChecked: '2026-12-11',
+      lastVerifiedAt: '2026-12-11T00:00:00Z',
+      verificationStatus: 'officially_verified',
+      status: 'published',
+      createdBy: '',
+      lifecycleState: 'published',
+    },
+  ],
+  'research-fellowships': [
+    {
+      id: 'rf-1',
+      slug: 'iasc-summer-research-fellowship',
+      title: 'Summer Research Fellowship Programme',
+      organization: 'Indian Academy of Sciences',
+      category: 'Fellowships',
+      classification: 'Research Fellowship',
+      summary: 'Mentored laboratory research fellowship with documented monthly stipend.',
+      location: 'Bengaluru',
+      workMode: 'On-site',
+      compensation: 'INR 12,500 / month',
+      compensationType: 'Stipend',
+      deadline: '2026-12-30',
+      deadlineType: 'Officially announced',
+      eligibleStages: ['Pre-final Year', 'Final Year'],
+      eligibleDegrees: ['B.Tech / B.E.', 'B.Sc.', 'M.Sc.'],
+      eligibleBatches: [2026, 2027],
+      maxExperienceMonths: 24,
+      minExperienceMonths: 0,
+      requiredSkills: ['Research'],
+      requiredExam: 'None',
+      officialUrl: 'https://www.ias.ac.in/',
+      sourceType: 'Official source',
+      sourceName: 'IASc Portal',
+      lastChecked: '2026-12-11',
+      lastVerifiedAt: '2026-12-11T00:00:00Z',
+      verificationStatus: 'officially_verified',
+      status: 'published',
+      createdBy: '',
+      lifecycleState: 'published',
+    },
+  ],
+};
+
 describe('D02.07–09 route presentation', () => {
-  for (const hub of ['developer-programs','virtual-experience','research-fellowships'] as const) {
+  for (const hub of ['developer-programs', 'virtual-experience', 'research-fellowships'] as const) {
+    test(hub + ' renders populated openings, tailored safeguards, and canonical detail links', () => {
+      const html = renderToStaticMarkup(
+        <CareerHub
+          hub={hub}
+          openings={SAMPLE_LEARNING_RESEARCH_OPENINGS[hub]}
+          unavailable={false}
+        />
+      );
+      expect(html).toContain('id="hub-diagram"');
+      expect(html).toContain('id="guides-title"');
+      expect(html).toContain('id="openings-title"');
+      expect(html).toContain('rel="noopener noreferrer"');
+      for (const item of SAMPLE_LEARNING_RESEARCH_OPENINGS[hub]) {
+        expect(html).toContain(item.title);
+        expect(html).toContain(`/opportunities/${encodeURIComponent(item.slug || item.id)}`);
+      }
+      if (hub === 'virtual-experience') {
+        expect(html).toContain('Simulations are not employment');
+        expect(html).toContain('Practice simulation (not employment)');
+      }
+      if (hub === 'research-fellowships') {
+        expect(html).toContain('Step 1 — Pick your qualification');
+        expect(html).toContain('No assumed eligibility or funding');
+        expect(html).toContain('Documented funding');
+      }
+      expect(html).toContain('role="group" aria-label="Degree filter"');
+    });
+
     test(hub + ' has distinct pathways and safe catalogue states', () => {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
       expect(html).toContain('id="hub-diagram"');
       expect(html).toContain('No verified openings right now');
       expect(html).toContain('rel="noopener noreferrer"');
       expect(html).not.toContain('/opportunities/');
-      const unavailable = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={true} />);
+      const unavailable = renderToStaticMarkup(
+        <CareerHub hub={hub} openings={[]} unavailable={true} />
+      );
       expect(unavailable).toContain('Catalogue temporarily unavailable');
     });
   }
+
+  test('research-fellowships never displays Documented funding for zero or unspecified compensation', () => {
+    const unfundedFixture: OpportunityRecord = {
+      ...SAMPLE_LEARNING_RESEARCH_OPENINGS['research-fellowships'][0],
+      id: 'rf-unfunded',
+      slug: 'unfunded-lab-visit',
+      title: 'Visiting Research Programme',
+      compensation: 'INR 0',
+      compensationType: 'Stipend',
+    };
+    const html = renderToStaticMarkup(
+      <CareerHub hub="research-fellowships" openings={[unfundedFixture]} unavailable={false} />
+    );
+    expect(html).toContain('Visiting Research Programme');
+    expect(html).not.toContain('Documented funding');
+  });
 });

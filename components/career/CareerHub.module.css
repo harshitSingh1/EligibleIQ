@@ -88,6 +88,45 @@
   --hub-chip-ink: #971c4b;
 }
 
+.shell[data-hub="developer-programs"] {
+  --hub-accent: #4338ca;
+  --hub-cta: #4338ca;
+  --hub-cta-hover: #3730a3;
+  --hub-soft: #eaeaff;
+  --hub-stage-bg: radial-gradient(circle at 24% 20%, rgba(255, 255, 255, 0.94), transparent 56%),
+    radial-gradient(circle at 82% 80%, rgba(255, 200, 87, 0.18), transparent 58%),
+    linear-gradient(145deg, #f2f3ff 0%, #dfe3ff 100%);
+  --hub-border: #cfd4f6;
+  --hub-chip-bg: rgba(67, 56, 202, 0.10);
+  --hub-chip-ink: #3730a3;
+}
+
+.shell[data-hub="virtual-experience"] {
+  --hub-accent: #0e5c8a;
+  --hub-cta: #0e5c8a;
+  --hub-cta-hover: #0a496e;
+  --hub-soft: #dff1fc;
+  --hub-stage-bg: radial-gradient(circle at 24% 20%, rgba(255, 255, 255, 0.95), transparent 56%),
+    radial-gradient(circle at 82% 80%, rgba(56, 189, 248, 0.18), transparent 58%),
+    linear-gradient(145deg, #eff8ff 0%, #d4ebfb 100%);
+  --hub-border: #c2dff2;
+  --hub-chip-bg: rgba(14, 92, 138, 0.10);
+  --hub-chip-ink: #0b4a6f;
+}
+
+.shell[data-hub="research-fellowships"] {
+  --hub-accent: #861d5b;
+  --hub-cta: #861d5b;
+  --hub-cta-hover: #6c1649;
+  --hub-soft: #f9e2f0;
+  --hub-stage-bg: radial-gradient(circle at 24% 20%, rgba(255, 255, 255, 0.94), transparent 56%),
+    radial-gradient(circle at 82% 80%, rgba(129, 140, 248, 0.16), transparent 58%),
+    linear-gradient(145deg, #fdf1f8 0%, #f1d4e6 100%);
+  --hub-border: #e6c0d8;
+  --hub-chip-bg: rgba(134, 29, 91, 0.10);
+  --hub-chip-ink: #72174d;
+}
+
 :global(.dark) .shell {
   --hub-accent: #b7a2ff;
   --hub-cta: #643cff;
@@ -165,6 +204,45 @@
   --hub-border: #633552;
   --hub-chip-bg: rgba(255, 141, 184, 0.16);
   --hub-chip-ink: #ffc2d9;
+}
+
+:global(.dark) .shell[data-hub="developer-programs"] {
+  --hub-accent: #a5b4fc;
+  --hub-cta: #4f46e5;
+  --hub-cta-hover: #6366f1;
+  --hub-soft: #1f224b;
+  --hub-stage-bg: radial-gradient(circle at 24% 20%, rgba(99, 102, 241, 0.28), transparent 56%),
+    radial-gradient(circle at 84% 82%, rgba(255, 200, 87, 0.16), transparent 56%),
+    linear-gradient(145deg, #1c1f48 0%, #11132b 100%);
+  --hub-border: #3a3f75;
+  --hub-chip-bg: rgba(165, 180, 252, 0.16);
+  --hub-chip-ink: #c7d2fe;
+}
+
+:global(.dark) .shell[data-hub="virtual-experience"] {
+  --hub-accent: #7dd3fc;
+  --hub-cta: #0e5c8a;
+  --hub-cta-hover: #1471a8;
+  --hub-soft: #142a3d;
+  --hub-stage-bg: radial-gradient(circle at 24% 20%, rgba(56, 189, 248, 0.24), transparent 56%),
+    radial-gradient(circle at 84% 82%, rgba(255, 200, 87, 0.15), transparent 56%),
+    linear-gradient(145deg, #12293e 0%, #0d1726 100%);
+  --hub-border: #2a4c6b;
+  --hub-chip-bg: rgba(125, 211, 252, 0.16);
+  --hub-chip-ink: #bae6fd;
+}
+
+:global(.dark) .shell[data-hub="research-fellowships"] {
+  --hub-accent: #f3a6d5;
+  --hub-cta: #932264;
+  --hub-cta-hover: #aa2974;
+  --hub-soft: #33192f;
+  --hub-stage-bg: radial-gradient(circle at 24% 20%, rgba(192, 38, 125, 0.28), transparent 56%),
+    radial-gradient(circle at 84% 82%, rgba(129, 140, 248, 0.18), transparent 56%),
+    linear-gradient(145deg, #31162c 0%, #170f22 100%);
+  --hub-border: #5c3353;
+  --hub-chip-bg: rgba(243, 166, 213, 0.16);
+  --hub-chip-ink: #fbd2ec;
 }
 
 .shell :is(button, a, input, select):focus-visible {
@@ -517,6 +595,23 @@
   border-color: var(--hub-accent);
   background: var(--hub-soft);
   box-shadow: var(--eiq-shadow);
+}
+
+.trackCard[data-match="false"]:not([aria-pressed="true"]) {
+  opacity: 0.74;
+  border-style: dashed;
+}
+
+.trackCard[data-match="false"][aria-pressed="true"] {
+  border-style: dashed;
+}
+
+.trackStatusLine {
+  margin-top: 10px;
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--hub-chip-ink);
+  line-height: 1.38;
 }
 
 .trackTop {
@@ -1021,6 +1116,7 @@
 
 .search:focus-within {
   border-color: var(--hub-accent);
+  box-shadow: 0 0 0 3px var(--hub-chip-bg);
 }
 
 .search input {
@@ -1030,6 +1126,27 @@
   font-size: 1rem;
   background: transparent;
   outline: none;
+}
+
+.search input:focus-visible {
+  outline: none;
+}
+
+.searchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  color: var(--eiq-muted);
+  transition: background-color 0.16s var(--eiq-ease), color 0.16s var(--eiq-ease);
+}
+
+.searchClear:hover {
+  background: var(--hub-chip-bg);
+  color: var(--hub-chip-ink);
 }
 
 .exam {
@@ -1266,6 +1383,7 @@
   }
   .diagramFlow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 18px;
   }
   .diagramStep:nth-child(2)::after {
     display: none;
@@ -1343,6 +1461,9 @@
   .trackCard,
   .pathwayCard,
   .routeCard,
+  .pathwaySwitch button,
+  .degrees button,
+  .searchClear,
   .primary,
   .secondary,
   .exploreLink {
@@ -1352,11 +1473,3 @@
     opacity: 1 !important;
   }
 }
-
-/* D02.07–09: differentiated, accessible experience palettes. */
-.shell[data-hub="developer-programs"]{--hub-accent:#5030d5;--hub-cta:#5030d5;--hub-cta-hover:#4226b9;--hub-soft:#ede6ff;--hub-border:#dfd6f3;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#ede6ff;--hub-chip-ink:#4827cc;--hub-chip-bg:#ede6ff}
-.shell[data-hub="virtual-experience"]{--hub-accent:#294ac6;--hub-cta:#294ac6;--hub-cta-hover:#20399d;--hub-soft:#dcebff;--hub-border:#cfdef7;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#dcebff;--hub-chip-ink:#294ac6;--hub-chip-bg:#dceaff}
-.shell[data-hub="research-fellowships"]{--hub-accent:#a72f67;--hub-cta:#a72f67;--hub-cta-hover:#942354;--hub-soft:#ffe2ec;--hub-border:#ecc6d8;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#ffe2ec;--hub-chip-ink:#a72f67;--hub-chip-bg:#ffe2ec}
-:global(.dark) .shell[data-hub="developer-programs"]{--hub-accent:#c4b5fd;--hub-soft:#261e48;--hub-border:#403653;--hub-stage-bg:radial-gradient(circle at 25% 20%,#453274,transparent 70%),#261e48;--hub-chip-ink:#d4c6ff;--hub-chip-bg:#362655}
-:global(.dark) .shell[data-hub="virtual-experience"]{--hub-accent:#80b7ff;--hub-cta:#294ac6;--hub-cta-hover:#365be0;--hub-soft:#1b2848;--hub-border:#33436b;--hub-stage-bg:radial-gradient(circle at 25% 20%,#314a80,transparent 70%),#1b2848;--hub-chip-ink:#b5d5ff;--hub-chip-bg:#25385f}
-:global(.dark) .shell[data-hub="research-fellowships"]{--hub-accent:#ff91be;--hub-cta:#a72f67;--hub-cta-hover:#b83c77;--hub-soft:#392137;--hub-border:#63405c;--hub-stage-bg:radial-gradient(circle at 25% 20%,#633650,transparent 70%),#392137;--hub-chip-ink:#ffc0db;--hub-chip-bg:#502c47}

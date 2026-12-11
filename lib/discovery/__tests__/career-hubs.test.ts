@@ -6,6 +6,8 @@ import {
   GOV_TECH_ROUTES,
   classifyFresherTrack,
   classifyGovTechRoute,
+  hasDocumentedMonetaryFunding,
+  isVirtualSimulationRecord,
   matchesCareerHub,
   matchesExperienceTrack,
   matchesExamPathway,
@@ -295,26 +297,163 @@ describe('experience hubs', () => {
 });
 
 describe('D02.07–09 experience classification', () => {
-  test('developer programs are distinct from employment', () => {
-    const arcade = {...record, category:'Student programs' as const, title:'Google Cloud Arcade'};
-    expect(matchesCareerHub(arcade,'developer-programs')).toBe(true);
-    expect(matchesExperienceTrack(arcade,'developer-programs','arcade')).toBe(true);
-    expect(matchesCareerHub(arcade,'freshers')).toBe(false);
-    expect(matchesCareerHub({...arcade,title:'General student grant',classification:'General',summary:'General'},'developer-programs')).toBe(false);
+  test('developer programs are distinct from employment and cover arcade, community, ambassador, and learning', () => {
+    const arcade = { ...record, category: 'Student programs' as const, title: 'Google Cloud Arcade' };
+    expect(matchesCareerHub(arcade, 'developer-programs')).toBe(true);
+    expect(matchesExperienceTrack(arcade, 'developer-programs', 'arcade')).toBe(true);
+    expect(matchesCareerHub(arcade, 'freshers')).toBe(false);
+    expect(
+      matchesCareerHub(
+        { ...arcade, title: 'General student grant', classification: 'General', summary: 'General' },
+        'developer-programs'
+      )
+    ).toBe(false);
+    expect(
+      matchesExperienceTrack(
+        { ...arcade, title: 'GDG Campus Developer Community' },
+        'developer-programs',
+        'community'
+      )
+    ).toBe(true);
+    expect(
+      matchesExperienceTrack(
+        { ...arcade, title: 'Student Ambassador Program' },
+        'developer-programs',
+        'ambassador'
+      )
+    ).toBe(true);
+    expect(
+      matchesExperienceTrack(
+        { ...arcade, title: 'Cloud Skill Challenge' },
+        'developer-programs',
+        'learning'
+      )
+    ).toBe(true);
   });
-  test('simulations never match real internships', () => {
-    const simulation = {...record,category:'Virtual experiences' as const,title:'Forage job simulation'};
-    expect(matchesCareerHub(simulation,'virtual-experience')).toBe(true);
-    expect(matchesCareerHub(simulation,'internships')).toBe(false);
-    expect(matchesExperienceTrack(simulation,'virtual-experience','simulation')).toBe(true);
-    expect(matchesExperienceTrack({...simulation,title:'Forage virtual internship simulation'},'virtual-experience','virtual-internship')).toBe(false);
+
+  test('simulations never match actual employment, internships, industry training, or guided projects', () => {
+    const simulation = {
+      ...record,
+      category: 'Virtual experiences' as const,
+      title: 'Forage job simulation',
+      summary: 'Sample training project simulation for students',
+    };
+    expect(isVirtualSimulationRecord(simulation)).toBe(true);
+    expect(matchesCareerHub(simulation, 'virtual-experience')).toBe(true);
+    expect(matchesCareerHub(simulation, 'internships')).toBe(false);
+    expect(matchesCareerHub(simulation, 'freshers')).toBe(false);
+    expect(matchesExperienceTrack(simulation, 'virtual-experience', 'simulation')).toBe(true);
+    expect(
+      matchesExperienceTrack(
+        { ...simulation, title: 'Forage virtual internship simulation' },
+        'virtual-experience',
+        'virtual-internship'
+      )
+    ).toBe(false);
+    expect(matchesExperienceTrack(simulation, 'virtual-experience', 'industry')).toBe(false);
+    expect(matchesExperienceTrack(simulation, 'virtual-experience', 'project')).toBe(false);
+
+    // Even if miscategorized as Jobs, Internships, or Research, simulations must never classify as employment/internships
+    const miscategorizedJobSim: OpportunityRecord = {
+      ...record,
+      category: 'Jobs',
+      title: 'Cloud Architecture Job Simulation',
+      summary: 'Self-paced simulated work experience on Forage',
+    };
+    const miscategorizedInternSim: OpportunityRecord = {
+      ...record,
+      category: 'Internships',
+      title: 'Simulated Software Internship',
+      summary: 'Self-paced practice tasks',
+    };
+    expect(isVirtualSimulationRecord(miscategorizedJobSim)).toBe(true);
+    expect(isVirtualSimulationRecord(miscategorizedInternSim)).toBe(true);
+    expect(matchesCareerHub(miscategorizedJobSim, 'freshers')).toBe(false);
+    expect(matchesCareerHub(miscategorizedInternSim, 'internships')).toBe(false);
+    expect(
+      matchesCareerHub(
+        { ...miscategorizedInternSim, category: 'Research', title: 'Research Job Sim' },
+        'research-fellowships'
+      )
+    ).toBe(false);
+
+    expect(
+      matchesExperienceTrack(
+        {
+          ...record,
+          category: 'Virtual experiences',
+          title: 'AICTE Supervised Virtual Internship',
+          summary: 'Mentored virtual internship track',
+        },
+        'virtual-experience',
+        'virtual-internship'
+      )
+    ).toBe(true);
   });
-  test('funding requires recorded compensation and a monetary amount', () => {
-    const research = {...record,category:'Research' as const,title:'Research internship',compensationType:'Stipend' as const};
-    expect(matchesCareerHub(research,'research-fellowships')).toBe(true);
-    expect(matchesExperienceTrack(research,'research-fellowships','research-internship')).toBe(true);
-    expect(matchesExperienceTrack(research,'research-fellowships','funded')).toBe(false);
-    expect(matchesExperienceTrack({...research,compensation:'INR 15000 per month'},'research-fellowships','funded')).toBe(true);
-    expect(matchesCareerHub({...research,category:'Fellowships'},'research-fellowships')).toBe(true);
+
+  test('funding strictly requires positive documented monetary compensation and rejects zeros, durations, and placeholders', () => {
+    const research = {
+      ...record,
+      category: 'Research' as const,
+      title: 'Research internship',
+      compensationType: 'Stipend' as const,
+    };
+    expect(matchesCareerHub(research, 'research-fellowships')).toBe(true);
+    expect(matchesExperienceTrack(research, 'research-fellowships', 'research-internship')).toBe(
+      true
+    );
+
+    const invalidFundingCases = [
+      'Not specified',
+      'TBD',
+      'TBA',
+      'N/A',
+      'Unpaid',
+      'No stipend',
+      'Not disclosed',
+      'Varies by lab',
+      'INR 0',
+      '₹0 / month',
+      '$0.00',
+      '8 weeks',
+      '6 months',
+      '2026 cohort',
+      'Phase 2',
+      'Stipend provided',
+    ];
+    for (const compensation of invalidFundingCases) {
+      expect(hasDocumentedMonetaryFunding({ ...research, compensation })).toBe(false);
+      expect(
+        matchesExperienceTrack({ ...research, compensation }, 'research-fellowships', 'funded')
+      ).toBe(false);
+    }
+
+    // Wrong compensation type must never pass even with numeric currency string
+    expect(
+      hasDocumentedMonetaryFunding({
+        ...research,
+        compensationType: 'Unpaid',
+        compensation: 'INR 15,000 / month',
+      })
+    ).toBe(false);
+
+    const validFundingCases = [
+      { compensationType: 'Stipend' as const, compensation: 'INR 15000 per month' },
+      { compensationType: 'Stipend' as const, compensation: '₹25,000 / month' },
+      { compensationType: 'Stipend' as const, compensation: 'Rs. 37,000 + HRA' },
+      { compensationType: 'Grant / Scholarship' as const, compensation: '$1,500 research grant' },
+      { compensationType: 'Grant / Scholarship' as const, compensation: '2.5 Lakhs grant' },
+      { compensationType: 'Stipend' as const, compensation: '12,500 / month' },
+    ];
+    for (const c of validFundingCases) {
+      expect(hasDocumentedMonetaryFunding({ ...research, ...c })).toBe(true);
+      expect(
+        matchesExperienceTrack({ ...research, ...c }, 'research-fellowships', 'funded')
+      ).toBe(true);
+    }
+
+    expect(matchesCareerHub({ ...research, category: 'Fellowships' }, 'research-fellowships')).toBe(
+      true
+    );
   });
 });

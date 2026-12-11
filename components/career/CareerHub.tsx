@@ -25,6 +25,8 @@ import {
   classifyExperienceTrack,
   classifyFresherTrack,
   classifyGovTechRoute,
+  hasDocumentedMonetaryFunding,
+  isVirtualSimulationRecord,
   matchesExamPathway,
   matchesExperienceTrack,
   matchesHubDegree,
@@ -142,7 +144,13 @@ export default function CareerHub({
             ? 'Code in public'
             : hub === 'internships'
               ? 'Seasons of growth'
-              : hub === 'hackathons' ? 'Outcome-first sprints' : hub === 'developer-programs' ? 'Learn · build · connect' : hub === 'virtual-experience' ? 'Practice before applying' : 'Explore · investigate · discover';
+              : hub === 'hackathons'
+                ? 'Outcome-first sprints'
+                : hub === 'developer-programs'
+                  ? 'Learn · build · connect'
+                  : hub === 'virtual-experience'
+                    ? 'Practice before applying'
+                    : 'Curiosity with rigor';
 
   return (
     <div className={styles.shell} data-hub={hub}>
@@ -199,7 +207,13 @@ export default function CareerHub({
                         ? 'Explore contribution journey'
                         : hub === 'internships'
                           ? 'Explore internship seasons'
-                          : 'Explore by outcome'}
+                          : hub === 'hackathons'
+                            ? 'Explore by outcome'
+                            : hub === 'developer-programs'
+                              ? 'Explore learning journeys'
+                              : hub === 'virtual-experience'
+                                ? 'Compare virtual formats'
+                                : 'Start with your degree'}
               </a>
             </div>
           </div>
@@ -481,9 +495,21 @@ export default function CareerHub({
                     <>
                       Explore by <em>season.</em>
                     </>
+                  ) : hub === 'hackathons' ? (
+                    <>
+                      Start from the <em>outcome.</em>
+                    </>
+                  ) : hub === 'developer-programs' ? (
+                    <>
+                      Build your <em>dev journey.</em>
+                    </>
+                  ) : hub === 'virtual-experience' ? (
+                    <>
+                      Compare every <em>virtual format.</em>
+                    </>
                   ) : (
                     <>
-                      {hub === 'hackathons' ? 'Start from the' : hub === 'developer-programs' ? 'Choose your' : hub === 'virtual-experience' ? 'Practice your' : 'Explore your'} <em>{hub === 'hackathons' ? 'outcome.' : hub === 'developer-programs' ? 'learning path.' : hub === 'virtual-experience' ? 'future role.' : 'research path.'}</em>
+                      Start with your <em>degree.</em>
                     </>
                   )}
                 </h2>
@@ -493,11 +519,35 @@ export default function CareerHub({
                   ? 'Compare GSoC, Outreachy, LFX, and beginner contribution paths before you dive in.'
                   : hub === 'internships'
                     ? 'Inspect summer, winter, corporate, government, remote, and AICTE tracks cleanly.'
-                    : hub === 'hackathons' ? 'Filter verified challenges by documented outcomes.' : 'Select a pathway to explore relevant programs.'}
+                    : hub === 'hackathons'
+                      ? 'Filter verified challenges by hiring tracks, explicit PPOs, internships, or prize pools.'
+                      : hub === 'developer-programs'
+                        ? 'Compare Google Cloud Arcade, campus developer communities, ambassador tracks, and skill challenges.'
+                        : hub === 'virtual-experience'
+                          ? 'Separate self-paced job simulations from supervised virtual internships, industry training, and guided projects.'
+                          : 'Explore lab internships, academic research programs, fellowships, and explicitly funded grants.'}
               </p>
             </div>
 
             <div className={styles.studioPanel}>
+              {hub === 'research-fellowships' && (
+                <div className={styles.degreeStudioBar}>
+                  <span className={styles.degreeBarLabel}>Step 1 — Pick your qualification</span>
+                  <div className={styles.degrees} role="group" aria-label="Degree-first research filter">
+                    {(['All', ...HUB_DEGREES] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        aria-pressed={degree === d}
+                        onClick={() => setDegree(d)}
+                      >
+                        {d === 'All' ? 'All qualifications' : d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className={styles.pathwayBar}>
                 <div
                   className={styles.pathwaySwitch}
@@ -507,7 +557,13 @@ export default function CareerHub({
                       ? 'Select open-source pathway'
                       : hub === 'internships'
                         ? 'Select internship season or mode'
-                        : hub === 'hackathons' ? 'Select hackathon outcome' : 'Select program pathway'
+                        : hub === 'hackathons'
+                          ? 'Select hackathon outcome'
+                          : hub === 'developer-programs'
+                            ? 'Select developer program pathway'
+                            : hub === 'virtual-experience'
+                              ? 'Select virtual experience format'
+                              : 'Select research or fellowship track'
                   }
                 >
                   <button
@@ -519,7 +575,13 @@ export default function CareerHub({
                       ? 'All pathways'
                       : hub === 'internships'
                         ? 'All internships'
-                        : hub === 'hackathons' ? 'All outcomes' : 'All pathways'}
+                        : hub === 'hackathons'
+                          ? 'All outcomes'
+                          : hub === 'developer-programs'
+                            ? 'All journeys'
+                            : hub === 'virtual-experience'
+                              ? 'All formats'
+                              : 'All research tracks'}
                   </button>
                   {experienceTracks.map((track) => (
                     <button
@@ -539,12 +601,17 @@ export default function CareerHub({
               <div className={hub === 'internships' ? styles.trackGridThree : styles.trackGrid}>
                 {experienceTracks.map((track) => {
                   const selected = experienceTrack === track.id;
+                  const degreeMatches =
+                    !track.referencedDegrees ||
+                    degree === 'All' ||
+                    track.referencedDegrees.includes(degree);
                   return (
                     <button
                       key={track.id}
                       type="button"
                       className={styles.trackCard}
                       aria-pressed={selected}
+                      data-match={degreeMatches}
                       onClick={() =>
                         setExperienceTrack((prev) => (prev === track.id ? 'all' : track.id))
                       }
@@ -556,6 +623,18 @@ export default function CareerHub({
                         </div>
                         <h3 className="mt-3">{track.label}</h3>
                         <p className="mt-2">{track.summary}</p>
+                        {track.employmentStatus && (
+                          <div className={styles.trackStatusLine}>{track.employmentStatus}</div>
+                        )}
+                        {track.referencedDegrees && (
+                          <div className={`${styles.degreeChips} mt-3`}>
+                            {track.referencedDegrees.map((deg) => (
+                              <span key={deg} data-highlight={degree === deg}>
+                                {deg}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <span className={styles.trackFooter}>
                         <span>{track.basis}</span>
@@ -570,7 +649,9 @@ export default function CareerHub({
                 <>
                   <div className={styles.distinctionBanner}>
                     <div className={styles.distinctionCopy}>
-                      <small>{selectedExperience.cue}</small>
+                      <small>
+                        {selectedExperience.employmentStatus || selectedExperience.cue}
+                      </small>
                       <h3>{selectedExperience.label}</h3>
                       <p>{selectedExperience.distinction}</p>
                     </div>
@@ -593,11 +674,33 @@ export default function CareerHub({
                       <div key={step.label} className={styles.diagramStep}>
                         <div className={styles.stepDot}>0{idx + 1}</div>
                         <strong>{step.label}</strong>
-                        <span>{step.detail}</span>
+                        {step.detail && <span>{step.detail}</span>}
                       </div>
                     ))}
                   </div>
                 </>
+              )}
+
+              {hub === 'virtual-experience' && (
+                <div className={styles.noticeBox} role="note">
+                  <ShieldAlert size={20} aria-hidden="true" />
+                  <div>
+                    <strong>Simulations are not employment:</strong> Self-paced job simulations,
+                    vendor training labs, and guided projects build practical skill proof—never
+                    represent them as employment or a supervised internship.
+                  </div>
+                </div>
+              )}
+
+              {hub === 'research-fellowships' && (
+                <div className={styles.noticeBox} role="note">
+                  <ShieldAlert size={20} aria-hidden="true" />
+                  <div>
+                    <strong>No assumed eligibility or funding:</strong> Qualification tags reflect
+                    common institute notice patterns, and the Funded research filter strictly
+                    requires a documented stipend or grant amount on record.
+                  </div>
+                </div>
               )}
 
               <p className={styles.note}>
@@ -665,7 +768,23 @@ export default function CareerHub({
                 aria-label="Search hub openings"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && query) {
+                    e.preventDefault();
+                    setQuery('');
+                  }
+                }}
               />
+              {query.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.searchClear}
+                  aria-label="Clear search query"
+                  onClick={() => setQuery('')}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              )}
             </label>
 
             {hub === 'exam-to-career' && (
@@ -682,7 +801,7 @@ export default function CareerHub({
               </label>
             )}
 
-            <div className={styles.degrees} aria-label="Degree filter">
+            <div className={styles.degrees} role="group" aria-label="Degree filter">
               {(['All', ...HUB_DEGREES] as const).map((d) => (
                 <button
                   key={d}
@@ -787,6 +906,14 @@ export default function CareerHub({
                           </span>
                           {hub === 'internships' && o.workMode && <span>{o.workMode}</span>}
                           {hub === 'hackathons' && o.ppoAvailable === true && <span>PPO available</span>}
+                          {hub === 'virtual-experience' &&
+                            (isVirtualSimulationRecord(o) ||
+                              matchesExperienceTrack(o, 'virtual-experience', 'simulation')) && (
+                              <span>Practice simulation (not employment)</span>
+                            )}
+                          {hub === 'research-fellowships' && hasDocumentedMonetaryFunding(o) && (
+                            <span>Documented funding</span>
+                          )}
                           {o.requiredExam && o.requiredExam !== 'None' && (
                             <span>{o.requiredExam}</span>
                           )}

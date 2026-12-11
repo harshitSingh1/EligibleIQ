@@ -4,39 +4,395 @@ import React, { useId } from 'react';
 import type { CareerHubId } from '@/lib/discovery/career-hubs';
 
 /**
- * Bespoke dimensional vector scenes for D02.01, D02.02, and D02.03.
+ * Bespoke dimensional vector scenes for D02.01–D02.09.
  * Uses pure geometric vector lighting, orbital planes, and theme-aware surfaces.
  * Zero decorative green; respects prefers-reduced-motion via CSS module classes.
  */
 export function CareerHubHeroVector({ hub }: { hub: CareerHubId }) {
   const uid = useId().replace(/:/g, '');
 
-  if (hub === 'developer-programs' || hub === 'virtual-experience' || hub === 'research-fellowships') {
-    const color = hub === 'developer-programs' ? '#643CFF' : hub === 'virtual-experience' ? '#4263FF' : '#B42B66';
-    return <svg viewBox="0 0 460 360" aria-hidden="true" className="w-full h-auto max-w-[460px] select-none">
-      <defs><linearGradient id={uid+'-learning'} x1="0%" y1="0%" x2="100%" y2="100%"><stop stopColor="#fff"/><stop offset="1" stopColor={color}/></linearGradient><filter id={uid+'-learning-shadow'} x="-30%" y="-30%" width="170%" height="180%"><feDropShadow dx="0" dy="16" stdDeviation="12" floodColor="#18152C" floodOpacity=".22"/></filter></defs>
-      <ellipse cx="230" cy="280" rx="145" ry="28" fill={color} opacity=".15"/>
-      <ellipse cx="230" cy="180" rx="190" ry="90" transform="rotate(-22 230 180)" stroke={color} strokeDasharray="6 8" strokeWidth="2" fill="none"/>
-      <g filter={'url(#'+uid+'-learning-shadow)'}>
-      {hub==='developer-programs' ? <g>
-        <path d="M110 220L210 170L310 220L210 275Z" fill="#5030D5"/><path d="M110 220V242L210 296L310 242V220L210 275Z" fill="#321B9A"/>
-        <path d="M165 155L255 112L345 155L255 205Z" fill={'url(#'+uid+'-learning)'}/><path d="M165 155V175L255 225L345 175V155L255 205Z" fill="#643CFF"/>
-        <path d="M220 85L270 56L320 85L270 114Z" fill="#FFC857"/><path d="M220 85V103L270 132L320 103V85L270 114Z" fill="#E09A34"/>
-        <path d="M248 82L263 94L289 74" fill="none" stroke="#18152C" strokeWidth="5" strokeLinecap="round"/>
-      </g> : hub==='virtual-experience' ? <g>
-        <rect x="105" y="75" width="250" height="166" rx="20" fill="#294AC6"/><rect x="116" y="85" width="228" height="142" rx="12" fill={'url(#'+uid+'-learning)'}/>
-        <rect x="132" y="103" width="94" height="104" rx="10" fill="#FFF"/><rect x="145" y="120" width="65" height="10" rx="4" fill="#4263FF"/>
-        {[148,167,186].map(y=><g key={y}><circle cx="148" cy={y} r="5" fill="#FFC857"/><rect x="161" y={y-3} width="48" height="6" rx="3" fill="#4263FF"/></g>)}
-        <rect x="241" y="103" width="88" height="104" rx="10" fill="#18152C"/><path d="M266 139L255 154L266 169M301 139L312 154L301 169" stroke="#FFC857" strokeWidth="5" fill="none" strokeLinecap="round"/>
-        <path d="M105 241H355L399 275Q403 286 380 286H80Q57 286 61 275Z" fill="#80B7FF"/>
-      </g> : <g>
-        <path d="M160 75H300V95H278V158L334 252Q342 276 313 282H147Q118 276 126 252L182 158V95H160Z" fill={'url(#'+uid+'-learning)'} stroke="#A72F67" strokeWidth="4"/>
-        <path d="M155 213Q205 195 240 218T306 216L326 255Q331 269 309 271H151Q129 269 134 255Z" fill="#B42B66" opacity=".8"/>
-        <circle cx="207" cy="235" r="9" fill="#FFC857"/><circle cx="268" cy="247" r="6" fill="#FFF"/><circle cx="237" cy="183" r="10" fill="#FFC857"/>
-        <path d="M187 101V155L169 189" stroke="#FFF" strokeWidth="7" fill="none" strokeLinecap="round" opacity=".8"/>
-      </g>}
-      </g><circle cx="74" cy="82" r="10" fill="#FFC857"/><circle cx="386" cy="250" r="9" fill="#80B7FF"/><path d="M375 52V82M360 67H390" stroke={color} strokeWidth="5" strokeLinecap="round"/>
-    </svg>;
+  if (hub === 'developer-programs') {
+    return (
+      <svg
+        viewBox="0 0 460 360"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-hidden="true"
+        className="w-full h-auto max-w-[460px] select-none"
+      >
+        <defs>
+          <radialGradient id={`${uid}-dp-orb`} cx="35%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#DDE4FF" />
+            <stop offset="48%" stopColor="#4F46E5" />
+            <stop offset="100%" stopColor="#1E1B5E" />
+          </radialGradient>
+          <linearGradient id={`${uid}-dp-arc`} x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FFC857" />
+            <stop offset="50%" stopColor="#6366F1" />
+            <stop offset="100%" stopColor="#FF527D" />
+          </linearGradient>
+          <linearGradient id={`${uid}-dp-step`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#818CF8" />
+            <stop offset="100%" stopColor="#4338CA" />
+          </linearGradient>
+          <filter id={`${uid}-dp-shadow`} x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="18" stdDeviation="16" floodColor="#18152C" floodOpacity="0.24" />
+          </filter>
+        </defs>
+
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="186"
+          ry="80"
+          transform="rotate(-18 230 182)"
+          stroke={`url(#${uid}-dp-arc)`}
+          strokeWidth="2.5"
+          strokeDasharray="6 8"
+          opacity="0.72"
+        />
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="132"
+          ry="56"
+          transform="rotate(20 230 182)"
+          stroke="var(--hub-accent)"
+          strokeWidth="1.6"
+          opacity="0.38"
+        />
+
+        <path
+          d="M84 246 C144 228, 186 196, 230 176 C278 154, 322 122, 376 102"
+          stroke={`url(#${uid}-dp-arc)`}
+          strokeWidth="4.5"
+          strokeLinecap="round"
+        />
+
+        <g filter={`url(#${uid}-dp-shadow)`}>
+          <rect
+            x="166"
+            y="88"
+            width="138"
+            height="176"
+            rx="28"
+            transform="rotate(8 235 176)"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+            opacity="0.92"
+          />
+          <circle cx="230" cy="176" r="68" fill={`url(#${uid}-dp-orb)`} />
+          <ellipse
+            cx="206"
+            cy="146"
+            rx="24"
+            ry="13"
+            transform="rotate(-28 206 146)"
+            fill="#FFFFFF"
+            opacity="0.34"
+          />
+          <path
+            d="M230 144 L256 158 V186 L230 200 L204 186 V158 Z"
+            stroke="#FFFFFF"
+            strokeWidth="3.6"
+            strokeLinejoin="round"
+            opacity="0.95"
+          />
+          <path
+            d="M219 172 L227 180 L242 164"
+            stroke="#FFC857"
+            strokeWidth="4.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        <g filter={`url(#${uid}-dp-shadow)`}>
+          <rect
+            x="52"
+            y="88"
+            width="104"
+            height="54"
+            rx="16"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <rect x="66" y="102" width="26" height="26" rx="8" fill="#FFC857" />
+          <path
+            d="M79 108 L82 114 L88 115 L83 119 L84 125 L79 122 L74 125 L75 119 L70 115 L76 114 Z"
+            fill="#18152C"
+          />
+          <rect x="100" y="107" width="42" height="6" rx="3" fill="var(--eiq-ink)" opacity="0.82" />
+          <rect x="100" y="119" width="28" height="4" rx="2" fill="var(--eiq-muted)" opacity="0.5" />
+        </g>
+
+        <g filter={`url(#${uid}-dp-shadow)`}>
+          <rect
+            x="300"
+            y="222"
+            width="108"
+            height="54"
+            rx="16"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="322" cy="244" r="7" fill={`url(#${uid}-dp-step)`} />
+          <circle cx="334" cy="252" r="7" fill="#FF527D" />
+          <rect x="348" y="241" width="46" height="6" rx="3" fill="var(--eiq-ink)" opacity="0.82" />
+          <rect x="348" y="253" width="32" height="4" rx="2" fill="var(--eiq-muted)" opacity="0.5" />
+        </g>
+
+        <circle cx="368" cy="94" r="11" fill="#FFC857" />
+        <circle cx="96" cy="250" r="9" fill="#6366F1" opacity="0.82" />
+      </svg>
+    );
+  }
+
+  if (hub === 'virtual-experience') {
+    return (
+      <svg
+        viewBox="0 0 460 360"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-hidden="true"
+        className="w-full h-auto max-w-[460px] select-none"
+      >
+        <defs>
+          <radialGradient id={`${uid}-vx-orb`} cx="34%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#BAE6FD" />
+            <stop offset="48%" stopColor="#0E6BA8" />
+            <stop offset="100%" stopColor="#0A2B4A" />
+          </radialGradient>
+          <linearGradient id={`${uid}-vx-arc`} x1="0%" y1="50%" x2="100%" y2="50%">
+            <stop offset="0%" stopColor="#7DD3FC" />
+            <stop offset="55%" stopColor="#2563EB" />
+            <stop offset="100%" stopColor="#FFC857" />
+          </linearGradient>
+          <filter id={`${uid}-vx-shadow`} x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="18" stdDeviation="16" floodColor="#18152C" floodOpacity="0.22" />
+          </filter>
+        </defs>
+
+        <circle
+          cx="230"
+          cy="182"
+          r="134"
+          stroke={`url(#${uid}-vx-arc)`}
+          strokeWidth="2.4"
+          strokeDasharray="6 7"
+          opacity="0.62"
+        />
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="186"
+          ry="74"
+          transform="rotate(14 230 182)"
+          stroke="var(--hub-accent)"
+          strokeWidth="1.6"
+          opacity="0.36"
+        />
+
+        <g filter={`url(#${uid}-vx-shadow)`}>
+          <rect
+            x="114"
+            y="86"
+            width="232"
+            height="168"
+            rx="26"
+            transform="rotate(-4 230 170)"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.75"
+          />
+          <rect
+            x="132"
+            y="104"
+            width="92"
+            height="128"
+            rx="16"
+            fill="var(--hub-soft)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.25"
+          />
+          <rect x="146" y="122" width="60" height="8" rx="4" fill="var(--hub-accent)" opacity="0.86" />
+          <circle cx="152" cy="150" r="5" fill="#FFC857" />
+          <rect x="164" y="147" width="46" height="5.5" rx="2.75" fill="var(--eiq-ink)" opacity="0.72" />
+          <circle cx="152" cy="172" r="5" fill="#38BDF8" />
+          <rect x="164" y="169" width="40" height="5.5" rx="2.75" fill="var(--eiq-ink)" opacity="0.72" />
+          <circle cx="152" cy="194" r="5" fill="#6366F1" />
+          <rect x="164" y="191" width="48" height="5.5" rx="2.75" fill="var(--eiq-ink)" opacity="0.72" />
+
+          <circle cx="282" cy="168" r="46" fill={`url(#${uid}-vx-orb)`} />
+          <ellipse
+            cx="266"
+            cy="148"
+            rx="16"
+            ry="9"
+            transform="rotate(-26 266 148)"
+            fill="#FFFFFF"
+            opacity="0.34"
+          />
+          <path
+            d="M270 156 L258 168 L270 180 M294 156 L306 168 L294 180 M285 152 L279 184"
+            stroke="#FFFFFF"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        <g filter={`url(#${uid}-vx-shadow)`}>
+          <rect
+            x="52"
+            y="222"
+            width="102"
+            height="50"
+            rx="15"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="74" cy="247" r="9" fill="#FFC857" />
+          <rect x="91" y="239" width="46" height="5.5" rx="2.75" fill="var(--eiq-ink)" opacity="0.82" />
+          <rect x="91" y="250" width="32" height="4" rx="2" fill="var(--eiq-muted)" opacity="0.5" />
+        </g>
+
+        <g filter={`url(#${uid}-vx-shadow)`}>
+          <rect
+            x="312"
+            y="76"
+            width="98"
+            height="50"
+            rx="15"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="334" cy="101" r="9" fill="#38BDF8" />
+          <rect x="351" y="93" width="42" height="5.5" rx="2.75" fill="var(--eiq-ink)" opacity="0.82" />
+          <rect x="351" y="104" width="28" height="4" rx="2" fill="var(--eiq-muted)" opacity="0.5" />
+        </g>
+
+        <circle cx="96" cy="92" r="10" fill="#7DD3FC" />
+        <circle cx="366" cy="252" r="11" fill="#FFC857" />
+      </svg>
+    );
+  }
+
+  if (hub === 'research-fellowships') {
+    return (
+      <svg
+        viewBox="0 0 460 360"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-hidden="true"
+        className="w-full h-auto max-w-[460px] select-none"
+      >
+        <defs>
+          <radialGradient id={`${uid}-rf-orb`} cx="35%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#F5D0FE" />
+            <stop offset="48%" stopColor="#9D246E" />
+            <stop offset="100%" stopColor="#460C32" />
+          </radialGradient>
+          <linearGradient id={`${uid}-rf-arc`} x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FFC857" />
+            <stop offset="50%" stopColor="#C0267D" />
+            <stop offset="100%" stopColor="#818CF8" />
+          </linearGradient>
+          <filter id={`${uid}-rf-shadow`} x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="18" stdDeviation="16" floodColor="#18152C" floodOpacity="0.24" />
+          </filter>
+        </defs>
+
+        <ellipse
+          cx="230"
+          cy="180"
+          rx="182"
+          ry="74"
+          transform="rotate(-24 230 180)"
+          stroke={`url(#${uid}-rf-arc)`}
+          strokeWidth="2.4"
+          opacity="0.72"
+        />
+        <ellipse
+          cx="230"
+          cy="180"
+          rx="182"
+          ry="74"
+          transform="rotate(26 230 180)"
+          stroke="var(--hub-accent)"
+          strokeWidth="1.75"
+          strokeDasharray="6 7"
+          opacity="0.48"
+        />
+
+        <g filter={`url(#${uid}-rf-shadow)`}>
+          <circle cx="230" cy="178" r="70" fill={`url(#${uid}-rf-orb)`} />
+          <ellipse
+            cx="206"
+            cy="146"
+            rx="24"
+            ry="13"
+            transform="rotate(-28 206 146)"
+            fill="#FFFFFF"
+            opacity="0.34"
+          />
+          <path
+            d="M216 146 H244 M222 146 V168 L202 200 Q198 208 208 208 H252 Q262 208 258 200 L238 168 V146"
+            stroke="#FFFFFF"
+            strokeWidth="3.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.95"
+          />
+          <circle cx="222" cy="192" r="5" fill="#FFC857" />
+          <circle cx="239" cy="186" r="4" fill="#F5D0FE" />
+        </g>
+
+        <g filter={`url(#${uid}-rf-shadow)`}>
+          <rect
+            x="54"
+            y="88"
+            width="104"
+            height="54"
+            rx="16"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="76" cy="115" r="9" fill="#C0267D" />
+          <rect x="93" y="106" width="46" height="6" rx="3" fill="var(--eiq-ink)" opacity="0.82" />
+          <rect x="93" y="118" width="32" height="4" rx="2" fill="var(--eiq-muted)" opacity="0.5" />
+        </g>
+
+        <g filter={`url(#${uid}-rf-shadow)`}>
+          <rect
+            x="300"
+            y="222"
+            width="108"
+            height="54"
+            rx="16"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <rect x="316" y="236" width="26" height="26" rx="8" fill="#FFC857" />
+          <circle cx="329" cy="249" r="6" stroke="#18152C" strokeWidth="2.4" />
+          <rect x="350" y="241" width="42" height="6" rx="3" fill="var(--eiq-ink)" opacity="0.82" />
+          <rect x="350" y="253" width="28" height="4" rx="2" fill="var(--eiq-muted)" opacity="0.5" />
+        </g>
+
+        <circle cx="366" cy="96" r="11" fill="#FFC857" />
+        <circle cx="96" cy="252" r="9" fill="#818CF8" opacity="0.82" />
+      </svg>
+    );
   }
   if (hub === 'open-source') {
     return (

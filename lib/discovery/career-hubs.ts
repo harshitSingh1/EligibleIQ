@@ -228,9 +228,111 @@ export const CAREER_HUBS: Record<
       },
     ],
   },
-  'developer-programs': {"code":"D02.07","title":"Developer programs","lead":"Level up","accent":"together.","intro":"Find learning challenges, campus communities and ambassador programs.","category":"Student programs","guides":[{"title":"Google Cloud Arcade","subtitle":"Hands-on cloud challenges; rewards depend on announced rules.","url":"https://www.cloudskillsboost.google/","tag":"Cloud learning"},{"title":"Developer communities","subtitle":"Find campus and local developer groups.","url":"https://developers.google.com/community/gdg","tag":"Community"},{"title":"Ambassador programs","subtitle":"Explore student leadership programs and their eligibility.","url":"https://studentambassadors.microsoft.com/","tag":"Leadership"},{"title":"Learning challenges","subtitle":"Explore structured learning activities, not guaranteed jobs.","url":"https://learn.microsoft.com/training/","tag":"Skills"}]},
-  'virtual-experience': {"code":"D02.08","title":"Virtual experience","lead":"Try the work","accent":"first.","intro":"Discover simulations, virtual training and practical projects without confusing them with employment.","category":"Virtual experiences","guides":[{"title":"Job simulations","subtitle":"Self-paced sample work, not employment or a real internship.","url":"https://www.theforage.com/","tag":"Practice"},{"title":"Virtual internships","subtitle":"Check the provider, supervision and actual internship terms.","url":"https://internship.aicte-india.org/","tag":"Structured learning"},{"title":"Industry learning","subtitle":"Explore industry learning resources and guided projects.","url":"https://www.netacad.com/","tag":"Practical skills"},{"title":"Project practice","subtitle":"Use guided projects to demonstrate skills.","url":"https://www.skillsbuild.org/","tag":"Portfolio"}]},
-  'research-fellowships': {"code":"D02.09","title":"Research & fellowships","lead":"Ask better","accent":"questions.","intro":"Explore research placements, academic programs and fellowships with documented funding.","category":"Research","guides":[{"title":"Research internships","subtitle":"Check institutional eligibility and supervisor requirements.","url":"https://www.ias.ac.in/","tag":"Lab experience"},{"title":"Academic programs","subtitle":"Explore structured academic research programs.","url":"https://www.iisc.ac.in/","tag":"Research training"},{"title":"Fellowships","subtitle":"Fellowships vary by degree, discipline and award terms.","url":"https://www.anrf.gov.in/","tag":"Research support"},{"title":"Funded research","subtitle":"Only listings with documented grant or stipend information.","url":"https://www.csir.res.in/","tag":"Explicit funding"}]},
+  'developer-programs': {
+    code: 'D02.07',
+    title: 'Developer programs',
+    lead: 'Level up',
+    accent: 'together.',
+    intro:
+      'Navigate Google Cloud Arcade, campus developer communities, ambassador tracks, and hands-on skill challenges.',
+    category: 'Student programs',
+    guides: [
+      {
+        title: 'Google Cloud Arcade',
+        subtitle: 'Hands-on cloud challenges; rewards depend strictly on announced season rules.',
+        url: 'https://www.cloudskillsboost.google/',
+        tag: 'Cloud learning',
+      },
+      {
+        title: 'Developer communities',
+        subtitle: 'Discover campus GDG chapters, study jams, and local developer meetups.',
+        url: 'https://developers.google.com/community/gdg',
+        tag: 'Community',
+      },
+      {
+        title: 'Ambassador programs',
+        subtitle: 'Explore student leadership cohorts and check official enrollment eligibility.',
+        url: 'https://studentambassadors.microsoft.com/',
+        tag: 'Leadership',
+      },
+      {
+        title: 'Learning challenges',
+        subtitle: 'Structured technical learning tracks built for skills—not guaranteed hiring.',
+        url: 'https://learn.microsoft.com/training/',
+        tag: 'Skills',
+      },
+    ],
+  },
+  'virtual-experience': {
+    code: 'D02.08',
+    title: 'Virtual experience',
+    lead: 'Try the work',
+    accent: 'first.',
+    intro:
+      'Distinguish self-paced job simulations from supervised virtual internships, industry training, and guided projects.',
+    category: 'Virtual experiences',
+    guides: [
+      {
+        title: 'Job simulations',
+        subtitle: 'Self-paced sample role tasks for practice—never employment or a real internship.',
+        url: 'https://www.theforage.com/',
+        tag: 'Practice only',
+      },
+      {
+        title: 'Virtual internships',
+        subtitle: 'Verify the host organization, named supervision, and actual internship terms.',
+        url: 'https://internship.aicte-india.org/',
+        tag: 'Supervised',
+      },
+      {
+        title: 'Industry training',
+        subtitle: 'Structured vendor labs and applied technical courses across networking and cloud.',
+        url: 'https://www.netacad.com/',
+        tag: 'Structured labs',
+      },
+      {
+        title: 'Guided projects',
+        subtitle: 'Scoped hands-on builds to strengthen your portfolio with inspectable proof.',
+        url: 'https://www.skillsbuild.org/',
+        tag: 'Portfolio',
+      },
+    ],
+  },
+  'research-fellowships': {
+    code: 'D02.09',
+    title: 'Research & fellowships',
+    lead: 'Ask better',
+    accent: 'questions.',
+    intro:
+      'Start from your degree to explore lab internships, academic research programs, fellowships, and explicitly funded grants.',
+    category: 'Research',
+    guides: [
+      {
+        title: 'Research internships',
+        subtitle: 'Check institute semester standing, CGPA, and supervisor endorsement rules.',
+        url: 'https://www.ias.ac.in/',
+        tag: 'Lab experience',
+      },
+      {
+        title: 'Academic programs',
+        subtitle: 'Explore structured academic research training and institute reading cohorts.',
+        url: 'https://www.iisc.ac.in/',
+        tag: 'Research training',
+      },
+      {
+        title: 'Fellowships',
+        subtitle: 'National and institute fellowships vary by degree, discipline, and award terms.',
+        url: 'https://www.anrf.gov.in/',
+        tag: 'Research support',
+      },
+      {
+        title: 'Funded research',
+        subtitle: 'Verify documented monthly stipends, project grants, and lab disbursement terms.',
+        url: 'https://www.csir.res.in/',
+        tag: 'Explicit funding',
+      },
+    ],
+  },
 };
 
 export const HUB_DEGREES = [
@@ -494,7 +596,62 @@ export function classifyGovTechRoute(
   return 'digital_gov';
 }
 
+export function isVirtualSimulationRecord(record: OpportunityRecord): boolean {
+  const text = [
+    record.title,
+    record.organization,
+    record.classification,
+    record.summary,
+    record.selectionProcess,
+    record.sourceName,
+    record.officialUrl,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return /\b(job\s+sim(?:ulation)?|simulations?|simulated\s+(?:[a-z]+\s+){0,2}(?:role|work|internship|job|experience)|forage)\b|theforage\.com/i.test(
+    text
+  );
+}
+
+export function hasDocumentedMonetaryFunding(record: OpportunityRecord): boolean {
+  if (!['Stipend', 'Grant / Scholarship'].includes(record.compensationType)) return false;
+  const raw = record.compensation?.trim() || '';
+  if (!raw) return false;
+  if (
+    /\b(unknown|not\s+specified|not\s+disclosed|unpaid|unfunded|self[- ]?funded|no\s+(?:stipend|funding)|none|nil|tbd|tba|to\s+be\s+(?:announced|decided)|n\/a|varies|variable|certificate\s+only)\b/i.test(
+      raw
+    )
+  ) {
+    return false;
+  }
+
+  // Strip non-monetary duration and stage numbers before inspecting numeric monetary values
+  const cleaned = raw
+    .replace(/\b\d+(?:\.\d+)?\s*(?:weeks?|months?|days?|hours?|years?|semesters?)\b/gi, ' ')
+    .replace(/\b(?:phase|round|cohort|batch|tier|level)\s*\d+\b/gi, ' ');
+
+  const currencyPrefixPattern =
+    /(?:₹|rs\.?|inr|usd|eur|gbp|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]+)?)/gi;
+  const currencySuffixPattern =
+    /\b([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:inr|usd|eur|gbp|rupees?|dollars?|lakhs?|lacs?|k\b|\/\s*(?:month|mo|annum|year|yr|week)\b|per\s+(?:month|annum|year|week)\b|p\.?m\.?\b|p\.?a\.?\b)/gi;
+
+  const extractedAmounts: number[] = [];
+  for (const pattern of [currencyPrefixPattern, currencySuffixPattern]) {
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(cleaned)) !== null) {
+      const numeric = Number(match[1].replace(/,/g, ''));
+      if (Number.isFinite(numeric)) extractedAmounts.push(numeric);
+    }
+  }
+
+  return extractedAmounts.some((value) => value > 0);
+}
+
 export function matchesCareerHub(record: OpportunityRecord, hub: CareerHubId): boolean {
+  const isSimulation = isVirtualSimulationRecord(record);
+  if (hub === 'virtual-experience') return record.category === 'Virtual experiences';
+  if (isSimulation) return false;
+
   if (hub === 'freshers')
     return (
       record.category === 'Jobs' &&
@@ -512,12 +669,24 @@ export function matchesCareerHub(record: OpportunityRecord, hub: CareerHubId): b
       !!record.requiredExam?.trim() &&
       !/^(none|unknown|not specified|n\/a)$/i.test(record.requiredExam.trim())
     );
-  if (hub === 'developer-programs') return record.category === 'Student programs' && /\b(developer|ambassador|arcade|cloud|learning challenge|coding community)\b/i.test(record.title + ' ' + record.classification + ' ' + record.summary);
-  if (hub === 'virtual-experience') return record.category === 'Virtual experiences';
-  if (hub === 'research-fellowships') return record.category === 'Research' || record.category === 'Fellowships';
+  if (hub === 'developer-programs')
+    return (
+      record.category === 'Student programs' &&
+      /\b(developer|ambassador|arcade|cloud|learning challenge|coding community)\b/i.test(
+        record.title + ' ' + record.classification + ' ' + record.summary
+      )
+    );
+  if (hub === 'research-fellowships')
+    return record.category === 'Research' || record.category === 'Fellowships';
   if (hub === 'open-source') return record.category === 'Open source';
-  if (hub === 'internships') return record.category === 'Internships' || (record.category === 'Research' && /\binternship\b/i.test(record.title + ' ' + record.classification));
-  if (hub === 'hackathons') return record.category === 'Hackathons' || record.category === 'Competitions';
+  if (hub === 'internships')
+    return (
+      record.category === 'Internships' ||
+      (record.category === 'Research' &&
+        /\binternship\b/i.test(record.title + ' ' + record.classification))
+    );
+  if (hub === 'hackathons')
+    return record.category === 'Hackathons' || record.category === 'Competitions';
   return (
     record.category === 'Government' &&
     /\b(technolog(?:y|ical)|technical|engineer(?:ing)?|scientist|software|computer|\bIT\b|cyber|electronics|data science|informatics)\b/i.test(
@@ -569,6 +738,8 @@ export type ExperienceTrack = {
   portalLabel: string;
   steps: readonly string[];
   stepDetails: readonly ExperienceStepDetail[];
+  employmentStatus?: string;
+  referencedDegrees?: readonly HubDegree[];
 };
 
 export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceTrack[]>> = {
@@ -1040,9 +1211,416 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       ],
     },
   ],
-  'developer-programs': [{"id":"arcade","index":"01","label":"Google Cloud Arcade","cue":"Cloud learning","detail":"Hands-on cloud challenges; rewards depend on announced rules.","summary":"Hands-on cloud challenges; rewards depend on announced rules.","distinction":"Hands-on cloud challenges; rewards depend on announced rules.","basis":"Cloud learning","portalUrl":"https://www.cloudskillsboost.google/","portalLabel":"Official resource","steps":["Choose a learning path","Complete labs","Check challenge rules","Track progress"],"stepDetails":[{"label":"Choose a learning path","detail":""},{"label":"Complete labs","detail":""},{"label":"Check challenge rules","detail":""},{"label":"Track progress","detail":""}]},{"id":"community","index":"02","label":"Developer communities","cue":"Community","detail":"Find campus and local developer groups.","summary":"Find campus and local developer groups.","distinction":"Find campus and local developer groups.","basis":"Community","portalUrl":"https://developers.google.com/community/gdg","portalLabel":"Official resource","steps":["Find a group","Attend events","Build together","Share learning"],"stepDetails":[{"label":"Find a group","detail":""},{"label":"Attend events","detail":""},{"label":"Build together","detail":""},{"label":"Share learning","detail":""}]},{"id":"ambassador","index":"03","label":"Ambassador programs","cue":"Leadership","detail":"Explore student leadership programs and their eligibility.","summary":"Explore student leadership programs and their eligibility.","distinction":"Explore student leadership programs and their eligibility.","basis":"Leadership","portalUrl":"https://studentambassadors.microsoft.com/","portalLabel":"Official resource","steps":["Read requirements","Build a portfolio","Apply if open","Participate"],"stepDetails":[{"label":"Read requirements","detail":""},{"label":"Build a portfolio","detail":""},{"label":"Apply if open","detail":""},{"label":"Participate","detail":""}]},{"id":"learning","index":"04","label":"Learning challenges","cue":"Skills","detail":"Explore structured learning activities, not guaranteed jobs.","summary":"Explore structured learning activities, not guaranteed jobs.","distinction":"Explore structured learning activities, not guaranteed jobs.","basis":"Skills","portalUrl":"https://learn.microsoft.com/training/","portalLabel":"Official resource","steps":["Choose a skill","Practice","Complete modules","Review progress"],"stepDetails":[{"label":"Choose a skill","detail":""},{"label":"Practice","detail":""},{"label":"Complete modules","detail":""},{"label":"Review progress","detail":""}]}],
-  'virtual-experience': [{"id":"simulation","index":"01","label":"Job simulations","cue":"Practice","detail":"Self-paced sample work, not employment or a real internship.","summary":"Self-paced sample work, not employment or a real internship.","distinction":"Self-paced sample work, not employment or a real internship.","basis":"Practice","portalUrl":"https://www.theforage.com/","portalLabel":"Official resource","steps":["Choose a role","Review brief","Complete tasks","Reflect on skills"],"stepDetails":[{"label":"Choose a role","detail":""},{"label":"Review brief","detail":""},{"label":"Complete tasks","detail":""},{"label":"Reflect on skills","detail":""}]},{"id":"virtual-internship","index":"02","label":"Virtual internships","cue":"Structured learning","detail":"Check the provider, supervision and actual internship terms.","summary":"Check the provider, supervision and actual internship terms.","distinction":"Check the provider, supervision and actual internship terms.","basis":"Structured learning","portalUrl":"https://internship.aicte-india.org/","portalLabel":"Official resource","steps":["Inspect provider","Check eligibility","Apply if open","Complete tasks"],"stepDetails":[{"label":"Inspect provider","detail":""},{"label":"Check eligibility","detail":""},{"label":"Apply if open","detail":""},{"label":"Complete tasks","detail":""}]},{"id":"industry","index":"03","label":"Industry learning","cue":"Practical skills","detail":"Explore industry learning resources and guided projects.","summary":"Explore industry learning resources and guided projects.","distinction":"Explore industry learning resources and guided projects.","basis":"Practical skills","portalUrl":"https://www.netacad.com/","portalLabel":"Official resource","steps":["Choose topic","Practice labs","Build a project","Review progress"],"stepDetails":[{"label":"Choose topic","detail":""},{"label":"Practice labs","detail":""},{"label":"Build a project","detail":""},{"label":"Review progress","detail":""}]},{"id":"project","index":"04","label":"Project practice","cue":"Portfolio","detail":"Use guided projects to demonstrate skills.","summary":"Use guided projects to demonstrate skills.","distinction":"Use guided projects to demonstrate skills.","basis":"Portfolio","portalUrl":"https://www.skillsbuild.org/","portalLabel":"Official resource","steps":["Choose project","Plan work","Build","Document"],"stepDetails":[{"label":"Choose project","detail":""},{"label":"Plan work","detail":""},{"label":"Build","detail":""},{"label":"Document","detail":""}]}],
-  'research-fellowships': [{"id":"research-internship","index":"01","label":"Research internships","cue":"Lab experience","detail":"Check institutional eligibility and supervisor requirements.","summary":"Check institutional eligibility and supervisor requirements.","distinction":"Check institutional eligibility and supervisor requirements.","basis":"Lab experience","portalUrl":"https://www.ias.ac.in/","portalLabel":"Official resource","steps":["Find lab","Review notice","Prepare materials","Apply"],"stepDetails":[{"label":"Find lab","detail":""},{"label":"Review notice","detail":""},{"label":"Prepare materials","detail":""},{"label":"Apply","detail":""}]},{"id":"academic","index":"02","label":"Academic programs","cue":"Research training","detail":"Explore structured academic research programs.","summary":"Explore structured academic research programs.","distinction":"Explore structured academic research programs.","basis":"Research training","portalUrl":"https://www.iisc.ac.in/","portalLabel":"Official resource","steps":["Explore themes","Check qualifications","Prepare statement","Apply"],"stepDetails":[{"label":"Explore themes","detail":""},{"label":"Check qualifications","detail":""},{"label":"Prepare statement","detail":""},{"label":"Apply","detail":""}]},{"id":"fellowship","index":"03","label":"Fellowships","cue":"Research support","detail":"Fellowships vary by degree, discipline and award terms.","summary":"Fellowships vary by degree, discipline and award terms.","distinction":"Fellowships vary by degree, discipline and award terms.","basis":"Research support","portalUrl":"https://www.anrf.gov.in/","portalLabel":"Official resource","steps":["Find scheme","Review eligibility","Prepare proposal","Apply"],"stepDetails":[{"label":"Find scheme","detail":""},{"label":"Review eligibility","detail":""},{"label":"Prepare proposal","detail":""},{"label":"Apply","detail":""}]},{"id":"funded","index":"04","label":"Funded research","cue":"Explicit funding","detail":"Only listings with documented grant or stipend information.","summary":"Only listings with documented grant or stipend information.","distinction":"Only listings with documented grant or stipend information.","basis":"Explicit funding","portalUrl":"https://www.csir.res.in/","portalLabel":"Official resource","steps":["Check funding","Review terms","Prepare documents","Apply"],"stepDetails":[{"label":"Check funding","detail":""},{"label":"Review terms","detail":""},{"label":"Prepare documents","detail":""},{"label":"Apply","detail":""}]}],
+  'developer-programs': [
+    {
+      id: 'arcade',
+      index: '01',
+      label: 'Google Cloud Arcade',
+      cue: 'Cloud learning',
+      detail: 'Hands-on cloud lab sprints',
+      summary:
+        'Season-based Google Cloud lab sprints earning verifiable skill badges and Arcade points across cloud and AI tracks.',
+      distinction:
+        'Learning-focused seasonal program; milestone rewards and facilitator cohorts depend strictly on announced season rules.',
+      basis: 'Lab badges',
+      portalUrl: 'https://www.cloudskillsboost.google/',
+      portalLabel: 'Google Cloud Skills Boost',
+      steps: ['Choose a learning path', 'Complete labs', 'Check challenge rules', 'Track progress'],
+      stepDetails: [
+        {
+          label: 'Choose a learning path',
+          detail: 'Enroll in the current Arcade season track matching your cloud level.',
+        },
+        {
+          label: 'Complete labs',
+          detail: 'Finish hands-on cloud quests and verifiable skill badge checks.',
+        },
+        {
+          label: 'Check challenge rules',
+          detail: 'Confirm point tiers, cutoffs, and regional reward terms on the portal.',
+        },
+        {
+          label: 'Track progress',
+          detail: 'Share verified public skill badge profiles on your portfolio.',
+        },
+      ],
+    },
+    {
+      id: 'community',
+      index: '02',
+      label: 'Developer communities',
+      cue: 'Local chapters',
+      detail: 'Campus & city developer groups',
+      summary:
+        'Campus developer clubs, study jams, and local engineering chapters hosting workshops, code-alongs, and demo days.',
+      distinction:
+        'Communities build peer momentum and public technical craft—open participation, not formal employment.',
+      basis: 'Peer chapters',
+      portalUrl: 'https://developers.google.com/community/gdg',
+      portalLabel: 'Google Developer Groups',
+      steps: ['Find a group', 'Attend events', 'Build together', 'Share learning'],
+      stepDetails: [
+        {
+          label: 'Find a group',
+          detail: 'Locate an active GDG chapter, campus club, or city engineering meetup.',
+        },
+        {
+          label: 'Attend events',
+          detail: 'Join study jams, architecture talks, and hands-on build sessions.',
+        },
+        {
+          label: 'Build together',
+          detail: 'Collaborate with peers on demos, starter issues, or weekend sprints.',
+        },
+        {
+          label: 'Share learning',
+          detail: 'Publish concise talk notes, repos, or lightning demos for others.',
+        },
+      ],
+    },
+    {
+      id: 'ambassador',
+      index: '03',
+      label: 'Ambassador programs',
+      cue: 'Leadership',
+      detail: 'Student campus advocacy',
+      summary:
+        'Student leadership tracks where learners run technical workshops, mentor peers, and host campus developer events.',
+      distinction:
+        'Ambassador cohorts open on set academic cycles with specific enrollment criteria—never an employment contract.',
+      basis: 'Campus lead',
+      portalUrl: 'https://studentambassadors.microsoft.com/',
+      portalLabel: 'Student Ambassadors',
+      steps: ['Read requirements', 'Build a portfolio', 'Apply if open', 'Participate'],
+      stepDetails: [
+        {
+          label: 'Read requirements',
+          detail: 'Confirm university enrollment, age rules, and current cohort windows.',
+        },
+        {
+          label: 'Build a portfolio',
+          detail: 'Document technical workshops, guides, or projects you have shared.',
+        },
+        {
+          label: 'Apply if open',
+          detail: 'Submit authentic community examples through the official program site.',
+        },
+        {
+          label: 'Participate',
+          detail: 'Host campus sessions, mentor beginners, and stay active each term.',
+        },
+      ],
+    },
+    {
+      id: 'learning',
+      index: '04',
+      label: 'Learning challenges',
+      cue: 'Skill sprints',
+      detail: 'Structured module sprints',
+      summary:
+        'Time-bound cloud, security, and software engineering challenges pairing guided modules with practical sandbox labs.',
+      distinction:
+        'Built to accelerate applied fundamentals and verified completion records—never implies guaranteed placement.',
+      basis: 'Skill modules',
+      portalUrl: 'https://learn.microsoft.com/training/',
+      portalLabel: 'Microsoft Learn',
+      steps: ['Choose a skill', 'Practice', 'Complete modules', 'Review progress'],
+      stepDetails: [
+        {
+          label: 'Choose a skill',
+          detail: 'Pick one focused track such as cloud architecture, AI, or DevOps.',
+        },
+        {
+          label: 'Practice',
+          detail: 'Work through interactive sandboxes and lab checks thoroughly.',
+        },
+        {
+          label: 'Complete modules',
+          detail: 'Finish challenge milestones before the published cohort date.',
+        },
+        {
+          label: 'Review progress',
+          detail: 'Turn completed concepts into one original repository project.',
+        },
+      ],
+    },
+  ],
+  'virtual-experience': [
+    {
+      id: 'simulation',
+      index: '01',
+      label: 'Job simulations',
+      cue: 'Practice only',
+      detail: 'Self-paced sample role tasks',
+      summary:
+        'Short, self-paced sample briefs modeled on real team deliverables so you can test a role before applying.',
+      distinction:
+        'Job simulations are self-paced practice exercises—never employment, never a real internship, and never a hiring offer.',
+      basis: 'Not employment',
+      employmentStatus: 'Self-paced simulation · Not employment',
+      portalUrl: 'https://www.theforage.com/',
+      portalLabel: 'Forage Simulations',
+      steps: ['Choose a role', 'Review brief', 'Complete tasks', 'Reflect on skills'],
+      stepDetails: [
+        {
+          label: 'Choose a role',
+          detail: 'Pick engineering, analytics, security, or product briefs to sample.',
+        },
+        {
+          label: 'Review brief',
+          detail: 'Read sample prompts and expected outputs before starting.',
+        },
+        {
+          label: 'Complete tasks',
+          detail: 'Submit sample code or analysis and compare against model answers.',
+        },
+        {
+          label: 'Reflect on skills',
+          detail: 'List accurately under projects or coursework—never as employment.',
+        },
+      ],
+    },
+    {
+      id: 'virtual-internship',
+      index: '02',
+      label: 'Virtual internships',
+      cue: 'Supervised',
+      detail: 'Remote mentored internships',
+      summary:
+        'Genuine remote internships hosted by an identifiable organization with clear mentor review, duration, and deliverables.',
+      distinction:
+        'Strictly separated from simulations—always verify the host organization, named supervision, and official offer letter.',
+      basis: 'Verify sponsor',
+      employmentStatus: 'Mentored internship · Verify provider',
+      portalUrl: 'https://internship.aicte-india.org/',
+      portalLabel: 'AICTE Internships',
+      steps: ['Inspect provider', 'Check eligibility', 'Apply if open', 'Complete tasks'],
+      stepDetails: [
+        {
+          label: 'Inspect provider',
+          detail: 'Confirm the hosting employer, mentor oversight, and official domain.',
+        },
+        {
+          label: 'Check eligibility',
+          detail: 'Verify degree standing, weekly hours, and college credit rules.',
+        },
+        {
+          label: 'Apply if open',
+          detail: 'Apply directly on the official portal with resume and project links.',
+        },
+        {
+          label: 'Complete tasks',
+          detail: 'Deliver supervised milestones and retain official completion records.',
+        },
+      ],
+    },
+    {
+      id: 'industry',
+      index: '03',
+      label: 'Industry training',
+      cue: 'Structured labs',
+      detail: 'Vendor-backed technical courses',
+      summary:
+        'Industry-authored technical curricula combining networking simulators, cloud labs, and hands-on domain assessments.',
+      distinction:
+        'Structured training builds verified technical skills and certificates without representing paid employment.',
+      basis: 'Vendor labs',
+      employmentStatus: 'Training curriculum · Not employment',
+      portalUrl: 'https://www.netacad.com/',
+      portalLabel: 'Cisco NetAcad',
+      steps: ['Choose topic', 'Practice labs', 'Build a project', 'Review progress'],
+      stepDetails: [
+        {
+          label: 'Choose topic',
+          detail: 'Select networking, cybersecurity, cloud, or software foundations.',
+        },
+        {
+          label: 'Practice labs',
+          detail: 'Work through simulated lab setups and module assessments.',
+        },
+        {
+          label: 'Build a project',
+          detail: 'Apply lab concepts to a clean, reproducible portfolio demo.',
+        },
+        {
+          label: 'Review progress',
+          detail: 'Record verified training credentials accurately on your resume.',
+        },
+      ],
+    },
+    {
+      id: 'project',
+      index: '04',
+      label: 'Guided projects',
+      cue: 'Portfolio proof',
+      detail: 'Scoped hands-on builds',
+      summary:
+        'Scoped step-by-step project briefs turning coursework into inspectable source repositories, demos, and documentation.',
+      distinction:
+        'Guided projects demonstrate practical execution—present them transparently as projects rather than jobs.',
+      basis: 'Ship artifact',
+      employmentStatus: 'Guided project · Portfolio proof',
+      portalUrl: 'https://www.skillsbuild.org/',
+      portalLabel: 'IBM SkillsBuild',
+      steps: ['Choose project', 'Plan work', 'Build', 'Document'],
+      stepDetails: [
+        {
+          label: 'Choose project',
+          detail: 'Pick a scoped build aligned with the engineering roles you target.',
+        },
+        {
+          label: 'Plan work',
+          detail: 'Break architecture, milestones, and test cases into clear steps.',
+        },
+        {
+          label: 'Build',
+          detail: 'Implement cleanly with versioned commits and reproducible setup.',
+        },
+        {
+          label: 'Document',
+          detail: 'Write a crisp README covering design trade-offs and demo visuals.',
+        },
+      ],
+    },
+  ],
+  'research-fellowships': [
+    {
+      id: 'research-internship',
+      index: '01',
+      label: 'Research internships',
+      cue: 'Lab experience',
+      detail: 'Faculty-supervised lab terms',
+      summary:
+        'Summer or semester laboratory placements under faculty investigators at IITs, IISc, IISERs, and national labs.',
+      distinction:
+        'Lab seats depend on semester standing, academic transcripts, and supervisor availability—verify each institute circular.',
+      basis: 'Faculty lab',
+      referencedDegrees: ['B.Tech / B.E.', 'B.Sc.', 'MCA', 'M.Sc.', 'M.Tech / M.E.'],
+      portalUrl: 'https://www.ias.ac.in/',
+      portalLabel: 'IASc Research Portal',
+      steps: ['Find lab', 'Review notice', 'Prepare materials', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Find lab',
+          detail: 'Shortlist faculty groups actively publishing in your target topic.',
+        },
+        {
+          label: 'Review notice',
+          detail: 'Verify minimum semester, CGPA cutoffs, and portal deadlines.',
+        },
+        {
+          label: 'Prepare materials',
+          detail: 'Draft a focused statement of purpose, CV, and referee contacts.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit through the official institute or academy fellowship portal.',
+        },
+      ],
+    },
+    {
+      id: 'academic',
+      index: '02',
+      label: 'Academic programs',
+      cue: 'Research training',
+      detail: 'Structured research cohorts',
+      summary:
+        'Institute-hosted research schools, reading tracks, and structured undergraduate or postgraduate research cohorts.',
+      distinction:
+        'Curricula and accepted qualifications vary widely across departments—never assume cross-branch eligibility.',
+      basis: 'Cohort track',
+      referencedDegrees: ['B.Tech / B.E.', 'BCA', 'B.Sc.', 'M.Sc.', 'M.Tech / M.E.'],
+      portalUrl: 'https://www.iisc.ac.in/',
+      portalLabel: 'IISc Portal',
+      steps: ['Explore themes', 'Check qualifications', 'Prepare statement', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Explore themes',
+          detail: 'Align research school tracks with your coursework and interests.',
+        },
+        {
+          label: 'Check qualifications',
+          detail: 'Confirm undergraduate versus postgraduate degree prerequisites.',
+        },
+        {
+          label: 'Prepare statement',
+          detail: 'Describe technical foundations and concrete questions to explore.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Upload academic endorsements and complete official registration.',
+        },
+      ],
+    },
+    {
+      id: 'fellowship',
+      index: '03',
+      label: 'Fellowships',
+      cue: 'Research support',
+      detail: 'Multi-month research awards',
+      summary:
+        'National and institutional fellowships supporting independent study, thesis work, or early-stage doctoral research.',
+      distinction:
+        'Award rules vary by degree level, qualifying exams (GATE/NET), and host endorsement—check the official scheme brief.',
+      basis: 'Award terms',
+      referencedDegrees: ['B.Tech / B.E.', 'MCA', 'M.Sc.', 'M.Tech / M.E.'],
+      portalUrl: 'https://www.anrf.gov.in/',
+      portalLabel: 'ANRF Schemes',
+      steps: ['Find scheme', 'Review eligibility', 'Prepare proposal', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Find scheme',
+          detail: 'Compare national agency and institute fellowships for your degree.',
+        },
+        {
+          label: 'Review eligibility',
+          detail: 'Check degree completion, GATE/NET scores, and host requirements.',
+        },
+        {
+          label: 'Prepare proposal',
+          detail: 'Outline problem statement, methodology, and realistic milestones.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit endorsed forms and reference letters on the official portal.',
+        },
+      ],
+    },
+    {
+      id: 'funded',
+      index: '04',
+      label: 'Funded research',
+      cue: 'Explicit funding',
+      detail: 'Documented stipends & grants',
+      summary:
+        'Filters strictly for verified research placements and fellowships displaying a documented monetary stipend or grant.',
+      distinction:
+        'Funding is never inferred—listings marked unpaid, unspecified, TBD, or without a numeric amount are strictly excluded.',
+      basis: 'Verified grant',
+      referencedDegrees: ['B.Tech / B.E.', 'B.Sc.', 'M.Sc.', 'M.Tech / M.E.'],
+      portalUrl: 'https://www.csir.res.in/',
+      portalLabel: 'CSIR Official Portal',
+      steps: ['Check funding', 'Review terms', 'Prepare documents', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Check funding',
+          detail: 'Inspect published monthly stipend, grant amount, and travel terms.',
+        },
+        {
+          label: 'Review terms',
+          detail: 'Confirm tenure, progress reviews, and institutional disbursement rules.',
+        },
+        {
+          label: 'Prepare documents',
+          detail: 'Assemble transcripts, supervisor approval, and qualifying scorecards.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit directly through the official funding body or lab portal.',
+        },
+      ],
+    },
+  ],
 };
 
 export function matchesExperienceTrack(
@@ -1060,22 +1638,26 @@ export function matchesExperienceTrack(
     record.selectionProcess,
   ].join(' ');
   if (hub === 'developer-programs') {
-    if(track==='arcade') return /\b(google cloud arcade|cloud arcade|the arcade)\b/i.test(text);
-    if(track==='community') return /\b(gdg|developer community|developer groups|developer club)\b/i.test(text);
-    if(track==='ambassador') return /\bambassador\b/i.test(text);
+    if (track === 'arcade') return /\b(google cloud arcade|cloud arcade|the arcade)\b/i.test(text);
+    if (track === 'community')
+      return /\b(gdg|developer community|developer groups|developer club)\b/i.test(text);
+    if (track === 'ambassador') return /\bambassador\b/i.test(text);
     return /\b(learning challenge|skill challenge|training challenge)\b/i.test(text);
   }
   if (hub === 'virtual-experience') {
-    if(track==='simulation') return /\b(simulation|forage)\b/i.test(text);
-    if(track==='virtual-internship') return /\bvirtual internship\b/i.test(text) && !/\b(simulation|forage)\b/i.test(text);
-    if(track==='industry') return /\b(training|industry learning|netacad)\b/i.test(text);
-    return /\b(project|portfolio)\b/i.test(text);
+    const isSimulation = isVirtualSimulationRecord(record);
+    if (track === 'simulation') return isSimulation;
+    if (track === 'virtual-internship') return /\bvirtual internship\b/i.test(text) && !isSimulation;
+    if (track === 'industry') return /\b(training|industry learning|netacad)\b/i.test(text) && !isSimulation;
+    return /\b(project|portfolio)\b/i.test(text) && !isSimulation;
   }
   if (hub === 'research-fellowships') {
-    if(track==='research-internship') return /\binternship\b/i.test(record.title+' '+record.classification);
-    if(track==='academic') return /\b(academic|research program|research programme)\b/i.test(text);
-    if(track==='fellowship') return record.category==='Fellowships' || /\bfellowship\b/i.test(record.title);
-    return ['Stipend','Grant / Scholarship'].includes(record.compensationType) && /\d/.test(record.compensation || '') && !/unknown|not specified|unpaid|tbd|tba/i.test(record.compensation || '');
+    if (track === 'research-internship')
+      return /\binternship\b/i.test(record.title + ' ' + record.classification);
+    if (track === 'academic') return /\b(academic|research program|research programme)\b/i.test(text);
+    if (track === 'fellowship')
+      return record.category === 'Fellowships' || /\bfellowship\b/i.test(record.title);
+    return hasDocumentedMonetaryFunding(record);
   }
   if (hub === 'open-source') {
     if (track === 'gsoc') return /\b(gsoc|google summer of code)\b/i.test(text);
