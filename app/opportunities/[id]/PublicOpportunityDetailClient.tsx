@@ -52,6 +52,7 @@ export function PublicOpportunityDetailClient({
   };
 
   const dl = deadlineIntelligence;
+  const applyLabel = dl.isApplicationsOpen && !dl.hasUncertainty ? 'Apply on official portal' : 'Check official source';
   const sourceLabel = opportunity.verificationStatus === 'officially_verified' ? 'Officially verified' : opportunity.verificationStatus === 'verified_third_party' ? 'Third-party verified' : 'Check source details';
 
   return (
@@ -89,7 +90,7 @@ export function PublicOpportunityDetailClient({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#5835dc] hover:bg-[#4827c4] text-white text-xs font-semibold shadow-sm transition-all"
             >
-              <span>{dl.isApplicationsOpen && !dl.hasUncertainty ? 'Apply on official portal' : 'Check official source'}</span>
+              <span>{applyLabel}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
@@ -102,7 +103,7 @@ export function PublicOpportunityDetailClient({
           {/* Main 2-column description and eligibility */}
           <div className="lg:col-span-2 space-y-6">
             {/* Header Card */}
-            <div className="student-page-heading eiq-detail-heading space-y-4">
+            <div className="student-page-heading eiq-detail-heading space-y-5">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#5835dc]/12 dark:bg-[#8B5CF6]/20 text-[#5835dc] dark:text-[#C4B5FD] border border-[#5835dc]/25 dark:border-[#8B5CF6]/40">
                   {opportunity.category}
@@ -127,7 +128,7 @@ export function PublicOpportunityDetailClient({
                 {opportunity.title}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-4 text-sm text-[#94A3B8]">
+              <div className="flex flex-wrap items-center gap-4 text-base text-[#94A3B8]">
                 <div className="flex items-center gap-1.5">
                   <Building2 className="w-4 h-4 text-[#60A5FA]" />
                   {organizationProfile ? (
@@ -153,6 +154,12 @@ export function PublicOpportunityDetailClient({
                 </div>
               </div>
             </div>
+
+            <section className="eiq-detail-facts" aria-label="Opportunity at a glance">
+              <div><Calendar aria-hidden="true" size={22}/><small>Deadline</small><strong>{dl.istDisplayLabel}</strong></div>
+              <div><Briefcase aria-hidden="true" size={22}/><small>Compensation</small><strong>{opportunity.compensation || 'Not specified'}</strong></div>
+              <div><MapPin aria-hidden="true" size={22}/><small>Work mode</small><strong>{opportunity.workMode || 'Not specified'}</strong></div>
+            </section>
 
             {/* Overview & Summary */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-4">
@@ -192,7 +199,7 @@ export function PublicOpportunityDetailClient({
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
                   <div className="text-xs text-[#94A3B8] font-medium">Who can apply</div>
                   <div className="text-sm font-semibold text-[#F8FAFC]">
-                    {opportunity.eligibleStages.join(', ')}
+                    {opportunity.eligibleStages.join(', ') || 'Not specified in listing'}
                   </div>
                 </div>
 
@@ -246,7 +253,7 @@ export function PublicOpportunityDetailClient({
               <div className="space-y-1">
                 <div className="text-sm font-bold text-[#17132d] dark:text-[#F8FAFC] flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#C4B5FD]" />
-                  <span>Check Your Eligibility &amp; Prepare Application</span>
+                  <span>Check your eligibility</span>
                 </div>
                 <p className="text-xs text-[#625c76] dark:text-[#bdb3cf]">
                   Check this opportunity against your qualifications.
@@ -265,7 +272,7 @@ export function PublicOpportunityDetailClient({
           </div>
 
           {/* Right Sidebar: Trust, Actions, and Related Opportunities */}
-          <div className="space-y-6">
+          <div className="space-y-6 eiq-detail-sidebar">
             {/* Quick Actions Card */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 space-y-4">
               <h3 className="text-sm font-bold text-[#F8FAFC] uppercase tracking-wider">
@@ -280,7 +287,7 @@ export function PublicOpportunityDetailClient({
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#5835dc] hover:bg-[#4827c4] text-white text-sm font-semibold transition-all shadow-md shadow-[#5835dc]/20"
               >
-                <span>{dl.isApplicationsOpen && !dl.hasUncertainty ? 'Apply on official portal' : 'Check official source'}</span>
+                <span>{applyLabel}</span>
                 <ExternalLink className="w-4 h-4" />
               </a>
 
