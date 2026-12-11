@@ -11,6 +11,33 @@ import type { CareerHubId } from '@/lib/discovery/career-hubs';
 export function CareerHubHeroVector({ hub }: { hub: CareerHubId }) {
   const uid = useId().replace(/:/g, '');
 
+  if (hub === 'developer-programs' || hub === 'virtual-experience' || hub === 'research-fellowships') {
+    const color = hub === 'developer-programs' ? '#643CFF' : hub === 'virtual-experience' ? '#4263FF' : '#B42B66';
+    return <svg viewBox="0 0 460 360" aria-hidden="true" className="w-full h-auto max-w-[460px] select-none">
+      <defs><linearGradient id={uid+'-learning'} x1="0%" y1="0%" x2="100%" y2="100%"><stop stopColor="#fff"/><stop offset="1" stopColor={color}/></linearGradient><filter id={uid+'-learning-shadow'} x="-30%" y="-30%" width="170%" height="180%"><feDropShadow dx="0" dy="16" stdDeviation="12" floodColor="#18152C" floodOpacity=".22"/></filter></defs>
+      <ellipse cx="230" cy="280" rx="145" ry="28" fill={color} opacity=".15"/>
+      <ellipse cx="230" cy="180" rx="190" ry="90" transform="rotate(-22 230 180)" stroke={color} strokeDasharray="6 8" strokeWidth="2" fill="none"/>
+      <g filter={'url(#'+uid+'-learning-shadow)'}>
+      {hub==='developer-programs' ? <g>
+        <path d="M110 220L210 170L310 220L210 275Z" fill="#5030D5"/><path d="M110 220V242L210 296L310 242V220L210 275Z" fill="#321B9A"/>
+        <path d="M165 155L255 112L345 155L255 205Z" fill={'url(#'+uid+'-learning)'}/><path d="M165 155V175L255 225L345 175V155L255 205Z" fill="#643CFF"/>
+        <path d="M220 85L270 56L320 85L270 114Z" fill="#FFC857"/><path d="M220 85V103L270 132L320 103V85L270 114Z" fill="#E09A34"/>
+        <path d="M248 82L263 94L289 74" fill="none" stroke="#18152C" strokeWidth="5" strokeLinecap="round"/>
+      </g> : hub==='virtual-experience' ? <g>
+        <rect x="105" y="75" width="250" height="166" rx="20" fill="#294AC6"/><rect x="116" y="85" width="228" height="142" rx="12" fill={'url(#'+uid+'-learning)'}/>
+        <rect x="132" y="103" width="94" height="104" rx="10" fill="#FFF"/><rect x="145" y="120" width="65" height="10" rx="4" fill="#4263FF"/>
+        {[148,167,186].map(y=><g key={y}><circle cx="148" cy={y} r="5" fill="#FFC857"/><rect x="161" y={y-3} width="48" height="6" rx="3" fill="#4263FF"/></g>)}
+        <rect x="241" y="103" width="88" height="104" rx="10" fill="#18152C"/><path d="M266 139L255 154L266 169M301 139L312 154L301 169" stroke="#FFC857" strokeWidth="5" fill="none" strokeLinecap="round"/>
+        <path d="M105 241H355L399 275Q403 286 380 286H80Q57 286 61 275Z" fill="#80B7FF"/>
+      </g> : <g>
+        <path d="M160 75H300V95H278V158L334 252Q342 276 313 282H147Q118 276 126 252L182 158V95H160Z" fill={'url(#'+uid+'-learning)'} stroke="#A72F67" strokeWidth="4"/>
+        <path d="M155 213Q205 195 240 218T306 216L326 255Q331 269 309 271H151Q129 269 134 255Z" fill="#B42B66" opacity=".8"/>
+        <circle cx="207" cy="235" r="9" fill="#FFC857"/><circle cx="268" cy="247" r="6" fill="#FFF"/><circle cx="237" cy="183" r="10" fill="#FFC857"/>
+        <path d="M187 101V155L169 189" stroke="#FFF" strokeWidth="7" fill="none" strokeLinecap="round" opacity=".8"/>
+      </g>}
+      </g><circle cx="74" cy="82" r="10" fill="#FFC857"/><circle cx="386" cy="250" r="9" fill="#80B7FF"/><path d="M375 52V82M360 67H390" stroke={color} strokeWidth="5" strokeLinecap="round"/>
+    </svg>;
+  }
   if (hub === 'open-source') {
     return (
       <svg

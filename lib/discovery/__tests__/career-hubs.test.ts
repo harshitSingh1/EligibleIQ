@@ -293,3 +293,28 @@ describe('experience hubs', () => {
     expect(matchesExperienceTrack(record, 'hackathons', 'unknown')).toBe(false);
   });
 });
+
+describe('D02.07–09 experience classification', () => {
+  test('developer programs are distinct from employment', () => {
+    const arcade = {...record, category:'Student programs' as const, title:'Google Cloud Arcade'};
+    expect(matchesCareerHub(arcade,'developer-programs')).toBe(true);
+    expect(matchesExperienceTrack(arcade,'developer-programs','arcade')).toBe(true);
+    expect(matchesCareerHub(arcade,'freshers')).toBe(false);
+    expect(matchesCareerHub({...arcade,title:'General student grant',classification:'General',summary:'General'},'developer-programs')).toBe(false);
+  });
+  test('simulations never match real internships', () => {
+    const simulation = {...record,category:'Virtual experiences' as const,title:'Forage job simulation'};
+    expect(matchesCareerHub(simulation,'virtual-experience')).toBe(true);
+    expect(matchesCareerHub(simulation,'internships')).toBe(false);
+    expect(matchesExperienceTrack(simulation,'virtual-experience','simulation')).toBe(true);
+    expect(matchesExperienceTrack({...simulation,title:'Forage virtual internship simulation'},'virtual-experience','virtual-internship')).toBe(false);
+  });
+  test('funding requires recorded compensation and a monetary amount', () => {
+    const research = {...record,category:'Research' as const,title:'Research internship',compensationType:'Stipend' as const};
+    expect(matchesCareerHub(research,'research-fellowships')).toBe(true);
+    expect(matchesExperienceTrack(research,'research-fellowships','research-internship')).toBe(true);
+    expect(matchesExperienceTrack(research,'research-fellowships','funded')).toBe(false);
+    expect(matchesExperienceTrack({...research,compensation:'INR 15000 per month'},'research-fellowships','funded')).toBe(true);
+    expect(matchesCareerHub({...research,category:'Fellowships'},'research-fellowships')).toBe(true);
+  });
+});

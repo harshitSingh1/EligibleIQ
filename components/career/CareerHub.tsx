@@ -142,7 +142,7 @@ export default function CareerHub({
             ? 'Code in public'
             : hub === 'internships'
               ? 'Seasons of growth'
-              : 'Outcome-first sprints';
+              : hub === 'hackathons' ? 'Outcome-first sprints' : hub === 'developer-programs' ? 'Learn · build · connect' : hub === 'virtual-experience' ? 'Practice before applying' : 'Explore · investigate · discover';
 
   return (
     <div className={styles.shell} data-hub={hub}>
@@ -330,7 +330,7 @@ export default function CareerHub({
                   <div key={step.label} className={styles.diagramStep}>
                     <div className={styles.stepDot}>0{idx + 1}</div>
                     <strong>{step.label}</strong>
-                    <span>{step.detail}</span>
+                    {step.detail && <span>{step.detail}</span>}
                   </div>
                 ))}
               </div>
@@ -483,7 +483,7 @@ export default function CareerHub({
                     </>
                   ) : (
                     <>
-                      Start from the <em>outcome.</em>
+                      {hub === 'hackathons' ? 'Start from the' : hub === 'developer-programs' ? 'Choose your' : hub === 'virtual-experience' ? 'Practice your' : 'Explore your'} <em>{hub === 'hackathons' ? 'outcome.' : hub === 'developer-programs' ? 'learning path.' : hub === 'virtual-experience' ? 'future role.' : 'research path.'}</em>
                     </>
                   )}
                 </h2>
@@ -493,7 +493,7 @@ export default function CareerHub({
                   ? 'Compare GSoC, Outreachy, LFX, and beginner contribution paths before you dive in.'
                   : hub === 'internships'
                     ? 'Inspect summer, winter, corporate, government, remote, and AICTE tracks cleanly.'
-                    : 'Filter verified challenges by hiring tracks, explicit PPOs, internships, or prize pools.'}
+                    : hub === 'hackathons' ? 'Filter verified challenges by documented outcomes.' : 'Select a pathway to explore relevant programs.'}
               </p>
             </div>
 
@@ -507,7 +507,7 @@ export default function CareerHub({
                       ? 'Select open-source pathway'
                       : hub === 'internships'
                         ? 'Select internship season or mode'
-                        : 'Select hackathon outcome'
+                        : hub === 'hackathons' ? 'Select hackathon outcome' : 'Select program pathway'
                   }
                 >
                   <button
@@ -519,7 +519,7 @@ export default function CareerHub({
                       ? 'All pathways'
                       : hub === 'internships'
                         ? 'All internships'
-                        : 'All outcomes'}
+                        : hub === 'hackathons' ? 'All outcomes' : 'All pathways'}
                   </button>
                   {experienceTracks.map((track) => (
                     <button
@@ -759,7 +759,7 @@ export default function CareerHub({
                       ? FRESHER_TRACKS.find((t) => t.id === classifyFresherTrack(o))?.label
                       : hub === 'government-tech'
                         ? GOV_TECH_ROUTES.find((r) => r.id === classifyGovTechRoute(o))?.domain
-                        : hub === 'open-source' || hub === 'internships' || hub === 'hackathons'
+                        : EXPERIENCE_TRACKS[hub]
                           ? classifyExperienceTrack(o, hub)?.label || o.classification
                           : o.requiredExam && o.requiredExam !== 'None'
                             ? o.requiredExam

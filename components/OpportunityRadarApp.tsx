@@ -2338,7 +2338,7 @@ export default function OpportunityRadarApp({
                 ['Developer programs','Student programs'], ['Virtual experience','Virtual experiences'],
                 ['Research','Research'], ['Scholarships','Scholarships'], ['Apprenticeships','Apprenticeships'],
               ].map(([label, category]) => {
-                const hub = category === 'Jobs' ? 'freshers' : category === 'Exam-based recruitment' ? 'exam-to-career' : category === 'Government' ? 'government-tech' : category === 'Open source' ? 'open-source' : category === 'Internships' ? 'internships' : category === 'Hackathons' ? 'hackathons' : null;
+                const hub = category === 'Jobs' ? 'freshers' : category === 'Exam-based recruitment' ? 'exam-to-career' : category === 'Government' ? 'government-tech' : category === 'Open source' ? 'open-source' : category === 'Internships' ? 'internships' : category === 'Hackathons' ? 'hackathons' : category === 'Student programs' ? 'developer-programs' : category === 'Virtual experiences' ? 'virtual-experience' : category === 'Research' ? 'research-fellowships' : null;
                 return hub ? <Link key={category} href={'/careers/' + hub} onClick={() => pathsDetailsRef.current?.removeAttribute('open')}>{label}<ChevronRight size={15} aria-hidden="true" /></Link> : (
                   <button key={category} type="button" onClick={(event) => {
                     event.currentTarget.closest('details')?.removeAttribute('open');
