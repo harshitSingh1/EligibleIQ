@@ -19,13 +19,14 @@ import {
   CAREER_HUBS,
   EXAM_PATHWAYS,
   EXPERIENCE_TRACKS,
-  matchesExperienceTrack,
   FRESHER_TRACKS,
   GOV_TECH_ROUTES,
   HUB_DEGREES,
+  classifyExperienceTrack,
   classifyFresherTrack,
   classifyGovTechRoute,
   matchesExamPathway,
+  matchesExperienceTrack,
   matchesHubDegree,
   type CareerHubId,
   type ExamPathwayId,
@@ -135,7 +136,13 @@ export default function CareerHub({
       ? 'Start strong · 0 prior experience'
       : hub === 'exam-to-career'
         ? 'Score to shortlist'
-        : hub === 'government-tech' ? 'Degree-first public engineering' : config.title;
+        : hub === 'government-tech'
+          ? 'Degree-first public engineering'
+          : hub === 'open-source'
+            ? 'Code in public'
+            : hub === 'internships'
+              ? 'Seasons of growth'
+              : 'Outcome-first sprints';
 
   return (
     <div className={styles.shell} data-hub={hub}>
@@ -186,7 +193,13 @@ export default function CareerHub({
                   ? 'Compare fresher tracks'
                   : hub === 'exam-to-career'
                     ? 'Inspect exam pathways'
-                    : hub === 'government-tech' ? 'Start with your degree' : 'Explore pathways'}
+                    : hub === 'government-tech'
+                      ? 'Start with your degree'
+                      : hub === 'open-source'
+                        ? 'Explore contribution journey'
+                        : hub === 'internships'
+                          ? 'Explore internship seasons'
+                          : 'Explore by outcome'}
               </a>
             </div>
           </div>
@@ -457,18 +470,140 @@ export default function CareerHub({
 
         {experienceTracks && (
           <section className={styles.section} id="hub-diagram" aria-labelledby="experience-title">
-            <div className={styles.sectionHead}><h2 id="experience-title">Find your <em>path.</em></h2><p>Choose a track to filter verified openings.</p></div>
-            <div className={styles.studioPanel}>
-              <div className={styles.trackGrid}>
-                {experienceTracks.map((track,i) => <button key={track.id} type="button" className={styles.trackCard} aria-pressed={experienceTrack===track.id} onClick={()=>setExperienceTrack(prev=>prev===track.id?'all':track.id)}>
-                  <span className={styles.guideIndex}>0{i+1}</span><h3>{track.label}</h3><p>{track.detail}</p><ArrowUpRight size={19} aria-hidden="true"/>
-                </button>)}
+            <div className={styles.sectionHead}>
+              <div>
+                <h2 id="experience-title">
+                  {hub === 'open-source' ? (
+                    <>
+                      Contribution <em>journey.</em>
+                    </>
+                  ) : hub === 'internships' ? (
+                    <>
+                      Explore by <em>season.</em>
+                    </>
+                  ) : (
+                    <>
+                      Start from the <em>outcome.</em>
+                    </>
+                  )}
+                </h2>
               </div>
-              {selectedExperience && <div className={styles.experienceDiagram}>
-                <h3>{selectedExperience.label} · Typical pathway</h3>
-                <ol>{selectedExperience.steps.map((step,i)=><li key={step}><span>{i+1}</span>{step}</li>)}</ol>
-                <p>Illustrative steps. Follow the official program rules.</p>
-              </div>}
+              <p>
+                {hub === 'open-source'
+                  ? 'Compare GSoC, Outreachy, LFX, and beginner contribution paths before you dive in.'
+                  : hub === 'internships'
+                    ? 'Inspect summer, winter, corporate, government, remote, and AICTE tracks cleanly.'
+                    : 'Filter verified challenges by hiring tracks, explicit PPOs, internships, or prize pools.'}
+              </p>
+            </div>
+
+            <div className={styles.studioPanel}>
+              <div className={styles.pathwayBar}>
+                <div
+                  className={styles.pathwaySwitch}
+                  role="group"
+                  aria-label={
+                    hub === 'open-source'
+                      ? 'Select open-source pathway'
+                      : hub === 'internships'
+                        ? 'Select internship season or mode'
+                        : 'Select hackathon outcome'
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-pressed={experienceTrack === 'all'}
+                    onClick={() => setExperienceTrack('all')}
+                  >
+                    {hub === 'open-source'
+                      ? 'All pathways'
+                      : hub === 'internships'
+                        ? 'All internships'
+                        : 'All outcomes'}
+                  </button>
+                  {experienceTracks.map((track) => (
+                    <button
+                      key={track.id}
+                      type="button"
+                      aria-pressed={experienceTrack === track.id}
+                      onClick={() =>
+                        setExperienceTrack((prev) => (prev === track.id ? 'all' : track.id))
+                      }
+                    >
+                      {track.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={hub === 'internships' ? styles.trackGridThree : styles.trackGrid}>
+                {experienceTracks.map((track) => {
+                  const selected = experienceTrack === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      className={styles.trackCard}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setExperienceTrack((prev) => (prev === track.id ? 'all' : track.id))
+                      }
+                    >
+                      <div>
+                        <div className={styles.trackTop}>
+                          <span className={styles.indexTag}>{track.index}</span>
+                          <span className={styles.cuePill}>{track.cue}</span>
+                        </div>
+                        <h3 className="mt-3">{track.label}</h3>
+                        <p className="mt-2">{track.summary}</p>
+                      </div>
+                      <span className={styles.trackFooter}>
+                        <span>{track.basis}</span>
+                        <span>{selected ? 'Filtering live' : 'Filter track'}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedExperience && (
+                <>
+                  <div className={styles.distinctionBanner}>
+                    <div className={styles.distinctionCopy}>
+                      <small>{selectedExperience.cue}</small>
+                      <h3>{selectedExperience.label}</h3>
+                      <p>{selectedExperience.distinction}</p>
+                    </div>
+                    <a
+                      className={styles.secondary}
+                      href={selectedExperience.portalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {selectedExperience.portalLabel}
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </a>
+                  </div>
+
+                  <div
+                    className={styles.diagramFlow}
+                    aria-label={`${selectedExperience.label} typical steps`}
+                  >
+                    {selectedExperience.stepDetails.map((step, idx) => (
+                      <div key={step.label} className={styles.diagramStep}>
+                        <div className={styles.stepDot}>0{idx + 1}</div>
+                        <strong>{step.label}</strong>
+                        <span>{step.detail}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <p className={styles.note}>
+                Steps are illustrative workflows—always verify current timelines, rules, and
+                eligibility on the official organizer portal.
+              </p>
             </div>
           </section>
         )}
@@ -481,7 +616,7 @@ export default function CareerHub({
             <p>Official career portals and institutional boards, not fabricated announcements.</p>
           </div>
 
-          <div className={styles.guides}>
+          <div className={config.guides.length === 4 ? styles.guidesFour : styles.guides}>
             {config.guides.map((guide, i) => (
               <a
                 className={styles.guide}
@@ -624,9 +759,11 @@ export default function CareerHub({
                       ? FRESHER_TRACKS.find((t) => t.id === classifyFresherTrack(o))?.label
                       : hub === 'government-tech'
                         ? GOV_TECH_ROUTES.find((r) => r.id === classifyGovTechRoute(o))?.domain
-                        : o.requiredExam && o.requiredExam !== 'None'
-                          ? o.requiredExam
-                          : o.classification;
+                        : hub === 'open-source' || hub === 'internships' || hub === 'hackathons'
+                          ? classifyExperienceTrack(o, hub)?.label || o.classification
+                          : o.requiredExam && o.requiredExam !== 'None'
+                            ? o.requiredExam
+                            : o.classification;
 
                   return (
                     <article key={o.id}>
@@ -648,6 +785,8 @@ export default function CareerHub({
                             <CalendarDays size={16} aria-hidden="true" />
                             {o.deadline}
                           </span>
+                          {hub === 'internships' && o.workMode && <span>{o.workMode}</span>}
+                          {hub === 'hackathons' && o.ppoAvailable === true && <span>PPO available</span>}
                           {o.requiredExam && o.requiredExam !== 'None' && (
                             <span>{o.requiredExam}</span>
                           )}

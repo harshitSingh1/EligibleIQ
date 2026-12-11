@@ -184,25 +184,112 @@ describe('career hubs', () => {
 });
 
 describe('experience hubs', () => {
-  test('categories separate source, internships and competitions', () => {
-    expect(matchesCareerHub({...record,category:'Open source'},'open-source')).toBe(true);
-    expect(matchesCareerHub({...record,category:'Research',title:'Summer research internship'},'internships')).toBe(true);
-    expect(matchesCareerHub({...record,category:'Competitions'},'hackathons')).toBe(true);
-    expect(matchesCareerHub({...record,category:'Virtual experiences'},'internships')).toBe(false);
-    expect(matchesCareerHub(record,'hackathons')).toBe(false);
+  test('categories separate source, internships and competitions and keep virtual simulations separate', () => {
+    expect(matchesCareerHub({ ...record, category: 'Open source' }, 'open-source')).toBe(true);
+    expect(
+      matchesCareerHub(
+        { ...record, category: 'Research', title: 'Summer research internship' },
+        'internships'
+      )
+    ).toBe(true);
+    expect(matchesCareerHub({ ...record, category: 'Competitions' }, 'hackathons')).toBe(true);
+    expect(matchesCareerHub({ ...record, category: 'Virtual experiences' }, 'internships')).toBe(
+      false
+    );
+    expect(
+      matchesCareerHub(
+        {
+          ...record,
+          category: 'Virtual experiences',
+          title: 'Virtual Software Engineering Internship Simulation',
+        },
+        'internships'
+      )
+    ).toBe(false);
+    expect(matchesCareerHub(record, 'hackathons')).toBe(false);
   });
+
   test('program and season matching use explicit evidence', () => {
-    expect(matchesExperienceTrack({...record,title:'Google Summer of Code'},'open-source','gsoc')).toBe(true);
-    expect(matchesExperienceTrack({...record,title:'Winter internship'},'internships','winter')).toBe(true);
-    expect(matchesExperienceTrack({...record,title:'Winter internship'},'internships','summer')).toBe(false);
-    expect(matchesExperienceTrack({...record,workMode:'Remote'},'internships','remote')).toBe(true);
-    expect(matchesExperienceTrack(record,'internships','remote')).toBe(false);
+    expect(
+      matchesExperienceTrack({ ...record, title: 'Google Summer of Code' }, 'open-source', 'gsoc')
+    ).toBe(true);
+    expect(
+      matchesExperienceTrack({ ...record, title: 'Winter internship' }, 'internships', 'winter')
+    ).toBe(true);
+    expect(
+      matchesExperienceTrack({ ...record, title: 'Winter internship' }, 'internships', 'summer')
+    ).toBe(false);
+    expect(
+      matchesExperienceTrack({ ...record, workMode: 'Remote' }, 'internships', 'remote')
+    ).toBe(true);
+    expect(
+      matchesExperienceTrack({ ...record, workMode: 'Hybrid' }, 'internships', 'remote')
+    ).toBe(false);
+    expect(matchesExperienceTrack(record, 'internships', 'remote')).toBe(false);
   });
-  test('PPO is explicit and prize is not inferred', () => {
-    expect(matchesExperienceTrack({...record,ppoAvailable:true},'hackathons','ppo')).toBe(true);
-    expect(matchesExperienceTrack({...record,ppoAvailable:false},'hackathons','ppo')).toBe(false);
-    expect(matchesExperienceTrack({...record,compensationType:'Prize Pool',compensation:'Not specified'},'hackathons','prize')).toBe(false);
-    expect(matchesExperienceTrack({...record,compensationType:'Prize Pool',compensation:'INR 10000'},'hackathons','prize')).toBe(true);
-    expect(matchesExperienceTrack(record,'hackathons','unknown')).toBe(false);
+
+  test('PPO, hiring outcomes, and prizes are never inferred without explicit evidence', () => {
+    expect(matchesExperienceTrack({ ...record, ppoAvailable: true }, 'hackathons', 'ppo')).toBe(
+      true
+    );
+    expect(matchesExperienceTrack({ ...record, ppoAvailable: false }, 'hackathons', 'ppo')).toBe(
+      false
+    );
+    expect(
+      matchesExperienceTrack(
+        { ...record, category: 'Hackathons', title: 'Campus Hackathon with possible PPO' },
+        'hackathons',
+        'ppo'
+      )
+    ).toBe(false);
+
+    expect(
+      matchesExperienceTrack(
+        { ...record, category: 'Hackathons', title: 'Annual Student Build Sprint' },
+        'hackathons',
+        'hiring'
+      )
+    ).toBe(false);
+    expect(
+      matchesExperienceTrack(
+        {
+          ...record,
+          category: 'Hackathons',
+          title: 'Campus Coding Hiring Challenge',
+        },
+        'hackathons',
+        'hiring'
+      )
+    ).toBe(true);
+
+    expect(
+      matchesExperienceTrack(
+        { ...record, compensationType: 'Prize Pool', compensation: 'Not specified' },
+        'hackathons',
+        'prize'
+      )
+    ).toBe(false);
+    expect(
+      matchesExperienceTrack(
+        { ...record, compensationType: 'Prize Pool', compensation: 'TBA' },
+        'hackathons',
+        'prize'
+      )
+    ).toBe(false);
+    expect(
+      matchesExperienceTrack(
+        { ...record, compensationType: 'Stipend', compensation: 'INR 10000' },
+        'hackathons',
+        'prize'
+      )
+    ).toBe(false);
+    expect(
+      matchesExperienceTrack(
+        { ...record, compensationType: 'Prize Pool', compensation: 'INR 10000' },
+        'hackathons',
+        'prize'
+      )
+    ).toBe(true);
+    expect(matchesExperienceTrack(record, 'hackathons', 'unknown')).toBe(false);
   });
 });

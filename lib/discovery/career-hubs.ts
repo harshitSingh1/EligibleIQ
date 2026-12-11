@@ -124,30 +124,108 @@ export const CAREER_HUBS: Record<
     ],
   },
   'open-source': {
-    code: 'D02.04', title: 'Open source', lead: 'Build in', accent: 'the open.', intro: 'Contribute to real projects, learn with mentors and discover funded programs.', category: 'Open source',
+    code: 'D02.04',
+    title: 'Open source',
+    lead: 'Build in',
+    accent: 'the open.',
+    intro:
+      'Follow GSoC, Outreachy, LFX, and beginner contribution paths to turn pull requests into real mentorship and experience.',
+    category: 'Open source',
     guides: [
-      {title:'Google Summer of Code', subtitle:'Mentored open-source projects; not a Google employment program.', url:'https://summerofcode.withgoogle.com/', tag:'Mentorship'},
-      {title:'Outreachy', subtitle:'Open-source internships with program-specific eligibility.', url:'https://www.outreachy.org/', tag:'Internship program'},
-      {title:'LFX Mentorship', subtitle:'Linux Foundation project mentorship opportunities.', url:'https://lfx.linuxfoundation.org/tools/mentorship/', tag:'Mentorship'},
-      {title:'Good First Issue', subtitle:'Find beginner-friendly issues and read project contribution rules.', url:'https://goodfirstissue.dev/', tag:'Contribution directory'},
+      {
+        title: 'Google Summer of Code',
+        subtitle: 'Mentored open-source projects; not a Google employment program.',
+        url: 'https://summerofcode.withgoogle.com/',
+        tag: 'Mentorship',
+      },
+      {
+        title: 'Outreachy',
+        subtitle: 'Remote open-source internships with program-specific eligibility rules.',
+        url: 'https://www.outreachy.org/',
+        tag: 'Internship program',
+      },
+      {
+        title: 'LFX Mentorship',
+        subtitle: 'Linux Foundation project mentorship across cloud, kernel, and tooling.',
+        url: 'https://lfx.linuxfoundation.org/tools/mentorship/',
+        tag: 'Mentorship',
+      },
+      {
+        title: 'Good First Issue',
+        subtitle: 'Find beginner-friendly starter issues and read project contribution guides.',
+        url: 'https://goodfirstissue.dev/',
+        tag: 'Contribution directory',
+      },
     ],
   },
   internships: {
-    code:'D02.05', title:'Internship explorer', lead:'Learn by', accent:'doing.', intro:'Explore seasonal, corporate, research and public-sector internships.', category:'Internships',
-    guides:[
-      {title:'AICTE Internship Portal', subtitle:'Explore student internship listings and program notices.', url:'https://internship.aicte-india.org/', tag:'Internship directory'},
-      {title:'NPTEL internships', subtitle:'Check current research and learning internship announcements.', url:'https://nptel.ac.in/internship', tag:'Academic experience'},
-      {title:'ISRO internships', subtitle:'Check institutional eligibility and internship guidelines.', url:'https://www.isro.gov.in/InternshipAndProjects.html', tag:'Government'},
-      {title:'Microsoft student careers', subtitle:'Explore company internship and early-career programs.', url:'https://careers.microsoft.com/v2/global/en/students', tag:'Corporate'},
+    code: 'D02.05',
+    title: 'Internship explorer',
+    lead: 'Learn by',
+    accent: 'doing.',
+    intro:
+      'Compare summer, winter, corporate, government, remote, and AICTE internship windows through one seasonal explorer.',
+    category: 'Internships',
+    guides: [
+      {
+        title: 'AICTE Internship Portal',
+        subtitle: 'Explore verified student internship listings and institution notices.',
+        url: 'https://internship.aicte-india.org/',
+        tag: 'Internship directory',
+      },
+      {
+        title: 'NPTEL internships',
+        subtitle: 'Check current faculty-mentored research and learning internship notices.',
+        url: 'https://nptel.ac.in/internship',
+        tag: 'Academic experience',
+      },
+      {
+        title: 'ISRO internships',
+        subtitle: 'Verify institutional forwarding rules, dates, and student project guidelines.',
+        url: 'https://www.isro.gov.in/InternshipAndProjects.html',
+        tag: 'Government',
+      },
+      {
+        title: 'Microsoft student careers',
+        subtitle: 'Explore seasonal corporate internships and early-career university programs.',
+        url: 'https://careers.microsoft.com/v2/global/en/students',
+        tag: 'Corporate',
+      },
     ],
   },
-  hackathons:{
-    code:'D02.06',title:'Hackathons & competitions',lead:'Make something',accent:'matter.',intro:'Build, compete and discover challenges with documented career benefits.',category:'Hackathons',
-    guides:[
-      {title:'Smart India Hackathon',subtitle:'National innovation challenges; check each announced edition.',url:'https://www.sih.gov.in/',tag:'Innovation'},
-      {title:'Devpost',subtitle:'Discover organizer-hosted hackathons and their official rules.',url:'https://devpost.com/hackathons',tag:'Challenge directory'},
-      {title:'Unstop',subtitle:'Explore competitions and hiring challenges; verify organizer terms.',url:'https://unstop.com/',tag:'Challenge directory'},
-      {title:'Kaggle competitions',subtitle:'Data science challenges with competition-specific rules and rewards.',url:'https://www.kaggle.com/competitions',tag:'Data science'},
+  hackathons: {
+    code: 'D02.06',
+    title: 'Hackathons & competitions',
+    lead: 'Make something',
+    accent: 'matter.',
+    intro:
+      'Start from the outcome you want—direct hiring, Pre-Placement Offers, internships, or verified prize pools.',
+    category: 'Hackathons',
+    guides: [
+      {
+        title: 'Smart India Hackathon',
+        subtitle: 'National innovation problem statements; check each announced edition.',
+        url: 'https://www.sih.gov.in/',
+        tag: 'Innovation',
+      },
+      {
+        title: 'Devpost',
+        subtitle: 'Discover organizer-hosted hackathons, build tracks, and official rules.',
+        url: 'https://devpost.com/hackathons',
+        tag: 'Challenge directory',
+      },
+      {
+        title: 'Unstop',
+        subtitle: 'Explore campus competitions and hiring challenges; verify organizer terms.',
+        url: 'https://unstop.com/',
+        tag: 'Challenge directory',
+      },
+      {
+        title: 'Kaggle competitions',
+        subtitle: 'Applied data science challenges with documented rules and prize tiers.',
+        url: 'https://www.kaggle.com/competitions',
+        tag: 'Data science',
+      },
     ],
   },
 };
@@ -470,49 +548,542 @@ export function selectCareerHubOpenings(
     );
 }
 
-export type ExperienceTrack = {id:string; label:string; detail:string; steps:readonly string[]};
+export type ExperienceStepDetail = { label: string; detail: string };
+
+export type ExperienceTrack = {
+  id: string;
+  index: string;
+  label: string;
+  cue: string;
+  detail: string;
+  summary: string;
+  distinction: string;
+  basis: string;
+  portalUrl: string;
+  portalLabel: string;
+  steps: readonly string[];
+  stepDetails: readonly ExperienceStepDetail[];
+};
+
 export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceTrack[]>> = {
   'open-source': [
-    {id:'gsoc',label:'GSoC',detail:'Mentored project contributions',steps:['Explore organizations','Read project ideas','Contribute','Submit proposal']},
-    {id:'outreachy',label:'Outreachy',detail:'Open-source internship route',steps:['Check eligibility','Explore projects','Contribute','Apply']},
-    {id:'lfx',label:'LFX',detail:'Project mentorship',steps:['Explore projects','Check requirements','Apply','Contribute']},
-    {id:'contribution',label:'First contribution',detail:'Learn by participating',steps:['Find an issue','Read guidelines','Discuss approach','Submit change']},
+    {
+      id: 'gsoc',
+      index: '01',
+      label: 'GSoC',
+      cue: 'Mentored summer',
+      detail: 'Mentored project contributions',
+      summary:
+        'Annual global open-source program matching contributors with mentoring organizations over summer coding terms.',
+      distinction:
+        'Projects run through participating mentoring organizations; check each org’s idea list and stipend rules. GSoC is not a Google employment program.',
+      basis: 'Proposal + PRs',
+      portalUrl: 'https://summerofcode.withgoogle.com/',
+      portalLabel: 'Google Summer of Code',
+      steps: ['Explore organizations', 'Read project ideas', 'Contribute', 'Submit proposal'],
+      stepDetails: [
+        {
+          label: 'Explore organizations',
+          detail: 'Shortlist active repositories aligned with your language and stack.',
+        },
+        {
+          label: 'Read project ideas',
+          detail: 'Review published project scopes and engage in maintainer channels.',
+        },
+        {
+          label: 'Contribute',
+          detail: 'Ship verified starter pull requests so mentors see your code quality.',
+        },
+        {
+          label: 'Submit proposal',
+          detail: 'Draft realistic weekly milestones backed by prior PR links.',
+        },
+      ],
+    },
+    {
+      id: 'outreachy',
+      index: '02',
+      label: 'Outreachy',
+      cue: 'Remote internship',
+      detail: 'Open-source internship route',
+      summary:
+        'Structured 12-week paid remote internships supporting underrepresented contributors across engineering, design, and docs.',
+      distinction:
+        'Requires completing the initial eligibility application before joining the open contribution period; verify program rules on Outreachy.',
+      basis: 'Eligibility + log',
+      portalUrl: 'https://www.outreachy.org/',
+      portalLabel: 'Outreachy Portal',
+      steps: ['Check eligibility', 'Explore projects', 'Contribute', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Check eligibility',
+          detail: 'Confirm time commitment and initial cohort eligibility window.',
+        },
+        {
+          label: 'Explore projects',
+          detail: 'Select approved mentoring communities matching your primary skills.',
+        },
+        {
+          label: 'Contribute',
+          detail: 'Complete and log consistent contributions with project mentors.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Finalize your project timeline and submit your recorded contribution log.',
+        },
+      ],
+    },
+    {
+      id: 'lfx',
+      index: '03',
+      label: 'LFX',
+      cue: 'Cloud & systems',
+      detail: 'Project mentorship',
+      summary:
+        'Spring, Summer, and Fall cohorts across CNCF, Kubernetes, Linux kernel, and open infrastructure foundations.',
+      distinction:
+        'Linux Foundation projects evaluate candidates per term with project-specific screening tasks and technical notes.',
+      basis: 'Term cohorts',
+      portalUrl: 'https://lfx.linuxfoundation.org/tools/mentorship/',
+      portalLabel: 'LFX Mentorship',
+      steps: ['Explore projects', 'Check requirements', 'Apply', 'Contribute'],
+      stepDetails: [
+        {
+          label: 'Explore projects',
+          detail: 'Compare Spring, Summer, and Fall mentorship listings across LF orgs.',
+        },
+        {
+          label: 'Check requirements',
+          detail: 'Review required systems languages, tooling, and pre-test briefs.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit your resume, cover letter, and relevant repository links.',
+        },
+        {
+          label: 'Contribute',
+          detail: 'Complete starter upstream fixes or maintainer screening exercises.',
+        },
+      ],
+    },
+    {
+      id: 'contribution',
+      index: '04',
+      label: 'First contribution',
+      cue: 'Beginner path',
+      detail: 'Learn by participating',
+      summary:
+        'Build verified public commit history year-round by solving curated starter issues before formal cohort windows open.',
+      distinction:
+        'Self-paced contribution route; read each repository’s CONTRIBUTING guide, style checks, and issue claims.',
+      basis: 'Starter issues',
+      portalUrl: 'https://goodfirstissue.dev/',
+      portalLabel: 'Good First Issue',
+      steps: ['Find an issue', 'Read guidelines', 'Discuss approach', 'Submit change'],
+      stepDetails: [
+        {
+          label: 'Find an issue',
+          detail: 'Pick an active repository filtered by language and beginner issue tags.',
+        },
+        {
+          label: 'Read guidelines',
+          detail: 'Set up tests locally and follow repo conventions and commit rules.',
+        },
+        {
+          label: 'Discuss approach',
+          detail: 'Ask maintainers briefly on the issue thread before writing large diffs.',
+        },
+        {
+          label: 'Submit change',
+          detail: 'Open a clean pull request with test output and address review notes.',
+        },
+      ],
+    },
   ],
-  internships:[
-    {id:'summer',label:'Summer',detail:'Seasonal placements',steps:['Check dates','Review degree rules','Prepare resume','Apply']},
-    {id:'winter',label:'Winter',detail:'Short seasonal programs',steps:['Check dates','Review degree rules','Prepare resume','Apply']},
-    {id:'corporate',label:'Corporate',detail:'Company-based experience',steps:['Explore teams','Review role','Prepare resume','Apply']},
-    {id:'government',label:'Government',detail:'Institutional internships',steps:['Check notice','Confirm eligibility','Gather documents','Apply']},
-    {id:'remote',label:'Remote',detail:'Explicit remote work mode',steps:['Check location rules','Review role','Prepare portfolio','Apply']},
-    {id:'aicte',label:'AICTE',detail:'Portal-linked programs',steps:['Explore notices','Check provider','Confirm requirements','Apply']},
+  internships: [
+    {
+      id: 'summer',
+      index: '01',
+      label: 'Summer',
+      cue: 'May – Jul',
+      detail: 'Seasonal placements',
+      summary:
+        'Major engineering, product, and research cohorts opening 3–6 months ahead of summer academic breaks.',
+      distinction:
+        'Competitive summer roles close weeks ahead of term start; confirm break alignment and college attendance rules.',
+      basis: '8–12 weeks',
+      portalUrl: 'https://careers.microsoft.com/v2/global/en/students',
+      portalLabel: 'Student Internships',
+      steps: ['Check dates', 'Review degree rules', 'Prepare resume', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Check dates',
+          detail: 'Verify internship duration fits your academic summer break window.',
+        },
+        {
+          label: 'Review degree rules',
+          detail: 'Check graduating batch, semester standing, and branch constraints.',
+        },
+        {
+          label: 'Prepare resume',
+          detail: 'Highlight projects, systems work, and relevant coursework concisely.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit directly through the official company or institutional portal.',
+        },
+      ],
+    },
+    {
+      id: 'winter',
+      index: '02',
+      label: 'Winter',
+      cue: 'Dec – Jan',
+      detail: 'Short seasonal programs',
+      summary:
+        'Focused winter internships, industrial sprints, and final-semester cohorts aligned with year-end breaks.',
+      distinction:
+        'Confirm minimum tenure—some winter listings span 4–8 weeks while 6-month tracks target final-semester students.',
+      basis: '4–8 weeks / 6m',
+      portalUrl: 'https://nptel.ac.in/internship',
+      portalLabel: 'Academic Internships',
+      steps: ['Check dates', 'Review degree rules', 'Prepare resume', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Check dates',
+          detail: 'Confirm short winter break versus 6-month final-semester terms.',
+        },
+        {
+          label: 'Review degree rules',
+          detail: 'Verify credit transfer or college permission requirements.',
+        },
+        {
+          label: 'Prepare resume',
+          detail: 'Tailor portfolio demos and core coursework to the target role.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Complete organizer registration before the seasonal intake closes.',
+        },
+      ],
+    },
+    {
+      id: 'corporate',
+      index: '03',
+      label: 'Corporate',
+      cue: 'Industry teams',
+      detail: 'Company-based experience',
+      summary:
+        'Structured software, analytics, hardware, and product internships embedded within industry engineering teams.',
+      distinction:
+        'Selection depends on online assessments, technical interviews, and verified role eligibility—never inferred.',
+      basis: 'Role screening',
+      portalUrl: 'https://careers.microsoft.com/v2/global/en/students',
+      portalLabel: 'Corporate Student Roles',
+      steps: ['Explore teams', 'Review role', 'Prepare resume', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Explore teams',
+          detail: 'Compare backend, frontend, ML, embedded, or analyst tracks.',
+        },
+        {
+          label: 'Review role',
+          detail: 'Inspect required tech stack, work mode, and listed batch window.',
+        },
+        {
+          label: 'Prepare resume',
+          detail: 'Quantify project outcomes and align skills to the job description.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Track coding test invitations and technical interview rounds.',
+        },
+      ],
+    },
+    {
+      id: 'government',
+      index: '04',
+      label: 'Government',
+      cue: 'Public labs',
+      detail: 'Institutional internships',
+      summary:
+        'Student project training and research internships across ISRO centres, DRDO labs, BARC, and public ministries.',
+      distinction:
+        'Typically requires institutional forwarding / NOC, percentage minimums, and strict notice windows.',
+      basis: 'Institute NOC',
+      portalUrl: 'https://www.isro.gov.in/InternshipAndProjects.html',
+      portalLabel: 'ISRO Internships',
+      steps: ['Check notice', 'Confirm eligibility', 'Gather documents', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Check notice',
+          detail: 'Read centre-specific application windows and discipline quotas.',
+        },
+        {
+          label: 'Confirm eligibility',
+          detail: 'Verify semester completed, CGPA / percentage, and nationality terms.',
+        },
+        {
+          label: 'Gather documents',
+          detail: 'Arrange college bonafide certificate, transcripts, and NOC early.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit through the designated lab or ministry application channel.',
+        },
+      ],
+    },
+    {
+      id: 'remote',
+      index: '05',
+      label: 'Remote',
+      cue: 'Work mode',
+      detail: 'Explicit remote work mode',
+      summary:
+        'Filters strictly for verified internship openings whose published work mode is explicitly recorded as Remote.',
+      distinction:
+        'EligibleIQ never guesses remote flexibility; hybrid or unspecified locations are excluded from this filter.',
+      basis: 'Remote verified',
+      portalUrl: 'https://internship.aicte-india.org/',
+      portalLabel: 'Explore Remote Notices',
+      steps: ['Check location rules', 'Review role', 'Prepare portfolio', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Check location rules',
+          detail: 'Confirm country, timezone overlap, and equipment expectations.',
+        },
+        {
+          label: 'Review role',
+          detail: 'Verify weekly hour commitments alongside university classes.',
+        },
+        {
+          label: 'Prepare portfolio',
+          detail: 'Ensure live project links, GitHub repos, and documentation are ready.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Submit via the verified official application URL and track deadlines.',
+        },
+      ],
+    },
+    {
+      id: 'aicte',
+      index: '06',
+      label: 'AICTE',
+      cue: 'National portal',
+      detail: 'Portal-linked programs',
+      summary:
+        'Verified student internships published or linked through the national AICTE internship directory.',
+      distinction:
+        'Check organizer details, stipend transparency, and academic credit recognition directly on the official notice.',
+      basis: 'Portal-linked',
+      portalUrl: 'https://internship.aicte-india.org/',
+      portalLabel: 'AICTE Internship Portal',
+      steps: ['Explore notices', 'Check provider', 'Confirm requirements', 'Apply'],
+      stepDetails: [
+        {
+          label: 'Explore notices',
+          detail: 'Browse active listings verified through AICTE-affiliated tracks.',
+        },
+        {
+          label: 'Check provider',
+          detail: 'Confirm host organization identity, domain, and mentorship terms.',
+        },
+        {
+          label: 'Confirm requirements',
+          detail: 'Review semester window, duration, and certificate/credit rules.',
+        },
+        {
+          label: 'Apply',
+          detail: 'Complete registration using verified student academic details.',
+        },
+      ],
+    },
   ],
-  hackathons:[
-    {id:'hiring',label:'Hiring challenges',detail:'Explicit recruitment outcome',steps:['Read rules','Register','Compete','Check selection']},
-    {id:'ppo',label:'PPO opportunities',detail:'Explicit PPO availability',steps:['Review terms','Register','Compete','Check selection']},
-    {id:'internship',label:'Internship opportunities',detail:'Internship-linked challenges',steps:['Read rules','Build','Submit','Check selection']},
-    {id:'prize',label:'Prize challenges',detail:'Documented prize pool',steps:['Check rewards','Register','Submit','Check results']},
+  hackathons: [
+    {
+      id: 'hiring',
+      index: '01',
+      label: 'Hiring challenges',
+      cue: 'Direct hiring',
+      detail: 'Explicit recruitment outcome',
+      summary:
+        'Company-backed coding and build challenges whose published rules link directly to interview shortlists or full-time roles.',
+      distinction:
+        'Matches verified challenges explicitly stating recruitment, hiring challenge, or job offer pathways in official terms.',
+      basis: 'Hiring tracks',
+      portalUrl: 'https://unstop.com/',
+      portalLabel: 'Unstop Hiring Drives',
+      steps: ['Read rules', 'Register', 'Compete', 'Check selection'],
+      stepDetails: [
+        {
+          label: 'Read rules',
+          detail: 'Confirm eligible graduation years, degrees, and hiring track terms.',
+        },
+        {
+          label: 'Register',
+          detail: 'Verify profile details before registration closes.',
+        },
+        {
+          label: 'Compete',
+          detail: 'Complete coding rounds or submit your working product prototype.',
+        },
+        {
+          label: 'Check selection',
+          detail: 'Track official interview shortlists announced by the organizer.',
+        },
+      ],
+    },
+    {
+      id: 'ppo',
+      index: '02',
+      label: 'PPO opportunities',
+      cue: 'Pre-placement',
+      detail: 'Explicit PPO availability',
+      summary:
+        'Flagship corporate competitions offering verified Pre-Placement Offer or PPI evaluation tracks to top finalists.',
+      distinction:
+        'Shown strictly when verified catalogue records explicitly record Pre-Placement Offer availability—never assumed.',
+      basis: 'Verified PPO',
+      portalUrl: 'https://unstop.com/',
+      portalLabel: 'Verify PPO Rules',
+      steps: ['Review terms', 'Register', 'Compete', 'Check selection'],
+      stepDetails: [
+        {
+          label: 'Review terms',
+          detail: 'Verify exact PPO / PPI cutoff criteria and cohort batch rules.',
+        },
+        {
+          label: 'Register',
+          detail: 'Form an eligible team matching institution or degree limits.',
+        },
+        {
+          label: 'Compete',
+          detail: 'Deliver round-by-round prototypes, architecture decks, or code.',
+        },
+        {
+          label: 'Check selection',
+          detail: 'Confirm finalist evaluation and official PPI / PPO communications.',
+        },
+      ],
+    },
+    {
+      id: 'internship',
+      index: '03',
+      label: 'Internship opportunities',
+      cue: 'Team cohorts',
+      detail: 'Internship-linked challenges',
+      summary:
+        'Build sprints and national innovation contests linked directly to summer or semester internship interviews.',
+      distinction:
+        'Verify whether internship interviews apply to individual contributors or entire winning teams.',
+      basis: 'Intern track',
+      portalUrl: 'https://www.sih.gov.in/',
+      portalLabel: 'Smart India Hackathon',
+      steps: ['Read rules', 'Build', 'Submit', 'Check selection'],
+      stepDetails: [
+        {
+          label: 'Read rules',
+          detail: 'Inspect internship eligibility rules, batch limits, and team roles.',
+        },
+        {
+          label: 'Build',
+          detail: 'Ship a clean working solution addressing the chosen problem statement.',
+        },
+        {
+          label: 'Submit',
+          detail: 'Include demo video, source repository, and documentation on time.',
+        },
+        {
+          label: 'Check selection',
+          detail: 'Monitor organizer portals for internship interview invitations.',
+        },
+      ],
+    },
+    {
+      id: 'prize',
+      index: '04',
+      label: 'Prize challenges',
+      cue: 'Verified pool',
+      detail: 'Documented prize pool',
+      summary:
+        'Open innovation, AI, and global build competitions displaying a documented and verified monetary prize pool.',
+      distinction:
+        'Only competitions with a verified Prize Pool compensation type and explicit amount match this outcome.',
+      basis: 'Prize pool',
+      portalUrl: 'https://devpost.com/hackathons',
+      portalLabel: 'Devpost Challenges',
+      steps: ['Check rewards', 'Register', 'Submit', 'Check results'],
+      stepDetails: [
+        {
+          label: 'Check rewards',
+          detail: 'Verify prize breakdown, track awards, and tax / payout eligibility.',
+        },
+        {
+          label: 'Register',
+          detail: 'Confirm solo or team eligibility under official challenge rules.',
+        },
+        {
+          label: 'Submit',
+          detail: 'Upload working project, license info, and judging walkthrough.',
+        },
+        {
+          label: 'Check results',
+          detail: 'Review official judging criteria and published winner announcements.',
+        },
+      ],
+    },
   ],
 };
-export function matchesExperienceTrack(record: OpportunityRecord, hub: CareerHubId, track: string): boolean {
+
+export function matchesExperienceTrack(
+  record: OpportunityRecord,
+  hub: CareerHubId,
+  track: string
+): boolean {
   if (track === 'all') return true;
-  if (!EXPERIENCE_TRACKS[hub]?.some(t=>t.id===track)) return false;
-  const text = [record.title,record.organization,record.classification,record.summary,record.selectionProcess].join(' ');
-  if(hub==='open-source'){
-    if(track==='gsoc') return /\b(gsoc|google summer of code)\b/i.test(text);
-    if(track==='outreachy') return /\boutreachy\b/i.test(text);
-    if(track==='lfx') return /\b(lfx|linux foundation mentorship)\b/i.test(text);
+  if (!EXPERIENCE_TRACKS[hub]?.some((t) => t.id === track)) return false;
+  const text = [
+    record.title,
+    record.organization,
+    record.classification,
+    record.summary,
+    record.selectionProcess,
+  ].join(' ');
+  if (hub === 'open-source') {
+    if (track === 'gsoc') return /\b(gsoc|google summer of code)\b/i.test(text);
+    if (track === 'outreachy') return /\boutreachy\b/i.test(text);
+    if (track === 'lfx') return /\b(lfx|linux foundation mentorship)\b/i.test(text);
     return /\b(contribution|contributor|first issue)\b/i.test(text);
   }
-  if(hub==='internships'){
-    if(track==='remote') return record.workMode==='Remote';
-    if(track==='summer') return /\bsummer\b/i.test(text);
-    if(track==='winter') return /\bwinter\b/i.test(text);
-    if(track==='aicte') return /\baicte\b/i.test(text);
-    if(track==='government') return /\b(government|isro|drdo|barc|ministry)\b/i.test(text);
+  if (hub === 'internships') {
+    if (track === 'remote') return record.workMode === 'Remote';
+    if (track === 'summer') return /\bsummer\b/i.test(text);
+    if (track === 'winter') return /\bwinter\b/i.test(text);
+    if (track === 'aicte') return /\baicte\b/i.test(text);
+    if (track === 'government') return /\b(government|isro|drdo|barc|ministry)\b/i.test(text);
     return /\b(corporate|company internship|industry internship)\b/i.test(text);
   }
-  if(track==='ppo') return record.ppoAvailable===true;
-  if(track==='prize') return record.compensationType==='Prize Pool' && !!record.compensation && !/unknown|not specified/i.test(record.compensation);
-  if(track==='hiring') return /\b(hiring challenge|recruitment challenge|job offer)\b/i.test(text);
+  if (track === 'ppo') return record.ppoAvailable === true;
+  if (track === 'prize') {
+    const amount = record.compensation?.trim() || '';
+    return (
+      record.compensationType === 'Prize Pool' &&
+      amount.length > 0 &&
+      !/^(unknown|not specified|n\/a|tba|tbd|none|unpaid)$/i.test(amount) &&
+      !/unknown|not specified/i.test(amount)
+    );
+  }
+  if (track === 'hiring') return /\b(hiring challenge|recruitment challenge|job offer)\b/i.test(text);
   return /\b(internship opportunity|internship offer|internship selection)\b/i.test(text);
 }
+
+export function classifyExperienceTrack(
+  record: OpportunityRecord,
+  hub: CareerHubId
+): ExperienceTrack | undefined {
+  const tracks = EXPERIENCE_TRACKS[hub];
+  if (!tracks) return undefined;
+  return tracks.find((t) => matchesExperienceTrack(record, hub, t.id));
+}
+
