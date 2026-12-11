@@ -903,6 +903,11 @@ export function EligibleIQHomepage({
           </div>
           <p>Start with an acronym, exam or goal.</p>
         </div>
+        <nav aria-label="Career discovery hubs" className="eiq-hub-links">
+          <Link href="/careers/freshers">Fresher careers <ArrowUpRight size={18}/></Link>
+          <Link href="/careers/exam-to-career">Exam to career <ArrowUpRight size={18}/></Link>
+          <Link href="/careers/government-tech">Government technology <ArrowUpRight size={18}/></Link>
+        </nav>
         <div className="eiq-pathway-grid">
           {(
             [
