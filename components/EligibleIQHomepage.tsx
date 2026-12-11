@@ -908,6 +908,9 @@ export function EligibleIQHomepage({
           <Link href="/careers/freshers">Fresher careers <ArrowUpRight size={18}/></Link>
           <Link href="/careers/exam-to-career">Exam to career <ArrowUpRight size={18}/></Link>
           <Link href="/careers/government-tech">Government technology <ArrowUpRight size={18}/></Link>
+          <Link href="/careers/open-source">Open source <ArrowUpRight size={18}/></Link>
+          <Link href="/careers/internships">Internships <ArrowUpRight size={18}/></Link>
+          <Link href="/careers/hackathons">Hackathons <ArrowUpRight size={18}/></Link>
         </nav>
         <div className="eiq-pathway-grid">
           {(
