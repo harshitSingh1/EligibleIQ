@@ -1473,3 +1473,8 @@
     opacity: 1 !important;
   }
 }
+
+.shell[data-hub="scholarships"]{--hub-accent:#a72f67;--hub-cta:#a72f67;--hub-cta-hover:#942354;--hub-soft:#ffe2ec;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#ffe2ec;--hub-chip-ink:#a72f67;--hub-chip-bg:#ffe2ec}
+.shell[data-hub="apprenticeships"]{--hub-accent:#294ac6;--hub-cta:#294ac6;--hub-cta-hover:#20399d;--hub-soft:#dcebff;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#dcebff;--hub-chip-ink:#294ac6;--hub-chip-bg:#dcebff}
+:global(.dark) .shell[data-hub="scholarships"]{--hub-accent:#ff91be;--hub-soft:#392137;--hub-stage-bg:radial-gradient(circle at 25% 20%,#633650,transparent 70%),#392137;--hub-chip-ink:#ffc0db;--hub-chip-bg:#502c47}
+:global(.dark) .shell[data-hub="apprenticeships"]{--hub-accent:#80b7ff;--hub-soft:#1b2848;--hub-stage-bg:radial-gradient(circle at 25% 20%,#314a80,transparent 70%),#1b2848;--hub-chip-ink:#b5d5ff;--hub-chip-bg:#25385f}
