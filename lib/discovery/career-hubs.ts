@@ -3,7 +3,7 @@ import { getIstCalendarDateKey } from '@/lib/opportunities-data';
 import { hasRecordedVerificationEvidence, isLivePublicRecord } from '@/lib/catalogue/records';
 import { evaluateCanonicalDeadlineIntelligence } from '@/lib/tracker/deadline-notification-engine';
 
-export type CareerHubId = 'freshers' | 'exam-to-career' | 'government-tech';
+export type CareerHubId = 'freshers' | 'exam-to-career' | 'government-tech' | 'open-source' | 'internships' | 'hackathons';
 export type CareerGuide = { title: string; subtitle: string; url: string; tag: string };
 
 export const CAREER_HUBS: Record<
@@ -121,6 +121,33 @@ export const CAREER_HUBS: Record<
         url: 'https://www.powergrid.in/',
         tag: 'Public sector',
       },
+    ],
+  },
+  'open-source': {
+    code: 'D02.04', title: 'Open source', lead: 'Build in', accent: 'the open.', intro: 'Contribute to real projects, learn with mentors and discover funded programs.', category: 'Open source',
+    guides: [
+      {title:'Google Summer of Code', subtitle:'Mentored open-source projects; not a Google employment program.', url:'https://summerofcode.withgoogle.com/', tag:'Mentorship'},
+      {title:'Outreachy', subtitle:'Open-source internships with program-specific eligibility.', url:'https://www.outreachy.org/', tag:'Internship program'},
+      {title:'LFX Mentorship', subtitle:'Linux Foundation project mentorship opportunities.', url:'https://lfx.linuxfoundation.org/tools/mentorship/', tag:'Mentorship'},
+      {title:'Good First Issue', subtitle:'Find beginner-friendly issues and read project contribution rules.', url:'https://goodfirstissue.dev/', tag:'Contribution directory'},
+    ],
+  },
+  internships: {
+    code:'D02.05', title:'Internship explorer', lead:'Learn by', accent:'doing.', intro:'Explore seasonal, corporate, research and public-sector internships.', category:'Internships',
+    guides:[
+      {title:'AICTE Internship Portal', subtitle:'Explore student internship listings and program notices.', url:'https://internship.aicte-india.org/', tag:'Internship directory'},
+      {title:'NPTEL internships', subtitle:'Check current research and learning internship announcements.', url:'https://nptel.ac.in/internship', tag:'Academic experience'},
+      {title:'ISRO internships', subtitle:'Check institutional eligibility and internship guidelines.', url:'https://www.isro.gov.in/InternshipAndProjects.html', tag:'Government'},
+      {title:'Microsoft student careers', subtitle:'Explore company internship and early-career programs.', url:'https://careers.microsoft.com/v2/global/en/students', tag:'Corporate'},
+    ],
+  },
+  hackathons:{
+    code:'D02.06',title:'Hackathons & competitions',lead:'Make something',accent:'matter.',intro:'Build, compete and discover challenges with documented career benefits.',category:'Hackathons',
+    guides:[
+      {title:'Smart India Hackathon',subtitle:'National innovation challenges; check each announced edition.',url:'https://www.sih.gov.in/',tag:'Innovation'},
+      {title:'Devpost',subtitle:'Discover organizer-hosted hackathons and their official rules.',url:'https://devpost.com/hackathons',tag:'Challenge directory'},
+      {title:'Unstop',subtitle:'Explore competitions and hiring challenges; verify organizer terms.',url:'https://unstop.com/',tag:'Challenge directory'},
+      {title:'Kaggle competitions',subtitle:'Data science challenges with competition-specific rules and rewards.',url:'https://www.kaggle.com/competitions',tag:'Data science'},
     ],
   },
 };
@@ -404,6 +431,9 @@ export function matchesCareerHub(record: OpportunityRecord, hub: CareerHubId): b
       !!record.requiredExam?.trim() &&
       !/^(none|unknown|not specified|n\/a)$/i.test(record.requiredExam.trim())
     );
+  if (hub === 'open-source') return record.category === 'Open source';
+  if (hub === 'internships') return record.category === 'Internships' || (record.category === 'Research' && /\binternship\b/i.test(record.title + ' ' + record.classification));
+  if (hub === 'hackathons') return record.category === 'Hackathons' || record.category === 'Competitions';
   return (
     record.category === 'Government' &&
     /\b(technolog(?:y|ical)|technical|engineer(?:ing)?|scientist|software|computer|\bIT\b|cyber|electronics|data science|informatics)\b/i.test(
@@ -438,4 +468,50 @@ export function selectCareerHubOpenings(
           (Date.parse(b.deadline) || Number.MAX_SAFE_INTEGER) ||
         a.title.localeCompare(b.title)
     );
+}
+
+export type ExperienceTrack = {id:string; label:string; detail:string; steps:readonly string[]};
+export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceTrack[]>> = {
+  'open-source': [
+    {id:'gsoc',label:'GSoC',detail:'Mentored project contributions',steps:['Explore organizations','Read project ideas','Contribute','Submit proposal']},
+    {id:'outreachy',label:'Outreachy',detail:'Open-source internship route',steps:['Check eligibility','Explore projects','Contribute','Apply']},
+    {id:'lfx',label:'LFX',detail:'Project mentorship',steps:['Explore projects','Check requirements','Apply','Contribute']},
+    {id:'contribution',label:'First contribution',detail:'Learn by participating',steps:['Find an issue','Read guidelines','Discuss approach','Submit change']},
+  ],
+  internships:[
+    {id:'summer',label:'Summer',detail:'Seasonal placements',steps:['Check dates','Review degree rules','Prepare resume','Apply']},
+    {id:'winter',label:'Winter',detail:'Short seasonal programs',steps:['Check dates','Review degree rules','Prepare resume','Apply']},
+    {id:'corporate',label:'Corporate',detail:'Company-based experience',steps:['Explore teams','Review role','Prepare resume','Apply']},
+    {id:'government',label:'Government',detail:'Institutional internships',steps:['Check notice','Confirm eligibility','Gather documents','Apply']},
+    {id:'remote',label:'Remote',detail:'Explicit remote work mode',steps:['Check location rules','Review role','Prepare portfolio','Apply']},
+    {id:'aicte',label:'AICTE',detail:'Portal-linked programs',steps:['Explore notices','Check provider','Confirm requirements','Apply']},
+  ],
+  hackathons:[
+    {id:'hiring',label:'Hiring challenges',detail:'Explicit recruitment outcome',steps:['Read rules','Register','Compete','Check selection']},
+    {id:'ppo',label:'PPO opportunities',detail:'Explicit PPO availability',steps:['Review terms','Register','Compete','Check selection']},
+    {id:'internship',label:'Internship opportunities',detail:'Internship-linked challenges',steps:['Read rules','Build','Submit','Check selection']},
+    {id:'prize',label:'Prize challenges',detail:'Documented prize pool',steps:['Check rewards','Register','Submit','Check results']},
+  ],
+};
+export function matchesExperienceTrack(record: OpportunityRecord, hub: CareerHubId, track: string): boolean {
+  if (track === 'all') return true;
+  if (!EXPERIENCE_TRACKS[hub]?.some(t=>t.id===track)) return false;
+  const text = [record.title,record.organization,record.classification,record.summary,record.selectionProcess].join(' ');
+  if(hub==='open-source'){
+    if(track==='gsoc') return /\b(gsoc|google summer of code)\b/i.test(text);
+    if(track==='outreachy') return /\boutreachy\b/i.test(text);
+    if(track==='lfx') return /\b(lfx|linux foundation mentorship)\b/i.test(text);
+    return /\b(contribution|contributor|first issue)\b/i.test(text);
+  }
+  if(hub==='internships'){
+    if(track==='remote') return record.workMode==='Remote';
+    if(track==='summer'||track==='winter') return new RegExp('\\\b'+track+'\\\b','i').test(text);
+    if(track==='aicte') return /\baicte\b/i.test(text);
+    if(track==='government') return /\b(government|isro|drdo|barc|ministry)\b/i.test(text);
+    return /\b(corporate|company internship|industry internship)\b/i.test(text);
+  }
+  if(track==='ppo') return record.ppoAvailable===true;
+  if(track==='prize') return record.compensationType==='Prize Pool' && !!record.compensation && !/unknown|not specified/i.test(record.compensation);
+  if(track==='hiring') return /\b(hiring challenge|recruitment challenge|job offer)\b/i.test(text);
+  return /\b(internship opportunity|internship offer|internship selection)\b/i.test(text);
 }
