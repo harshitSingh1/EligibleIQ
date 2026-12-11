@@ -7,7 +7,7 @@ import CareerHub from '@/components/career/CareerHub';
 import type { CareerHubId } from '@/lib/discovery/career-hubs';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 
-const SAMPLE_OPENINGS: Record<CareerHubId, OpportunityRecord[]> = {
+const SAMPLE_OPENINGS: Record<Extract<CareerHubId, 'freshers' | 'exam-to-career' | 'government-tech'>, OpportunityRecord[]> = {
   freshers: [
     {
       id: 'fresher-1',
@@ -192,4 +192,20 @@ describe('CareerHub UI states, links, and isolation', () => {
     expect(css).toContain(':global(.dark) .shell');
     expect(css).not.toMatch(/#(?:15803d|34d399|10b981|22c55e|16a34a)/i);
   });
+});
+
+describe('D02 experience hub rendering', () => {
+  for (const hub of ['open-source', 'internships', 'hackathons'] as const) {
+    test(hub + ' renders pathway and empty state', () => {
+      const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
+      expect(html).toContain('id="hub-diagram"');
+      expect(html).toContain('No verified openings right now');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).not.toContain('/opportunities/');
+    });
+    test(hub + ' renders unavailable state', () => {
+      const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={true} />);
+      expect(html).toContain('Catalogue temporarily unavailable');
+    });
+  }
 });
