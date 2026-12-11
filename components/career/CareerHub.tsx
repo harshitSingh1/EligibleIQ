@@ -388,7 +388,7 @@ export default function CareerHub({
             <div className={styles.sectionHead}>
               <div>
                 <h2 id="gov-diagram-title">
-                  {hub === 'scholarships' ? 'Find your' : hub === 'apprenticeships' ? 'Choose your' : 'Start with your'} <em>{hub === 'scholarships' ? 'funding.' : hub === 'apprenticeships' ? 'training route.' : 'degree.'}</em>
+                  Start with your <em>degree.</em>
                 </h2>
               </div>
               <p>
@@ -509,7 +509,7 @@ export default function CareerHub({
                     </>
                   ) : (
                     <>
-                      Start with your <em>degree.</em>
+                      {hub === 'scholarships' ? 'Find your' : hub === 'apprenticeships' ? 'Choose your' : 'Start with your'} <em>{hub === 'scholarships' ? 'funding.' : hub === 'apprenticeships' ? 'training route.' : 'degree.'}</em>
                     </>
                   )}
                 </h2>
@@ -563,7 +563,7 @@ export default function CareerHub({
                             ? 'Select developer program pathway'
                             : hub === 'virtual-experience'
                               ? 'Select virtual experience format'
-                              : 'Select research or fellowship track'
+                              : hub === 'scholarships' ? 'Select scholarship funding track' : hub === 'apprenticeships' ? 'Select apprenticeship training track' : 'Select research or fellowship track'
                   }
                 >
                   <button
@@ -581,7 +581,7 @@ export default function CareerHub({
                             ? 'All journeys'
                             : hub === 'virtual-experience'
                               ? 'All formats'
-                              : hub === 'scholarships' ? 'All funding tracks' : hub === 'apprenticeships' ? 'All training tracks' : hub === 'scholarships' ? 'Explore funding schemes' : hub === 'apprenticeships' ? 'Explore training routes' : 'All research tracks'}
+                              : hub === 'scholarships' ? 'All funding tracks' : hub === 'apprenticeships' ? 'All training tracks' : 'All research tracks'}
                   </button>
                   {experienceTracks.map((track) => (
                     <button
