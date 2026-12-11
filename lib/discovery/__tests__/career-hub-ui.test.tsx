@@ -330,3 +330,17 @@ describe('D02 experience hub rendering', () => {
     });
   }
 });
+
+describe('D02.07–09 route presentation', () => {
+  for (const hub of ['developer-programs','virtual-experience','research-fellowships'] as const) {
+    test(hub + ' has distinct pathways and safe catalogue states', () => {
+      const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
+      expect(html).toContain('id="hub-diagram"');
+      expect(html).toContain('No verified openings right now');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).not.toContain('/opportunities/');
+      const unavailable = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={true} />);
+      expect(unavailable).toContain('Catalogue temporarily unavailable');
+    });
+  }
+});
