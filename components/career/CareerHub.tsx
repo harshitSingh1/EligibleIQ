@@ -2,39 +2,657 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, ArrowRight, Briefcase, GraduationCap, Landmark, Search, CalendarDays } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CalendarDays,
+  ChevronRight,
+  ExternalLink,
+  Search,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { CAREER_HUBS, HUB_DEGREES, matchesHubDegree, type CareerHubId, type HubDegree } from '@/lib/discovery/career-hubs';
+import { CareerHubHeroVector } from '@/components/career/CareerHubIllustrations';
+import {
+  CAREER_HUBS,
+  EXAM_PATHWAYS,
+  FRESHER_TRACKS,
+  GOV_TECH_ROUTES,
+  HUB_DEGREES,
+  classifyFresherTrack,
+  classifyGovTechRoute,
+  matchesExamPathway,
+  matchesHubDegree,
+  type CareerHubId,
+  type ExamPathwayId,
+  type FresherTrackId,
+  type GovTechRouteId,
+  type HubDegree,
+} from '@/lib/discovery/career-hubs';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import styles from './CareerHub.module.css';
 
-export default function CareerHub({ hub, openings, unavailable }: { hub: CareerHubId; openings: OpportunityRecord[]; unavailable: boolean }) {
+const FRESHER_SEQUENCE = [
+  {
+    step: '01',
+    title: 'Degree & batch fit',
+    detail: 'Confirm graduating year, branch, and 0-experience baseline.',
+  },
+  {
+    step: '02',
+    title: 'Track window',
+    detail: 'Off-campus drives, cohorts, trainee programs, or direct jobs.',
+  },
+  {
+    step: '03',
+    title: 'Assessment wave',
+    detail: 'Complete aptitude, coding, or domain screening rounds.',
+  },
+  {
+    step: '04',
+    title: 'Offer & joining',
+    detail: 'Verify documents, training terms, and onboarding schedule.',
+  },
+] as const;
+
+export default function CareerHub({
+  hub,
+  openings,
+  unavailable,
+}: {
+  hub: CareerHubId;
+  openings: OpportunityRecord[];
+  unavailable: boolean;
+}) {
   const config = CAREER_HUBS[hub];
+
   const [degree, setDegree] = useState<HubDegree | 'All'>('All');
   const [query, setQuery] = useState('');
   const [exam, setExam] = useState('All');
-  const exams = Array.from(new Set(openings.map(o => o.requiredExam).filter(x => x && x !== 'None'))).sort();
-  const filtered = openings.filter(o => (degree === 'All' || matchesHubDegree(o, degree)) &&
-    (exam === 'All' || o.requiredExam === exam) &&
-    [o.title,o.organization,o.classification,o.requiredExam,...(o.requiredSkills || [])].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  const Icon = hub === 'freshers' ? Briefcase : hub === 'exam-to-career' ? GraduationCap : Landmark;
-  return <div className={styles.shell} data-hub={hub}>
-    <header className={styles.header}><Link href="/" aria-label="EligibleIQ home"><BrandLogo size="md" showWordmark /></Link><div><Link href="/?tab=discover">Explore all</Link><ThemeToggle /></div></header>
-    <main className={styles.main}>
-      <nav aria-label="Career hubs" className={styles.tabs}>{(Object.keys(CAREER_HUBS) as CareerHubId[]).map(id => <Link key={id} href={'/careers/'+id} aria-current={hub===id?'page':undefined}>{CAREER_HUBS[id].title}</Link>)}</nav>
-      <section className={styles.hero}>
-        <div><p className={styles.kicker}>{config.title}</p><h1>{config.accent}</h1><p>{config.intro}</p><a className={styles.primary} href="#openings">Explore openings <ArrowRight size={20}/></a></div>
-        <div className={styles.art} aria-hidden="true"><div className={styles.orbit}/><div className={styles.tile}><Icon size={100} strokeWidth={1.3}/></div><div className={styles.spark}>✦</div><div className={styles.artLabel}>{hub==='freshers'?'Start':hub==='exam-to-career'?'Qualify':'Serve'}</div></div>
-      </section>
-      <section className={styles.section} aria-labelledby="guides-title"><div className={styles.sectionHead}><h2 id="guides-title">Know your <em>options.</em></h2><p>Official career resources, not live vacancy announcements.</p></div>
-        <div className={styles.guides}>{config.guides.map((guide,i)=><a className={styles.guide} key={guide.title} href={guide.url} target="_blank" rel="noopener noreferrer"><span className={styles.guideIndex}>0{i+1}</span><small>{guide.tag}</small><h3>{guide.title}</h3><p>{guide.subtitle}</p><ArrowUpRight size={23}/></a>)}</div>
-      </section>
-      <section className={styles.section} id="openings" aria-labelledby="openings-title"><div className={styles.sectionHead}><h2 id="openings-title">Verified <em>openings.</em></h2><Link href={'/?tab=discover&category='+encodeURIComponent(config.category)}>Advanced discovery <ArrowUpRight size={16}/></Link></div>
-        <div className={styles.filters}><label className={styles.search}><Search size={20}/><input type="search" placeholder="Search roles or organizations" aria-label="Search hub openings" value={query} onChange={e=>setQuery(e.target.value)} /></label>{hub==='exam-to-career'&&<label className={styles.exam}>Exam <select value={exam} onChange={e=>setExam(e.target.value)}><option value="All">All exams</option>{exams.map(x=><option key={x}>{x}</option>)}</select></label>}<div className={styles.degrees} aria-label="Degree filter">{(['All',...HUB_DEGREES] as const).map(d=><button key={d} type="button" aria-pressed={degree===d} onClick={()=>setDegree(d)}>{d==='All'?'All degrees':d}</button>)}</div></div>
-        {unavailable?<div className={styles.empty} role="status"><h3>Catalogue temporarily unavailable</h3><p>Use the official career resources above while we reconnect.</p></div>:filtered.length===0?<div className={styles.empty} role="status"><h3>{openings.length?'No openings match these filters':'No verified openings right now'}</h3><p>{openings.length?'Try another degree, exam or search.':'Explore the official pathways above for future announcements.'}</p>{openings.length>0&&<button onClick={()=>{setDegree('All');setQuery('');setExam('All');}}>Clear filters</button>}</div>:<><p className={styles.count} role="status">{filtered.length} matching openings</p><div className={styles.list}>{filtered.map(o=><article key={o.id}><small>{o.organization}</small><h3><Link href={'/opportunities/'+encodeURIComponent(o.slug||o.id)}>{o.title}</Link></h3><p>{o.summary}</p><div className={styles.meta}><span><CalendarDays size={16}/> {o.deadline}</span>{o.requiredExam && o.requiredExam!=='None'&&<span>{o.requiredExam}</span>}<span>{o.compensation || 'Not specified'}</span></div><Link className={styles.detail} href={'/opportunities/'+encodeURIComponent(o.slug||o.id)}>View eligibility & details <ArrowRight size={18}/></Link></article>)}</div></>}
-        <p className={styles.note}>Degree filters use listed qualifications, not a guarantee of eligibility. Always confirm the official notice.</p>
-      </section>
-    </main><footer className={styles.footer}><Link href="/">EligibleIQ</Link><span>Never find out too late.</span><Link href="/?tab=passport">Your Passport</Link></footer>
-  </div>;
+
+  const [fresherTrack, setFresherTrack] = useState<FresherTrackId>('all');
+  const [examPathway, setExamPathway] = useState<ExamPathwayId>('all');
+  const [govRoute, setGovRoute] = useState<GovTechRouteId>('all');
+
+  const exams = Array.from(
+    new Set(
+      openings
+        .map((o) => o.requiredExam)
+        .filter((x): x is string => Boolean(x) && x !== 'None')
+    )
+  ).sort();
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filtered = openings.filter((o) => {
+    if (degree !== 'All' && !matchesHubDegree(o, degree)) return false;
+    if (exam !== 'All' && o.requiredExam !== exam) return false;
+    if (hub === 'freshers' && fresherTrack !== 'all' && classifyFresherTrack(o) !== fresherTrack)
+      return false;
+    if (hub === 'exam-to-career' && !matchesExamPathway(o, examPathway)) return false;
+    if (hub === 'government-tech' && govRoute !== 'all' && classifyGovTechRoute(o) !== govRoute)
+      return false;
+
+    if (!normalizedQuery) return true;
+    return [o.title, o.organization, o.classification, o.requiredExam, ...(o.requiredSkills || [])]
+      .join(' ')
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+
+  const activeExamPathway =
+    EXAM_PATHWAYS.find((p) => p.id === examPathway) ?? EXAM_PATHWAYS[0];
+
+  const hasCustomFilter =
+    degree !== 'All' ||
+    query.trim() !== '' ||
+    exam !== 'All' ||
+    (hub === 'freshers' && fresherTrack !== 'all') ||
+    (hub === 'exam-to-career' && examPathway !== 'all') ||
+    (hub === 'government-tech' && govRoute !== 'all');
+
+  const resetAllFilters = () => {
+    setDegree('All');
+    setQuery('');
+    setExam('All');
+    setFresherTrack('all');
+    setExamPathway('all');
+    setGovRoute('all');
+  };
+
+  const heroBadge =
+    hub === 'freshers'
+      ? 'Start strong · 0 prior experience'
+      : hub === 'exam-to-career'
+        ? 'Score to shortlist'
+        : 'Degree-first public engineering';
+
+  return (
+    <div className={styles.shell} data-hub={hub}>
+      <header className={styles.header}>
+        <Link href="/" aria-label="EligibleIQ home">
+          <BrandLogo size="md" showWordmark />
+        </Link>
+        <div className={styles.headerActions}>
+          <Link className={styles.exploreLink} href="/?tab=discover">
+            Explore all
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        <nav aria-label="Career hubs" className={styles.tabs}>
+          {(Object.keys(CAREER_HUBS) as CareerHubId[]).map((id) => (
+            <Link
+              key={id}
+              href={`/careers/${id}`}
+              aria-current={hub === id ? 'page' : undefined}
+            >
+              {CAREER_HUBS[id].title}
+            </Link>
+          ))}
+        </nav>
+
+        <section className={styles.hero} aria-labelledby="hub-hero-title">
+          <div className={styles.heroCopy}>
+            <p className={styles.kicker}>
+              <span className={styles.kickerDot} aria-hidden="true" />
+              {config.title}
+            </p>
+            <h1 id="hub-hero-title">
+              {config.lead}
+              <span className={styles.heroAccent}>{config.accent}</span>
+            </h1>
+            <p className={styles.heroIntro}>{config.intro}</p>
+            <div className={styles.heroActions}>
+              <a className={styles.primary} href="#openings">
+                Explore openings
+                <ArrowRight size={18} aria-hidden="true" />
+              </a>
+              <a className={styles.secondary} href="#hub-diagram">
+                {hub === 'freshers'
+                  ? 'Compare fresher tracks'
+                  : hub === 'exam-to-career'
+                    ? 'Inspect exam pathways'
+                    : 'Start with your degree'}
+              </a>
+            </div>
+          </div>
+
+          <div className={styles.stage} aria-hidden="true">
+            <div className={styles.stageVector}>
+              <CareerHubHeroVector hub={hub} />
+            </div>
+            <span className={styles.stageCaption}>{heroBadge}</span>
+          </div>
+        </section>
+
+        {hub === 'freshers' && (
+          <section className={styles.section} id="hub-diagram" aria-labelledby="freshers-diagram-title">
+            <div className={styles.sectionHead}>
+              <div>
+                <h2 id="freshers-diagram-title">
+                  Four ways in, <em>distinct rules.</em>
+                </h2>
+              </div>
+              <p>Select any track to separate direct full-time roles from cohorts and trainee programs.</p>
+            </div>
+
+            <div className={styles.studioPanel}>
+              <div className={styles.trackGrid}>
+                {FRESHER_TRACKS.map((track) => {
+                  const selected = fresherTrack === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      className={styles.trackCard}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setFresherTrack((prev) => (prev === track.id ? 'all' : track.id))
+                      }
+                    >
+                      <div>
+                        <div className={styles.trackTop}>
+                          <span className={styles.indexTag}>{track.index}</span>
+                          <span className={styles.cuePill}>{track.cue}</span>
+                        </div>
+                        <h3 className="mt-3">{track.label}</h3>
+                        <p className="mt-2">{track.summary}</p>
+                      </div>
+                      <span className={styles.trackFooter}>
+                        <span>{track.entryBasis}</span>
+                        <span>{selected ? 'Filtering live' : 'Filter track'}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className={styles.diagramFlow} aria-label="Typical fresher launch sequence">
+                {FRESHER_SEQUENCE.map((item) => (
+                  <div key={item.step} className={styles.diagramStep}>
+                    <div className={styles.stepDot}>{item.step}</div>
+                    <strong>{item.title}</strong>
+                    <span>{item.detail}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {hub === 'exam-to-career' && (
+          <section className={styles.section} id="hub-diagram" aria-labelledby="exam-diagram-title">
+            <div className={styles.sectionHead}>
+              <div>
+                <h2 id="exam-diagram-title">
+                  Same word, <em>different doors.</em>
+                </h2>
+              </div>
+              <p>
+                Separate TCS iON NQT scorecards from direct TCS recruitment drives and national GATE shortlists.
+              </p>
+            </div>
+
+            <div className={styles.studioPanel}>
+              <div className={styles.pathwayBar}>
+                <div className={styles.pathwaySwitch} role="group" aria-label="Select exam pathway">
+                  <button
+                    type="button"
+                    aria-pressed={examPathway === 'all'}
+                    onClick={() => setExamPathway('all')}
+                  >
+                    All exam routes
+                  </button>
+                  {EXAM_PATHWAYS.map((pathway) => (
+                    <button
+                      key={pathway.id}
+                      type="button"
+                      aria-pressed={examPathway === pathway.id}
+                      onClick={() =>
+                        setExamPathway((prev) => (prev === pathway.id ? 'all' : pathway.id))
+                      }
+                    >
+                      {pathway.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.distinctionBanner}>
+                <div className={styles.distinctionCopy}>
+                  <small>{activeExamPathway.kind}</small>
+                  <h3>{activeExamPathway.title}</h3>
+                  <p>{activeExamPathway.distinction}</p>
+                </div>
+                <a
+                  className={styles.secondary}
+                  href={activeExamPathway.portalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {activeExamPathway.portalLabel}
+                  <ExternalLink size={16} aria-hidden="true" />
+                </a>
+              </div>
+
+              <div
+                className={styles.diagramFlow}
+                aria-label={`${activeExamPathway.title} exam-to-job steps`}
+              >
+                {activeExamPathway.steps.map((step, idx) => (
+                  <div key={step.label} className={styles.diagramStep}>
+                    <div className={styles.stepDot}>0{idx + 1}</div>
+                    <strong>{step.label}</strong>
+                    <span>{step.detail}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className={styles.pathwayGrid}>
+                {EXAM_PATHWAYS.map((pathway) => {
+                  const isActive = examPathway === pathway.id;
+                  return (
+                    <button
+                      key={pathway.id}
+                      type="button"
+                      className={styles.pathwayCard}
+                      data-active={isActive}
+                      aria-pressed={isActive}
+                      onClick={() =>
+                        setExamPathway((prev) => (prev === pathway.id ? 'all' : pathway.id))
+                      }
+                    >
+                      <div>
+                        <div className={styles.trackTop}>
+                          <span className={styles.indexTag}>{pathway.index}</span>
+                          <span className={styles.cuePill}>{pathway.kind}</span>
+                        </div>
+                        <h3 className="mt-3">{pathway.title}</h3>
+                        <p className="mt-2">{pathway.distinction}</p>
+                      </div>
+                      <span className={styles.trackFooter}>
+                        <span>{isActive ? 'Showing matching openings' : 'Compare & filter route'}</span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {hub === 'government-tech' && (
+          <section className={styles.section} id="hub-diagram" aria-labelledby="gov-diagram-title">
+            <div className={styles.sectionHead}>
+              <div>
+                <h2 id="gov-diagram-title">
+                  Start with your <em>degree.</em>
+                </h2>
+              </div>
+              <p>
+                Highlight scientific, engineering, banking IT, PSU, and public digital tracks without assuming eligibility.
+              </p>
+            </div>
+
+            <div className={styles.studioPanel}>
+              <div className={styles.degreeStudioBar}>
+                <span className={styles.degreeBarLabel}>Step 1 — Pick your qualification</span>
+                <div className={styles.degrees} role="group" aria-label="Degree-first filter">
+                  {(['All', ...HUB_DEGREES] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      aria-pressed={degree === d}
+                      onClick={() => setDegree(d)}
+                    >
+                      {d === 'All' ? 'All qualifications' : d}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.routeGrid}>
+                {GOV_TECH_ROUTES.map((route) => {
+                  const degreeMatches =
+                    degree === 'All' || route.referencedDegrees.includes(degree);
+                  const isSelected = govRoute === route.id;
+                  return (
+                    <div
+                      key={route.id}
+                      className={styles.routeCard}
+                      data-selected={isSelected}
+                      data-match={degreeMatches}
+                    >
+                      <div>
+                        <div className={styles.trackTop}>
+                          <span className={styles.indexTag}>{route.index}</span>
+                          <span className={styles.cuePill}>{route.domain}</span>
+                        </div>
+                        <h3 className="mt-3">{route.title}</h3>
+                        <p className={`${styles.routeAgencies} mt-1.5`}>{route.agencies}</p>
+                        <p className={`${styles.routeBasis} mt-2`}>{route.selectionBasis}</p>
+                        <div className={`${styles.degreeChips} mt-3`}>
+                          {route.referencedDegrees.map((deg) => (
+                            <span key={deg} data-highlight={degree === deg}>
+                              {deg}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={styles.routeActions}>
+                        <button
+                          type="button"
+                          className={styles.routeFilterBtn}
+                          aria-pressed={isSelected}
+                          onClick={() =>
+                            setGovRoute((prev) => (prev === route.id ? 'all' : route.id))
+                          }
+                        >
+                          {isSelected ? 'Clear route filter' : 'Filter verified openings'}
+                          <ChevronRight size={15} aria-hidden="true" />
+                        </button>
+                        <a
+                          className={styles.routePortalLink}
+                          href={route.portalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Official portal
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className={styles.noticeBox} role="note">
+                <ShieldAlert size={20} aria-hidden="true" />
+                <div>
+                  <strong>No assumed eligibility:</strong> Qualification chips reflect common
+                  historical agency notice patterns—not automatic qualification. Branch discipline,
+                  percentage thresholds, age relaxation, and GATE requirements vary by individual
+                  official notice.
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className={styles.section} aria-labelledby="guides-title">
+          <div className={styles.sectionHead}>
+            <h2 id="guides-title">
+              Know your <em>options.</em>
+            </h2>
+            <p>Official career portals and institutional boards, not fabricated announcements.</p>
+          </div>
+
+          <div className={styles.guides}>
+            {config.guides.map((guide, i) => (
+              <a
+                className={styles.guide}
+                key={guide.title}
+                href={guide.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <div>
+                  <div className={styles.guideHead}>
+                    <span className={styles.guideIndex}>0{i + 1}</span>
+                    <span className={styles.cuePill}>{guide.tag}</span>
+                  </div>
+                  <h3 className="mt-3">{guide.title}</h3>
+                  <p className="mt-2">{guide.subtitle}</p>
+                </div>
+                <span className={styles.guideFoot}>
+                  <span>Visit official portal</span>
+                  <ArrowUpRight size={18} aria-hidden="true" />
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        <section className={styles.section} id="openings" aria-labelledby="openings-title">
+          <div className={styles.sectionHead}>
+            <h2 id="openings-title">
+              Verified <em>openings.</em>
+            </h2>
+            <Link
+              className={styles.sectionLink}
+              href={`/?tab=discover&category=${encodeURIComponent(config.category)}`}
+            >
+              Advanced discovery
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className={styles.filters}>
+            <label className={styles.search}>
+              <Search size={19} aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="Search roles, exams, or organizations"
+                aria-label="Search hub openings"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+
+            {hub === 'exam-to-career' && (
+              <label className={styles.exam}>
+                Exam
+                <select value={exam} onChange={(e) => setExam(e.target.value)}>
+                  <option value="All">All listed exams</option>
+                  {exams.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <div className={styles.degrees} aria-label="Degree filter">
+              {(['All', ...HUB_DEGREES] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={degree === d}
+                  onClick={() => setDegree(d)}
+                >
+                  {d === 'All' ? 'All degrees' : d}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {hasCustomFilter && (
+            <div className={styles.activeFilterRow}>
+              {hub === 'freshers' && fresherTrack !== 'all' && (
+                <span className={styles.activeChip}>
+                  Track: {FRESHER_TRACKS.find((t) => t.id === fresherTrack)?.label}
+                </span>
+              )}
+              {hub === 'exam-to-career' && examPathway !== 'all' && (
+                <span className={styles.activeChip}>
+                  Pathway: {EXAM_PATHWAYS.find((p) => p.id === examPathway)?.title}
+                </span>
+              )}
+              {hub === 'government-tech' && govRoute !== 'all' && (
+                <span className={styles.activeChip}>
+                  Route: {GOV_TECH_ROUTES.find((r) => r.id === govRoute)?.domain}
+                </span>
+              )}
+              {degree !== 'All' && <span className={styles.activeChip}>Degree: {degree}</span>}
+              {exam !== 'All' && <span className={styles.activeChip}>Exam: {exam}</span>}
+              {query.trim() !== '' && (
+                <span className={styles.activeChip}>Query: {query.trim()}</span>
+              )}
+              <button type="button" className={styles.clearBtn} onClick={resetAllFilters}>
+                <X size={14} className="inline mr-1" aria-hidden="true" />
+                Reset filters
+              </button>
+            </div>
+          )}
+
+          {unavailable ? (
+            <div className={styles.empty} role="status">
+              <h3>Catalogue temporarily unavailable</h3>
+              <p>Use the official career resources above while we reconnect.</p>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className={styles.empty} role="status">
+              <h3>
+                {openings.length ? 'No openings match these filters' : 'No verified openings right now'}
+              </h3>
+              <p>
+                {openings.length
+                  ? 'Try clearing a track, degree, or exam filter to see all live verified entries.'
+                  : 'Explore the official career portals above—we never invent openings or deadlines.'}
+              </p>
+              {openings.length > 0 && (
+                <button type="button" className={styles.secondary} onClick={resetAllFilters}>
+                  Reset filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <p className={styles.count} role="status">
+                {filtered.length} matching {filtered.length === 1 ? 'opening' : 'openings'}
+              </p>
+              <div className={styles.list}>
+                {filtered.map((o) => {
+                  const tagLabel =
+                    hub === 'freshers'
+                      ? FRESHER_TRACKS.find((t) => t.id === classifyFresherTrack(o))?.label
+                      : hub === 'government-tech'
+                        ? GOV_TECH_ROUTES.find((r) => r.id === classifyGovTechRoute(o))?.domain
+                        : o.requiredExam && o.requiredExam !== 'None'
+                          ? o.requiredExam
+                          : o.classification;
+
+                  return (
+                    <article key={o.id}>
+                      <div>
+                        <div className={styles.listingTop}>
+                          <small>{o.organization}</small>
+                          {tagLabel && <span className={styles.cuePill}>{tagLabel}</span>}
+                        </div>
+                        <h3 className="mt-2.5">
+                          <Link href={`/opportunities/${encodeURIComponent(o.slug || o.id)}`}>
+                            {o.title}
+                          </Link>
+                        </h3>
+                        <p className="mt-2.5">{o.summary}</p>
+                      </div>
+                      <div>
+                        <div className={styles.meta}>
+                          <span>
+                            <CalendarDays size={16} aria-hidden="true" />
+                            {o.deadline}
+                          </span>
+                          {o.requiredExam && o.requiredExam !== 'None' && (
+                            <span>{o.requiredExam}</span>
+                          )}
+                          <span>{o.compensation || 'Not specified'}</span>
+                        </div>
+                        <Link
+                          className={`${styles.detail} mt-3`}
+                          href={`/opportunities/${encodeURIComponent(o.slug || o.id)}`}
+                        >
+                          View eligibility &amp; details
+                          <ArrowRight size={17} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <p className={styles.note}>
+            Degree filters inspect listed qualifications only and never imply guaranteed
+            eligibility. Always confirm the official notice before applying.
+          </p>
+        </section>
+      </main>
+
+      <footer className={styles.footer}>
+        <Link href="/">EligibleIQ</Link>
+        <span>Never find out too late.</span>
+        <Link href="/?tab=passport">Your Passport</Link>
+      </footer>
+    </div>
+  );
 }

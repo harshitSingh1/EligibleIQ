@@ -1,40 +1,183 @@
 import { describe, expect, test } from 'bun:test';
-import { matchesCareerHub, matchesHubDegree, selectCareerHubOpenings } from '../career-hubs';
+import {
+  CAREER_HUBS,
+  EXAM_PATHWAYS,
+  FRESHER_TRACKS,
+  GOV_TECH_ROUTES,
+  classifyFresherTrack,
+  classifyGovTechRoute,
+  matchesCareerHub,
+  matchesExamPathway,
+  matchesHubDegree,
+  selectCareerHubOpenings,
+} from '../career-hubs';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 
 const record: OpportunityRecord = {
-  id: 'hub-test-record', title: 'Graduate Software Engineer', organization: 'Test organization',
-  category: 'Jobs', classification: 'Engineering', summary: 'Test-only record',
-  location: 'India', workMode: 'On-site', compensation: 'Not specified', compensationType: 'Salary',
-  deadline: '2026-12-28', deadlineType: 'Officially announced', eligibleStages: ['Recent Graduate'],
-  eligibleDegrees: ['B.Tech'], eligibleBatches: [], maxExperienceMonths: 24, minExperienceMonths: 0,
-  requiredSkills: [], requiredExam: 'None', officialUrl: 'https://example.org/careers',
-  sourceType: 'Official source', sourceName: 'Test source', lastChecked: '2026-12-11',
-  lastVerifiedAt: '2026-12-11T00:00:00Z', verificationStatus: 'officially_verified',
-  status: 'published', createdBy: '', lifecycleState: 'published',
+  id: 'hub-test-record',
+  title: 'Graduate Software Engineer',
+  organization: 'Test organization',
+  category: 'Jobs',
+  classification: 'Engineering',
+  summary: 'Test-only record',
+  location: 'India',
+  workMode: 'On-site',
+  compensation: 'Not specified',
+  compensationType: 'Salary',
+  deadline: '2026-12-28',
+  deadlineType: 'Officially announced',
+  eligibleStages: ['Recent Graduate'],
+  eligibleDegrees: ['B.Tech'],
+  eligibleBatches: [],
+  maxExperienceMonths: 24,
+  minExperienceMonths: 0,
+  requiredSkills: [],
+  requiredExam: 'None',
+  officialUrl: 'https://example.org/careers',
+  sourceType: 'Official source',
+  sourceName: 'Test source',
+  lastChecked: '2026-12-11',
+  lastVerifiedAt: '2026-12-11T00:00:00Z',
+  verificationStatus: 'officially_verified',
+  status: 'published',
+  createdBy: '',
+  lifecycleState: 'published',
 };
+
 describe('career hubs', () => {
   test('freshers require relevant stage and no explicit minimum experience', () => {
-    expect(matchesCareerHub(record,'freshers')).toBe(true);
-    expect(matchesCareerHub({...record,minExperienceMonths:12},'freshers')).toBe(false);
-    expect(matchesCareerHub({...record,eligibleStages:[]},'freshers')).toBe(false);
+    expect(matchesCareerHub(record, 'freshers')).toBe(true);
+    expect(matchesCareerHub({ ...record, minExperienceMonths: 12 }, 'freshers')).toBe(false);
+    expect(matchesCareerHub({ ...record, eligibleStages: [] }, 'freshers')).toBe(false);
   });
-  test('exam pathway requires explicit exam criterion', () => {
-    expect(matchesCareerHub(record,'exam-to-career')).toBe(false);
-    expect(matchesCareerHub({...record,requiredExam:'TCS NQT'},'exam-to-career')).toBe(true);
-    expect(matchesCareerHub({...record,requiredExam:'Unknown'},'exam-to-career')).toBe(false);
+
+  test('fresher tracks distinguish off-campus, graduate programs, trainee roles, and entry-level jobs', () => {
+    expect(FRESHER_TRACKS.map((t) => t.id)).toEqual([
+      'off_campus',
+      'graduate_program',
+      'trainee',
+      'entry_level',
+    ]);
+    expect(
+      classifyFresherTrack({ ...record, title: 'Off-Campus Software Engineer Drive' })
+    ).toBe('off_campus');
+    expect(
+      classifyFresherTrack({ ...record, title: 'Graduate Engineer Rotational Program' })
+    ).toBe('graduate_program');
+    expect(
+      classifyFresherTrack({ ...record, title: 'NATS Graduate Apprentice Trainee' })
+    ).toBe('trainee');
+    expect(
+      classifyFresherTrack({ ...record, title: 'Junior Backend Developer' })
+    ).toBe('entry_level');
   });
-  test('government technology excludes unrelated government roles', () => {
-    expect(matchesCareerHub({...record,category:'Government',title:'Scientist B'},'government-tech')).toBe(true);
-    expect(matchesCareerHub({...record,category:'Government',title:'Clerk',classification:'Administration'},'government-tech')).toBe(false);
+
+  test('exam pathway requires explicit exam criterion and separates TCS iON NQT, TCS company hiring, and GATE', () => {
+    expect(matchesCareerHub(record, 'exam-to-career')).toBe(false);
+    expect(matchesCareerHub({ ...record, requiredExam: 'TCS NQT' }, 'exam-to-career')).toBe(
+      true
+    );
+    expect(matchesCareerHub({ ...record, requiredExam: 'Unknown' }, 'exam-to-career')).toBe(
+      false
+    );
+
+    expect(EXAM_PATHWAYS.map((p) => p.id)).toEqual(['tcs_ion_nqt', 'tcs_company', 'gate']);
+    const ionListing: OpportunityRecord = {
+      ...record,
+      organization: 'External Partner Co.',
+      requiredExam: 'TCS iON NQT',
+    };
+    const tcsListing: OpportunityRecord = {
+      ...record,
+      organization: 'Tata Consultancy Services',
+      title: 'TCS Ninja Graduate Drive',
+      requiredExam: 'TCS NQT',
+    };
+    const gateListing: OpportunityRecord = {
+      ...record,
+      category: 'Government',
+      organization: 'DRDO RAC',
+      requiredExam: 'GATE',
+    };
+
+    expect(matchesExamPathway(ionListing, 'tcs_ion_nqt')).toBe(true);
+    expect(matchesExamPathway(ionListing, 'tcs_company')).toBe(false);
+    expect(matchesExamPathway(tcsListing, 'tcs_company')).toBe(true);
+    expect(matchesExamPathway(gateListing, 'gate')).toBe(true);
+    expect(matchesExamPathway(gateListing, 'tcs_ion_nqt')).toBe(false);
   });
+
+  test('government technology excludes unrelated government roles and groups domain routes cleanly', () => {
+    expect(
+      matchesCareerHub(
+        { ...record, category: 'Government', title: 'Scientist B' },
+        'government-tech'
+      )
+    ).toBe(true);
+    expect(
+      matchesCareerHub(
+        { ...record, category: 'Government', title: 'Clerk', classification: 'Administration' },
+        'government-tech'
+      )
+    ).toBe(false);
+
+    expect(GOV_TECH_ROUTES.map((r) => r.id)).toEqual([
+      'scientific',
+      'defence_rd',
+      'banking_it',
+      'psu',
+      'digital_gov',
+    ]);
+    expect(
+      classifyGovTechRoute({ ...record, organization: 'ISRO', category: 'Government' })
+    ).toBe('scientific');
+    expect(
+      classifyGovTechRoute({ ...record, organization: 'DRDO RAC', category: 'Government' })
+    ).toBe('defence_rd');
+    expect(
+      classifyGovTechRoute({
+        ...record,
+        organization: 'IBPS',
+        title: 'Specialist IT Officer',
+        category: 'Government',
+      })
+    ).toBe('banking_it');
+    expect(
+      classifyGovTechRoute({ ...record, organization: 'POWERGRID', category: 'Government' })
+    ).toBe('psu');
+    expect(
+      classifyGovTechRoute({ ...record, organization: 'NIC / NIELIT', category: 'Government' })
+    ).toBe('digital_gov');
+  });
+
   test('degree filters never infer unspecified degrees', () => {
-    expect(matchesHubDegree(record,'B.Tech / B.E.')).toBe(true);
-    expect(matchesHubDegree(record,'BCA')).toBe(false);
-    expect(matchesHubDegree({...record,eligibleDegrees:[]},'B.Tech / B.E.')).toBe(false);
+    expect(matchesHubDegree(record, 'B.Tech / B.E.')).toBe(true);
+    expect(matchesHubDegree(record, 'BCA')).toBe(false);
+    expect(matchesHubDegree({ ...record, eligibleDegrees: [] }, 'B.Tech / B.E.')).toBe(false);
   });
+
   test('exclude demo, unverified, unsafe and expired records', () => {
     const now = new Date('2026-12-11T12:00:00Z');
-    expect(selectCareerHubOpenings([{...record,isDemoData:true},{...record,verificationStatus:'needs_review'},{...record,officialUrl:'javascript:alert(1)'},{...record,deadline:'2026-12-10'}],'freshers',now)).toEqual([]);
+    expect(
+      selectCareerHubOpenings(
+        [
+          { ...record, isDemoData: true },
+          { ...record, verificationStatus: 'needs_review' },
+          { ...record, officialUrl: 'javascript:alert(1)' },
+          { ...record, deadline: '2026-12-10' },
+        ],
+        'freshers',
+        now
+      )
+    ).toEqual([]);
+  });
+
+  test('career hub configs expose valid public https portal links', () => {
+    for (const hub of Object.values(CAREER_HUBS)) {
+      expect(hub.guides.length).toBeGreaterThanOrEqual(3);
+      for (const guide of hub.guides) {
+        expect(guide.url.startsWith('https://')).toBe(true);
+      }
+    }
   });
 });
