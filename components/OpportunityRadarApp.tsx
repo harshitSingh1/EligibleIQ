@@ -26,6 +26,7 @@ import {
   FolderHeart,
   CheckSquare,
   Clock,
+  Search,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { useFirebase } from './FirebaseProvider';
@@ -1689,6 +1690,21 @@ export default function OpportunityRadarApp({
     [applications]
   );
 
+  const openDiscoverySearch = (query?: string) => {
+    const cleanedQuery = query?.trim().slice(0, 120) || '';
+    const params = new URLSearchParams({ tab: 'discover' });
+    if (cleanedQuery) params.set('q', cleanedQuery);
+    window.history.replaceState(null, '', window.location.pathname + '?' + params.toString());
+    setInitialPillarForRadar('all');
+    setInitialSearchQueryForRadar(cleanedQuery);
+    setActiveTab('discover');
+    setIsMobileMenuOpen(false);
+    setIsMoreMenuOpen(false);
+    setIsAccountMenuOpen(false);
+    setShowStudioNav(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   return (
     <div
       className={`min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col ${
@@ -2022,6 +2038,7 @@ export default function OpportunityRadarApp({
 
           {/* ZONE 3 (RIGHT): Theme Toggle + Auth-Aware Actions + Mobile Menu Button */}
           <div className="flex items-center gap-2 shrink-0">
+            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => openDiscoverySearch()}><Search size={20} aria-hidden="true" /></button>
             <ThemeToggle />
 
             {!isAuthReady || !hasHydratedClient ? (
@@ -2272,6 +2289,26 @@ export default function OpportunityRadarApp({
               )}
             </button>
           </div>
+        </div>
+
+        <div className="eiq-nav-paths max-w-[1360px] mx-auto px-4 sm:px-6">
+          <details>
+            <summary>Explore career paths <ChevronDown size={16} aria-hidden="true" /></summary>
+            <div className="eiq-nav-path-menu">
+              {[
+                ['Fresher careers','Jobs'], ['Internships','Internships'],
+                ['Exam-based hiring','Exam-based recruitment'], ['Government tech','Government'],
+                ['Open source','Open source'], ['Hackathons','Hackathons'],
+                ['Developer programs','Student programs'], ['Virtual experience','Virtual experiences'],
+                ['Research','Research'], ['Scholarships','Scholarships'], ['Apprenticeships','Apprenticeships'],
+              ].map(([label, category]) => (
+                <button key={category} type="button" onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  openDiscoverySearch(category);
+                }}>{label}<ChevronRight size={15} aria-hidden="true" /></button>
+              ))}
+            </div>
+          </details>
         </div>
 
         {/* Admin-Only Governance Studio Bar (Only visible when an Admin activates it) */}
@@ -2648,18 +2685,9 @@ export default function OpportunityRadarApp({
               }
             }}
             onInspectOpportunity={(oppId) => setInspectedOppId(oppId)}
-            onExploreOpportunities={(query) => {
-              const cleanedQuery = query?.trim() ? query.trim().slice(0, 120) : '';
-              const params = new URLSearchParams();
-              if (cleanedQuery) params.set('q', cleanedQuery);
-              window.history.replaceState(null, '', window.location.pathname + (params.size ? '?' + params.toString() : ''));
-              setInitialPillarForRadar('all');
-              setInitialSearchQueryForRadar(cleanedQuery);
-              setActiveTab('discover');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onExploreOpportunities={openDiscoverySearch}
             onSelectPillar={(pillar) => {
-              window.history.replaceState(null, '', window.location.pathname + '?pillar=' + encodeURIComponent(pillar));
+              window.history.replaceState(null, '', window.location.pathname + '?tab=discover&pillar=' + encodeURIComponent(pillar));
               setInitialSearchQueryForRadar(undefined);
               setInitialPillarForRadar(pillar);
               setActiveTab('discover');

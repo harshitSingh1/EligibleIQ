@@ -656,10 +656,10 @@ export function EligibleIQHomepage({
             <span /> The opportunity universe
           </span>
           <h1 id="uh-title">
-            Your next big thing is <em>out there.</em>
+            Your future is bigger <em>than placements.</em>
           </h1>
           <p>
-            Discover opportunities made for you. Before they disappear.
+            Discover career paths you never knew existed.
           </p>
           <form
             className="uh-search"
@@ -672,7 +672,7 @@ export function EligibleIQHomepage({
             <Search size={20} aria-hidden="true" />
             <input
               aria-label="Search opportunities"
-              placeholder="Search internships, scholarships..."
+              placeholder="Try GSoC, GATE, NQT or Python"
               value={query}
               maxLength={120}
               onChange={(e) => setQuery(e.target.value)}
@@ -687,7 +687,7 @@ export function EligibleIQHomepage({
               className="uh-primary"
               onClick={() => onExploreOpportunities()}
             >
-              Explore opportunities <ArrowUpRight size={18} />
+              Explore all paths <ArrowUpRight size={18} />
             </button>
             <button
               type="button"
@@ -697,8 +697,8 @@ export function EligibleIQHomepage({
               Find my matches
             </button>
           </div>
-          <a className="uh-scroll" href="#how-eligibleiq-works">
-            Discover how it works <span aria-hidden="true">↓</span>
+          <a className="uh-scroll" href="#eiq-pathways-title">
+            Explore your options <span aria-hidden="true">↓</span>
           </a>
         </div>
         <OpportunityUniverse />
@@ -747,6 +747,27 @@ export function EligibleIQHomepage({
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section className="uh-section eiq-pathways" aria-labelledby="eiq-pathways-title">
+        <div className="uh-section-head">
+          <h2 id="eiq-pathways-title">One degree. <em>Many doors.</em></h2>
+        </div>
+        <div className="eiq-pathway-grid">
+          {[
+            { name: 'Open source', query: 'open source', example: 'GSoC · Mentorship', symbol: '⌘', tone: 'iris' },
+            { name: 'Exam-based hiring', query: 'NQT', example: 'NQT · Assessments', symbol: '↗', tone: 'sun' },
+            { name: 'Government technology', query: 'GATE', example: 'GATE · Technical roles', symbol: '✦', tone: 'blue' },
+            { name: 'Build and compete', query: 'hackathon', example: 'Challenges · Hiring', symbol: '◇', tone: 'rose' },
+          ].map((path) => (
+            <button key={path.query} type="button" className={'eiq-pathway eiq-pathway-' + path.tone} onClick={() => onExploreOpportunities(path.query)}>
+              <span className="eiq-pathway-art" aria-hidden="true">{path.symbol}</span>
+              <strong>{path.name}</strong>
+              <span>{path.example}</span>
+              <ArrowUpRight size={22} aria-hidden="true" />
+            </button>
+          ))}
         </div>
       </section>
 

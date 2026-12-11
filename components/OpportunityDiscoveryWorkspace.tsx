@@ -969,7 +969,7 @@ export function OpportunityDiscoveryWorkspace({
   };
 
   return (
-    <div className="student-journey space-y-5">
+    <div className="student-journey eiq-discover space-y-6">
       {/* =====================================================================
           5.1 DISCOVERY HEADER & COMPACT PASSPORT CONTEXT BAR
          ===================================================================== */}
@@ -981,10 +981,10 @@ export function OpportunityDiscoveryWorkspace({
               <span>Discover</span>
             </div>
             <h1 className="font-display font-bold text-3xl sm:text-5xl text-[var(--eiq-ink)] tracking-tight">
-              Find opportunities worth your time.
+              Find your next opening.
             </h1>
             <p className="text-base sm:text-lg text-[var(--eiq-muted)]">
-              Find your fit by interests, skills and graduation year.
+              Explore by interest, degree or exam.
             </p>
           </div>
 
@@ -1023,7 +1023,7 @@ export function OpportunityDiscoveryWorkspace({
       {/* =====================================================================
           5.2 SEARCH BAR & QUICK ACTIONS TOOLBAR
          ===================================================================== */}
-      <section className="student-search-toolbar space-y-3">
+      <section className="student-search-toolbar eiq-explore-search space-y-3">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Search Combobox */}
           <div ref={searchContainerRef} className="relative flex-1">
@@ -1038,7 +1038,7 @@ export function OpportunityDiscoveryWorkspace({
                 role="combobox"
                 aria-expanded={isSearchFocused && suggestions.length > 0}
                 aria-controls="radar-search-suggestions"
-                aria-label="Search opportunities by title, organization, skill, exam, or acronym"
+                aria-label="Search opportunities by title, organization, degree, skill, exam, or acronym"
                 value={searchInput}
                 onChange={(e) => {
                   setSearchInput(e.target.value);
@@ -1047,7 +1047,7 @@ export function OpportunityDiscoveryWorkspace({
                 }}
                 onFocus={() => setIsSearchFocused(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search roles, organizations or skills..."
+                placeholder="Try GSoC, NQT, GATE, Python…"
                 className="w-full bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl pl-11 pr-10 py-3 text-base text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/75 shadow-[var(--eiq-shadow-sm)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)] focus:border-transparent transition-all"
               />
               {searchInput && (
@@ -1601,7 +1601,7 @@ export function OpportunityDiscoveryWorkspace({
                 <span className="font-mono text-[var(--eiq-ink)]">
                   {totalActiveCount}
                 </span>{' '}
-                verified opportunities
+                published opportunities
               </span>
             </div>
 

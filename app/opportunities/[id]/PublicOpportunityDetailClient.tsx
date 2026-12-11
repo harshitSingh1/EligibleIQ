@@ -52,6 +52,8 @@ export function PublicOpportunityDetailClient({
   };
 
   const dl = deadlineIntelligence;
+  const applyLabel = dl.isApplicationsOpen && !dl.hasUncertainty ? 'Apply on official portal' : 'Check official source';
+  const sourceLabel = opportunity.verificationStatus === 'officially_verified' ? 'Officially verified' : opportunity.verificationStatus === 'verified_third_party' ? 'Third-party verified' : 'Check source details';
 
   return (
     <div className="min-h-screen bg-[#fffcf8] dark:bg-[#100d20] text-[#17132d] dark:text-[#f9f6ff]">
@@ -88,7 +90,7 @@ export function PublicOpportunityDetailClient({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#5835dc] hover:bg-[#4827c4] text-white text-xs font-semibold shadow-sm transition-all"
             >
-              <span>Apply on Official Portal</span>
+              <span>{applyLabel}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
@@ -96,12 +98,12 @@ export function PublicOpportunityDetailClient({
       </header>
 
       {/* Main Content Area */}
-      <main className="student-journey max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="student-journey eiq-public-detail max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main 2-column description and eligibility */}
           <div className="lg:col-span-2 space-y-6">
             {/* Header Card */}
-            <div className="student-page-heading space-y-4">
+            <div className="student-page-heading eiq-detail-heading space-y-5">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#5835dc]/12 dark:bg-[#8B5CF6]/20 text-[#5835dc] dark:text-[#C4B5FD] border border-[#5835dc]/25 dark:border-[#8B5CF6]/40">
                   {opportunity.category}
@@ -126,7 +128,7 @@ export function PublicOpportunityDetailClient({
                 {opportunity.title}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-4 text-sm text-[#94A3B8]">
+              <div className="flex flex-wrap items-center gap-4 text-base text-[#94A3B8]">
                 <div className="flex items-center gap-1.5">
                   <Building2 className="w-4 h-4 text-[#60A5FA]" />
                   {organizationProfile ? (
@@ -153,11 +155,17 @@ export function PublicOpportunityDetailClient({
               </div>
             </div>
 
+            <section className="eiq-detail-facts" aria-label="Opportunity at a glance">
+              <div><Calendar aria-hidden="true" size={22}/><small>Deadline</small><strong>{dl.istDisplayLabel}</strong></div>
+              <div><Briefcase aria-hidden="true" size={22}/><small>Compensation</small><strong>{opportunity.compensation || 'Not specified'}</strong></div>
+              <div><MapPin aria-hidden="true" size={22}/><small>Work mode</small><strong>{opportunity.workMode || 'Not specified'}</strong></div>
+            </section>
+
             {/* Overview & Summary */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 sm:p-8 space-y-4">
               <h2 className="text-lg font-bold text-[#F8FAFC] flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-[#38BDF8]" />
-                <span>Opportunity Overview</span>
+                <span>Overview</span>
               </h2>
               <p className="text-sm sm:text-base text-[#CBD5E1] leading-relaxed">
                 {opportunity.summary}
@@ -189,14 +197,14 @@ export function PublicOpportunityDetailClient({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
-                  <div className="text-xs text-[#94A3B8] font-medium">Eligible Academic Cohorts</div>
+                  <div className="text-xs text-[#94A3B8] font-medium">Who can apply</div>
                   <div className="text-sm font-semibold text-[#F8FAFC]">
-                    {opportunity.eligibleStages.join(', ')}
+                    {opportunity.eligibleStages.join(', ') || 'Not specified in listing'}
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
-                  <div className="text-xs text-[#94A3B8] font-medium">Accepted Degrees</div>
+                  <div className="text-xs text-[#94A3B8] font-medium">Degrees</div>
                   <div className="text-sm font-semibold text-[#F8FAFC]">
                     {opportunity.eligibleDegrees?.join(', ') || 'Not specified in listing'}
                   </div>
@@ -204,7 +212,7 @@ export function PublicOpportunityDetailClient({
 
                 {opportunity.eligibleBatches && opportunity.eligibleBatches.length > 0 && (
                   <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
-                    <div className="text-xs text-[#94A3B8] font-medium">Graduation Batches</div>
+                    <div className="text-xs text-[#94A3B8] font-medium">Graduation years</div>
                     <div className="text-sm font-semibold text-[#F8FAFC]">
                       Class of {opportunity.eligibleBatches.join(', ')}
                     </div>
@@ -213,7 +221,7 @@ export function PublicOpportunityDetailClient({
 
                 {opportunity.requiredExam && opportunity.requiredExam !== 'None' && (
                   <div className="p-4 rounded-xl border border-[#1E293B] bg-[#0F172A] space-y-1">
-                    <div className="text-xs text-[#94A3B8] font-medium">Required Examination</div>
+                    <div className="text-xs text-[#94A3B8] font-medium">Required exam</div>
                     <div className="text-sm font-semibold text-[#FBBF24]">
                       {opportunity.requiredExam}
                     </div>
@@ -224,7 +232,7 @@ export function PublicOpportunityDetailClient({
               {opportunity.requiredSkills && opportunity.requiredSkills.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <div className="text-xs font-semibold text-[#94A3B8] uppercase tracking-wider">
-                    Required Skills & Focus Areas
+                    Skills
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {opportunity.requiredSkills.map((sk) => (
@@ -245,10 +253,10 @@ export function PublicOpportunityDetailClient({
               <div className="space-y-1">
                 <div className="text-sm font-bold text-[#17132d] dark:text-[#F8FAFC] flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#C4B5FD]" />
-                  <span>Check Your Eligibility &amp; Prepare Application</span>
+                  <span>Check your eligibility</span>
                 </div>
                 <p className="text-xs text-[#625c76] dark:text-[#bdb3cf]">
-                  Open EligibleIQ’s in-depth eligibility evaluator, document checklist, and reminder manager.
+                  Check this opportunity against your qualifications.
                 </p>
               </div>
               <Button
@@ -264,14 +272,14 @@ export function PublicOpportunityDetailClient({
           </div>
 
           {/* Right Sidebar: Trust, Actions, and Related Opportunities */}
-          <div className="space-y-6">
+          <div className="space-y-6 eiq-detail-sidebar">
             {/* Quick Actions Card */}
             <div className="rounded-2xl border border-[#1E293B] bg-[#111827] p-6 space-y-4">
               <h3 className="text-sm font-bold text-[#F8FAFC] uppercase tracking-wider">
                 Official Application
               </h3>
               <p className="text-xs text-[#94A3B8] leading-relaxed">
-                EligibleIQ never charges application fees or intercepts submissions. Applications are completed directly on the official host portal.
+                Apply directly with the organization.
               </p>
               <a
                 href={opportunity.applicationUrl || opportunity.officialUrl}
@@ -279,14 +287,14 @@ export function PublicOpportunityDetailClient({
                 rel="noopener noreferrer"
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#5835dc] hover:bg-[#4827c4] text-white text-sm font-semibold transition-all shadow-md shadow-[#5835dc]/20"
               >
-                <span>Go to Official Website</span>
+                <span>{applyLabel}</span>
                 <ExternalLink className="w-4 h-4" />
               </a>
 
               <div className="pt-3 border-t border-[#1E293B] space-y-2 text-xs text-[#94A3B8]">
                 <div className="flex items-center justify-between">
                   <span>Source Verification</span>
-                  <span className="text-[#22D3EE] font-medium">Verified</span>
+                  <span className="text-[#22D3EE] font-medium">{sourceLabel}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span>Source Portal</span>
@@ -296,7 +304,7 @@ export function PublicOpportunityDetailClient({
                 </div>
                 <div className="flex items-center justify-between">
                   <span>Last Verified</span>
-                  <span className="text-[#E2E8F0]">{opportunity.lastChecked || 'Recent'}</span>
+                  <span className="text-[#E2E8F0]">{opportunity.lastChecked || 'Not specified'}</span>
                 </div>
               </div>
             </div>

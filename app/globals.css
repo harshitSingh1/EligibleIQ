@@ -1904,3 +1904,25 @@ html:not(.dark) .divide-\[\#293650\]\/40 > :not([hidden]) ~ :not([hidden]) {
     scroll-behavior: auto !important;
   }
 }
+
+/* D01 integration: career pathways and public discovery. */
+.eiq-nav-search{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;color:var(--eiq-ink);border:1px solid var(--eiq-border);background:var(--eiq-surface)}
+.eiq-nav-paths{position:relative;padding-bottom:6px}
+.eiq-nav-paths details{width:max-content;max-width:100%}
+.eiq-nav-paths summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:.9375rem;font-weight:650;color:var(--eiq-ink);min-height:36px;list-style:none}
+.eiq-nav-paths summary::-webkit-details-marker{display:none}
+.eiq-nav-path-menu{position:absolute;top:100%;left:16px;z-index:51;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(520px,calc(100vw - 32px));max-height:65dvh;overflow:auto;background:var(--eiq-surface);border:1px solid var(--eiq-border);border-radius:20px;padding:10px;box-shadow:var(--eiq-shadow)}
+.eiq-nav-path-menu button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;min-height:44px;padding:10px;border-radius:10px;color:var(--eiq-ink)}
+.eiq-nav-path-menu button:hover{background:var(--eiq-soft)}
+.eiq-pathway-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.eiq-pathway{display:grid;gap:12px;min-width:0;min-height:200px;padding:24px;text-align:left;border-radius:24px;position:relative;color:#18152C;background:#E8DFFF}
+.eiq-pathway-sun{background:#FFE5B5}.eiq-pathway-blue{background:#DCEBFF}.eiq-pathway-rose{background:#FFE2EC}
+.eiq-pathway-art{display:grid;place-items:center;width:64px;height:64px;font-size:2rem;border-radius:20px;background:#ffffffb0;box-shadow:0 10px 24px #18152c20}
+.eiq-pathway strong{font-family:var(--eiq-display);font-size:1.35rem;line-height:1.1}
+.eiq-pathway>span:not(.eiq-pathway-art){font-size:.9375rem}
+.eiq-pathway>svg{position:absolute;top:20px;right:20px}
+.eiq-detail-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.eiq-detail-facts>div{display:grid;gap:8px;background:var(--eiq-surface);border:1px solid var(--eiq-border);border-radius:18px;padding:16px;overflow-wrap:anywhere}
+.eiq-detail-facts svg{color:var(--eiq-primary)}.eiq-detail-facts small{color:var(--eiq-muted);font-size:.875rem}.eiq-detail-facts strong{font-size:1rem}
+@media(max-width:900px){.eiq-pathway-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.eiq-nav-search{width:34px;height:34px}.eiq-pathway{padding:16px;min-height:170px}.eiq-pathway strong{font-size:1.1rem}.eiq-detail-facts{grid-template-columns:1fr}.eiq-nav-path-menu{grid-template-columns:1fr}}
