@@ -1352,3 +1352,11 @@
     opacity: 1 !important;
   }
 }
+
+/* D02.07–09: differentiated, accessible experience palettes. */
+.shell[data-hub="developer-programs"]{--hub-accent:#5030d5;--hub-cta:#5030d5;--hub-cta-hover:#4226b9;--hub-soft:#ede6ff;--hub-border:#dfd6f3;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#ede6ff;--hub-chip-ink:#4827cc;--hub-chip-bg:#ede6ff}
+.shell[data-hub="virtual-experience"]{--hub-accent:#294ac6;--hub-cta:#294ac6;--hub-cta-hover:#20399d;--hub-soft:#dcebff;--hub-border:#cfdef7;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#dcebff;--hub-chip-ink:#294ac6;--hub-chip-bg:#dceaff}
+.shell[data-hub="research-fellowships"]{--hub-accent:#a72f67;--hub-cta:#a72f67;--hub-cta-hover:#942354;--hub-soft:#ffe2ec;--hub-border:#ecc6d8;--hub-stage-bg:radial-gradient(circle at 25% 20%,#fff,transparent 65%),#ffe2ec;--hub-chip-ink:#a72f67;--hub-chip-bg:#ffe2ec}
+:global(.dark) .shell[data-hub="developer-programs"]{--hub-accent:#c4b5fd;--hub-soft:#261e48;--hub-border:#403653;--hub-stage-bg:radial-gradient(circle at 25% 20%,#453274,transparent 70%),#261e48;--hub-chip-ink:#d4c6ff;--hub-chip-bg:#362655}
+:global(.dark) .shell[data-hub="virtual-experience"]{--hub-accent:#80b7ff;--hub-cta:#294ac6;--hub-cta-hover:#365be0;--hub-soft:#1b2848;--hub-border:#33436b;--hub-stage-bg:radial-gradient(circle at 25% 20%,#314a80,transparent 70%),#1b2848;--hub-chip-ink:#b5d5ff;--hub-chip-bg:#25385f}
+:global(.dark) .shell[data-hub="research-fellowships"]{--hub-accent:#ff91be;--hub-cta:#a72f67;--hub-cta-hover:#b83c77;--hub-soft:#392137;--hub-border:#63405c;--hub-stage-bg:radial-gradient(circle at 25% 20%,#633650,transparent 70%),#392137;--hub-chip-ink:#ffc0db;--hub-chip-bg:#502c47}
