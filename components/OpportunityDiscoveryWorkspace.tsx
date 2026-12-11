@@ -969,7 +969,7 @@ export function OpportunityDiscoveryWorkspace({
   };
 
   return (
-    <div className="student-journey space-y-5">
+    <div className="student-journey eiq-discover space-y-6">
       {/* =====================================================================
           5.1 DISCOVERY HEADER & COMPACT PASSPORT CONTEXT BAR
          ===================================================================== */}
@@ -981,10 +981,10 @@ export function OpportunityDiscoveryWorkspace({
               <span>Discover</span>
             </div>
             <h1 className="font-display font-bold text-2xl sm:text-4xl text-[#F8FAFC] tracking-tight">
-              Find your next opportunity.
+              Find your next opening.
             </h1>
             <p className="text-sm sm:text-base text-[#A7B4CC]">
-              Explore jobs, programs and paths for your degree.
+              Explore by interest, degree or exam.
             </p>
           </div>
 
@@ -1217,6 +1217,7 @@ export function OpportunityDiscoveryWorkspace({
               <button
                 key={pillar.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => {
                   updateFilter(
                     'categoryPillar',
@@ -1250,12 +1251,12 @@ export function OpportunityDiscoveryWorkspace({
         </div>
 
         {/* PROMPT 24: PERSONALIZED ELIGIBILITY & RECOMMENDATION SUMMARY BAR + 7 VIEW TABS */}
-        <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-3.5 space-y-3">
+        <div className="eiq-match-summary rounded-xl border border-[#293650] bg-[#121A2F] p-3.5 space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#F8FAFC]">
                 <Sparkles className="w-3.5 h-3.5 text-[#22D3EE]" aria-hidden="true" />
-                <span>Personalized Eligibility &amp; Match Summary:</span>
+                <span>Your matches</span>
               </span>
               <span className="px-2 py-0.5 rounded bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 text-[#C4B5FD] font-mono text-[11px]">
                 {recommendationSummary.eligibleCount} Eligible
@@ -1450,7 +1451,7 @@ export function OpportunityDiscoveryWorkspace({
             <div className="flex items-center gap-2">
               <Filter className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
               <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
-                Refine Feed
+                Filters
               </h2>
             </div>
             {activeFilterChips.length > 0 && (
@@ -1573,7 +1574,7 @@ export function OpportunityDiscoveryWorkspace({
                 <span className="font-mono text-[#F8FAFC]">
                   {totalActiveCount}
                 </span>{' '}
-                verified opportunities
+                published opportunities
               </span>
             </div>
 
@@ -1761,12 +1762,12 @@ export function OpportunityDiscoveryWorkspace({
                 <h3 className="font-display font-bold text-lg text-[#F8FAFC]">
                   {filters.query.trim()
                     ? `No opportunities found for "${filters.query.trim()}"`
-                    : 'No opportunities match this exact filter combination'}
+                    : 'No matching opportunities'}
                 </h3>
                 <p className="text-xs text-[#A7B4CC] leading-relaxed">
                   {filters.query.trim()
                     ? 'Try clearing your search query, checking for spelling variations, or removing active filters.'
-                    : 'Try broadening one of your active filters or switching to a wider deadline window.'}
+                    : 'Try fewer filters or a wider deadline range.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -1796,13 +1797,13 @@ export function OpportunityDiscoveryWorkspace({
                   size="sm"
                   onClick={() => handleClearAllFilters(false)}
                 >
-                  Return to full Opportunity Radar
+                  Explore all opportunities
                 </Button>
               </div>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+              <div className="eiq-results-grid grid grid-cols-1 xl:grid-cols-2 gap-5">
                 {visibleResults.map(
                   ({ opp, eligibility, searchMatch, matchingReasons, mismatchReasons }) => (
                     <OpportunityCard
