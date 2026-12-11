@@ -505,7 +505,8 @@ export function matchesExperienceTrack(record: OpportunityRecord, hub: CareerHub
   }
   if(hub==='internships'){
     if(track==='remote') return record.workMode==='Remote';
-    if(track==='summer'||track==='winter') return new RegExp('\\\b'+track+'\\\b','i').test(text);
+    if(track==='summer') return /\bsummer\b/i.test(text);
+    if(track==='winter') return /\bwinter\b/i.test(text);
     if(track==='aicte') return /\baicte\b/i.test(text);
     if(track==='government') return /\b(government|isro|drdo|barc|ministry)\b/i.test(text);
     return /\b(corporate|company internship|industry internship)\b/i.test(text);
