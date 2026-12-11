@@ -150,7 +150,7 @@ export default function CareerHub({
                   ? 'Learn · build · connect'
                   : hub === 'virtual-experience'
                     ? 'Practice before applying'
-                    : 'Curiosity with rigor';
+                    : hub === 'scholarships' ? 'Education within reach' : hub === 'apprenticeships' ? 'Learn through practice' : 'Curiosity with rigor';
 
   return (
     <div className={styles.shell} data-hub={hub}>
@@ -509,7 +509,7 @@ export default function CareerHub({
                     </>
                   ) : (
                     <>
-                      Start with your <em>degree.</em>
+                      {hub === 'scholarships' ? 'Find your' : hub === 'apprenticeships' ? 'Choose your' : 'Start with your'} <em>{hub === 'scholarships' ? 'funding.' : hub === 'apprenticeships' ? 'training route.' : 'degree.'}</em>
                     </>
                   )}
                 </h2>
@@ -525,7 +525,7 @@ export default function CareerHub({
                         ? 'Compare Google Cloud Arcade, campus developer communities, ambassador tracks, and skill challenges.'
                         : hub === 'virtual-experience'
                           ? 'Separate self-paced job simulations from supervised virtual internships, industry training, and guided projects.'
-                          : 'Explore lab internships, academic research programs, fellowships, and explicitly funded grants.'}
+                          : hub === 'scholarships' ? 'Explore funding schemes' : hub === 'apprenticeships' ? 'Explore training routes' : 'Explore lab internships, academic research programs, fellowships, and explicitly funded grants.'}
               </p>
             </div>
 
@@ -563,7 +563,7 @@ export default function CareerHub({
                             ? 'Select developer program pathway'
                             : hub === 'virtual-experience'
                               ? 'Select virtual experience format'
-                              : 'Select research or fellowship track'
+                              : hub === 'scholarships' ? 'Select scholarship funding track' : hub === 'apprenticeships' ? 'Select apprenticeship training track' : 'Select research or fellowship track'
                   }
                 >
                   <button
@@ -581,7 +581,7 @@ export default function CareerHub({
                             ? 'All journeys'
                             : hub === 'virtual-experience'
                               ? 'All formats'
-                              : 'All research tracks'}
+                              : hub === 'scholarships' ? 'All funding tracks' : hub === 'apprenticeships' ? 'All training tracks' : 'All research tracks'}
                   </button>
                   {experienceTracks.map((track) => (
                     <button

@@ -495,3 +495,14 @@ describe('D02.07–09 route presentation', () => {
     expect(html).not.toContain('Documented funding');
   });
 });
+
+describe('D02 final hub states',()=>{
+ for(const hub of ['scholarships','apprenticeships'] as const){
+  test(hub+' renders pathways and empty state',()=>{
+   const html=renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false}/>);
+   expect(html).toContain('id="hub-diagram"');
+   expect(html).toContain('No verified openings right now');
+   expect(html).toContain('rel="noopener noreferrer"');
+  });
+ }
+});

@@ -11,6 +11,17 @@ import type { CareerHubId } from '@/lib/discovery/career-hubs';
 export function CareerHubHeroVector({ hub }: { hub: CareerHubId }) {
   const uid = useId().replace(/:/g, '');
 
+  if (hub === 'scholarships' || hub === 'apprenticeships') {
+    const funding = hub === 'scholarships';
+    const color = funding ? '#B42B66' : '#4263FF';
+    return <svg viewBox="0 0 460 360" aria-hidden="true" className="w-full h-auto max-w-[460px] select-none">
+      <defs><linearGradient id={uid+'-award'} x2="100%" y2="100%"><stop stopColor="#fff"/><stop offset="1" stopColor={color}/></linearGradient></defs>
+      <ellipse cx="230" cy="290" rx="145" ry="24" fill={color} opacity=".18"/>
+      <ellipse cx="230" cy="180" rx="180" ry="88" transform="rotate(-20 230 180)" stroke={color} strokeDasharray="6 8" fill="none"/>
+      {funding ? <g><path d="M80 125L230 65L380 125L230 190Z" fill={'url(#'+uid+'-award)'}/><path d="M145 155V225Q230 285 315 225V155L230 190Z" fill="#A72F67"/><path d="M380 125V218" stroke="#FFC857" strokeWidth="8"/><circle cx="380" cy="226" r="12" fill="#FFC857"/><circle cx="230" cy="232" r="32" fill="#FFC857"/><path d="M215 232L226 243L245 219" stroke="#18152C" strokeWidth="5" fill="none"/></g> : <g><rect x="116" y="99" width="228" height="172" rx="25" fill="#294AC6"/><rect x="100" y="83" width="228" height="172" rx="25" fill={'url(#'+uid+'-award)'}/><path d="M162 83V59H266V83" stroke="#4263FF" strokeWidth="14" fill="none"/><path d="M100 150H328" stroke="#294AC6" strokeWidth="5"/><rect x="190" y="136" width="48" height="34" rx="8" fill="#FFC857"/><path d="M153 201H274" stroke="#fff" strokeWidth="9" strokeLinecap="round"/></g>}
+      <circle cx="77" cy="75" r="10" fill="#FFC857"/><circle cx="383" cy="275" r="8" fill="#80B7FF"/>
+    </svg>;
+  }
   if (hub === 'developer-programs') {
     return (
       <svg
