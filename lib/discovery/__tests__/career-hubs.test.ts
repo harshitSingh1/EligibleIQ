@@ -457,3 +457,13 @@ describe('D02.07–09 experience classification', () => {
     );
   });
 });
+
+describe('D02 final hubs',()=>{
+ test('scholarships and apprenticeships stay distinct',()=>{
+  expect(matchesCareerHub({...record,category:'Scholarships'},'scholarships')).toBe(true);
+  expect(matchesCareerHub({...record,category:'Apprenticeships'},'apprenticeships')).toBe(true);
+  expect(matchesCareerHub(record,'apprenticeships')).toBe(false);
+  expect(matchesExperienceTrack({...record,title:'NATS graduate apprentice'},'apprenticeships','nats')).toBe(true);
+  expect(matchesExperienceTrack({...record,title:'Merit scholarship'},'scholarships','merit')).toBe(true);
+ });
+});
