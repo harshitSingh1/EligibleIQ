@@ -59,6 +59,7 @@ import {
   CategoryPillarId,
   DiscoverySortOption,
 } from '@/lib/discovery/discovery-types';
+import { generateSearchSuggestions } from '@/lib/discovery/search';
 import {
   INITIAL_REGISTERED_SOURCES,
   FRESHNESS_POLICIES,
@@ -208,9 +209,14 @@ export default function OpportunityRadarApp({
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [globalSearchActiveIdx, setGlobalSearchActiveIdx] = useState(-1);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
+  const pathsDetailsRef = useRef<HTMLDetailsElement>(null);
+  const globalSearchInputRef = useRef<HTMLInputElement>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('maukaloop');
   const [selectedTaglineIndex, setSelectedTaglineIndex] = useState<number>(0);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
@@ -1247,6 +1253,13 @@ export default function OpportunityRadarApp({
       ) {
         setIsAccountMenuOpen(false);
       }
+      if (
+        pathsDetailsRef.current &&
+        target &&
+        !pathsDetailsRef.current.contains(target)
+      ) {
+        pathsDetailsRef.current.removeAttribute('open');
+      }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1254,6 +1267,7 @@ export default function OpportunityRadarApp({
         setIsMoreMenuOpen(false);
         setIsAccountMenuOpen(false);
         setIsMobileMenuOpen(false);
+        pathsDetailsRef.current?.removeAttribute('open');
       }
     };
 
@@ -1264,6 +1278,14 @@ export default function OpportunityRadarApp({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isGlobalSearchOpen) return;
+    const timer = window.setTimeout(() => {
+      globalSearchInputRef.current?.focus();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [isGlobalSearchOpen]);
 
   useEffect(() => {
     if (typeof document === 'undefined' || !isMobileMenuOpen) return;
@@ -1701,13 +1723,15 @@ export default function OpportunityRadarApp({
     setIsMobileMenuOpen(false);
     setIsMoreMenuOpen(false);
     setIsAccountMenuOpen(false);
+    setIsGlobalSearchOpen(false);
     setShowStudioNav(false);
+    pathsDetailsRef.current?.removeAttribute('open');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   return (
     <div
-      className={`min-h-screen bg-[#0B1020] text-[#F8FAFC] flex flex-col ${
+      className={`min-h-screen bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] flex flex-col ${
         activeTab === 'home' ? 'eiq-home-shell' : ''
       }`}
     >
@@ -1993,7 +2017,7 @@ export default function OpportunityRadarApp({
             <nav
               aria-label="Public navigation"
               data-testid="logged-out-desktop-nav"
-              className="hidden md:flex items-center gap-1 bg-[var(--eiq-soft-alt)] p-1 rounded-full border border-[var(--eiq-border)] shadow-[var(--eiq-shadow-sm)] shrink-0"
+              className="hidden lg:flex items-center gap-1 bg-[var(--eiq-soft-alt)] p-1 rounded-full border border-[var(--eiq-border)] shadow-[var(--eiq-shadow-sm)] shrink-0"
             >
               <button
                 type="button"
@@ -2038,7 +2062,19 @@ export default function OpportunityRadarApp({
 
           {/* ZONE 3 (RIGHT): Theme Toggle + Auth-Aware Actions + Mobile Menu Button */}
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => openDiscoverySearch()}><Search size={20} aria-hidden="true" /></button>
+            <button
+              type="button"
+              className="eiq-nav-search"
+              data-testid="header-global-search-button"
+              aria-label="Search opportunities"
+              aria-expanded={isGlobalSearchOpen}
+              onClick={() => {
+                setGlobalSearchActiveIdx(-1);
+                setIsGlobalSearchOpen(true);
+              }}
+            >
+              <Search size={19} aria-hidden="true" />
+            </button>
             <ThemeToggle />
 
             {!isAuthReady || !hasHydratedClient ? (
@@ -2280,7 +2316,7 @@ export default function OpportunityRadarApp({
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-navigation-drawer"
               onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-              className="md:hidden inline-flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-full border bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f9f6ff] border-[#e9e2f5] dark:border-[#403653] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
+              className="lg:hidden inline-flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-full border bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f9f6ff] border-[#e9e2f5] dark:border-[#403653] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
             >
               {isMobileMenuOpen ? (
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -2292,7 +2328,7 @@ export default function OpportunityRadarApp({
         </div>
 
         <div className="eiq-nav-paths max-w-[1360px] mx-auto px-4 sm:px-6">
-          <details>
+          <details ref={pathsDetailsRef}>
             <summary>Explore career paths <ChevronDown size={16} aria-hidden="true" /></summary>
             <div className="eiq-nav-path-menu">
               {[
@@ -2360,7 +2396,7 @@ export default function OpportunityRadarApp({
         {/* Responsive Mobile Slide-Out Navigation Drawer */}
         {isMobileMenuOpen && (
           <div
-            className="fixed inset-0 top-16 z-50 md:hidden flex justify-end bg-[#17132d]/60 backdrop-blur-xs"
+            className="fixed inset-0 top-16 z-50 lg:hidden flex justify-end bg-[#17132d]/60 backdrop-blur-xs"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setIsMobileMenuOpen(false);
@@ -2648,10 +2684,10 @@ export default function OpportunityRadarApp({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 bg-[#18233B] text-[#F8FAFC] border border-[#22D3EE]/50 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2.5 max-w-md"
+          className="fixed bottom-5 right-5 z-50 bg-[var(--eiq-surface)] text-[var(--eiq-ink)] border border-[var(--eiq-primary)]/40 px-4 py-3 rounded-xl shadow-[var(--eiq-shadow-lg)] text-sm font-medium flex items-center gap-2.5 max-w-md"
         >
           <CheckCircle2
-            className="w-4 h-4 text-[#22D3EE] shrink-0"
+            className="w-4 h-4 text-[var(--eiq-primary)] shrink-0"
             aria-hidden="true"
           />
           <span>{toastMessage}</span>
@@ -3619,7 +3655,7 @@ export default function OpportunityRadarApp({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#293650]">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--eiq-border)]">
             <Button
               variant="ghost"
               size="md"
@@ -3632,6 +3668,143 @@ export default function OpportunityRadarApp({
             </Button>
           </div>
         </form>
+      </AccessibleModal>
+
+      {/* Global Search Studio Modal */}
+      <AccessibleModal
+        isOpen={isGlobalSearchOpen}
+        onClose={() => setIsGlobalSearchOpen(false)}
+        title="Search the opportunity universe"
+        subtitle="Jump directly to real exams, degrees, acronyms, programs, organizations, or skills."
+        maxWidthClass="max-w-2xl"
+      >
+        {(() => {
+          const modalSuggestions = generateSearchSuggestions(
+            activePublicOpportunities,
+            globalSearchQuery,
+            8
+          );
+          return (
+            <div className="space-y-4">
+              <form
+                role="search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (
+                    globalSearchActiveIdx >= 0 &&
+                    globalSearchActiveIdx < modalSuggestions.length
+                  ) {
+                    const chosen = modalSuggestions[globalSearchActiveIdx];
+                    setIsGlobalSearchOpen(false);
+                    if (chosen.type === 'opportunity' && chosen.opportunityId) {
+                      setInspectedOppId(chosen.opportunityId);
+                    } else {
+                      openDiscoverySearch(chosen.queryValue);
+                    }
+                    return;
+                  }
+                  openDiscoverySearch(globalSearchQuery);
+                }}
+                className="flex items-center gap-2 rounded-full border border-[var(--eiq-border)] bg-[var(--eiq-soft-alt)] px-4 py-2 focus-within:border-[var(--eiq-primary)] focus-within:ring-2 focus-within:ring-[var(--eiq-primary)]/25 transition-all"
+              >
+                <Search className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+                <input
+                  ref={globalSearchInputRef}
+                  type="search"
+                  role="combobox"
+                  aria-expanded={modalSuggestions.length > 0}
+                  aria-controls="eiq-global-search-listbox"
+                  aria-label="Search opportunities by exam, degree, acronym, program, company or skill"
+                  placeholder="Try GSoC, GATE, NQT, B.Tech, ISRO, Python..."
+                  value={globalSearchQuery}
+                  maxLength={120}
+                  onChange={(e) => {
+                    setGlobalSearchQuery(e.target.value);
+                    setGlobalSearchActiveIdx(-1);
+                  }}
+                  onKeyDown={(e) => {
+                    if (modalSuggestions.length === 0) return;
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setGlobalSearchActiveIdx((prev) =>
+                        prev < modalSuggestions.length - 1 ? prev + 1 : 0
+                      );
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setGlobalSearchActiveIdx((prev) =>
+                        prev > 0 ? prev - 1 : modalSuggestions.length - 1
+                      );
+                    }
+                  }}
+                  className="w-full bg-transparent text-sm text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)] focus:outline-none focus-visible:!outline-none"
+                />
+                <Button type="submit" variant="primary" size="sm" className="!rounded-full !px-4">
+                  Explore
+                </Button>
+              </form>
+
+              {modalSuggestions.length > 0 ? (
+                <div
+                  id="eiq-global-search-listbox"
+                  role="listbox"
+                  aria-label="Matching catalogue suggestions"
+                  className="divide-y divide-[var(--eiq-border)] rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] overflow-hidden"
+                >
+                  {modalSuggestions.map((sug, idx) => (
+                    <button
+                      key={sug.id}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === globalSearchActiveIdx}
+                      onClick={() => {
+                        setIsGlobalSearchOpen(false);
+                        if (sug.type === 'opportunity' && sug.opportunityId) {
+                          setInspectedOppId(sug.opportunityId);
+                        } else {
+                          openDiscoverySearch(sug.queryValue);
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between gap-3 px-4 py-3 text-left text-sm transition-colors cursor-pointer ${
+                        idx === globalSearchActiveIdx
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
+                      }`}
+                    >
+                      <span className="font-semibold truncate">{sug.label}</span>
+                      <span className="text-xs font-mono text-[var(--eiq-muted)] shrink-0">
+                        {sug.sublabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-3 pt-1">
+                  <p className="text-xs font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
+                    Popular discovery tracks
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {[
+                      { label: 'Internships & first roles', query: 'Internships' },
+                      { label: 'Scholarships & fellowships', query: 'Scholarships' },
+                      { label: 'Open source & hackathons', query: 'Open source' },
+                      { label: 'Exam-based & public tech', query: 'Government' },
+                    ].map((track) => (
+                      <button
+                        key={track.query}
+                        type="button"
+                        onClick={() => openDiscoverySearch(track.query)}
+                        className="flex items-center justify-between px-4 py-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-soft-alt)] text-sm font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)]/50 transition-colors cursor-pointer text-left"
+                      >
+                        <span>{track.label}</span>
+                        <ChevronRight className="w-4 h-4 text-[var(--eiq-muted)]" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </AccessibleModal>
 
       {/* =====================================================================

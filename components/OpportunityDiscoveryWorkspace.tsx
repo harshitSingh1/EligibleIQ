@@ -273,6 +273,8 @@ export function OpportunityDiscoveryWorkspace({
   const [hasLoadedStorage, setHasLoadedStorage] = useState(false);
 
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const [isDesktopFiltersOpen, setIsDesktopFiltersOpen] = useState(false);
+  const [showSecondaryViews, setShowSecondaryViews] = useState(false);
   const [mobileDraftFilters, setMobileDraftFilters] =
     useState<DiscoveryFilterState>(filters);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -647,7 +649,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-edu-level"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Education Level
                 </label>
@@ -673,7 +675,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-academic-stage"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Year of Study / Stage
                 </label>
@@ -700,7 +702,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-grad-year"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Graduation Batch
                 </label>
@@ -733,7 +735,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-branch"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Branch / Discipline
                 </label>
@@ -820,7 +822,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-comp"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Compensation / Funding Type
                 </label>
@@ -850,7 +852,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-category"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Specific Category
                 </label>
@@ -883,11 +885,11 @@ export function OpportunityDiscoveryWorkspace({
             onClick={() =>
               setOpenFilterSections((s) => ({ ...s, trust: !s.trust }))
             }
-            className="w-full flex items-center justify-between text-left py-1 text-xs font-semibold uppercase tracking-wider text-[#F8FAFC] cursor-pointer"
+            className="w-full flex items-center justify-between text-left py-1 text-xs font-semibold uppercase tracking-wider text-[var(--eiq-ink)] cursor-pointer"
           >
             <span>Deadlines &amp; Source Trust</span>
             <ChevronDown
-              className={`w-4 h-4 text-[#A7B4CC] transition-transform ${
+              className={`w-4 h-4 text-[var(--eiq-muted)] transition-transform ${
                 openFilterSections.trust ? 'rotate-180' : ''
               }`}
             />
@@ -899,7 +901,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-deadline-window"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Deadline Window
                 </label>
@@ -927,7 +929,7 @@ export function OpportunityDiscoveryWorkspace({
               <div>
                 <label
                   htmlFor="filter-source-ver"
-                  className="block text-xs font-medium text-[#A7B4CC] mb-1.5"
+                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                 >
                   Source Verification Level
                 </label>
@@ -947,7 +949,7 @@ export function OpportunityDiscoveryWorkspace({
                 </SelectInput>
               </div>
 
-              <div className="pt-2 border-t border-[#293650] space-y-3">
+              <div className="pt-2 border-t border-[var(--eiq-border)] space-y-3">
                 <ToggleSwitch
                   checked={Boolean(targetFilters.onlySaved)}
                   onChange={(val) => onMutate('onlySaved', val)}
@@ -1073,13 +1075,13 @@ export function OpportunityDiscoveryWorkspace({
                 role="listbox"
                 className="absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] shadow-[var(--eiq-shadow)] overflow-hidden divide-y divide-[var(--eiq-border)]"
               >
-                <div className="px-3.5 py-2 bg-[#0B1020] flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#A7B4CC]">
-                  <span>Suggested Searches &amp; Matches</span>
+                <div className="px-4 py-2 bg-[var(--eiq-soft-alt)] flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--eiq-muted)]">
+                  <span>Matching exams, degrees, acronyms &amp; skills</span>
                   <span className="font-mono text-[10px]">
                     ↑↓ to navigate · Enter
                   </span>
                 </div>
-                <div className="max-h-72 overflow-y-auto">
+                <div className="max-h-72 overflow-y-auto divide-y divide-[var(--eiq-border)]/50">
                   {suggestions.map((sug, idx) => {
                     const isHighlighted = idx === activeSuggestionIndex;
                     return (
@@ -1096,19 +1098,19 @@ export function OpportunityDiscoveryWorkspace({
                             sug.opportunityId
                           )
                         }
-                        className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer ${
+                        className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 text-sm transition-colors cursor-pointer ${
                           isHighlighted
-                            ? 'bg-[#18233B] text-[#F8FAFC]'
-                            : 'text-[#A7B4CC] hover:bg-[#18233B] hover:text-[#F8FAFC]'
+                            ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                            : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <Search className="w-3.5 h-3.5 text-[#22D3EE] shrink-0" />
-                          <span className="font-medium text-[#F8FAFC] truncate">
+                          <Search className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0" />
+                          <span className="font-medium truncate">
                             {sug.label}
                           </span>
                         </div>
-                        <span className="text-[11px] font-mono text-[#A7B4CC] bg-[#0B1020] border border-[#293650] px-2 py-0.5 rounded shrink-0">
+                        <span className="text-xs font-mono text-[var(--eiq-muted)] shrink-0">
                           {sug.sublabel}
                         </span>
                       </button>
@@ -1119,11 +1121,12 @@ export function OpportunityDiscoveryWorkspace({
             )}
           </div>
 
-          {/* Quick Sort & Controls */}
+          {/* Quick Sort & Progressive Filter Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
             <Button
               variant="secondary"
               size="md"
+              className="lg:hidden"
               onClick={() => {
                 setMobileDraftFilters(filters);
                 setIsMobileFilterOpen(true);
@@ -1132,7 +1135,23 @@ export function OpportunityDiscoveryWorkspace({
                 <SlidersHorizontal className="w-4 h-4 text-[var(--eiq-primary)]" />
               }
             >
-              Advanced Filters{' '}
+              Filters{' '}
+              {activeFilterChips.length > 0
+                ? `(${activeFilterChips.length})`
+                : ''}
+            </Button>
+
+            <Button
+              variant={isDesktopFiltersOpen ? 'primary' : 'secondary'}
+              size="md"
+              className="hidden lg:inline-flex"
+              aria-expanded={isDesktopFiltersOpen}
+              onClick={() => setIsDesktopFiltersOpen((prev) => !prev)}
+              iconLeft={
+                <SlidersHorizontal className="w-4 h-4" />
+              }
+            >
+              {isDesktopFiltersOpen ? 'Hide Filters' : 'Filters'}{' '}
               {activeFilterChips.length > 0
                 ? `(${activeFilterChips.length})`
                 : ''}
@@ -1275,182 +1294,214 @@ export function OpportunityDiscoveryWorkspace({
           })}
         </div>
 
-        {/* PERSONALIZED ELIGIBILITY & RECOMMENDATION SUMMARY BAR + 7 VIEW TABS */}
+        {/* CONSOLIDATED DISCOVERY STATUS & QUICK-VIEW STRIP (PROGRESSIVE DISCLOSURE) */}
         <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 space-y-3 shadow-[var(--eiq-shadow-sm)]">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--eiq-ink)]">
-                <Sparkles
-                  className="w-4 h-4 text-[var(--eiq-primary)]"
-                  aria-hidden="true"
-                />
-                <span>Eligibility summary</span>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--eiq-muted)] min-w-0">
+              <span>
+                Showing{' '}
+                <strong className="font-mono font-bold text-[var(--eiq-ink)]">
+                  {sortedResults.length}
+                </strong>{' '}
+                of{' '}
+                <span className="font-mono text-[var(--eiq-ink)]">
+                  {totalActiveCount}
+                </span>{' '}
+                published
               </span>
-              <span className="text-[var(--eiq-muted)] font-mono tabular-nums text-xs sm:text-sm">
-                {recommendationSummary.eligibleCount} Eligible ·{' '}
-                {recommendationSummary.strongMatchesCount} Best Matches ·{' '}
-                {recommendationSummary.moreInformationNeededCount} More Info ·{' '}
-                {recommendationSummary.potentialMismatchCount} Mismatch
-              </span>
+
+              <div className="flex flex-wrap items-center gap-1 bg-[var(--eiq-canvas)] p-1 rounded-xl border border-[var(--eiq-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilters((prev) => ({
+                      ...prev,
+                      eligibilityFilter: 'All',
+                      deadlineWindow: 'All',
+                      onlyNewlyDiscovered: false,
+                      onlySaved: false,
+                    }));
+                    setSortBy('relevance');
+                  }}
+                  className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                    filters.eligibilityFilter === 'All' &&
+                    filters.deadlineWindow === 'All' &&
+                    !filters.onlyNewlyDiscovered &&
+                    !filters.onlySaved
+                      ? 'bg-[var(--eiq-soft)] text-[var(--eiq-ink)] font-semibold'
+                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilters((prev) => ({
+                      ...prev,
+                      eligibilityFilter: 'likely_eligible',
+                      deadlineWindow: 'All',
+                      onlyNewlyDiscovered: false,
+                    }));
+                    setSortBy('relevance');
+                  }}
+                  className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                    filters.eligibilityFilter === 'likely_eligible'
+                      ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] font-semibold'
+                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                  }`}
+                >
+                  Eligible ({recommendationSummary.eligibleCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateFilter('onlySaved', !filters.onlySaved)}
+                  className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                    filters.onlySaved
+                      ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] font-semibold'
+                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Saved ({applications.length})</span>
+                </button>
+              </div>
             </div>
 
-            {recommendationSummary.profileCompletenessMessage && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold min-w-0">
               <button
                 type="button"
-                onClick={onEditPassport}
-                className="text-left text-sm font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer whitespace-nowrap"
+                aria-expanded={showSecondaryViews}
+                onClick={() => setShowSecondaryViews((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-[var(--eiq-muted)] hover:text-[var(--eiq-primary)] transition-colors cursor-pointer"
               >
-                {recommendationSummary.profileCompletenessMessage} →
+                <span>{showSecondaryViews ? 'Fewer views' : 'More match views'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    showSecondaryViews ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() => setShowDiagnosticsDrawer((v) => !v)}
+                className="font-mono text-[var(--eiq-muted)] hover:text-[var(--eiq-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {showDiagnosticsDrawer ? 'Hide Ranking Trace' : 'Ranking Info'}
+              </button>
+
+              {recommendationSummary.profileCompletenessMessage && (
+                <button
+                  type="button"
+                  onClick={onEditPassport}
+                  className="text-left text-[var(--eiq-primary)] hover:underline cursor-pointer min-w-0"
+                >
+                  {recommendationSummary.profileCompletenessMessage} →
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Personalized Discovery Filter Shortcuts */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--eiq-border)]">
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  eligibilityFilter: 'All',
-                  deadlineWindow: 'All',
-                  onlyNewlyDiscovered: false,
-                  onlySaved: false,
-                }));
-                setSortBy('relevance');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
-                filters.eligibilityFilter === 'All' &&
-                filters.deadlineWindow === 'All' &&
-                !filters.onlyNewlyDiscovered &&
-                !filters.onlySaved
-                  ? 'bg-[var(--eiq-soft)] border-[var(--eiq-primary)] text-[var(--eiq-ink)] font-semibold'
-                  : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-              }`}
-            >
-              All opportunities ({recommendationSummary.totalEvaluated})
-            </button>
+          {showSecondaryViews && (
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--eiq-border)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    eligibilityFilter: 'likely_eligible',
+                    deadlineWindow: 'All',
+                    onlyNewlyDiscovered: false,
+                  }));
+                  setSortBy('relevance');
+                }}
+                className="px-3 py-1.5 rounded-xl text-sm font-medium border bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-blue)] hover:border-[var(--eiq-blue)]/50 transition-colors cursor-pointer"
+              >
+                Best matches ({recommendationSummary.strongMatchesCount})
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  eligibilityFilter: 'likely_eligible',
-                  deadlineWindow: 'All',
-                  onlyNewlyDiscovered: false,
-                }));
-                setSortBy('relevance');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
-                filters.eligibilityFilter === 'likely_eligible' &&
-                sortBy === 'relevance' &&
-                filters.deadlineWindow === 'All' &&
-                !filters.onlyNewlyDiscovered
-                  ? 'bg-[var(--eiq-soft)] border-[var(--eiq-primary)] text-[var(--eiq-primary)] font-semibold'
-                  : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-              }`}
-            >
-              Eligible for me ({recommendationSummary.eligibleCount})
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    eligibilityFilter: 'needs_checking',
+                    deadlineWindow: 'All',
+                    onlyNewlyDiscovered: false,
+                  }));
+                  setSortBy('relevance');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
+                  filters.eligibilityFilter === 'needs_checking'
+                    ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)] font-semibold'
+                    : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                }`}
+              >
+                More info needed ({recommendationSummary.moreInformationNeededCount})
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  eligibilityFilter: 'likely_eligible',
-                  deadlineWindow: 'All',
-                  onlyNewlyDiscovered: false,
-                }));
-                setSortBy('relevance');
-              }}
-              className="px-3 py-1.5 rounded-xl text-sm font-medium border bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-blue)] hover:border-[var(--eiq-blue)]/50 transition-colors cursor-pointer"
-            >
-              Best matches ({recommendationSummary.strongMatchesCount})
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    eligibilityFilter: 'not_eligible',
+                    deadlineWindow: 'All',
+                    onlyNewlyDiscovered: false,
+                  }));
+                  setSortBy('relevance');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
+                  filters.eligibilityFilter === 'not_eligible'
+                    ? 'bg-[var(--color-error-bg)] border-[var(--color-error-border)] text-[var(--color-error)] font-semibold'
+                    : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                }`}
+              >
+                Potential mismatch ({recommendationSummary.potentialMismatchCount})
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  eligibilityFilter: 'needs_checking',
-                  deadlineWindow: 'All',
-                  onlyNewlyDiscovered: false,
-                }));
-                setSortBy('relevance');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
-                filters.eligibilityFilter === 'needs_checking'
-                  ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)] font-semibold'
-                  : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-              }`}
-            >
-              More information needed (
-              {recommendationSummary.moreInformationNeededCount})
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    onlyNewlyDiscovered: true,
+                    deadlineWindow: 'All',
+                  }));
+                  setSortBy('newest_discovered');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
+                  filters.onlyNewlyDiscovered
+                    ? 'bg-[var(--eiq-soft)] border-[var(--eiq-primary)] text-[var(--eiq-primary)] font-semibold'
+                    : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                }`}
+              >
+                Recently added
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  eligibilityFilter: 'not_eligible',
-                  deadlineWindow: 'All',
-                  onlyNewlyDiscovered: false,
-                }));
-                setSortBy('relevance');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
-                filters.eligibilityFilter === 'not_eligible'
-                  ? 'bg-[var(--color-error-bg)] border-[var(--color-error-border)] text-[var(--color-error)] font-semibold'
-                  : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-              }`}
-            >
-              Potential mismatch ({recommendationSummary.potentialMismatchCount})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  onlyNewlyDiscovered: true,
-                  deadlineWindow: 'All',
-                }));
-                setSortBy('newest_discovered');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
-                filters.onlyNewlyDiscovered
-                  ? 'bg-[var(--eiq-soft)] border-[var(--eiq-primary)] text-[var(--eiq-primary)] font-semibold'
-                  : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-              }`}
-            >
-              Recently added
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({
-                  ...prev,
-                  deadlineWindow: 'within_30d',
-                  onlyNewlyDiscovered: false,
-                }));
-                setSortBy('deadline_soonest');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
-                filters.deadlineWindow === 'within_30d' &&
-                sortBy === 'deadline_soonest'
-                  ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)] font-semibold'
-                  : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-              }`}
-            >
-              Closing soon ({recommendationSummary.closingSoonEligibleCount}{' '}
-              eligible)
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    deadlineWindow: 'within_30d',
+                    onlyNewlyDiscovered: false,
+                  }));
+                  setSortBy('deadline_soonest');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
+                  filters.deadlineWindow === 'within_30d' &&
+                  sortBy === 'deadline_soonest'
+                    ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)] font-semibold'
+                    : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
+                }`}
+              >
+                Closing soon ({recommendationSummary.closingSoonEligibleCount} eligible)
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -1463,212 +1514,145 @@ export function OpportunityDiscoveryWorkspace({
       )}
 
       {/* =====================================================================
-          5.4 & 5.6 MAIN WORKSPACE: SIDEBAR FILTERS + 2-COLUMN CARD GRID
+          5.4 & 5.6 MAIN WORKSPACE: PROGRESSIVE SIDEBAR FILTERS + 2-COLUMN GRID
          ===================================================================== */}
       <div className="flex flex-col lg:flex-row items-start gap-6">
-        {/* DESKTOP FILTER SIDEBAR */}
-        <aside
-          aria-label="Opportunity filters"
-          className="student-filter-sidebar hidden lg:block w-[272px] shrink-0 space-y-4 sticky top-20"
-        >
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--eiq-border)]">
-            <div className="flex items-center gap-2">
-              <Filter
-                className="w-4 h-4 text-[var(--eiq-primary)]"
-                aria-hidden="true"
-              />
-              <h2 className="font-display font-bold text-base text-[var(--eiq-ink)]">
-                Refine Feed
-              </h2>
-            </div>
-            {activeFilterChips.length > 0 && (
-              <button
-                type="button"
-                onClick={() => handleClearAllFilters(false)}
-                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                Reset ({activeFilterChips.length})
-              </button>
-            )}
-          </div>
-
-          {renderFilterControls(filters, updateFilter)}
-
-          {/* Saved Search Presets */}
-          <div className="pt-4 border-t border-[#293650] space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#A7B4CC]">
-                Saved Presets
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowSavePresetInput((v) => !v)}
-                className="text-xs font-semibold text-[#C4B5FD] hover:text-[#F8FAFC] cursor-pointer"
-              >
-                {showSavePresetInput ? 'Cancel' : '+ Save Current'}
-              </button>
-            </div>
-
-            {showSavePresetInput && (
-              <form onSubmit={handleSaveCurrentPreset} className="space-y-2">
-                <input
-                  type="text"
-                  value={presetNameInput}
-                  onChange={(e) => setPresetNameInput(e.target.value)}
-                  placeholder="Preset name (e.g., Remote 2027 Internships)"
-                  className="w-full bg-[#0B1020] border border-[#293650] rounded-lg px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B]"
+        {/* COLLAPSIBLE DESKTOP FILTER SIDEBAR */}
+        {isDesktopFiltersOpen && (
+          <aside
+            aria-label="Opportunity filters"
+            className="student-filter-sidebar hidden lg:block w-[280px] shrink-0 space-y-4 sticky top-24"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--eiq-border)]">
+              <div className="flex items-center gap-2">
+                <Filter
+                  className="w-4 h-4 text-[var(--eiq-primary)]"
+                  aria-hidden="true"
                 />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  className="w-full"
-                >
-                  Save Preset
-                </Button>
-              </form>
-            )}
-
-            {savedSearches.length === 0 ? (
-              <p className="text-xs text-[#64748B]">
-                Save frequent filter combinations for 1-click access.
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {savedSearches.map((preset) => (
-                  <div
-                    key={preset.id}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B1020] border border-[#293650] text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFilters(preset.filters);
-                        setSortBy(preset.sortBy);
-                        setSearchInput(preset.filters.query);
-                      }}
-                      className="text-[#F8FAFC] hover:text-[#22D3EE] font-medium truncate text-left cursor-pointer"
-                    >
-                      {preset.name}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete preset ${preset.name}`}
-                      onClick={() =>
-                        setSavedSearches((prev) =>
-                          prev.filter((p) => p.id !== preset.id)
-                        )
-                      }
-                      className="text-[#64748B] hover:text-[#F87171] cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                <h2 className="font-display font-bold text-base text-[var(--eiq-ink)]">
+                  Refine Feed
+                </h2>
               </div>
-            )}
+              {activeFilterChips.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleClearAllFilters(false)}
+                  className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset ({activeFilterChips.length})
+                </button>
+              )}
+            </div>
 
-            {hiddenOpportunityIds.length > 0 && (
-              <div className="pt-2 border-t border-[#293650] flex items-center justify-between text-xs text-[#A7B4CC]">
-                <span className="inline-flex items-center gap-1">
-                  <EyeOff className="w-3.5 h-3.5" />
-                  {hiddenOpportunityIds.length} hidden
+            {renderFilterControls(filters, updateFilter)}
+
+            {/* Saved Search Presets */}
+            <div className="pt-4 border-t border-[var(--eiq-border)] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--eiq-muted)]">
+                  Saved Presets
                 </span>
                 <button
                   type="button"
-                  onClick={() => setHiddenOpportunityIds([])}
-                  className="text-[#22D3EE] hover:underline font-medium cursor-pointer"
+                  onClick={() => setShowSavePresetInput((v) => !v)}
+                  className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
                 >
-                  Restore all
+                  {showSavePresetInput ? 'Cancel' : '+ Save Current'}
                 </button>
               </div>
-            )}
-          </div>
-        </aside>
+
+              {showSavePresetInput && (
+                <form onSubmit={handleSaveCurrentPreset} className="space-y-2">
+                  <input
+                    type="text"
+                    value={presetNameInput}
+                    onChange={(e) => setPresetNameInput(e.target.value)}
+                    placeholder="Preset name (e.g., Remote 2027 Internships)"
+                    className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/70"
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    className="w-full"
+                  >
+                    Save Preset
+                  </Button>
+                </form>
+              )}
+
+              {savedSearches.length === 0 ? (
+                <p className="text-xs text-[var(--eiq-muted)]">
+                  Save frequent filter combinations for 1-click access.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {savedSearches.map((preset) => (
+                    <div
+                      key={preset.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilters(preset.filters);
+                          setSortBy(preset.sortBy);
+                          setSearchInput(preset.filters.query);
+                        }}
+                        className="text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] font-medium truncate text-left cursor-pointer"
+                      >
+                        {preset.name}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete preset ${preset.name}`}
+                        onClick={() =>
+                          setSavedSearches((prev) =>
+                            prev.filter((p) => p.id !== preset.id)
+                          )
+                        }
+                        className="text-[var(--eiq-muted)] hover:text-[var(--color-error)] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {hiddenOpportunityIds.length > 0 && (
+                <div className="pt-2 border-t border-[var(--eiq-border)] flex items-center justify-between text-xs text-[var(--eiq-muted)]">
+                  <span className="inline-flex items-center gap-1">
+                    <EyeOff className="w-3.5 h-3.5" />
+                    {hiddenOpportunityIds.length} hidden
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHiddenOpportunityIds([])}
+                    className="text-[var(--eiq-primary)] hover:underline font-medium cursor-pointer"
+                  >
+                    Restore all
+                  </button>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
 
         {/* OPPORTUNITY FEED COLUMN */}
         <div className="flex-1 min-w-0 space-y-5 w-full">
-          {/* 5.5 COMPACT RESULT SUMMARY BAR */}
-          <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[var(--eiq-shadow-sm)]">
-            <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--eiq-muted)]">
-              <span>
-                Showing{' '}
-                <strong className="font-mono font-bold text-[var(--eiq-ink)]">
-                  {sortedResults.length}
-                </strong>{' '}
-                of{' '}
-                <span className="font-mono text-[var(--eiq-ink)]">
-                  {totalActiveCount}
-                </span>{' '}
-                published opportunities
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {/* Quick Eligibility & Saved Toggles */}
-              <div className="hidden sm:flex items-center gap-1 bg-[var(--eiq-canvas)] p-1 rounded-xl border border-[var(--eiq-border)]">
-                <button
-                  type="button"
-                  onClick={() => updateFilter('eligibilityFilter', 'All')}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                    filters.eligibilityFilter === 'All' && !filters.onlySaved
-                      ? 'bg-[var(--eiq-soft)] text-[var(--eiq-ink)] font-semibold'
-                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateFilter('eligibilityFilter', 'likely_eligible')
-                  }
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                    filters.eligibilityFilter === 'likely_eligible'
-                      ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] font-semibold'
-                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-                  }`}
-                >
-                  Eligible Only
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateFilter('onlySaved', !filters.onlySaved)
-                  }
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                    filters.onlySaved
-                      ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] font-semibold'
-                      : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-                  }`}
-                >
-                  <Bookmark className="w-3.5 h-3.5" />
-                  <span>Saved ({applications.length})</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowDiagnosticsDrawer((v) => !v)}
-                className="text-xs font-mono text-[var(--eiq-muted)] hover:text-[var(--eiq-primary)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {showDiagnosticsDrawer ? 'Hide Ranking Trace' : 'Ranking Info'}
-              </button>
-            </div>
-          </div>
-
           {/* Incomplete Profile Notice when sorting by Relevance */}
           {sortBy === 'relevance' && isProfileIncomplete && (
-            <div className="rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <span className="text-[#F8FAFC]">
+            <div className="rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--color-warning-text)]">
                 <strong>Personalization is limited until your profile is complete:</strong>{' '}
                 Best Relevance ranking uses your degree, branch, graduation year, and skills. Missing fields are not penalized.
               </span>
               <button
                 type="button"
                 onClick={onEditPassport}
-                className="font-semibold text-[#22D3EE] hover:underline shrink-0 cursor-pointer"
+                className="font-semibold text-[var(--eiq-primary)] hover:underline shrink-0 cursor-pointer"
               >
                 Complete Passport →
               </button>
@@ -1681,7 +1665,7 @@ export function OpportunityDiscoveryWorkspace({
               {activeFilterChips.map((chip) => (
                 <span
                   key={chip.key}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#18233B] border border-[#293650] text-xs font-medium text-[#F8FAFC]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] text-xs font-medium text-[var(--eiq-ink)]"
                 >
                   <span>
                     {chip.groupLabel}: {chip.valueLabel}
@@ -1694,7 +1678,7 @@ export function OpportunityDiscoveryWorkspace({
                         removeSingleDiscoveryFilter(prev, chip.onRemoveKey)
                       )
                     }
-                    className="text-[#A7B4CC] hover:text-[#F87171] cursor-pointer"
+                    className="text-[var(--eiq-muted)] hover:text-[var(--color-error)] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1703,7 +1687,7 @@ export function OpportunityDiscoveryWorkspace({
               <button
                 type="button"
                 onClick={() => handleClearAllFilters(false)}
-                className="text-xs font-semibold text-[#22D3EE] hover:underline px-2 py-1 cursor-pointer"
+                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline px-2 py-1 cursor-pointer"
               >
                 Clear all
               </button>
@@ -1712,15 +1696,15 @@ export function OpportunityDiscoveryWorkspace({
 
           {/* Optional Ranking Trace Inspector */}
           {showDiagnosticsDrawer && (
-            <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-3 text-xs">
+            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 space-y-3 text-xs shadow-[var(--eiq-shadow-sm)]">
               <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-[#F8FAFC]">
+                <span className="font-display font-bold text-[var(--eiq-ink)]">
                   Deterministic Ranking &amp; Eligibility Trace
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowDiagnosticsDrawer(false)}
-                  className="text-[#A7B4CC] hover:text-[#F8FAFC] cursor-pointer"
+                  className="text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer"
                 >
                   Close
                 </button>
@@ -1728,29 +1712,29 @@ export function OpportunityDiscoveryWorkspace({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#293650] text-[#A7B4CC]">
+                    <tr className="border-b border-[var(--eiq-border)] text-[var(--eiq-muted)]">
                       <th className="py-2 pr-3">Opportunity</th>
                       <th className="py-2 px-3">Rank Score</th>
                       <th className="py-2 px-3">Matched Fields</th>
                       <th className="py-2 pl-3">Status &amp; Deadline</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#293650]/50">
+                  <tbody className="divide-y divide-[var(--eiq-border)]/60">
                     {sortedResults.slice(0, 6).map((item) => (
                       <tr key={item.opp.id}>
-                        <td className="py-2 pr-3 font-medium text-[#F8FAFC]">
+                        <td className="py-2 pr-3 font-medium text-[var(--eiq-ink)]">
                           {item.opp.title}
                         </td>
-                        <td className="py-2 px-3 font-mono text-[#22D3EE]">
+                        <td className="py-2 px-3 font-mono text-[var(--eiq-primary)]">
                           {item.searchMatch.score} (Elig +
                           {item.searchMatch.eligibilityScoreBoost}, Urg +
                           {item.searchMatch.urgencyScoreBoost})
                         </td>
-                        <td className="py-2 px-3 text-[#A7B4CC]">
+                        <td className="py-2 px-3 text-[var(--eiq-muted)]">
                           {item.searchMatch.matchedFields.join(', ') ||
                             'Baseline feed'}
                         </td>
-                        <td className="py-2 pl-3 font-mono text-[#A7B4CC]">
+                        <td className="py-2 pl-3 font-mono text-[var(--eiq-muted)]">
                           {item.eligibility.status} · {item.opp.deadline}
                         </td>
                       </tr>
@@ -1773,7 +1757,7 @@ export function OpportunityDiscoveryWorkspace({
           {/* 5.6 OPPORTUNITY CARDS GRID (2-COLUMN DESKTOP, 1-COLUMN MOBILE) */}
           {isCatalogueLoading && opportunities.length === 0 ? (
             <div
-              className="grid grid-cols-1 xl:grid-cols-2 gap-5"
+              className="eiq-results-grid"
               data-testid="discovery-catalogue-loading"
             >
               <OpportunityCardSkeleton />
@@ -1790,12 +1774,16 @@ export function OpportunityDiscoveryWorkspace({
                 <h3 className="font-display font-bold text-xl text-[var(--eiq-ink)]">
                   {filters.query.trim()
                     ? `No opportunities found for "${filters.query.trim()}"`
-                    : 'No opportunities match this exact filter combination'}
+                    : totalActiveCount === 0 && activeFilterChips.length === 0
+                      ? 'No published opportunities available right now'
+                      : 'No opportunities match this exact filter combination'}
                 </h3>
                 <p className="text-sm sm:text-base text-[var(--eiq-muted)] leading-relaxed">
                   {filters.query.trim()
                     ? 'Try clearing your search query, checking for spelling variations, or removing active filters.'
-                    : 'Try broadening one of your active filters or switching to a wider deadline window.'}
+                    : totalActiveCount === 0 && activeFilterChips.length === 0
+                      ? 'The verified public catalogue currently has no active published openings. Check back soon or submit a verified listing.'
+                      : 'Try broadening one of your active filters or switching to a wider deadline window.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -1831,7 +1819,7 @@ export function OpportunityDiscoveryWorkspace({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+              <div className="eiq-results-grid">
                 {visibleResults.map(
                   ({ opp, eligibility, searchMatch, matchingReasons, mismatchReasons }) => (
                     <OpportunityCard
@@ -1865,14 +1853,14 @@ export function OpportunityDiscoveryWorkspace({
 
               {/* Pagination Footer */}
               {sortedResults.length > visibleCount && (
-                <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <span className="text-xs text-[#A7B4CC]">
+                <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-[var(--eiq-shadow-sm)]">
+                  <span className="text-xs text-[var(--eiq-muted)]">
                     Showing{' '}
-                    <strong className="font-mono text-[#F8FAFC]">
+                    <strong className="font-mono text-[var(--eiq-ink)]">
                       {visibleResults.length}
                     </strong>{' '}
                     of{' '}
-                    <strong className="font-mono text-[#F8FAFC]">
+                    <strong className="font-mono text-[var(--eiq-ink)]">
                       {sortedResults.length}
                     </strong>{' '}
                     matching opportunities
@@ -1914,7 +1902,7 @@ export function OpportunityDiscoveryWorkspace({
             }));
           })}
 
-          <div className="pt-4 border-t border-[#293650] flex items-center justify-between gap-3">
+          <div className="pt-4 border-t border-[var(--eiq-border)] flex items-center justify-between gap-3">
             <Button
               variant="ghost"
               size="md"

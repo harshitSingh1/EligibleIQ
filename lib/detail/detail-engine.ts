@@ -321,7 +321,7 @@ export function resolvePrimaryAction(
     targetUrl: validAppUrl || validDetailUrl,
     secondaryNotificationUrl,
     disabled: false,
-    helperText: `Opens ${externalDomain || 'official portal'} in a new tab. MaukaLoop never auto-submits forms or shares your Passport data externally.`,
+    helperText: `Opens ${externalDomain || 'official portal'} in a new tab. EligibleIQ never auto-submits forms or shares your Passport data externally.`,
     externalDomain,
   };
 }

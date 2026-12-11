@@ -162,6 +162,62 @@ export function inferOpportunityBranches(opp: OpportunityRecord): BranchFilter[]
 }
 
 /**
+ * Canonical degree & acronym equivalents strictly used for query matching
+ * against real opportunity fields (never invents records).
+ */
+const QUERY_ALIAS_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+  ['b.tech', 'btech', 'b.e.', 'be', 'engineering'],
+  ['m.tech', 'mtech', 'm.e.', 'postgraduate engineering'],
+  ['b.sc', 'bsc'],
+  ['m.sc', 'msc'],
+  ['b.com', 'bcom'],
+  ['b.a.', 'ba', 'humanities'],
+  ['phd', 'doctoral', 'doctorate'],
+  ['gsoc', 'google summer of code'],
+  ['nqt', 'tcs nqt', 'national qualifier test'],
+  ['isro', 'indian space research organisation', 'nrsc'],
+  ['drdo', 'defence research and development organisation'],
+  ['sih', 'smart india hackathon'],
+  ['jrf', 'junior research fellowship'],
+  ['ppo', 'pre placement offer'],
+];
+
+function buildCompactToken(input: string): string {
+  return normalizeSearchText(input).replace(/[.\s-]+/g, '');
+}
+
+function queryMatchesTextOrAlias(normQuery: string, targetRaw: string): boolean {
+  const normTarget = normalizeSearchText(targetRaw);
+  if (!normQuery || !normTarget) return false;
+  if (normTarget.includes(normQuery)) return true;
+
+  const compactQuery = buildCompactToken(normQuery);
+  const compactTarget = buildCompactToken(normTarget);
+  if (compactQuery.length >= 2 && compactTarget.includes(compactQuery)) {
+    return true;
+  }
+
+  for (const group of QUERY_ALIAS_GROUPS) {
+    const queryInGroup = group.some(
+      (alias) => alias === normQuery || buildCompactToken(alias) === compactQuery
+    );
+    if (queryInGroup) {
+      if (
+        group.some(
+          (alias) =>
+            normTarget.includes(alias) ||
+            compactTarget.includes(buildCompactToken(alias))
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
  * Deterministic, explainable search & relevance scoring engine across real OpportunityRecord fields.
  */
 export function scoreOpportunitySearch(params: {
@@ -197,6 +253,7 @@ export function scoreOpportunitySearch(params: {
   const normCat = normalizeSearchText(opp.category);
   const normClass = normalizeSearchText(opp.classification);
   const normSummary = normalizeSearchText(opp.summary);
+  const normSelection = normalizeSearchText(opp.selectionProcess);
   const normLocation = normalizeSearchText(opp.location);
   const normWorkMode = normalizeSearchText(opp.workMode);
   const normComp = normalizeSearchText(`${opp.compensation} ${opp.compensationType}`);
@@ -264,7 +321,7 @@ export function scoreOpportunitySearch(params: {
     textScore += 90;
     matchedFields.push('title');
     matchReasons.push(`Title prefix match ("${opp.title}")`);
-  } else if (normTitle.includes(normQuery)) {
+  } else if (queryMatchesTextOrAlias(normQuery, opp.title)) {
     textScore += 75;
     matchedFields.push('title');
     matchReasons.push(`Title contains "${query.trim()}"`);
@@ -275,7 +332,7 @@ export function scoreOpportunitySearch(params: {
     textScore += 85;
     matchedFields.push('organization');
     matchReasons.push(`Organization match (${opp.organization})`);
-  } else if (normOrg.includes(normQuery)) {
+  } else if (queryMatchesTextOrAlias(normQuery, opp.organization)) {
     textScore += 65;
     matchedFields.push('organization');
     matchReasons.push(`Organization matches "${query.trim()}"`);
@@ -303,12 +360,13 @@ export function scoreOpportunitySearch(params: {
     matchReasons.push(`Location / work mode match (${opp.location} · ${opp.workMode})`);
   }
 
-  // 6. Education / Batch / Stage / Exam Match
+  // 6. Education / Batch / Stage / Exam Match (supports dotless degree & exam aliases)
   if (
+    (opp.eligibleDegrees || []).some((d) => queryMatchesTextOrAlias(normQuery, d)) ||
     normDegrees.some((d) => d.includes(normQuery)) ||
     normStages.some((s) => s.includes(normQuery)) ||
     normBatches.some((b) => b === normQuery) ||
-    (normExam && normExam !== 'none' && normExam.includes(normQuery))
+    (normExam && normExam !== 'none' && queryMatchesTextOrAlias(normQuery, opp.requiredExam))
   ) {
     textScore += 45;
     matchedFields.push('eligibility');
@@ -322,8 +380,8 @@ export function scoreOpportunitySearch(params: {
     matchReasons.push(`Compensation / benefit match (${opp.compensation})`);
   }
 
-  // 8. Summary / Description Match
-  if (normSummary.includes(normQuery)) {
+  // 8. Summary / Selection Process Match
+  if (normSummary.includes(normQuery) || normSelection.includes(normQuery)) {
     textScore += 30;
     matchedFields.push('summary');
     matchReasons.push('Description matches query');
@@ -336,11 +394,13 @@ export function scoreOpportunitySearch(params: {
     normCat,
     normClass,
     normSummary,
+    normSelection,
     normLocation,
     normWorkMode,
     normComp,
     normSkills.join(' '),
     normDegrees.join(' '),
+    normDegrees.map((d) => buildCompactToken(d)).join(' '),
     normStages.join(' '),
     normBatches.join(' '),
     normExam,
@@ -348,7 +408,10 @@ export function scoreOpportunitySearch(params: {
 
   let matchedTokenCount = 0;
   for (const token of queryTokens) {
-    if (searchableCorpus.includes(token)) {
+    if (
+      searchableCorpus.includes(token) ||
+      buildCompactToken(searchableCorpus).includes(buildCompactToken(token))
+    ) {
       matchedTokenCount += 1;
       if (normTitle.includes(token) && !matchedFields.includes('title')) {
         textScore += 25;
@@ -423,14 +486,61 @@ export function scoreOpportunitySearch(params: {
   };
 }
 
+const RECOGNIZED_EXAM_KEYWORDS: ReadonlyArray<{
+  code: string;
+  label: string;
+  aliases: ReadonlyArray<string>;
+}> = [
+  { code: 'GATE', label: 'GATE Exam', aliases: ['gate'] },
+  { code: 'TCS NQT', label: 'TCS NQT', aliases: ['nqt', 'tcs nqt', 'national qualifier test'] },
+  { code: 'JEE Advanced', label: 'JEE Advanced', aliases: ['jee', 'jee advanced'] },
+  { code: 'CAT', label: 'CAT Exam', aliases: ['cat'] },
+  { code: 'UGC NET', label: 'UGC / CSIR NET', aliases: ['net', 'ugc net', 'csir net'] },
+  { code: 'UPSC', label: 'UPSC', aliases: ['upsc'] },
+];
+
+function extractAcronymsFromRecord(opp: OpportunityRecord): Array<{
+  acronym: string;
+  expansion: string;
+}> {
+  const results: Array<{ acronym: string; expansion: string }> = [];
+  const parenRegex = /\(([A-Z][A-Za-z0-9]{1,9})\)/g;
+  const combinedSource = `${opp.title} · ${opp.organization}`;
+  let match: RegExpExecArray | null;
+  while ((match = parenRegex.exec(combinedSource)) !== null) {
+    const token = match[1];
+    if (/^\d+$/.test(token)) continue;
+    results.push({
+      acronym: token,
+      expansion: `${opp.organization} · ${opp.category}`,
+    });
+  }
+
+  // Standalone uppercase institutional acronyms (>=3 uppercase letters like ISRO, DRDO, IIT, NRSC, FOSSEE)
+  const wordRegex = /\b([A-Z]{3,8})\b/g;
+  while ((match = wordRegex.exec(`${opp.title} ${opp.organization}`)) !== null) {
+    const token = match[1];
+    if (['THE', 'AND', 'FOR', 'WITH', 'INDIA', 'PPP', 'INR', 'USD', 'HRA'].includes(token)) {
+      continue;
+    }
+    results.push({
+      acronym: token,
+      expansion: `${opp.title}`,
+    });
+  }
+
+  return results;
+}
+
 /**
  * Generates keyboard-navigable search suggestions exclusively from real opportunity data.
+ * Covers actual exams, degrees, acronyms, programs, companies, categories, and skills.
  * Never invents organizations or opportunities.
  */
 export function generateSearchSuggestions(
   opportunities: OpportunityRecord[],
   rawQuery: string,
-  maxSuggestions = 7
+  maxSuggestions = 8
 ): SearchSuggestionItem[] {
   const norm = normalizeSearchText(rawQuery);
   const publicOpps = opportunities.filter(
@@ -440,23 +550,45 @@ export function generateSearchSuggestions(
   const suggestions: SearchSuggestionItem[] = [];
   const seenKeys = new Set<string>();
 
+  const pushUnique = (dedupKey: string, item: SearchSuggestionItem) => {
+    if (seenKeys.has(dedupKey)) return;
+    seenKeys.add(dedupKey);
+    suggestions.push(item);
+  };
+
   if (!norm) {
-    // When input is focused with empty query, surface top real categories & organizations
+    // Focused empty state: balanced real suggestions from published catalogue
+    const seenExams = new Set<string>();
+    for (const opp of publicOpps) {
+      if (opp.requiredExam && opp.requiredExam !== 'None' && !seenExams.has(opp.requiredExam)) {
+        seenExams.add(opp.requiredExam);
+        const count = publicOpps.filter((o) => o.requiredExam === opp.requiredExam).length;
+        pushUnique(`exam:${opp.requiredExam.toLowerCase()}`, {
+          id: `sug-exam-${opp.requiredExam}`,
+          type: 'exam',
+          label: opp.requiredExam,
+          sublabel: `Exam · ${count} active ${count === 1 ? 'listing' : 'listings'}`,
+          queryValue: opp.requiredExam,
+        });
+      }
+    }
+
     for (const cat of OPPORTUNITY_CATEGORIES.slice(0, 4)) {
       const count = publicOpps.filter((o) => o.category === cat).length;
       if (count > 0) {
-        suggestions.push({
+        pushUnique(`cat:${cat.toLowerCase()}`, {
           id: `sug-cat-${cat}`,
           type: 'category',
           label: cat,
-          sublabel: `${count} active ${count === 1 ? 'listing' : 'listings'}`,
+          sublabel: `Program track · ${count} active ${count === 1 ? 'listing' : 'listings'}`,
           queryValue: cat,
           category: cat,
         });
       }
     }
+
     for (const opp of publicOpps.slice(0, 3)) {
-      suggestions.push({
+      pushUnique(`opp:${opp.id}`, {
         id: `sug-opp-${opp.id}`,
         type: 'opportunity',
         label: opp.title,
@@ -468,14 +600,103 @@ export function generateSearchSuggestions(
     return suggestions.slice(0, maxSuggestions);
   }
 
-  // 1. MatchingCategories
+  // 1. Matching Acronyms grounded in actual opportunity titles/organizations (e.g., GSoC, NQT, ISRO, DRDO)
+  for (const opp of publicOpps) {
+    for (const entry of extractAcronymsFromRecord(opp)) {
+      const normAcr = normalizeSearchText(entry.acronym);
+      if (
+        normAcr.includes(norm) ||
+        norm.includes(normAcr) ||
+        queryMatchesTextOrAlias(norm, entry.acronym)
+      ) {
+        const matchCount = publicOpps.filter((o) =>
+          queryMatchesTextOrAlias(normAcr, `${o.title} ${o.organization} ${o.requiredExam}`)
+        ).length;
+        pushUnique(`acr:${normAcr}`, {
+          id: `sug-acr-${entry.acronym}`,
+          type: 'acronym',
+          label: entry.acronym,
+          sublabel: `Acronym · ${matchCount} active ${matchCount === 1 ? 'listing' : 'listings'}`,
+          queryValue: entry.acronym,
+        });
+      }
+    }
+  }
+
+  // 2. Matching Exams grounded in requiredExam or published exam criteria
+  const examCounts = new Map<string, { label: string; count: number; query: string }>();
+  for (const opp of publicOpps) {
+    if (opp.requiredExam && opp.requiredExam !== 'None') {
+      const existing = examCounts.get(opp.requiredExam.toLowerCase()) || {
+        label: opp.requiredExam,
+        count: 0,
+        query: opp.requiredExam,
+      };
+      existing.count += 1;
+      examCounts.set(opp.requiredExam.toLowerCase(), existing);
+    }
+    for (const knownExam of RECOGNIZED_EXAM_KEYWORDS) {
+      const haystack = normalizeSearchText(
+        `${opp.requiredExam} ${opp.title} ${opp.selectionProcess || ''}`
+      );
+      if (
+        knownExam.aliases.some((al) => new RegExp(`\\b${al}\\b`, 'i').test(haystack))
+      ) {
+        const k = knownExam.code.toLowerCase();
+        const existing = examCounts.get(k) || {
+          label: knownExam.label,
+          count: 0,
+          query: knownExam.code === 'TCS NQT' ? 'NQT' : knownExam.code,
+        };
+        existing.count += 1;
+        examCounts.set(k, existing);
+      }
+    }
+  }
+  for (const exam of examCounts.values()) {
+    if (
+      queryMatchesTextOrAlias(norm, exam.label) ||
+      queryMatchesTextOrAlias(norm, exam.query)
+    ) {
+      pushUnique(`exam:${exam.label.toLowerCase()}`, {
+        id: `sug-exam-${exam.query}`,
+        type: 'exam',
+        label: exam.label,
+        sublabel: `Exam · ${exam.count} active ${exam.count === 1 ? 'listing' : 'listings'}`,
+        queryValue: exam.query,
+      });
+    }
+  }
+
+  // 3. Matching Degrees grounded in eligibleDegrees
+  const degreeCounts = new Map<string, { label: string; count: number }>();
+  for (const opp of publicOpps) {
+    for (const deg of opp.eligibleDegrees || []) {
+      const key = deg.toLowerCase();
+      const existing = degreeCounts.get(key) || { label: deg, count: 0 };
+      existing.count += 1;
+      degreeCounts.set(key, existing);
+    }
+  }
+  for (const deg of degreeCounts.values()) {
+    if (queryMatchesTextOrAlias(norm, deg.label)) {
+      const primaryToken = deg.label.split('/')[0].trim();
+      pushUnique(`deg:${deg.label.toLowerCase()}`, {
+        id: `sug-deg-${deg.label}`,
+        type: 'degree',
+        label: deg.label,
+        sublabel: `Degree · ${deg.count} active ${deg.count === 1 ? 'listing' : 'listings'}`,
+        queryValue: primaryToken,
+      });
+    }
+  }
+
+  // 4. Matching Categories & Classifications (Programs)
   for (const cat of OPPORTUNITY_CATEGORIES) {
     if (normalizeSearchText(cat).includes(norm)) {
       const count = publicOpps.filter((o) => o.category === cat).length;
-      const key = `cat:${cat.toLowerCase()}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        suggestions.push({
+      if (count > 0) {
+        pushUnique(`cat:${cat.toLowerCase()}`, {
           id: `sug-cat-${cat}`,
           type: 'category',
           label: cat,
@@ -487,57 +708,71 @@ export function generateSearchSuggestions(
     }
   }
 
-  // 2. Matching Organizations
+  const programCounts = new Map<string, { label: string; count: number }>();
   for (const opp of publicOpps) {
-    if (normalizeSearchText(opp.organization).includes(norm)) {
-      const key = `org:${opp.organization.toLowerCase()}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        suggestions.push({
-          id: `sug-org-${opp.id}`,
-          type: 'organization',
-          label: opp.organization,
-          sublabel: `Organization · ${opp.category}`,
-          queryValue: opp.organization,
-        });
-      }
+    if (!opp.classification) continue;
+    const key = opp.classification.toLowerCase();
+    const existing = programCounts.get(key) || {
+      label: opp.classification,
+      count: 0,
+    };
+    existing.count += 1;
+    programCounts.set(key, existing);
+  }
+  for (const prog of programCounts.values()) {
+    if (queryMatchesTextOrAlias(norm, prog.label)) {
+      pushUnique(`prog:${prog.label.toLowerCase()}`, {
+        id: `sug-prog-${prog.label}`,
+        type: 'program',
+        label: prog.label,
+        sublabel: `Program · ${prog.count} active ${prog.count === 1 ? 'listing' : 'listings'}`,
+        queryValue: prog.label,
+      });
     }
   }
 
-  // 3. Matching Opportunity Titles
+  // 5. Matching Companies / Organizations
   for (const opp of publicOpps) {
-    if (normalizeSearchText(opp.title).includes(norm)) {
-      const key = `opp:${opp.id}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        suggestions.push({
-          id: `sug-opp-${opp.id}`,
-          type: 'opportunity',
-          label: opp.title,
-          sublabel: `${opp.organization} · ${opp.category}`,
-          queryValue: opp.title,
-          opportunityId: opp.id,
-        });
-      }
+    if (queryMatchesTextOrAlias(norm, opp.organization)) {
+      const count = publicOpps.filter(
+        (o) => o.organization.toLowerCase() === opp.organization.toLowerCase()
+      ).length;
+      pushUnique(`org:${opp.organization.toLowerCase()}`, {
+        id: `sug-org-${opp.id}`,
+        type: 'organization',
+        label: opp.organization,
+        sublabel: `Company / Org · ${count} active ${count === 1 ? 'listing' : 'listings'}`,
+        queryValue: opp.organization,
+      });
     }
   }
 
-  // 4. Matching Skills
+  // 6. Matching Skills
   const allSkills = new Set<string>();
   publicOpps.forEach((o) => (o.requiredSkills || []).forEach((s) => allSkills.add(s)));
   for (const skill of allSkills) {
     if (normalizeSearchText(skill).includes(norm)) {
-      const key = `skill:${skill.toLowerCase()}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        suggestions.push({
-          id: `sug-skill-${skill}`,
-          type: 'skill',
-          label: skill,
-          sublabel: 'Skill keyword',
-          queryValue: skill,
-        });
-      }
+      pushUnique(`skill:${skill.toLowerCase()}`, {
+        id: `sug-skill-${skill}`,
+        type: 'skill',
+        label: skill,
+        sublabel: 'Skill keyword',
+        queryValue: skill,
+      });
+    }
+  }
+
+  // 7. Matching Opportunity Titles
+  for (const opp of publicOpps) {
+    if (queryMatchesTextOrAlias(norm, opp.title)) {
+      pushUnique(`opp:${opp.id}`, {
+        id: `sug-opp-${opp.id}`,
+        type: 'opportunity',
+        label: opp.title,
+        sublabel: `${opp.organization} · ${opp.category}`,
+        queryValue: opp.title,
+        opportunityId: opp.id,
+      });
     }
   }
 

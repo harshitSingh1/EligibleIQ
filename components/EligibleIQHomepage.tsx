@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/opportunities-data';
 import { CATEGORY_PILLARS } from '@/lib/discovery/category-config';
 import type { CategoryPillarId } from '@/lib/discovery/discovery-types';
+import { generateSearchSuggestions } from '@/lib/discovery/search';
 import { isLivePublicRecord, VERIFIED_STATUSES } from '@/lib/catalogue/records';
 import OpportunityUniverse from './home/OpportunityUniverse';
 
@@ -476,6 +477,51 @@ function CategoryDimensionalArt({
   }
 }
 
+function PathwayDimensionalArt({
+  tone,
+}: {
+  tone: 'iris' | 'sun' | 'blue' | 'rose';
+}) {
+  switch (tone) {
+    case 'iris':
+      return (
+        <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true" focusable="false">
+          <circle cx="17" cy="17" r="7" fill="#d9ccff" stroke="#5030D5" strokeWidth="2.2" />
+          <circle cx="31" cy="31" r="7" fill="#643CFF" stroke="#5030D5" strokeWidth="2.2" />
+          <path d="M22 22L26 26" stroke="#5030D5" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="33" cy="15" r="4" fill="#FF527D" />
+        </svg>
+      );
+    case 'sun':
+      return (
+        <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true" focusable="false">
+          <rect x="8" y="10" width="24" height="28" rx="6" fill="#fffcf8" stroke="#9A4A04" strokeWidth="2.2" />
+          <path d="M14 19h12M14 25h9" stroke="#9A4A04" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="33" cy="31" r="8" fill="#FFC857" stroke="#9A4A04" strokeWidth="2.2" />
+          <path d="M30 31l2 2 4-4" fill="none" stroke="#18152C" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'blue':
+      return (
+        <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true" focusable="false">
+          <path d="M10 18L24 10L38 18V20H10V18Z" fill="#DCEBFF" stroke="#2563EB" strokeWidth="2.2" strokeLinejoin="round" />
+          <rect x="14" y="20" width="4" height="13" rx="1.5" fill="#fffcf8" stroke="#2563EB" strokeWidth="1.8" />
+          <rect x="22" y="20" width="4" height="13" rx="1.5" fill="#80B7FF" stroke="#2563EB" strokeWidth="1.8" />
+          <rect x="30" y="20" width="4" height="13" rx="1.5" fill="#4263FF" stroke="#2563EB" strokeWidth="1.8" />
+          <rect x="9" y="33" width="30" height="5" rx="2.5" fill="#4263FF" />
+        </svg>
+      );
+    case 'rose':
+      return (
+        <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true" focusable="false">
+          <polygon points="24,8 38,16 38,32 24,40 10,32 10,16" fill="#FFE2EC" stroke="#D92652" strokeWidth="2.2" strokeLinejoin="round" />
+          <polygon points="24,8 38,16 24,24 10,16" fill="#fffcf8" stroke="#D92652" strokeWidth="2" strokeLinejoin="round" />
+          <polygon points="24,24 38,16 38,32 24,40" fill="#FF527D" stroke="#D92652" strokeWidth="2" strokeLinejoin="round" />
+        </svg>
+      );
+  }
+}
+
 const categories = [
   {
     label: 'Jobs & internships',
@@ -526,6 +572,9 @@ export function EligibleIQHomepage({
   onOpenCollections,
 }: EligibleIQHomepageProps) {
   const [query, setQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
   const [degree, setDegree] = useState('unknown');
   const [branch, setBranch] = useState('unknown');
   const [year, setYear] = useState('unknown');
@@ -547,6 +596,24 @@ export function EligibleIQHomepage({
       ),
     [opportunities]
   );
+
+  const heroSuggestions = useMemo(
+    () => generateSearchSuggestions(records, query, 7),
+    [records, query]
+  );
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        searchWrapRef.current &&
+        !searchWrapRef.current.contains(event.target as Node)
+      ) {
+        setIsSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, []);
 
   const previews = React.useMemo(
     () => selectCuratedHomepageOpportunities(records, 4),
@@ -661,26 +728,104 @@ export function EligibleIQHomepage({
           <p>
             Discover career paths you never knew existed.
           </p>
-          <form
-            className="uh-search"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onExploreOpportunities(query.trim());
-            }}
-          >
-            <Search size={20} aria-hidden="true" />
-            <input
-              aria-label="Search opportunities"
-              placeholder="Try GSoC, GATE, NQT or Python"
-              value={query}
-              maxLength={120}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button type="submit" aria-label="Search">
-              <ArrowRight size={21} />
-            </button>
-          </form>
+          <div ref={searchWrapRef} className="uh-search-wrap">
+            <form
+              className="uh-search"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (
+                  isSearchOpen &&
+                  activeSuggestionIdx >= 0 &&
+                  activeSuggestionIdx < heroSuggestions.length
+                ) {
+                  const chosen = heroSuggestions[activeSuggestionIdx];
+                  setIsSearchOpen(false);
+                  if (chosen.type === 'opportunity' && chosen.opportunityId) {
+                    onInspectOpportunity(chosen.opportunityId);
+                  } else {
+                    onExploreOpportunities(chosen.queryValue);
+                  }
+                  return;
+                }
+                setIsSearchOpen(false);
+                onExploreOpportunities(query.trim());
+              }}
+            >
+              <Search size={20} aria-hidden="true" />
+              <input
+                role="combobox"
+                aria-expanded={isSearchOpen && heroSuggestions.length > 0}
+                aria-controls="uh-hero-search-listbox"
+                aria-label="Search opportunities by exam, degree, acronym, company, or skill"
+                placeholder="Try GSoC, GATE, NQT, B.Tech or Python"
+                value={query}
+                maxLength={120}
+                onFocus={() => setIsSearchOpen(true)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setIsSearchOpen(true);
+                  setActiveSuggestionIdx(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (!isSearchOpen || heroSuggestions.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveSuggestionIdx((prev) =>
+                      prev < heroSuggestions.length - 1 ? prev + 1 : 0
+                    );
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveSuggestionIdx((prev) =>
+                      prev > 0 ? prev - 1 : heroSuggestions.length - 1
+                    );
+                  } else if (e.key === 'Escape') {
+                    setIsSearchOpen(false);
+                    setActiveSuggestionIdx(-1);
+                  }
+                }}
+              />
+              <button type="submit" aria-label="Search">
+                <ArrowRight size={21} />
+              </button>
+            </form>
+
+            {isSearchOpen && heroSuggestions.length > 0 && (
+              <div
+                id="uh-hero-search-listbox"
+                role="listbox"
+                aria-label="Matching exams, degrees, acronyms, programs, companies and skills"
+                className="uh-search-suggestions"
+              >
+                <div className="uh-search-suggestions-head">
+                  <span>Matching catalogue keywords</span>
+                  <span className="font-mono text-[11px]">↑↓ · Enter</span>
+                </div>
+                {heroSuggestions.map((sug, idx) => (
+                  <button
+                    key={sug.id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === activeSuggestionIdx}
+                    className="uh-search-suggestion-item"
+                    onClick={() => {
+                      setIsSearchOpen(false);
+                      if (sug.type === 'opportunity' && sug.opportunityId) {
+                        onInspectOpportunity(sug.opportunityId);
+                      } else {
+                        onExploreOpportunities(sug.queryValue);
+                      }
+                    }}
+                  >
+                    <span className="font-medium truncate">{sug.label}</span>
+                    <span className="text-xs font-mono text-[var(--eiq-muted)] shrink-0">
+                      {sug.sublabel}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="uh-actions">
             <button
               type="button"
@@ -750,21 +895,36 @@ export function EligibleIQHomepage({
         </div>
       </section>
 
-      <section className="uh-section eiq-pathways" aria-labelledby="eiq-pathways-title">
+      <section className="uh-section eiq-pathways" id="career-pathways" aria-labelledby="eiq-pathways-title">
         <div className="uh-section-head">
-          <h2 id="eiq-pathways-title">One degree. <em>Many doors.</em></h2>
+          <div>
+            <span className="uh-eyebrow">Pathways</span>
+            <h2 id="eiq-pathways-title">One degree. <em>Many doors.</em></h2>
+          </div>
+          <p>Start with an acronym, exam or goal.</p>
         </div>
         <div className="eiq-pathway-grid">
-          {[
-            { name: 'Open source', query: 'open source', example: 'GSoC · Mentorship', symbol: '⌘', tone: 'iris' },
-            { name: 'Exam-based hiring', query: 'NQT', example: 'NQT · Assessments', symbol: '↗', tone: 'sun' },
-            { name: 'Government technology', query: 'GATE', example: 'GATE · Technical roles', symbol: '✦', tone: 'blue' },
-            { name: 'Build and compete', query: 'hackathon', example: 'Challenges · Hiring', symbol: '◇', tone: 'rose' },
-          ].map((path) => (
-            <button key={path.query} type="button" className={'eiq-pathway eiq-pathway-' + path.tone} onClick={() => onExploreOpportunities(path.query)}>
-              <span className="eiq-pathway-art" aria-hidden="true">{path.symbol}</span>
-              <strong>{path.name}</strong>
-              <span>{path.example}</span>
+          {(
+            [
+              { name: 'Open source', query: 'open source', example: 'GSoC · Mentorship', tone: 'iris' },
+              { name: 'Exam-based hiring', query: 'NQT', example: 'NQT · Assessments', tone: 'sun' },
+              { name: 'Government technology', query: 'GATE', example: 'GATE · Technical roles', tone: 'blue' },
+              { name: 'Build and compete', query: 'hackathon', example: 'Challenges · Hiring', tone: 'rose' },
+            ] as const
+          ).map((path) => (
+            <button
+              key={path.query}
+              type="button"
+              className={'eiq-pathway eiq-pathway-' + path.tone}
+              onClick={() => onExploreOpportunities(path.query)}
+            >
+              <span className="eiq-pathway-art" aria-hidden="true">
+                <PathwayDimensionalArt tone={path.tone} />
+              </span>
+              <span className="eiq-pathway-copy">
+                <strong>{path.name}</strong>
+                <span>{path.example}</span>
+              </span>
               <ArrowUpRight size={22} aria-hidden="true" />
             </button>
           ))}

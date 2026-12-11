@@ -128,7 +128,15 @@ export interface EvaluatedDiscoveryItem {
 
 export interface SearchSuggestionItem {
   id: string;
-  type: 'opportunity' | 'organization' | 'category' | 'skill';
+  type:
+    | 'opportunity'
+    | 'organization'
+    | 'category'
+    | 'skill'
+    | 'exam'
+    | 'degree'
+    | 'program'
+    | 'acronym';
   label: string;
   sublabel: string;
   queryValue: string;

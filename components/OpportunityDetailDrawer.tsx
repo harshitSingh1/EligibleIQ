@@ -560,10 +560,10 @@ export default function OpportunityDetailDrawer({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setExternalClickPromptOppId(opp.id)}
-                    className={`px-4 py-2.5 min-h-[40px] text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors ${
+                    className={`px-4 py-2.5 min-h-[40px] text-xs font-semibold rounded-full inline-flex items-center gap-1.5 transition-colors ${
                       deadlineStatus.isExpiredOrClosed
                         ? 'bg-[#18233B] hover:bg-[#22304E] text-[#F8FAFC] border border-[#293650]'
-                        : 'bg-[#8B5CF6] hover:bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(139,92,246,0.3)]'
+                        : 'bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white shadow-[var(--eiq-shadow-glow)]'
                     }`}
                   >
                     <span>{primaryAction.label}</span>
@@ -803,7 +803,7 @@ export default function OpportunityDetailDrawer({
            ========================================================= */}
         <section
           aria-label="Deadline and application timeline"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3 bg-[#0B1020]/70"
+          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3 bg-[#0B1020]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
@@ -964,7 +964,7 @@ export default function OpportunityDetailDrawer({
            ========================================================= */}
         <section
           aria-label="Eligibility assessment and requirement breakdown"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]/70"
+          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]"
           data-testid="detail-eligibility-section"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1107,7 +1107,7 @@ export default function OpportunityDetailDrawer({
               </thead>
               <tbody className="divide-y divide-[#293650] text-xs">
                 {eligibilityBreakdown.rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#121A2F]/60">
+                  <tr key={row.id} className="hover:bg-[#121A2F]">
                     <td className="py-3 px-3 align-top font-semibold text-[#F8FAFC]">
                       {row.requirementLabel}
                     </td>
@@ -1221,7 +1221,7 @@ export default function OpportunityDetailDrawer({
                         <th className="py-2 px-2.5">Result</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#293650]/70">
+                    <tbody className="divide-y divide-[#293650]">
                       {eligibilityBreakdown.explainableEvaluations.map((ev) => (
                         <tr key={ev.id}>
                           <td className="py-2 px-2.5 font-medium text-[#F8FAFC]">
@@ -1271,7 +1271,7 @@ export default function OpportunityDetailDrawer({
            ========================================================= */}
         <section
           aria-label="Benefits and opportunity overview"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]/70"
+          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]"
         >
           <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#C4B5FD]" aria-hidden="true" />
@@ -1345,7 +1345,7 @@ export default function OpportunityDetailDrawer({
            ========================================================= */}
         <section
           aria-label="Application process and selection stages"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3 bg-[#0B1020]/70"
+          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3 bg-[#0B1020]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
@@ -1384,7 +1384,7 @@ export default function OpportunityDetailDrawer({
            ========================================================= */}
         <section
           aria-label="Document readiness checklist"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]/70"
+          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1494,7 +1494,7 @@ export default function OpportunityDetailDrawer({
                     </div>
                   </div>
 
-                  <div className="mt-2.5 pt-2.5 border-t border-[#293650]/80 flex items-center gap-2">
+                  <div className="mt-2.5 pt-2.5 border-t border-[#293650] flex items-center gap-2">
                     <input
                       type="text"
                       aria-label={`Personal note for ${item.name}`}
@@ -1517,7 +1517,7 @@ export default function OpportunityDetailDrawer({
            ========================================================= */}
         <section
           aria-label="Official source and verification provenance"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3.5 bg-[#0B1020]/70"
+          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3.5 bg-[#0B1020]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
@@ -1674,7 +1674,7 @@ export default function OpportunityDetailDrawer({
         {matchedRecurringProgram && (
           <section
             aria-label="Annual program watch and preparation checklist"
-            className="border border-[#293650] rounded-2xl p-4 sm:p-5 bg-[#0B1020]/70 space-y-3"
+            className="border border-[#293650] rounded-2xl p-4 sm:p-5 bg-[#0B1020] space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>

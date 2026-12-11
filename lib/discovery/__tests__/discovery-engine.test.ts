@@ -664,4 +664,95 @@ describe('MaukaLoop Opportunity Discovery, Search & Filter Engine (Prompt 8 — 
     expect(suggestions.length).toBeGreaterThan(0);
     expect(suggestions.some((s) => s.label.includes('Google'))).toBe(true);
   });
+
+  // 23. Search suggestions across real exams, degrees, acronyms, programs, companies, and skills
+  it('23. generates deterministic suggestions for real exams, degrees, acronyms, programs, organizations, and skills while excluding demo/unpublished items', () => {
+    const unpublishedExamOpp: OpportunityRecord = {
+      ...INITIAL_OPPORTUNITIES[0],
+      id: 'unpub-exam-only',
+      title: 'Unpublished Secret Exam Fellowship',
+      requiredExam: 'SECRET_UNPUB_EXAM_2027',
+      status: 'pending_review',
+      isDemoData: false,
+    };
+    const pool = [...INITIAL_OPPORTUNITIES, unpublishedExamOpp];
+
+    // Unpublished exam should never leak
+    expect(
+      generateSearchSuggestions(pool, 'SECRET_UNPUB_EXAM').length
+    ).toBe(0);
+
+    // Acronym / program expansion
+    const gsocSuggestions = generateSearchSuggestions(pool, 'gsoc');
+    expect(
+      gsocSuggestions.some(
+        (s) => s.type === 'acronym' || s.label.toLowerCase().includes('gsoc')
+      )
+    ).toBe(true);
+
+    // Exam suggestion (TCS NQT / NQT)
+    const nqtSuggestions = generateSearchSuggestions(pool, 'nqt');
+    expect(
+      nqtSuggestions.some(
+        (s) =>
+          (s.type === 'exam' || s.type === 'acronym' || s.type === 'opportunity') &&
+          s.label.toLowerCase().includes('nqt')
+      )
+    ).toBe(true);
+
+    // Dotless degree normalization (btech -> B.Tech / B.E.)
+    const btechSuggestions = generateSearchSuggestions(pool, 'btech');
+    expect(
+      btechSuggestions.some(
+        (s) => s.type === 'degree' && s.label.includes('B.Tech')
+      )
+    ).toBe(true);
+
+    // Organization & skill suggestions
+    expect(
+      generateSearchSuggestions(pool, 'Python').some(
+        (s) => s.type === 'skill' && s.label.toLowerCase() === 'python'
+      )
+    ).toBe(true);
+    expect(
+      generateSearchSuggestions(pool, 'Razorpay').some(
+        (s) => s.type === 'organization' && s.label.includes('Razorpay')
+      )
+    ).toBe(true);
+  });
+
+  // 24. Deterministic alias matching in scoreOpportunitySearch
+  it('24. matches compact/alias queries deterministically in opportunity search scoring', () => {
+    const gsocOpp = INITIAL_OPPORTUNITIES.find((o) =>
+      o.title.toLowerCase().includes('summer of code')
+    );
+    expect(gsocOpp).toBeDefined();
+    if (gsocOpp) {
+      const gsocMatch = scoreOpportunitySearch({
+        opp: gsocOpp,
+        query: 'gsoc',
+        eligibility: evaluateEligibility(gsocOpp, baseProfile),
+        deadlineMetrics: getDeadlineMetrics(gsocOpp.deadline, '2026-11-01'),
+        profile: baseProfile,
+      });
+      expect(gsocMatch.matched).toBe(true);
+      expect(gsocMatch.score).toBeGreaterThan(0);
+    }
+
+    const btechOpp = INITIAL_OPPORTUNITIES.find((o) =>
+      o.eligibleDegrees.some((d) => d.includes('B.Tech'))
+    );
+    expect(btechOpp).toBeDefined();
+    if (btechOpp) {
+      const btechMatch = scoreOpportunitySearch({
+        opp: btechOpp,
+        query: 'btech',
+        eligibility: evaluateEligibility(btechOpp, baseProfile),
+        deadlineMetrics: getDeadlineMetrics(btechOpp.deadline, '2026-11-01'),
+        profile: baseProfile,
+      });
+      expect(btechMatch.matched).toBe(true);
+      expect(btechMatch.matchedFields).toContain('eligibility');
+    }
+  });
 });

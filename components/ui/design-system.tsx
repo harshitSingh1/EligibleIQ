@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useId, useEffect, useRef } from 'react';
+import { cn } from '@/lib/utils';
 import {
   CheckCircle2,
   AlertCircle,
@@ -115,7 +116,12 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         disabled={disabled || busy}
-        className={`${baseStyles} ${variantStyles[variant]} ${sizeStyles[size]} ${className}`}
+        className={cn(
+          baseStyles,
+          variantStyles[variant],
+          sizeStyles[size],
+          className
+        )}
         {...props}
       >
         {busy ? (
@@ -1034,22 +1040,22 @@ export function OpportunityCard({
         </div>
 
         {/* KEY FACTS ROW */}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
           <EligibilityIndicator
             status={eligibility.status}
             passportState={eligibility.passportState}
           />
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--eiq-canvas)] border border-[var(--eiq-border)]">
+          <div className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)]">
             <DeadlineIndicator deadline={record.deadline} />
           </div>
 
-          <span className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] px-3 py-1 rounded-lg">
+          <span className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)]">
             <MapPin
               className="w-3.5 h-3.5 text-[var(--eiq-blue)] shrink-0"
               aria-hidden="true"
             />
-            <span className="truncate max-w-[170px]">
+            <span className="truncate max-w-[190px]">
               {record.workMode === 'Remote'
                 ? 'Remote'
                 : `${record.location} (${record.workMode})`}
@@ -1057,7 +1063,7 @@ export function OpportunityCard({
           </span>
 
           {hasKnownCompensation && (
-            <span className="inline-flex items-center gap-1.5 text-sm font-mono text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] px-3 py-1 rounded-lg">
+            <span className="inline-flex items-center gap-1.5 text-sm font-mono text-[var(--eiq-ink)]">
               <Wallet
                 className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0"
                 aria-hidden="true"
