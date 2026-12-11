@@ -2038,7 +2038,7 @@ export default function OpportunityRadarApp({
 
           {/* ZONE 3 (RIGHT): Theme Toggle + Auth-Aware Actions + Mobile Menu Button */}
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => openDiscoverySearch()}><Search size={20} aria-hidden="true" /><span>Search</span></button>
+            <button type="button" className="eiq-nav-search" aria-label="Search opportunities" onClick={() => { openDiscoverySearch(); window.setTimeout(() => document.querySelector<HTMLInputElement>('.eiq-explore-search input[type="search"]')?.focus(), 0); }}><Search size={20} aria-hidden="true" /><span>Search</span></button>
             <ThemeToggle />
 
             {!isAuthReady || !hasHydratedClient ? (
@@ -2289,6 +2289,26 @@ export default function OpportunityRadarApp({
               )}
             </button>
           </div>
+        </div>
+
+        <div className="eiq-nav-paths max-w-[1360px] mx-auto px-4 sm:px-6">
+          <details>
+            <summary>Explore career paths <ChevronDown size={16} aria-hidden="true" /></summary>
+            <div className="eiq-nav-path-menu">
+              {[
+                ['Fresher careers','Jobs'], ['Internships','Internships'],
+                ['Exam-based hiring','Exam-based recruitment'], ['Government tech','Government'],
+                ['Open source','Open source'], ['Hackathons','Hackathons'],
+                ['Developer programs','Student programs'], ['Virtual experience','Virtual experiences'],
+                ['Research','Research'], ['Scholarships','Scholarships'], ['Apprenticeships','Apprenticeships'],
+              ].map(([label, category]) => (
+                <button key={category} type="button" onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  openDiscoverySearch(category);
+                }}>{label}<ChevronRight size={15} aria-hidden="true" /></button>
+              ))}
+            </div>
+          </details>
         </div>
 
         {/* Admin-Only Governance Studio Bar (Only visible when an Admin activates it) */}
