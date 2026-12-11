@@ -11,6 +11,17 @@ import type { CareerHubId } from '@/lib/discovery/career-hubs';
 export function CareerHubHeroVector({ hub }: { hub: CareerHubId }) {
   const uid = useId().replace(/:/g, '');
 
+  if (hub === 'open-source' || hub === 'internships' || hub === 'hackathons') {
+    const color = hub === 'open-source' ? '#643CFF' : hub === 'internships' ? '#4263FF' : '#E34B83';
+    return <svg viewBox="0 0 460 360" aria-hidden="true" className="w-full h-auto max-w-[460px] select-none">
+      <defs><linearGradient id={uid+'-new'} x2="1" y2="1"><stop stopColor="#FFFFFF"/><stop offset="1" stopColor={color}/></linearGradient><filter id={uid+'-depth'}><feDropShadow dx="0" dy="14" stdDeviation="10" floodColor="#18152C" floodOpacity=".25"/></filter></defs>
+      <ellipse cx="230" cy="275" rx="140" ry="34" fill={color} opacity=".14"/>
+      <ellipse cx="230" cy="180" rx="190" ry="100" fill="none" stroke={color} strokeWidth="2" strokeDasharray="6 9" transform="rotate(-20 230 180)"/>
+      <g filter={'url(#'+uid+'-depth)'}>
+      {hub === 'open-source' ? <g><path d="M100 105L230 45L360 105L230 170Z" fill={'url(#'+uid+'-new)'}/><path d="M100 105V215L230 280V170Z" fill="#4A2DC4"/><path d="M230 170L360 105V215L230 280Z" fill="#8468FF"/><path d="M185 124L163 137L185 150M275 124L297 137L275 150M244 114L216 159" fill="none" stroke="white" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round"/></g> : hub === 'internships' ? <g><rect x="140" y="67" width="184" height="230" rx="24" fill="#294AC6" transform="rotate(9 230 180)"/><rect x="119" y="52" width="184" height="230" rx="24" fill={'url(#'+uid+'-new)'} transform="rotate(-9 230 180)"/><rect x="146" y="93" width="116" height="20" rx="8" fill="#294AC6"/>{[143,176,209].map(y=><g key={y}><rect x="149" y={y} width="17" height="17" rx="5" fill="#FFC857"/><rect x="180" y={y+4} width="79" height="9" rx="4" fill="#294AC6"/></g>)}</g> : <g><path d="M145 80H315V144Q315 222 230 236Q145 222 145 144Z" fill={'url(#'+uid+'-new)'}/><path d="M145 99H99V139Q99 181 156 181M315 99H361V139Q361 181 304 181" fill="none" stroke="#E34B83" strokeWidth="15"/><path d="M230 235V275M176 280H284" stroke="#A72F67" strokeWidth="20" strokeLinecap="round"/><path d="M230 103L244 137L282 140L253 166L262 204L230 184L198 204L207 166L178 140L216 137Z" fill="#FFC857"/></g>}
+      </g><circle cx="76" cy="90" r="12" fill="#FFC857"/><circle cx="383" cy="245" r="9" fill="#80B7FF"/><path d="M378 52V84M362 68H394" stroke={color} strokeWidth="5" strokeLinecap="round"/>
+    </svg>;
+  }
   if (hub === 'freshers') {
     return (
       <svg
