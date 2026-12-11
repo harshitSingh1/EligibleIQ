@@ -18,6 +18,8 @@ import { CareerHubHeroVector } from '@/components/career/CareerHubIllustrations'
 import {
   CAREER_HUBS,
   EXAM_PATHWAYS,
+  EXPERIENCE_TRACKS,
+  matchesExperienceTrack,
   FRESHER_TRACKS,
   GOV_TECH_ROUTES,
   HUB_DEGREES,
@@ -71,6 +73,9 @@ export default function CareerHub({
   const [degree, setDegree] = useState<HubDegree | 'All'>('All');
   const [query, setQuery] = useState('');
   const [exam, setExam] = useState('All');
+  const [experienceTrack, setExperienceTrack] = useState('all');
+  const experienceTracks = EXPERIENCE_TRACKS[hub];
+  const selectedExperience = experienceTracks?.find(t => t.id === experienceTrack) ?? experienceTracks?.[0];
 
   const [fresherTrack, setFresherTrack] = useState<FresherTrackId>('all');
   const [examPathway, setExamPathway] = useState<ExamPathwayId>('all');
@@ -95,6 +100,7 @@ export default function CareerHub({
     if (hub === 'government-tech' && govRoute !== 'all' && classifyGovTechRoute(o) !== govRoute)
       return false;
 
+    if (experienceTracks && !matchesExperienceTrack(o, hub, experienceTrack)) return false;
     if (!normalizedQuery) return true;
     return [o.title, o.organization, o.classification, o.requiredExam, ...(o.requiredSkills || [])]
       .join(' ')
@@ -106,6 +112,7 @@ export default function CareerHub({
     EXAM_PATHWAYS.find((p) => p.id === examPathway) ?? EXAM_PATHWAYS[0];
 
   const hasCustomFilter =
+    experienceTrack !== 'all' ||
     degree !== 'All' ||
     query.trim() !== '' ||
     exam !== 'All' ||
@@ -114,6 +121,7 @@ export default function CareerHub({
     (hub === 'government-tech' && govRoute !== 'all');
 
   const resetAllFilters = () => {
+    setExperienceTrack('all');
     setDegree('All');
     setQuery('');
     setExam('All');
@@ -127,7 +135,7 @@ export default function CareerHub({
       ? 'Start strong · 0 prior experience'
       : hub === 'exam-to-career'
         ? 'Score to shortlist'
-        : 'Degree-first public engineering';
+        : hub === 'government-tech' ? 'Degree-first public engineering' : config.title;
 
   return (
     <div className={styles.shell} data-hub={hub}>
@@ -178,7 +186,7 @@ export default function CareerHub({
                   ? 'Compare fresher tracks'
                   : hub === 'exam-to-career'
                     ? 'Inspect exam pathways'
-                    : 'Start with your degree'}
+                    : hub === 'government-tech' ? 'Start with your degree' : 'Explore pathways'}
               </a>
             </div>
           </div>
@@ -447,6 +455,24 @@ export default function CareerHub({
           </section>
         )}
 
+        {experienceTracks && (
+          <section className={styles.section} id="hub-diagram" aria-labelledby="experience-title">
+            <div className={styles.sectionHead}><h2 id="experience-title">Find your <em>path.</em></h2><p>Choose a track to filter verified openings.</p></div>
+            <div className={styles.studioPanel}>
+              <div className={styles.trackGrid}>
+                {experienceTracks.map((track,i) => <button key={track.id} type="button" className={styles.trackCard} aria-pressed={experienceTrack===track.id} onClick={()=>setExperienceTrack(prev=>prev===track.id?'all':track.id)}>
+                  <span className={styles.guideIndex}>0{i+1}</span><h3>{track.label}</h3><p>{track.detail}</p><ArrowUpRight size={19} aria-hidden="true"/>
+                </button>)}
+              </div>
+              {selectedExperience && <div className={styles.experienceDiagram}>
+                <h3>{selectedExperience.label} · Typical pathway</h3>
+                <ol>{selectedExperience.steps.map((step,i)=><li key={step}><span>{i+1}</span>{step}</li>)}</ol>
+                <p>Illustrative steps. Follow the official program rules.</p>
+              </div>}
+            </div>
+          </section>
+        )}
+
         <section className={styles.section} aria-labelledby="guides-title">
           <div className={styles.sectionHead}>
             <h2 id="guides-title">
@@ -537,6 +563,7 @@ export default function CareerHub({
 
           {hasCustomFilter && (
             <div className={styles.activeFilterRow}>
+              {experienceTrack !== 'all' && <span className={styles.activeChip}>Track: {selectedExperience?.label}</span>}
               {hub === 'freshers' && fresherTrack !== 'all' && (
                 <span className={styles.activeChip}>
                   Track: {FRESHER_TRACKS.find((t) => t.id === fresherTrack)?.label}

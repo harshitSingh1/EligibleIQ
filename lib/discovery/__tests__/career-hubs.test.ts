@@ -7,6 +7,7 @@ import {
   classifyFresherTrack,
   classifyGovTechRoute,
   matchesCareerHub,
+  matchesExperienceTrack,
   matchesExamPathway,
   matchesHubDegree,
   selectCareerHubOpenings,
@@ -179,5 +180,29 @@ describe('career hubs', () => {
         expect(guide.url.startsWith('https://')).toBe(true);
       }
     }
+  });
+});
+
+describe('experience hubs', () => {
+  test('categories separate source, internships and competitions', () => {
+    expect(matchesCareerHub({...record,category:'Open source'},'open-source')).toBe(true);
+    expect(matchesCareerHub({...record,category:'Research',title:'Summer research internship'},'internships')).toBe(true);
+    expect(matchesCareerHub({...record,category:'Competitions'},'hackathons')).toBe(true);
+    expect(matchesCareerHub({...record,category:'Virtual experiences'},'internships')).toBe(false);
+    expect(matchesCareerHub(record,'hackathons')).toBe(false);
+  });
+  test('program and season matching use explicit evidence', () => {
+    expect(matchesExperienceTrack({...record,title:'Google Summer of Code'},'open-source','gsoc')).toBe(true);
+    expect(matchesExperienceTrack({...record,title:'Winter internship'},'internships','winter')).toBe(true);
+    expect(matchesExperienceTrack({...record,title:'Winter internship'},'internships','summer')).toBe(false);
+    expect(matchesExperienceTrack({...record,workMode:'Remote'},'internships','remote')).toBe(true);
+    expect(matchesExperienceTrack(record,'internships','remote')).toBe(false);
+  });
+  test('PPO is explicit and prize is not inferred', () => {
+    expect(matchesExperienceTrack({...record,ppoAvailable:true},'hackathons','ppo')).toBe(true);
+    expect(matchesExperienceTrack({...record,ppoAvailable:false},'hackathons','ppo')).toBe(false);
+    expect(matchesExperienceTrack({...record,compensationType:'Prize Pool',compensation:'Not specified'},'hackathons','prize')).toBe(false);
+    expect(matchesExperienceTrack({...record,compensationType:'Prize Pool',compensation:'INR 10000'},'hackathons','prize')).toBe(true);
+    expect(matchesExperienceTrack(record,'hackathons','unknown')).toBe(false);
   });
 });
