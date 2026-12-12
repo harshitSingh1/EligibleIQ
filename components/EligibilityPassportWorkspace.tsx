@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
+import { examMatches, verifiedExplorerRecords } from '@/lib/discovery/student-pathways';
 import {
   ShieldCheck,
   GraduationCap,
@@ -818,15 +820,16 @@ export function EligibilityPassportWorkspace({
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-1.5">
-              Qualified National Exams <span className="text-[#64748B] font-normal">(Optional)</span>
+              Exam Passport <span className="text-[#64748B] font-normal">(Optional)</span>
             </label>
             <div className="flex flex-wrap gap-1.5">
-              {EXAM_OPTIONS.map((exam) => {
+              {[...new Set([...EXAM_OPTIONS, 'TCS iON NQT', 'UGC NET', 'CSIR NET', ...draft.qualifiedExams])].map((exam) => {
                 const active = draft.qualifiedExams.includes(exam);
                 return (
                   <button
                     key={exam}
                     type="button"
+                    aria-pressed={active}
                     onClick={() =>
                       handleFieldChange('qualifiedExams', toggleItem(draft.qualifiedExams, exam))
                     }
@@ -842,6 +845,7 @@ export function EligibilityPassportWorkspace({
                 );
               })}
             </div>
+            <p className="mt-2 text-sm">Self-reported qualifications only. A scorecard is not a job offer; check validity and exam-specific requirements.</p>
           </div>
 
           <div className="md:col-span-2">
@@ -2193,6 +2197,12 @@ export function EligibilityPassportWorkspace({
                         ? normalizedProfile.qualifiedExams.join(', ')
                         : 'None listed'}
                     </div>
+                    <p className="mt-2 text-sm">Self-reported, not independently verified.</p>
+                    <div className="mt-3 space-y-2">
+                      {verifiedExplorerRecords(opportunities).filter(o=>examMatches(o,normalizedProfile.qualifiedExams)).slice(0,6).map(o=><Link key={o.id} className="block text-sm font-semibold text-[var(--eiq-primary)]" href={'/opportunities/'+encodeURIComponent(o.slug||o.id)}>{o.title} ↗</Link>)}
+                    </div>
+                    <p className="mt-2 text-sm">Exam-name matches only; other eligibility rules still apply.</p>
+                    <Link href="/careers/exam-to-career" className="mt-2 inline-block text-sm font-semibold text-[var(--eiq-primary)]">Explore exam pathways ↗</Link>
                   </div>
 
                   <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-3.5">
