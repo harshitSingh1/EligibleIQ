@@ -425,9 +425,6 @@ export function computeStudentProfileEligibilityVersion(
     examQualifications: [...(profile.examQualifications || [])]
       .map((e) => `${e.exam}|${e.paper || ''}|${e.score || ''}|${e.year || ''}|${e.validity || ''}`.toLowerCase())
       .sort(),
-    examQualifications: [...(profile.examQualifications || [])]
-      .map((e) => `${e.exam}|${e.paper || ''}|${e.score || ''}|${e.year || ''}|${e.validity || ''}`.toLowerCase())
-      .sort(),
     interests: [...(profile.interests || [])].sort(),
     opportunityTypesOfInterest: [
       ...(profile.opportunityTypesOfInterest || []),

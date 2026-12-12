@@ -331,32 +331,6 @@ function sanitizeExtendedPassportFields(
     }
   }
 
-  if (
-    (Array.isArray(account.examQualifications) && account.examQualifications.length > 0) ||
-    (Array.isArray(guest.examQualifications) && guest.examQualifications.length > 0) ||
-    mergedProfile.qualifiedExams.length > 0
-  ) {
-    mergedProfile.examQualifications = mergeExamQualifications(
-      account.examQualifications,
-      guest.examQualifications,
-      mergedProfile.qualifiedExams
-    );
-    mergedProfile.qualifiedExams = mergedProfile.examQualifications.map((e) => e.exam);
-  }
-
-  if (
-    (Array.isArray(account.examQualifications) && account.examQualifications.length > 0) ||
-    (Array.isArray(guest.examQualifications) && guest.examQualifications.length > 0) ||
-    mergedProfile.qualifiedExams.length > 0
-  ) {
-    mergedProfile.examQualifications = mergeExamQualifications(
-      account.examQualifications,
-      guest.examQualifications,
-      mergedProfile.qualifiedExams
-    );
-    mergedProfile.qualifiedExams = mergedProfile.examQualifications.map((e) => e.exam);
-  }
-
   for (const field of EXTENDED_PASSPORT_ARRAY_FIELDS) {
     const val = source[field];
     if (Array.isArray(val) && val.length > 0) {
@@ -364,9 +338,6 @@ function sanitizeExtendedPassportFields(
     }
   }
 
-  if (Array.isArray(source.examQualifications)) {
-    result.examQualifications = sanitizeExamQualifications(source.examQualifications);
-  }
   if (Array.isArray(source.examQualifications)) {
     result.examQualifications = sanitizeExamQualifications(source.examQualifications);
   }
@@ -1927,6 +1898,19 @@ export function mergeGuestAndAccountProfile(
     ),
     onboardingCompleted: true,
   };
+
+  if (
+    (Array.isArray(account.examQualifications) && account.examQualifications.length > 0) ||
+    (Array.isArray(guest.examQualifications) && guest.examQualifications.length > 0) ||
+    mergedProfile.qualifiedExams.length > 0
+  ) {
+    mergedProfile.examQualifications = mergeExamQualifications(
+      account.examQualifications,
+      guest.examQualifications,
+      mergedProfile.qualifiedExams
+    );
+    mergedProfile.qualifiedExams = mergedProfile.examQualifications.map((e) => e.exam);
+  }
 
   // Deterministically merge extended Eligibility Passport fields (preserving cloud when present or newer)
   for (const field of EXTENDED_PASSPORT_STRING_FIELDS) {

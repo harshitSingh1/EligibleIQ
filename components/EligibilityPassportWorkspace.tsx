@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { syncExamPassportFields } from '@/lib/passport/exam-passport';
 import {
   ExamPassportEditor,
   ExamPassportOverview,
@@ -172,11 +173,11 @@ export function EligibilityPassportWorkspace({
 
 
 
-  const handleExamQualificationsChange = (nextRecords: ExamQualificationRecord[]) => {
+  const handleExamQualificationsChange = (next: { qualifiedExams: string[]; examQualifications: ExamQualificationRecord[] }) => {
     setDraft((prev) => ({
       ...prev,
-      examQualifications: nextRecords,
-      qualifiedExams: nextRecords.map((item) => item.exam),
+      examQualifications: next.examQualifications,
+      qualifiedExams: next.qualifiedExams,
     }));
     setValidationErrors((prev) => {
       const hasExamErr = Object.keys(prev).some(
@@ -857,7 +858,8 @@ export function EligibilityPassportWorkspace({
 
           <div className="md:col-span-2 pt-3 border-t border-[#1E293B]">
             <ExamPassportEditor
-              records={draft.examQualifications || []}
+              qualifiedExams={draft.qualifiedExams}
+              examQualifications={draft.examQualifications}
               onChange={handleExamQualificationsChange}
               validationErrors={validationErrors}
             />
@@ -2236,10 +2238,10 @@ export function EligibilityPassportWorkspace({
 
                 <div className="pt-2">
                   <ExamPassportOverview
-                    records={normalizedProfile.examQualifications || []}
+                    examQualifications={normalizedProfile.examQualifications}
                     qualifiedExams={normalizedProfile.qualifiedExams}
                     opportunities={opportunities}
-                    onEdit={() => requestStartEditSection('skills')}
+                    onManageExams={() => requestStartEditSection('skills')}
                   />
                 </div>
               </div>

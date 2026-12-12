@@ -78,6 +78,8 @@ export const PUBLIC_CATALOGUE_ALLOWLIST_FIELDS = [
   'canonicalUrl',
   'applicationUrl',
   'openingDate',
+  'assessmentDate',
+  'applicationFee',
   'firstDiscoveredAt',
   'lastContentChangeAt',
   'lastVerifiedAt',
@@ -348,6 +350,10 @@ export function publicCatalogueRecord(opp: OpportunityRecord): OpportunityRecord
   const result: Record<string, unknown> = { id: opp.id, createdBy: '' };
   for (const key of PUBLIC_CATALOGUE_ALLOWLIST_FIELDS) {
     const val = opp[key];
+    if (key === 'assessmentDate' || key === 'applicationFee') {
+      if (typeof val === 'string' && val.trim() && val.length <= 160) result[key] = val.trim();
+      continue;
+    }
     if (val !== undefined) {
       result[key] = val;
     }
