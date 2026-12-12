@@ -324,12 +324,12 @@ export default function AuthenticationModal({
   return (
     <div
       ref={dialogRef}
-      className="student-journey fixed inset-0 z-50 flex items-center justify-center bg-[#100d20]/70 backdrop-blur-sm p-4 overflow-y-auto"
+      className="eiq-auth-dialog student-journey fixed inset-0 z-50 flex items-center justify-center bg-[#100d20]/70 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maukaloop-auth-modal-title"
     >
-      <div className="relative w-full max-w-md rounded-2xl border border-[#e9e2f5] dark:border-[#403653] bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f8f5ff] shadow-2xl overflow-hidden my-auto">
+      <div className="eiq-auth-panel relative w-full max-w-md rounded-2xl border border-[#e9e2f5] dark:border-[#403653] bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f8f5ff] shadow-2xl overflow-hidden my-auto">
         {/* Top Accent Line */}
         <div className="h-1 w-full bg-gradient-to-r from-[#5835dc] via-[#68c7ff] to-[#ff6686]" />
 
@@ -347,7 +347,7 @@ export default function AuthenticationModal({
                       ? 'Check Your Email'
                       : isExpiredOrResendView
                         ? 'Email Link Recovery'
-                        : 'EligibleIQ · Hard-Eligibility Matching'}
+                        : 'Your career starts here'}
                 </span>
               </div>
               <h2
@@ -396,7 +396,7 @@ export default function AuthenticationModal({
                   {intentBannerText}
                 </p>
                 <p className="text-[11px] text-[#7c7491] dark:text-[#a69cc2] mt-0.5">
-                  Passwordless &amp; secure. Your local guest data merges automatically upon sign-in.
+                  No password needed. Guest progress is synced when your account connection succeeds.
                 </p>
               </div>
             </div>
@@ -631,7 +631,7 @@ export default function AuthenticationModal({
                         }
                       }}
                       disabled={isBusy}
-                      placeholder="you@university.edu.in"
+                      placeholder="you@example.com"
                       className="w-full rounded-xl border border-[#e9e2f5] dark:border-[#403653] bg-[#f5f0ff]/60 dark:bg-[#17122a] pl-10 pr-3.5 py-2.5 text-sm text-[#17132d] dark:text-[#f8f5ff] placeholder:text-[#7c7491] dark:placeholder:text-[#a69cc2] focus:border-[#5835dc] dark:focus:border-[#b7a2ff] focus:outline-none"
                     />
                   </div>
@@ -830,6 +830,20 @@ export default function AuthenticationModal({
                Zero password fields, zero phone number fields.
             ================================================================== */
             <div className="space-y-4">
+              <div className="eiq-auth-art" aria-hidden="true">
+                <svg viewBox="0 0 340 110" fill="none">
+                  <ellipse cx="170" cy="88" rx="90" ry="12" fill="#5030d5" opacity=".12"/>
+                  <path d="M92 68L170 20L248 68L170 106Z" fill="#a78bff"/>
+                  <path d="M92 68L170 106V91L92 53Z" fill="#5030d5"/>
+                  <path d="M170 106L248 68V53L170 91Z" fill="#7955ff"/>
+                  <path d="M92 53L170 6L248 53L170 91Z" fill="#e8dfff"/>
+                  <rect x="146" y="24" width="48" height="40" rx="10" fill="#643cff"/>
+                  <path d="M158 45L167 54L183 36" stroke="white" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+                  <circle cx="65" cy="25" r="9" fill="#ffc857"/><circle cx="276" cy="79" r="6" fill="#ff527d"/>
+                  <path d="M276 16V32M268 24H284" stroke="#4263ff" strokeWidth="3" strokeLinecap="round"/>
+                </svg>
+                <span>Small step. Big possibilities.</span>
+              </div>
               {/* Primary Option: Continue with Google */}
               <button
                 type="button"
@@ -854,7 +868,7 @@ export default function AuthenticationModal({
               <div className="relative flex items-center py-1">
                 <div className="flex-grow border-t border-[#e9e2f5] dark:border-[#403653]" />
                 <span className="flex-shrink mx-3 text-[11px] font-mono uppercase tracking-wider text-[#7c7491] dark:text-[#a69cc2]">
-                  OR · Continue with email
+                  or use email
                 </span>
                 <div className="flex-grow border-t border-[#e9e2f5] dark:border-[#403653]" />
               </div>
@@ -939,7 +953,7 @@ export default function AuthenticationModal({
                 onClick={handleDismissModal}
                 className="text-[#4b4460] dark:text-[#d0c7e8] hover:text-[#17132d] dark:hover:text-[#f8f5ff] font-medium underline underline-offset-2"
               >
-                Continue browsing without signing in
+                Explore as guest
               </button>
             </div>
           )}
