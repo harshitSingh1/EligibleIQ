@@ -572,7 +572,7 @@ export function SavedTrackerCalendarWorkspace({
   };
 
   return (
-    <div className="student-journey space-y-5">
+    <div className={`student-journey space-y-5 ${activeSubTab === 'saved' ? workspaceStyles.savedTheme : ''}`}>
       {/* =====================================================================
           TOP WORKSPACE HEADER & SUB-NAVIGATION BAR
          ===================================================================== */}
