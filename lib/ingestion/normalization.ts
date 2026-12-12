@@ -154,6 +154,74 @@ const MONTH_MAP: Record<string, string> = {
   december: '12',
 };
 
+const DANGEROUS_TEXT_RE =
+  /[\u0000-\u001F\u007F]|<\s*script\b|javascript\s*:|data\s*:\s*text\/html|on(?:error|load|click|focus|mouseover)\s*=/i;
+
+export function isStrictIsoCalendarDate(isoDate: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2015 || year > 2040 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() + 1 === month &&
+    check.getUTCDate() === day
+  );
+}
+
+/**
+ * Normalizes an explicit assessment / examination date ONLY when an unambiguous calendar date
+ * is present in the source text. Never infers examination dates from exam names or cycles.
+ */
+export function normalizeOptionalAssessmentDate(
+  rawAssessmentDate: string | undefined | null,
+  referenceDateIso = '2026-11-01'
+): { assessmentDate?: string; rejectedUnsafeOrAmbiguous: boolean } {
+  const preserved = cleanText(rawAssessmentDate);
+  if (!preserved) return { rejectedUnsafeOrAmbiguous: false };
+  if (DANGEROUS_TEXT_RE.test(preserved) || preserved.length > 160) {
+    return { rejectedUnsafeOrAmbiguous: true };
+  }
+  for (const pattern of AMBIGUOUS_DEADLINE_PATTERNS) {
+    if (pattern.test(preserved)) {
+      return { rejectedUnsafeOrAmbiguous: true };
+    }
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(preserved)) {
+    return isStrictIsoCalendarDate(preserved)
+      ? { assessmentDate: preserved, rejectedUnsafeOrAmbiguous: false }
+      : { rejectedUnsafeOrAmbiguous: true };
+  }
+  const detail = normalizeIndianDateAndDeadline({
+    rawDeadlineText: preserved,
+    isIndianSourceContext: true,
+    referenceDateIso,
+  });
+  if (detail.isConfirmedDate && detail.normalizedIsoDate && isStrictIsoCalendarDate(detail.normalizedIsoDate)) {
+    return { assessmentDate: detail.normalizedIsoDate, rejectedUnsafeOrAmbiguous: false };
+  }
+  return { rejectedUnsafeOrAmbiguous: true };
+}
+
+/**
+ * Normalizes an explicit application fee disclosure. Never infers "Free" or "INR 0" when absent.
+ */
+export function normalizeOptionalApplicationFee(
+  rawFeeText: string | undefined | null
+): { applicationFee?: string; rejectedUnsafe: boolean } {
+  const preserved = cleanText(rawFeeText);
+  if (!preserved) return { rejectedUnsafe: false };
+  if (DANGEROUS_TEXT_RE.test(preserved) || preserved.length > 160) {
+    return { rejectedUnsafe: true };
+  }
+  return { applicationFee: preserved, rejectedUnsafe: false };
+}
+
 /**
  * Enforces MaukaLoop's strict deadline evidence discipline:
  * Never silently converts "expected", "tentative", "usually opens in March", or empty text
@@ -585,6 +653,16 @@ export function normalizeExtractionToCandidate(
       ? 'Community submitted — Unverified'
       : 'Third-party source — Needs primary URL verification';
 
+  const assessmentResult = normalizeOptionalAssessmentDate(
+    payload.rawAssessmentDate,
+    referenceDateIso
+  );
+  const feeResult = normalizeOptionalApplicationFee(payload.rawApplicationFeeText);
+  if (feeResult.rejectedUnsafe) {
+    validationErrors.push('Application fee contains prohibited script or unsafe characters.');
+    fieldsRequiringReview.push('applicationFee');
+  }
+
   return {
     id: candidateId,
     slug: slugBase || candidateId,
@@ -610,6 +688,8 @@ export function normalizeExtractionToCandidate(
     compensation: compResult.compensation,
     compensationType: compResult.compensationType,
     openingDate: cleanText(payload.rawOpeningDate) || null,
+    ...(assessmentResult.assessmentDate ? { assessmentDate: assessmentResult.assessmentDate } : {}),
+    ...(feeResult.applicationFee ? { applicationFee: feeResult.applicationFee } : {}),
     deadline: deadlineResult.deadline,
     deadlineType: deadlineResult.deadlineType,
     deadlineConfidence: deadlineResult.deadlineConfidence,
@@ -1179,6 +1259,21 @@ export function normalizeIndianDateAndDeadline(params: {
   const isoMatch = rawDateText.match(/\b(202[4-9]|203[0-2])-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
   if (isoMatch) {
     const isoDate = `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+    if (!isStrictIsoCalendarDate(isoDate)) {
+      return {
+        rawDateText,
+        normalizedIsoDate: null,
+        normalizedUtcTimestamp: null,
+        interpretedTimezone: defaultTz,
+        parsingBasis: 'unparseable_or_missing',
+        isConfirmedDate: false,
+        isRolling: false,
+        isAmbiguousFormat: false,
+        confidence: 'unknown',
+        requiresReview: true,
+        reviewReason: `Invalid ISO calendar date "${isoDate}".`,
+      };
+    }
     return {
       rawDateText,
       normalizedIsoDate: isoDate,
@@ -1239,6 +1334,21 @@ export function normalizeIndianDateAndDeadline(params: {
     const day = first > 12 ? first : second;
     const month = first > 12 ? second : first;
     const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (!isStrictIsoCalendarDate(isoDate)) {
+      return {
+        rawDateText,
+        normalizedIsoDate: null,
+        normalizedUtcTimestamp: null,
+        interpretedTimezone: defaultTz,
+        parsingBasis: 'unparseable_or_missing',
+        isConfirmedDate: false,
+        isRolling: false,
+        isAmbiguousFormat: true,
+        confidence: 'unknown',
+        requiresReview: true,
+        reviewReason: `Invalid calendar date "${isoDate}".`,
+      };
+    }
     return {
       rawDateText,
       normalizedIsoDate: isoDate,

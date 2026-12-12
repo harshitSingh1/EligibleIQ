@@ -104,6 +104,8 @@ export interface RawExtractionPayload {
   rawApplicationUrl?: string;
   rawOpeningDate?: string;
   rawDeadlineText?: string;
+  rawAssessmentDate?: string;
+  rawApplicationFeeText?: string;
   rawEligibilityText?: string;
   rawGeographicText?: string;
   rawEducationText?: string;
@@ -166,6 +168,8 @@ export interface NormalizedOpportunityCandidate {
   compensation: string;
   compensationType: OpportunityRecord['compensationType'];
   openingDate: string | null;
+  assessmentDate?: string;
+  applicationFee?: string;
   deadline: string; // 'YYYY-MM-DD' or 'Rolling' or 'Unknown (Needs Review)'
   deadlineType: DeadlineType;
   deadlineConfidence: DeadlineConfidenceStatus;

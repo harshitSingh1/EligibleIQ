@@ -36,6 +36,8 @@ import {
   extractStructuredEligibilityRules,
   normalizeIndianDateAndDeadline,
   normalizeIndianCompensationDetails,
+  normalizeOptionalApplicationFee,
+  normalizeOptionalAssessmentDate,
   classifyOpportunityWithTaxonomy,
   validateExtractedOpportunityConsistency,
   ValidationIssueRecord,
@@ -182,6 +184,8 @@ export interface StructuredOpportunityExtractionOutput {
     compensation: NormalizedIndianCompensationDetail;
     deadline: NormalizedIndianDeadlineDetail;
     openingDate: NormalizedIndianDeadlineDetail;
+    assessmentDate?: string;
+    applicationFee?: string;
     requiredDocuments: string[];
   };
   provenance: {
@@ -971,6 +975,23 @@ export async function executeUnifiedOpportunityExtraction(params: {
       compensation,
       deadline,
       openingDate,
+      ...(normalizeOptionalAssessmentDate(meta.rawAssessmentDate as string | undefined, referenceDateIso)
+        .assessmentDate
+        ? {
+            assessmentDate: normalizeOptionalAssessmentDate(
+              meta.rawAssessmentDate as string | undefined,
+              referenceDateIso
+            ).assessmentDate,
+          }
+        : {}),
+      ...(normalizeOptionalApplicationFee(meta.rawApplicationFeeText as string | undefined)
+        .applicationFee
+        ? {
+            applicationFee: normalizeOptionalApplicationFee(
+              meta.rawApplicationFeeText as string | undefined
+            ).applicationFee,
+          }
+        : {}),
       requiredDocuments,
     },
     provenance: {
@@ -2283,6 +2304,12 @@ export class UnifiedIngestionPipelineEngine {
         compensationType: item.normalizedCandidate.compensationType,
         deadline: item.normalizedCandidate.deadline,
         deadlineType: item.normalizedCandidate.deadlineType,
+        ...(item.normalizedCandidate.assessmentDate
+          ? { assessmentDate: item.normalizedCandidate.assessmentDate }
+          : {}),
+        ...(item.normalizedCandidate.applicationFee
+          ? { applicationFee: item.normalizedCandidate.applicationFee }
+          : {}),
         eligibleStages: item.normalizedCandidate.eligibleStages,
         eligibleDegrees: item.normalizedCandidate.eligibleDegrees,
         eligibleBatches: item.normalizedCandidate.eligibleBatches,

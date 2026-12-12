@@ -37,7 +37,9 @@ import {
   ALLOWED_COMPENSATION_TYPES,
   ALLOWED_DEADLINE_TYPES,
   ALLOWED_WORK_MODES,
+  isSafeMetadataText,
   isSafePublicHttpUrl,
+  isValidIsoCalendarDate,
   readCatalogueRecord,
 } from '@/lib/catalogue/records';
 import {
@@ -63,6 +65,8 @@ import {
   TAXONOMY_SCHEMA_VERSION,
   canonicalizeUrl,
   cleanText,
+  normalizeOptionalApplicationFee,
+  normalizeOptionalAssessmentDate,
   normalizeOrganizationKey,
   normalizeTitleKey,
 } from '@/lib/ingestion/normalization';
@@ -233,6 +237,8 @@ function normalizeCandidateToStagedPayload(params: {
     officialDetailUrl: string;
     officialApplicationUrl: string;
     canonicalUrl: string;
+    assessmentDate?: string;
+    applicationFee?: string;
   };
   eligibilitySummary: string;
 }): DurableStagedOpportunityPayload {
@@ -294,6 +300,22 @@ function normalizeCandidateToStagedPayload(params: {
     sourceType: mapSourceTypeLabel(source),
     sourceName: cleanText(source.name).slice(0, 100),
     eligibilitySummary: cleanText(params.eligibilitySummary || raw.rawEligibilityText || '').slice(0, 500),
+    ...(normalizeOptionalAssessmentDate(candidate.assessmentDate ?? raw.rawAssessmentDate)
+      .assessmentDate
+      ? {
+          assessmentDate: normalizeOptionalAssessmentDate(
+            candidate.assessmentDate ?? raw.rawAssessmentDate
+          ).assessmentDate,
+        }
+      : {}),
+    ...(normalizeOptionalApplicationFee(candidate.applicationFee ?? raw.rawApplicationFeeText)
+      .applicationFee
+      ? {
+          applicationFee: normalizeOptionalApplicationFee(
+            candidate.applicationFee ?? raw.rawApplicationFeeText
+          ).applicationFee,
+        }
+      : {}),
   };
 }
 
@@ -304,7 +326,10 @@ function normalizeCandidateToStagedPayload(params: {
 export function validateStagedOpportunityPayload(
   payload: DurableStagedOpportunityPayload,
   source: DurableSourceDocument,
-  raw?: Pick<RawDiscoveredRecord, 'rawTitle' | 'rawDescription' | 'sourceUrl' | 'rawApplicationUrl'>
+  raw?: Pick<
+    RawDiscoveredRecord,
+    'rawTitle' | 'rawDescription' | 'sourceUrl' | 'rawApplicationUrl' | 'rawApplicationFeeText'
+  >
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
@@ -361,15 +386,24 @@ export function validateStagedOpportunityPayload(
     }
   }
 
+  if (payload.assessmentDate !== undefined && !isValidIsoCalendarDate(payload.assessmentDate)) {
+    errors.push(`Extracted assessmentDate "${payload.assessmentDate}" is not a valid YYYY-MM-DD calendar date.`);
+  }
+  if (payload.applicationFee !== undefined && !isSafeMetadataText(payload.applicationFee, 160)) {
+    errors.push('Extracted applicationFee exceeds maximum length or contains unsafe characters.');
+  }
+
   const textFieldsToScan = [
     payload.title,
     payload.organization,
     payload.summary,
     payload.compensation,
     payload.deadline,
+    payload.applicationFee || '',
     payload.eligibilitySummary,
     raw?.rawTitle || '',
     raw?.rawDescription || '',
+    raw?.rawApplicationFeeText || '',
   ];
   if (textFieldsToScan.some((text) => DANGEROUS_TEXT_RE.test(text))) {
     errors.push('Extracted payload contains prohibited script or HTML event-handler content.');
@@ -458,6 +492,30 @@ export function detectMaterialProposalChanges(
       previousValue: existing.applicationUrl || existing.officialUrl,
       proposedValue: proposed.applicationUrl || proposed.officialUrl,
       severity: 'critical',
+    });
+  }
+
+  // 5. Optional Assessment Date & Application Fee
+  if (
+    proposed.assessmentDate &&
+    normStr(proposed.assessmentDate) !== normStr(existing.assessmentDate)
+  ) {
+    changes.push({
+      field: 'assessmentDate',
+      previousValue: existing.assessmentDate || 'Not specified',
+      proposedValue: proposed.assessmentDate,
+      severity: 'high',
+    });
+  }
+  if (
+    proposed.applicationFee &&
+    normStr(proposed.applicationFee) !== normStr(existing.applicationFee)
+  ) {
+    changes.push({
+      field: 'applicationFee',
+      previousValue: existing.applicationFee || 'Not specified',
+      proposedValue: proposed.applicationFee,
+      severity: 'medium',
     });
   }
 
@@ -852,6 +910,10 @@ export async function runDurableIngestionBatch(
               rawCompensationText: raw.rawCompensationText,
               rawLocationText: raw.rawLocationText,
               rawCategoryHint: raw.rawCategoryHint,
+              ...(raw.rawAssessmentDate ? { rawAssessmentDate: raw.rawAssessmentDate } : {}),
+              ...(raw.rawApplicationFeeText
+                ? { rawApplicationFeeText: raw.rawApplicationFeeText }
+                : {}),
             },
             existingOpportunityId: null,
             connectorVersion: '01B.07B-1.0',
@@ -887,6 +949,20 @@ export async function runDurableIngestionBatch(
               extraction.opportunityDetails.deadline.normalizedIsoDate ||
               extraction.opportunityDetails.deadline.rawDateText ||
               normalizedCandidate.deadline,
+            ...(extraction.opportunityDetails.assessmentDate || normalizedCandidate.assessmentDate
+              ? {
+                  assessmentDate:
+                    extraction.opportunityDetails.assessmentDate ||
+                    normalizedCandidate.assessmentDate,
+                }
+              : {}),
+            ...(extraction.opportunityDetails.applicationFee || normalizedCandidate.applicationFee
+              ? {
+                  applicationFee:
+                    extraction.opportunityDetails.applicationFee ||
+                    normalizedCandidate.applicationFee,
+                }
+              : {}),
             compensation:
               extraction.opportunityDetails.compensation.formattedLabel ||
               extraction.opportunityDetails.compensation.rawText ||
@@ -1317,6 +1393,8 @@ export interface ReviewStagingItemInput {
     officialUrl: string;
     applicationUrl: string;
     location: string;
+    assessmentDate: string;
+    applicationFee: string;
   }>;
 }
 
@@ -1443,6 +1521,12 @@ export async function reviewAndPublishStagingItemServer(
     ...(input.fieldOverrides?.officialUrl ? { officialUrl: input.fieldOverrides.officialUrl } : {}),
     ...(input.fieldOverrides?.applicationUrl ? { applicationUrl: input.fieldOverrides.applicationUrl } : {}),
     ...(input.fieldOverrides?.location ? { location: input.fieldOverrides.location } : {}),
+    ...(input.fieldOverrides?.assessmentDate
+      ? { assessmentDate: input.fieldOverrides.assessmentDate }
+      : {}),
+    ...(input.fieldOverrides?.applicationFee
+      ? { applicationFee: input.fieldOverrides.applicationFee }
+      : {}),
   };
 
   const publishRes = await upsertAdminOpportunityServer(

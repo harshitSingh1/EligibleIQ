@@ -26,12 +26,14 @@ function httpUrl(value:unknown):boolean {
   try {const u=new URL(String(value));return ['https:','http:'].includes(u.protocol)&&!!u.hostname&&!u.username&&!u.password;}catch{return false;}
 }
 export function parseOpportunitySubmission(body:Record<string,unknown>):Partial<OrganizationOpportunitySubmission> {
-  const strings=textFields(body,['title','classification','summary','locationRestrictions','otherEligibilityCriteria','requiredExam','applicationUrl','openingDate','deadline','deadlineType','applicationInstructions','selectionProcess','workMode','location','compensation','compensationType','duration','benefits','importantDates','officialSourceUrl','sourcePublicationDate','supportingReferences','clarificationContact','notesForReviewer','organizationChangeResponse']);
+  const strings=textFields(body,['title','classification','summary','locationRestrictions','otherEligibilityCriteria','requiredExam','applicationUrl','openingDate','assessmentDate','applicationFee','deadline','deadlineType','applicationInstructions','selectionProcess','workMode','location','compensation','compensationType','duration','benefits','importantDates','officialSourceUrl','sourcePublicationDate','supportingReferences','clarificationContact','notesForReviewer','organizationChangeResponse']);
   if(!OPPORTUNITY_CATEGORIES.includes(body.category as OpportunityRecord['category']))invalid('Invalid category');
   if(!['Remote','Hybrid','On-site'].includes(strings.workMode))invalid('Invalid work mode');
   if(!['Stipend','Salary','Grant / Scholarship','Prize Pool','Unpaid / Academic'].includes(strings.compensationType))invalid('Invalid compensation type');
   if(!['Officially announced','Historically estimated','Rolling applications','Extended','Closed'].includes(strings.deadlineType))invalid('Invalid deadline type');
   if(!httpUrl(strings.applicationUrl)||!httpUrl(strings.officialSourceUrl))invalid('Valid official URLs required');
+  if(strings.assessmentDate!==undefined&&strings.assessmentDate!==''){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(strings.assessmentDate);const dt=m?new Date(Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]))):null;if(!m||!dt||dt.getUTCFullYear()!==Number(m[1])||dt.getUTCMonth()+1!==Number(m[2])||dt.getUTCDate()!==Number(m[3]))invalid('Invalid assessmentDate');}
+  if(strings.applicationFee!==undefined&&strings.applicationFee!==''&&(strings.applicationFee.length>160||/[\u0000-\u001F\u007F]|<\s*script\b|javascript\s*:|on(?:error|load|click)\s*=/i.test(strings.applicationFee)))invalid('Invalid applicationFee');
   const stages=stringList(body.eligibleStages,'eligibleStages');
   if(stages.some(stage=>!ACADEMIC_STAGES.includes(stage as OpportunityRecord['eligibleStages'][number])))invalid('Invalid academic stage');
   if(!Array.isArray(body.eligibleBatches)||body.eligibleBatches.length>30||body.eligibleBatches.some(x=>typeof x!=='number'||!Number.isInteger(x)))invalid('Invalid graduation years');

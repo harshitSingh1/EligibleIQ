@@ -685,4 +685,89 @@ describe('Prompt 01B.06A — Authoritative Live Opportunity Catalogue & Secure P
     expect(defaultQuery.opportunities).toEqual([]);
     expect(defaultQuery.pagination.totalItems).toBe(0);
   });
+
+  it('10. Validates optional assessmentDate and applicationFee on write/read/public projection and never infers exam dates or free fees', async () => {
+    const { db, store } = createTransactionalMockDb();
+    const admin = makeActor();
+
+    const withMetadata = await upsertAdminOpportunityServer(
+      admin,
+      {
+        ...makeBaseOppPayload({
+          requiredExam: 'GATE',
+          assessmentDate: '2027-02-14',
+          applicationFee: 'INR 1,800 (General) / INR 900 (SC/ST/PwD)',
+        }),
+        id: 'opp-gate-with-meta',
+        targetStatus: 'published',
+        verificationStatus: 'officially_verified',
+        verificationMethod: 'official_portal_check',
+      },
+      { db, nowIso: '2026-12-10T10:00:00.000Z' }
+    );
+    expect(withMetadata.opportunity.assessmentDate).toBe('2027-02-14');
+    expect(withMetadata.opportunity.applicationFee).toBe(
+      'INR 1,800 (General) / INR 900 (SC/ST/PwD)'
+    );
+
+    const publicWithMeta = store.get('publicOpportunities/opp-gate-with-meta')!;
+    expect(publicWithMeta.assessmentDate).toBe('2027-02-14');
+    expect(publicWithMeta.applicationFee).toBe('INR 1,800 (General) / INR 900 (SC/ST/PwD)');
+
+    // When omitted even with requiredExam='GATE', neither assessmentDate nor applicationFee='Free' is inferred
+    const withoutMetadata = await upsertAdminOpportunityServer(
+      admin,
+      {
+        ...makeBaseOppPayload({ requiredExam: 'GATE' }),
+        id: 'opp-gate-without-meta',
+        targetStatus: 'published',
+        verificationStatus: 'officially_verified',
+        verificationMethod: 'official_portal_check',
+      },
+      { db, nowIso: '2026-12-10T10:05:00.000Z' }
+    );
+    expect(withoutMetadata.opportunity.assessmentDate).toBeUndefined();
+    expect(withoutMetadata.opportunity.applicationFee).toBeUndefined();
+
+    const publicWithoutMeta = store.get('publicOpportunities/opp-gate-without-meta')!;
+    expect(publicWithoutMeta.assessmentDate).toBeUndefined();
+    expect(publicWithoutMeta.applicationFee).toBeUndefined();
+
+    // Reject impossible calendar dates (2027-02-29, 2026-02-31) and tentative text
+    for (const badDate of ['2027-02-29', '2026-02-31', 'Tentative Feb 2027']) {
+      await expect(
+        upsertAdminOpportunityServer(
+          admin,
+          {
+            ...makeBaseOppPayload({ assessmentDate: badDate }),
+            id: 'opp-bad-assessment-date',
+          },
+          { db }
+        )
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', statusCode: 400 });
+    }
+
+    // Reject script payloads in applicationFee
+    await expect(
+      upsertAdminOpportunityServer(
+        admin,
+        {
+          ...makeBaseOppPayload({ applicationFee: '<script>alert(1)</script> INR 500' }),
+          id: 'opp-bad-fee-xss',
+        },
+        { db }
+      )
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', statusCode: 400 });
+
+    // Stored record with corrupt metadata is rejected by strict readCatalogueRecord
+    expect(
+      readCatalogueRecord('opp-corrupt-meta', makeBaseOppPayload({ assessmentDate: '2027-02-29' }))
+    ).toBeNull();
+    expect(
+      readCatalogueRecord(
+        'opp-corrupt-fee',
+        makeBaseOppPayload({ applicationFee: 'javascript:alert(1)' })
+      )
+    ).toBeNull();
+  });
 });

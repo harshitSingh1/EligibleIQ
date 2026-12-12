@@ -1624,6 +1624,12 @@ export function isGuestProfileCustomized(
     return true;
   }
   if (
+    JSON.stringify(sanitizeExamQualifications(guest.examQualifications)) !==
+    JSON.stringify(sanitizeExamQualifications(defaults.examQualifications))
+  ) {
+    return true;
+  }
+  if (
     JSON.stringify(guest.followedPrograms) !==
     JSON.stringify(defaults.followedPrograms)
   ) {
@@ -2729,7 +2735,7 @@ export function computeGuestMigrationFingerprint(
     .sort()
     .join('|');
   const profilePart = profileCustomized
-    ? `${guestProfile.academicStage}:${guestProfile.graduationYear}:${guestProfile.degree}:${guestProfile.branch}:${guestProfile.institution}:${guestProfile.skills.join(',')}:${guestProfile.qualifiedExams.join(',')}:${guestProfile.followedPrograms.join(',')}:${guestProfile.academicScore ?? ''}:${guestProfile.digestFrequency}:${guestProfile.quietHours}`
+    ? `${guestProfile.academicStage}:${guestProfile.graduationYear}:${guestProfile.degree}:${guestProfile.branch}:${guestProfile.institution}:${guestProfile.skills.join(',')}:${guestProfile.qualifiedExams.join(',')}:${JSON.stringify(sanitizeExamQualifications(guestProfile.examQualifications))}:${guestProfile.followedPrograms.join(',')}:${guestProfile.academicScore ?? ''}:${guestProfile.digestFrequency}:${guestProfile.quietHours}`
     : 'default';
 
   const colPart = (extras?.guestCollections || [])

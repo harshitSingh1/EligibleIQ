@@ -1060,4 +1060,107 @@ describe('Prompt 01B.07B — Durable Opportunity Ingestion & Private Review Stag
     expect(storeCode).not.toContain("'opportunities'");
     expect(storeCode).not.toContain("'publicOpportunities'");
   });
+
+  it('8. Normalizes and propagates explicit assessmentDate & applicationFee, quarantines unsafe fees, rejects tentative exam dates, and never infers defaults from GATE', async () => {
+    const { db, store } = createMockFirestore();
+    const source = makeApprovedSource();
+    await upsertSourceInFirestore(source, { db });
+
+    const { secureFetcher } = makeDeterministicSecureFetcher({
+      'https://dst.gov.in/api/v1/opportunities': () => ({
+        status: 200,
+        body: JSON.stringify({
+          items: [
+            {
+              id: 'DST-META-VALID-01',
+              title: 'GATE 2027 COAP & Research Fellowship Cycle',
+              organization: 'DST India',
+              description:
+                'Confirmed fellowship cycle accepting GATE scores with official exam date and application fee disclosure.',
+              url: 'https://dst.gov.in/meta/valid-01',
+              applicationUrl: 'https://dst.gov.in/meta/valid-01/apply',
+              deadline: '2027-04-15',
+              assessmentDate: '2027-02-14',
+              applicationFee: 'INR 1,000',
+              eligibility: 'GATE qualified B.Tech graduates from 2027 batch',
+              compensation: 'INR 37,000 / month',
+              category: 'Fellowships',
+            },
+            {
+              id: 'DST-META-OMITTED-02',
+              title: 'GATE Fellowship With Tentative Exam Date Only',
+              organization: 'DST India',
+              description:
+                'GATE-based fellowship whose exact exam date is only tentative and whose application fee is omitted.',
+              url: 'https://dst.gov.in/meta/omitted-02',
+              applicationUrl: 'https://dst.gov.in/meta/omitted-02/apply',
+              deadline: '2027-05-01',
+              assessmentDate: 'Tentative Feb 2027',
+              eligibility: 'GATE qualified Final Year B.Tech students',
+              compensation: 'INR 35,000 / month',
+              category: 'Fellowships',
+            },
+            {
+              id: 'DST-META-XSS-03',
+              title: 'Malicious Fee Payload Record',
+              organization: 'DST India',
+              description: 'Contains script tags inside applicationFee field that must be quarantined.',
+              url: 'https://dst.gov.in/meta/xss-03',
+              applicationUrl: 'https://dst.gov.in/meta/xss-03/apply',
+              deadline: '2027-05-10',
+              applicationFee: '<script>alert(1)</script> INR 500',
+              eligibility: 'Final Year B.Tech students',
+              compensation: 'INR 25,000 / month',
+              category: 'Fellowships',
+            },
+          ],
+        }),
+      }),
+    });
+
+    const run = await runDurableIngestionBatch({
+      db,
+      nowMs: Date.parse('2026-12-10T10:00:00.000Z'),
+      secureFetcher,
+    });
+
+    expect(run.totalStagedNew).toBe(2);
+    expect(run.totalRejectedMalformed).toBe(1);
+
+    const staged = await listStagingItemsFromFirestore({ db });
+    const validStaged = staged.find((s) => s.externalRecordId === 'DST-META-VALID-01')!;
+    const omittedStaged = staged.find((s) => s.externalRecordId === 'DST-META-OMITTED-02')!;
+
+    expect(validStaged.proposedOpportunity.assessmentDate).toBe('2027-02-14');
+    expect(validStaged.proposedOpportunity.applicationFee).toBe('INR 1,000');
+
+    // Tentative exam date never promoted; absent fee never defaulted despite requiredExam='GATE'
+    expect(omittedStaged.proposedOpportunity.requiredExam).toBe('GATE');
+    expect(omittedStaged.proposedOpportunity.assessmentDate).toBeUndefined();
+    expect(omittedStaged.proposedOpportunity.applicationFee).toBeUndefined();
+
+    // Unsafe <script> fee record was rejected & quarantined in raw records only
+    const rawRecords = await listRawRecordsFromFirestore({ db });
+    const xssRaw = rawRecords.find((r) => r.externalRecordId === 'DST-META-XSS-03')!;
+    expect(xssRaw.extractionValidationStatus).toBe('rejected_malformed');
+    expect(staged.find((s) => s.externalRecordId === 'DST-META-XSS-03')).toBeUndefined();
+
+    // Admin approval projects assessmentDate & applicationFee publicly when present
+    const admin = makeActor();
+    const pub1 = await reviewAndPublishStagingItemServer(
+      admin,
+      {
+        stagingId: validStaged.id,
+        decision: 'approve_and_publish',
+        verificationStatus: 'officially_verified',
+        verificationMethod: 'official_portal_check',
+        verificationNotes: 'Verified official exam date and application fee disclosure.',
+      },
+      { db, nowIso: '2026-12-10T11:00:00.000Z' }
+    );
+
+    const publicOpp1 = store.get(`publicOpportunities/${pub1.publishedOpportunity!.id}`)!;
+    expect(publicOpp1.assessmentDate).toBe('2027-02-14');
+    expect(publicOpp1.applicationFee).toBe('INR 1,000');
+  });
 });

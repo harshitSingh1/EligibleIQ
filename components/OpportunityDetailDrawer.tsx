@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
 import {
   ExternalLink,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
   Trash2,
   UserCheck,
   Sparkles,
+  Columns3,
 } from 'lucide-react';
 import {
   OpportunityRecord,
@@ -412,7 +414,15 @@ export default function OpportunityDetailDrawer({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/opportunity-comparison?compare=${encodeURIComponent(opp.id)}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#A7B4CC] hover:text-[#F8FAFC] bg-[#18233B] hover:bg-[#22304E] border border-[#293650] rounded-lg transition-colors"
+              title="Compare this opportunity side by side"
+            >
+              <Columns3 className="w-3 h-3" aria-hidden="true" />
+              <span>Compare</span>
+            </Link>
             <button
               type="button"
               onClick={handleCopyShareLink}

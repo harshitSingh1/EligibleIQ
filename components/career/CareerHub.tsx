@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   CalendarDays,
   ChevronRight,
+  Columns3,
   ExternalLink,
   Search,
   ShieldAlert,
@@ -977,13 +978,23 @@ export default function CareerHub({
                           )}
                           <span>{o.compensation || 'Not specified'}</span>
                         </div>
-                        <Link
-                          className={`${styles.detail} mt-3`}
-                          href={`/opportunities/${encodeURIComponent(o.slug || o.id)}`}
-                        >
-                          View eligibility &amp; details
-                          <ArrowRight size={17} aria-hidden="true" />
-                        </Link>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                          <Link
+                            className={styles.detail}
+                            href={`/opportunities/${encodeURIComponent(o.slug || o.id)}`}
+                          >
+                            View eligibility &amp; details
+                            <ArrowRight size={17} aria-hidden="true" />
+                          </Link>
+                          <Link
+                            className={styles.detail}
+                            href={`/opportunity-comparison?compare=${encodeURIComponent(o.id)}`}
+                            aria-label={`Compare ${o.title}`}
+                          >
+                            <Columns3 size={15} aria-hidden="true" />
+                            <span>Compare</span>
+                          </Link>
+                        </div>
                       </div>
                     </article>
                   );

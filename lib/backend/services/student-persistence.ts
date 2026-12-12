@@ -671,16 +671,6 @@ export function partitionStudentPatch(
       core.qualifiedExams = parsedExams.map((entry) => entry.exam);
     }
   }
-  if (body.examQualifications !== undefined) {
-    const parsedExams = parseStrictExamQualifications(
-      body.examQualifications,
-      reject
-    );
-    extended.examQualifications = parsedExams;
-    if (core.qualifiedExams === undefined) {
-      core.qualifiedExams = parsedExams.map((entry) => entry.exam);
-    }
-  }
   if (body.personalReminders !== undefined) {
     extended.personalReminders = sanitizePersonalReminders(
       body.personalReminders,

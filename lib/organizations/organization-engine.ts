@@ -1424,6 +1424,8 @@ export interface OrganizationOpportunitySubmission {
   // Step 3: Application details
   applicationUrl: string;
   openingDate: string;
+  assessmentDate?: string;
+  applicationFee?: string;
   deadline: string;
   deadlineType: DeadlineType;
   applicationInstructions: string;
@@ -1527,6 +1529,17 @@ export function validateOrganizationOpportunityInput(
       errors.deadline =
         'Application deadline cannot be earlier than the opening date.';
     }
+  }
+
+  if (input.assessmentDate && input.assessmentDate.trim().length > 0) {
+    if (!isValidIsoDateString(input.assessmentDate.trim())) {
+      errors.assessmentDate =
+        'Assessment date must be a valid YYYY-MM-DD calendar date.';
+    }
+  }
+  if (input.applicationFee && input.applicationFee.trim().length > 160) {
+    errors.applicationFee =
+      'Application fee disclosure must be 160 characters or fewer.';
   }
 
   if (!input.location || input.location.trim().length < 2) {
@@ -1780,6 +1793,12 @@ export function saveOrSubmitOrganizationOpportunity(params: {
     requiredExam: (input.requiredExam || 'None').trim(),
     applicationUrl: (input.applicationUrl || '').trim(),
     openingDate: (input.openingDate || '2026-11-01').trim(),
+    ...(input.assessmentDate && input.assessmentDate.trim()
+      ? { assessmentDate: input.assessmentDate.trim() }
+      : {}),
+    ...(input.applicationFee && input.applicationFee.trim()
+      ? { applicationFee: input.applicationFee.trim() }
+      : {}),
     deadline: (input.deadline || '').trim(),
     deadlineType: input.deadlineType || 'Officially announced',
     applicationInstructions: (input.applicationInstructions || '').trim(),
@@ -1860,6 +1879,8 @@ export function saveOrSubmitOrganizationOpportunity(params: {
           compensation: submission.compensation,
           compensationType: submission.compensationType,
           openingDate: submission.openingDate,
+          ...(submission.assessmentDate ? { assessmentDate: submission.assessmentDate } : {}),
+          ...(submission.applicationFee ? { applicationFee: submission.applicationFee } : {}),
           deadline: submission.deadline,
           deadlineType: submission.deadlineType,
           eligibleStages: submission.eligibleStages,
@@ -2036,6 +2057,8 @@ export function executeAdminReviewOnOrgSubmission(params: {
     compensation: submission.compensation,
     compensationType: submission.compensationType,
     openingDate: submission.openingDate,
+    ...(submission.assessmentDate ? { assessmentDate: submission.assessmentDate } : {}),
+    ...(submission.applicationFee ? { applicationFee: submission.applicationFee } : {}),
     deadline: submission.deadline,
     deadlineType: submission.deadlineType,
     eligibleStages: submission.eligibleStages,

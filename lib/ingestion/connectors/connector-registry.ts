@@ -69,6 +69,8 @@ export interface SourceConnectorConfig {
     compensationField?: string;
     locationField?: string;
     categoryField?: string;
+    assessmentDateField?: string;
+    applicationFeeField?: string;
   };
   crawlPolicy?: {
     maxDepth: number;
@@ -107,6 +109,8 @@ export interface RawDiscoveredRecord {
   rawCompensationText: string;
   rawLocationText: string;
   rawCategoryHint: string;
+  rawAssessmentDate?: string;
+  rawApplicationFeeText?: string;
   rawPayloadJson: Record<string, unknown>;
   minimalSnippetText: string;
   fetchedAt: string;
@@ -348,6 +352,10 @@ function defaultNormalizeRawRecord(
     rawEducationText: rawRecord.rawEligibilityText,
     rawGeographicText: rawRecord.rawLocationText || source.countryOrRegionScope,
     rawCompensationText: rawRecord.rawCompensationText,
+    ...(rawRecord.rawAssessmentDate ? { rawAssessmentDate: rawRecord.rawAssessmentDate } : {}),
+    ...(rawRecord.rawApplicationFeeText
+      ? { rawApplicationFeeText: rawRecord.rawApplicationFeeText }
+      : {}),
     evidenceSnippets: [
       {
         field: 'summary',
@@ -641,6 +649,12 @@ export class OfficialApiConnector implements SourceConnector {
         String(item[map.locationField || 'location'] || source.countryOrRegionScope)
       );
       const rawCat = cleanText(String(item[map.categoryField || 'category'] || ''));
+      const rawAssessmentDate = cleanText(
+        String(item[map.assessmentDateField || 'assessmentDate'] || '')
+      );
+      const rawApplicationFee = cleanText(
+        String(item[map.applicationFeeField || 'applicationFee'] || '')
+      );
 
       const canonical =
         canonicalizeUrl(rawDetailUrl).canonicalUrl || source.officialWebsiteUrl;
@@ -649,6 +663,8 @@ export class OfficialApiConnector implements SourceConnector {
         rawTitle,
         rawOrg,
         rawDeadline,
+        rawAssessmentDate,
+        rawApplicationFee,
         rawElig,
         rawComp,
         canonical,
@@ -671,6 +687,8 @@ export class OfficialApiConnector implements SourceConnector {
         rawCompensationText: rawComp,
         rawLocationText: rawLoc,
         rawCategoryHint: rawCat,
+        ...(rawAssessmentDate ? { rawAssessmentDate } : {}),
+        ...(rawApplicationFee ? { rawApplicationFeeText: rawApplicationFee } : {}),
         rawPayloadJson: item,
         minimalSnippetText: `${rawTitle} | ${rawOrg} | Deadline: ${rawDeadline || 'TBA'}`.slice(
           0,

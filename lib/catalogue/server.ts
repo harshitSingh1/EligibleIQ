@@ -19,7 +19,9 @@ import {
   buildLegacyReconciliationPlan,
   hasRecordedVerificationEvidence,
   isLivePublicRecord,
+  isSafeMetadataText,
   isSafePublicHttpUrl,
+  isValidIsoCalendarDate,
   publicCatalogueRecord,
   readCatalogueRecord,
   type LegacyReconciliationPlanSummary,
@@ -194,6 +196,8 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
   selectionProcess?: string;
   requiredDocuments?: string[];
   openingDate?: string;
+  assessmentDate?: string;
+  applicationFee?: string;
 } {
   if (input.isDemoData === true) {
     throw new CatalogueServiceError(
@@ -317,6 +321,22 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
     false
   );
   const openingDate = cleanOptionalText(input.openingDate, 'openingDate', 40);
+  const assessmentDate = cleanOptionalText(input.assessmentDate, 'assessmentDate', 20);
+  if (assessmentDate !== undefined && !isValidIsoCalendarDate(assessmentDate)) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'assessmentDate must be a valid YYYY-MM-DD calendar date.',
+      400
+    );
+  }
+  const applicationFee = cleanOptionalText(input.applicationFee, 'applicationFee', 160);
+  if (applicationFee !== undefined && !isSafeMetadataText(applicationFee, 160)) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'applicationFee contains unsupported or unsafe characters.',
+      400
+    );
+  }
 
   return {
     title,
@@ -344,6 +364,8 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
     ...(selectionProcess ? { selectionProcess } : {}),
     ...(requiredDocuments.length > 0 ? { requiredDocuments } : {}),
     ...(openingDate ? { openingDate } : {}),
+    ...(assessmentDate ? { assessmentDate } : {}),
+    ...(applicationFee ? { applicationFee } : {}),
   };
 }
 

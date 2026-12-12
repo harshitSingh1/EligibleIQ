@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useId, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import {
   CheckCircle2,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   MapPin,
   Wallet,
+  Columns3,
 } from 'lucide-react';
 import {
   OpportunityRecord,
@@ -1100,7 +1102,7 @@ export function OpportunityCard({
           />
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
           {onHide && (
             <button
               type="button"
@@ -1134,6 +1136,15 @@ export function OpportunityCard({
               <Flag className="w-4 h-4" />
             </button>
           )}
+
+          <Link
+            href={`/opportunity-comparison?compare=${encodeURIComponent(record.id)}`}
+            aria-label={`Compare ${record.title}`}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
+          >
+            <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Compare</span>
+          </Link>
 
           {record.officialUrl && (
             <a

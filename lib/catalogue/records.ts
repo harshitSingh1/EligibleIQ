@@ -174,6 +174,36 @@ export function isValidIsoTimestamp(value: unknown): boolean {
   return Number.isFinite(ms) && ms > 0;
 }
 
+const ISO_CALENDAR_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const UNSAFE_METADATA_TEXT_RE =
+  /[\u0000-\u001F\u007F]|<\s*script\b|javascript\s*:|data\s*:\s*text\/html|on(?:error|load|click|focus|mouseover)\s*=/i;
+
+export function isValidIsoCalendarDate(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  const match = ISO_CALENDAR_DATE_RE.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2015 || year > 2040 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
+export function isSafeMetadataText(value: unknown, maxLength = 160): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength) return false;
+  return !UNSAFE_METADATA_TEXT_RE.test(trimmed);
+}
+
 export function isFixtureOpportunityId(id: string): boolean {
   return fixtureIds.has(id);
 }
@@ -264,16 +294,38 @@ export function readCatalogueRecord(
     }
   }
 
+  if (raw.assessmentDate !== undefined && raw.assessmentDate !== '') {
+    if (!isValidIsoCalendarDate(raw.assessmentDate)) {
+      return null;
+    }
+  }
+  if (raw.applicationFee !== undefined && raw.applicationFee !== '') {
+    if (!isSafeMetadataText(raw.applicationFee, 160)) {
+      return null;
+    }
+  }
+
   const normalizedStatus: OpportunityRecord['status'] =
     rawStatus === 'draft' ? 'pending_review' : (rawStatus as OpportunityRecord['status']);
   const normalizedLifecycle =
     rawStatus === 'draft' && !raw.lifecycleState ? 'discovered' : raw.lifecycleState;
+
+  const cleanAssessmentDate =
+    typeof raw.assessmentDate === 'string' && isValidIsoCalendarDate(raw.assessmentDate)
+      ? raw.assessmentDate.trim()
+      : undefined;
+  const cleanApplicationFee =
+    typeof raw.applicationFee === 'string' && isSafeMetadataText(raw.applicationFee, 160)
+      ? raw.applicationFee.trim()
+      : undefined;
 
   return {
     ...raw,
     id,
     status: normalizedStatus,
     ...(normalizedLifecycle !== undefined ? { lifecycleState: normalizedLifecycle } : {}),
+    ...(cleanAssessmentDate ? { assessmentDate: cleanAssessmentDate } : {}),
+    ...(cleanApplicationFee ? { applicationFee: cleanApplicationFee } : {}),
     createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '',
   } as unknown as OpportunityRecord;
 }
@@ -350,8 +402,12 @@ export function publicCatalogueRecord(opp: OpportunityRecord): OpportunityRecord
   const result: Record<string, unknown> = { id: opp.id, createdBy: '' };
   for (const key of PUBLIC_CATALOGUE_ALLOWLIST_FIELDS) {
     const val = opp[key];
-    if (key === 'assessmentDate' || key === 'applicationFee') {
-      if (typeof val === 'string' && val.trim() && val.length <= 160) result[key] = val.trim();
+    if (key === 'assessmentDate') {
+      if (isValidIsoCalendarDate(val)) result[key] = (val as string).trim();
+      continue;
+    }
+    if (key === 'applicationFee') {
+      if (isSafeMetadataText(val, 160)) result[key] = (val as string).trim();
       continue;
     }
     if (val !== undefined) {

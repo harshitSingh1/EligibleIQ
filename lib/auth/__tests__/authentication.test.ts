@@ -19,6 +19,7 @@ import {
   clearGuestDataFromStorage,
   setLastAuthenticatedUid,
   isGuestProfileCustomized,
+  computeGuestMigrationFingerprint,
   mergeGuestAndAccountProfile,
   mergeGuestAndAccountApplications,
   executeGuestToAccountMigration,
@@ -871,5 +872,42 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
     expect(migration.report.syncAvailable).toBe(false);
     expect(migration.report.syncStatusMessage).toContain('verified email');
     expect(loadGuestApplicationsFromStorage()).toHaveLength(1);
+  });
+
+  // Scenario 31: Structured Exam Passport entries count as customized guest data and update migration fingerprint
+  it('31. detects examQualifications-only guest edits as customized and updates computeGuestMigrationFingerprint', () => {
+    const defaultProfile = { ...DEFAULT_STUDENT_PROFILE };
+    expect(isGuestProfileCustomized(defaultProfile)).toBe(false);
+
+    const withExamPassportOnly = {
+      ...DEFAULT_STUDENT_PROFILE,
+      examQualifications: [
+        {
+          exam: 'GATE',
+          paper: 'CS (Computer Science)',
+          score: '742 / AIR 410',
+          year: '2026',
+          validity: 'Valid 3 years (until Mar 2029)',
+        },
+      ],
+    };
+
+    expect(isGuestProfileCustomized(withExamPassportOnly)).toBe(true);
+
+    const fpDefault = computeGuestMigrationFingerprint('user-ananya-01', defaultProfile, []);
+    const fpWithExam = computeGuestMigrationFingerprint('user-ananya-01', withExamPassportOnly, []);
+    expect(fpWithExam).not.toBe(fpDefault);
+
+    const withUpdatedScore = {
+      ...withExamPassportOnly,
+      examQualifications: [
+        {
+          ...withExamPassportOnly.examQualifications[0],
+          score: '810 / AIR 195',
+        },
+      ],
+    };
+    const fpUpdated = computeGuestMigrationFingerprint('user-ananya-01', withUpdatedScore, []);
+    expect(fpUpdated).not.toBe(fpWithExam);
   });
 });

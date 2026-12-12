@@ -35,7 +35,6 @@ import { fetchSupabaseServerSessionDetailed } from '@/lib/auth/firebase-auth-ada
 import { studentApiRequest } from '@/lib/auth/student-api-client';
 import {
   OPPORTUNITY_CATEGORIES,
-  CURATED_COLLECTIONS,
   DEFAULT_STUDENT_PROFILE,
   OpportunityRecord,
   StudentProfile,
@@ -116,6 +115,10 @@ const StudentDashboardWorkspace = dynamic(
 );
 const SavedTrackerCalendarWorkspace = dynamic(
   () => import('./SavedTrackerCalendarWorkspace').then((mod) => mod.SavedTrackerCalendarWorkspace),
+  { loading: WorkspaceLoadingFallback }
+);
+const EditorialCollectionsShowcase = dynamic(
+  () => import('./career/EditorialCollectionsShowcase'),
   { loading: WorkspaceLoadingFallback }
 );
 import {
@@ -219,9 +222,6 @@ export default function OpportunityRadarApp({
   const globalSearchInputRef = useRef<HTMLInputElement>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('maukaloop');
   const [selectedTaglineIndex, setSelectedTaglineIndex] = useState<number>(0);
-  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
-    null
-  );
   const [initialPillarForRadar, setInitialPillarForRadar] =
     useState<CategoryPillarId>('all');
   const [initialSearchQueryForRadar, setInitialSearchQueryForRadar] = useState<
@@ -590,7 +590,6 @@ export default function OpportunityRadarApp({
   const navigateToHome = useCallback(() => {
     setActiveTab('home');
     setShowStudioNav(false);
-    setActiveCollectionId(null);
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const currentOpp = params.get('opp');
@@ -678,7 +677,6 @@ export default function OpportunityRadarApp({
         setNotificationReadState({});
         setBrowserNotificationsEnabled(false);
         setReports([]);
-        setActiveCollectionId(null);
         setDigestOutboxStatusLabel(null);
         setTrackerPersistenceError(null);
         lastSyncedOwnerUidRef.current = currentOwnerUid;
@@ -1999,6 +1997,32 @@ export default function OpportunityRadarApp({
                     <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
 
                     <Link
+                      href="/opportunity-calendar"
+                      role="menuitem"
+                      onClick={() => setIsMoreMenuOpen(false)}
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Calendar className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <span>Public Opportunity Calendar</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                    </Link>
+
+                    <Link
+                      href="/opportunity-comparison"
+                      role="menuitem"
+                      onClick={() => setIsMoreMenuOpen(false)}
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Layers className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <span>Compare Opportunities</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                    </Link>
+
+                    <Link
                       href="/organizations"
                       role="menuitem"
                       onClick={() => setIsMoreMenuOpen(false)}
@@ -2834,127 +2858,23 @@ export default function OpportunityRadarApp({
         )}
 
         {/* ===================================================================
-            TAB 2: CURATED COLLECTIONS (SECTION 9)
+            TAB 2: UNIFIED EDITORIAL COLLECTIONS (D03.05)
            =================================================================== */}
         {activeTab === 'collections' && (
-          <div className="student-journey space-y-5">
-            <div className="student-page-heading flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
-                  <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Explore by interest</span>
-                </div>
-                <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight">
-                  Opportunity collections
-                </h1>
-                <p className="text-sm text-[#A7B4CC] max-w-2xl">
-                  Browse themed collections by student stage, domain and career goal.
-                </p>
-              </div>
-              {activeCollectionId && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setActiveCollectionId(null)}
-                >
-                  Show All Collections
-                </Button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {CURATED_COLLECTIONS.map((col) => {
-                const matchingOpps = activePublicOpportunities.filter((o) =>
-                  col.filterPredicate(o)
-                );
-                const isSelected = activeCollectionId === col.id;
-                return (
-                  <div
-                    key={col.id}
-                    onClick={() =>
-                      setActiveCollectionId(isSelected ? null : col.id)
-                    }
-                    role="button"
-                    aria-pressed={isSelected}
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setActiveCollectionId(isSelected ? null : col.id);
-                      }
-                    }}
-                    className={`group rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                      isSelected
-                        ? 'bg-[#18233B] border-[#8B5CF6] shadow-[0_12px_28px_rgba(139,92,246,0.2)]'
-                        : 'bg-[#121A2F] border-[#293650] hover:bg-[#18233B] hover:border-[#8B5CF6]/50'
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 text-[#C4B5FD]">
-                          {col.targetAudience}
-                        </span>
-                        <span className="text-xs font-mono font-semibold text-[#22D3EE] bg-[#0B1020] px-2.5 py-1 rounded-md border border-[#293650]">
-                          {matchingOpps.length} active
-                        </span>
-                      </div>
-                      <h2 className="font-display font-bold text-lg text-[#F8FAFC] group-hover:text-[#C4B5FD] transition-colors">
-                        {col.title}
-                      </h2>
-                      <p className="text-xs text-[#A7B4CC] leading-relaxed">
-                        {col.subtitle}
-                      </p>
-                    </div>
-                    <div className="pt-3 border-t border-[#293650] flex items-center justify-between text-xs font-semibold text-[#22D3EE]">
-                      <span>
-                        {isSelected ? 'Viewing collection' : 'Open collection'}
-                      </span>
-                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {activeCollectionId && (
-              <div className="space-y-4 pt-2">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display font-bold text-xl text-[#F8FAFC]">
-                    Opportunities in{' '}
-                    {
-                      CURATED_COLLECTIONS.find(
-                        (c) => c.id === activeCollectionId
-                      )?.title
-                    }
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                  {activePublicOpportunities
-                    .filter((o) => {
-                      const col = CURATED_COLLECTIONS.find(
-                        (c) => c.id === activeCollectionId
-                      );
-                      return col ? col.filterPredicate(o) : false;
-                    })
-                    .map((opp) => (
-                      <OpportunityCard
-                        key={opp.id}
-                        opportunity={opp}
-                        eligibility={evaluateEligibility(opp, profile)}
-                        savedStage={getAppStage(opp.id)}
-                        onInspect={(id) => setInspectedOppId(id)}
-                        onSaveToggle={(_, stage) => {
-                          if (stage === 'Remove') {
-                            handleRemoveApplication(opp.id);
-                          } else {
-                            handleSaveOrUpdateApplication(opp, stage);
-                          }
-                        }}
-                      />
-                    ))}
-                </div>
-              </div>
-            )}
+          <div className="student-journey space-y-6">
+            <EditorialCollectionsShowcase
+              records={activePublicOpportunities}
+              referenceIso={new Date().toISOString()}
+              embedded={true}
+              onInspectOpportunity={(id) => setInspectedOppId(id)}
+              personalBookmarkCount={
+                applications.filter((a) => a.isSavedBookmark !== false).length
+              }
+              onOpenSavedBookmarks={() => {
+                setTrackerSubTab('saved');
+                setActiveTab('tracker');
+              }}
+            />
           </div>
         )}
 

@@ -142,7 +142,16 @@ export interface DurableRawRecordDocument {
 }
 
 export interface DurableMaterialChangeEntry {
-  field: 'deadline' | 'compensation' | 'eligibility' | 'applicationUrl' | 'officialUrl' | 'title' | 'summary';
+  field:
+    | 'deadline'
+    | 'assessmentDate'
+    | 'applicationFee'
+    | 'compensation'
+    | 'eligibility'
+    | 'applicationUrl'
+    | 'officialUrl'
+    | 'title'
+    | 'summary';
   previousValue: string;
   proposedValue: string;
   severity: 'critical' | 'high' | 'medium';
@@ -176,6 +185,8 @@ export interface DurableStagedOpportunityPayload {
   sourceName: string;
   eligibilitySummary: string;
   openingDate?: string;
+  assessmentDate?: string;
+  applicationFee?: string;
 }
 
 export interface DurableIngestionStagingItem {
