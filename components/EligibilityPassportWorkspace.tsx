@@ -9,6 +9,7 @@ import {
 } from '@/components/career/ExamPassportCards';
 import { OnboardingCompleteArtwork } from '@/components/D04Illustrations';
 import styles from '@/components/StudentJourneyD04.module.css';
+import walletStyles from '@/components/StudentWorkspaceD04.module.css';
 import {
   ShieldCheck,
   GraduationCap,
@@ -2135,6 +2136,20 @@ export function EligibilityPassportWorkspace({
           </div>
         </div>
 
+        <section className={walletStyles.wallet} aria-label="Qualification wallet">
+          <div className={walletStyles.walletLead}>
+            <ShieldCheck size={30} aria-hidden="true"/>
+            <div><small>My qualification wallet</small><h2>{normalizedProfile.degree || 'Add your degree'}</h2><p>{normalizedProfile.branch || 'Specialization not specified'}{normalizedProfile.graduationYear ? ' · Class of '+normalizedProfile.graduationYear : ''}</p></div>
+            <button type="button" onClick={()=>requestStartEditSection('education')} aria-label="Edit education"><Edit3 size={18}/></button>
+          </div>
+          <div className={walletStyles.walletTiles}>
+            <button type="button" onClick={()=>requestStartEditSection('skills')}><Code2 size={22}/><strong>{normalizedProfile.skills.length} skills</strong><span>Manage skills ↗</span></button>
+            <button type="button" onClick={()=>requestStartEditSection('skills')}><GraduationCap size={22}/><strong>{normalizedProfile.qualifiedExams.length} exams</strong><span>Exam Passport ↗</span></button>
+            <button type="button" onClick={()=>requestStartEditSection('goals')}><Compass size={22}/><strong>Career goals</strong><span>Manage interests ↗</span></button>
+            <button type="button" onClick={()=>requestStartEditSection('preferences')}><SlidersHorizontal size={22}/><strong>Preferences</strong><span>Manage settings ↗</span></button>
+          </div>
+          <p>Self-reported qualifications. This wallet is not an independently verified credential.</p>
+        </section>
         {/* Completion Bar + 4-State Live Eligibility Summary */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-5 items-stretch">
           <div className="lg:col-span-5 bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 flex flex-col justify-between">

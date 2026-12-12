@@ -2394,3 +2394,5 @@ html:not(.dark) .divide-\[\#293650\]\/40 > :not([hidden]) ~ :not([hidden]) {
 @media(max-width:600px){.eiq-auth-panel{max-height:calc(100dvh - 24px);border-radius:22px}.eiq-auth-art svg{height:76px}.eiq-onboarding-hero{grid-template-columns:1fr}.eiq-onboarding-hero svg{max-height:160px}.eiq-onboarding-topics{grid-template-columns:1fr}.eiq-onboarding-topics>div{grid-template-columns:32px 1fr;align-items:center}.eiq-onboarding-topics span{grid-column:2}.eiq-dashboard-start{align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){.eiq-onboarding-progress span{transition:none}}
 
+
+.eiq-personal-shortcuts{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px}.eiq-personal-shortcuts button{padding:12px 18px;min-height:44px;border:1px solid var(--eiq-border);border-radius:100px;background:var(--eiq-surface);color:var(--eiq-primary);font-weight:650}
