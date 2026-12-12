@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   Bookmark,
@@ -15,15 +17,18 @@ import {
   UserCheck,
   Wallet,
   AlertCircle,
-  Bell,
   ChevronDown,
   Layers,
   Sparkles,
+  CheckSquare,
+  GitFork,
 } from 'lucide-react';
 const StudentPlanUpgradeModal = dynamic(
   () => import('./StudentPlanUpgradeModal').then((mod) => mod.StudentPlanUpgradeModal),
   { ssr: false }
 );
+import { EmptyStateHorizonArtwork } from '@/components/D04Illustrations';
+import styles from '@/components/StudentJourneyD04.module.css';
 import {
   OpportunityRecord,
   StudentProfile,
@@ -48,7 +53,6 @@ import {
   Button,
   EligibilityIndicator,
   DeadlineIndicator,
-  EmptyStateCard,
   getCategoryVisualMeta,
 } from '@/components/ui/design-system';
 import type { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
@@ -83,6 +87,8 @@ export function StudentDashboardWorkspace({
   onOpenTracker,
   onOpenCollections,
 }: StudentDashboardWorkspaceProps) {
+  const prefersReducedMotion = useReducedMotion();
+
   // 1. Canonical Published Opportunities
   const publishedOpportunities = useMemo(
     () => getCanonicalPublishedOpportunities(opportunities),
@@ -176,84 +182,105 @@ export function StudentDashboardWorkspace({
     [publishedOpportunities, applications, reminders]
   );
 
+  const personalTaskItems = useMemo(
+    () =>
+      upcomingTimelineItems.filter(
+        (item) =>
+          item.itemType === 'personal_reminder' ||
+          item.itemType === 'application_deadline' ||
+          item.itemType === 'program_cycle' ||
+          item.itemType === 'opportunity_start'
+      ),
+    [upcomingTimelineItems]
+  );
+
   const isBrandNewUser =
     !profile.onboardingCompleted &&
     applications.length === 0 &&
     (!profile.degree || !profile.degree.trim());
 
-  const [showPotentialMismatches, setShowPotentialMismatches] = useState(false);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+
+  const handlePriorityActionTrigger = (action: (typeof priorityActions)[number]) => {
+    if (action.targetOpportunityId) {
+      onInspectOpportunity(action.targetOpportunityId);
+    } else if (action.targetPassportSection) {
+      onOpenPassport(action.targetPassportSection);
+    } else if (action.targetNavTab === 'tracker') {
+      onOpenTracker('applications');
+    } else if (action.targetNavTab === 'passport') {
+      onOpenPassport();
+    } else {
+      onOpenRadar();
+    }
+  };
 
   return (
     <div
-      className="eiq-dashboard student-journey space-y-7 pb-8"
+      className="eiq-dashboard student-journey space-y-8 pb-10"
       data-testid="student-dashboard-workspace"
     >
       {/* =====================================================================
-          A. PERSONALIZED WELCOME AREA & PASSPORT INDICATOR
+          A. EXPRESSIVE WELCOME HERO & COMPACT PASSPORT INDICATOR
          ===================================================================== */}
       <section
         aria-labelledby="dashboard-welcome-heading"
-        className="student-page-heading eiq-dashboard-welcome"
+        className={`eiq-dashboard-welcome ${styles.dashboardHeroSurface}`}
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#A7B4CC]">
-              <span className="font-semibold text-[#22D3EE]">
-                Student Dashboard
+          <div className="space-y-3 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--eiq-muted)]">
+              <span className="font-bold uppercase tracking-wider text-[var(--eiq-primary)]">
+                My Dashboard
               </span>
               <span aria-hidden="true">·</span>
-              <span>Never find out too late.</span>
+              <span>{isAuthenticated ? 'Synced workspace' : 'Local browser session'}</span>
               <button
                 type="button"
                 onClick={() => setIsUpgradeModalOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/10 text-[var(--sj-accent)] border border-violet-500/30 hover:bg-violet-500/20 transition ml-1 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border border-[var(--eiq-border-strong)] hover:opacity-90 transition cursor-pointer"
               >
-                <Sparkles className="w-3 h-3 text-[var(--sj-accent)]" />
-                <span>Scholar Pro &amp; Plans</span>
+                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                <span>Scholar Pro</span>
               </button>
-              {!isAuthenticated && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Local browser session</span>
-                </>
-              )}
             </div>
 
             <h1
               id="dashboard-welcome-heading"
-              className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight"
-              style={{ textWrap: 'balance' }}
+              className="font-display font-bold text-[var(--eiq-ink)] tracking-tight"
             >
-              {studentFirstName
-                ? `Welcome back, ${studentFirstName}.`
-                : 'Your next opportunity starts here.'}
+              {studentFirstName ? (
+                <>
+                  Welcome back, <em className="sj-serif-accent text-[var(--eiq-primary)]">{studentFirstName}.</em>
+                </>
+              ) : (
+                <>
+                  Your next <em className="sj-serif-accent text-[var(--eiq-primary)]">opportunity</em> starts here.
+                </>
+              )}
             </h1>
 
-            <p className="text-sm text-[#A7B4CC] leading-relaxed">
-              Find your matches, see what closes next, and choose your next step.
+            <p className="text-sm sm:text-base text-[var(--eiq-muted)] leading-relaxed max-w-xl">
+              One clear next move, verified matches tailored to your Passport, and approaching dates at a glance.
             </p>
           </div>
 
-          {/* Compact Eligibility Passport Status Card */}
-          <div className="rounded-xl border border-[#293650] bg-[#0B1020]/90 p-4 sm:p-5 lg:min-w-[360px] space-y-3">
+          {/* Compact Eligibility Passport Pill Card */}
+          <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-5 lg:min-w-[340px] space-y-3 shadow-[var(--eiq-shadow-sm)]">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <UserCheck
-                  className="w-4 h-4 text-[#22D3EE] shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="font-display font-bold text-sm text-[#F8FAFC]">
+                <UserCheck className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+                <span className="font-display font-bold text-sm text-[var(--eiq-ink)]">
                   Eligibility Passport
                 </span>
               </div>
-              <span className="font-mono text-xs font-bold text-[#22D3EE] tabular-nums">
-                {completeness.overallPercentage}% complete
+              <span className="font-mono text-xs font-bold text-[var(--eiq-primary)] tabular-nums">
+                {completeness.overallPercentage}%
               </span>
             </div>
 
             <div
-              className="w-full h-1.5 rounded-full bg-[#18233B] overflow-hidden"
+              className="w-full h-2 rounded-full bg-[var(--eiq-soft)] overflow-hidden"
               role="progressbar"
               aria-valuenow={completeness.overallPercentage}
               aria-valuemin={0}
@@ -261,34 +288,24 @@ export function StudentDashboardWorkspace({
               aria-label="Eligibility Passport completeness"
             >
               <div
-                className="h-full bg-[#8B5CF6] transition-all duration-200"
+                className="h-full bg-[var(--eiq-action)] transition-all duration-200"
                 style={{ width: `${completeness.overallPercentage}%` }}
               />
             </div>
 
-            {profile.degree && profile.graduationYear ? (
-              <p className="text-xs text-[#A7B4CC]">
-                {profile.degree}
-                {profile.branch ? ` · ${profile.branch}` : ''} · Class of{' '}
-                {profile.graduationYear} · {profile.skills.length} skill(s)
-              </p>
-            ) : (
-              <p className="text-xs text-[#A7B4CC]">
-                Personalization is limited until your profile is complete.
-              </p>
-            )}
+            <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
+              {profile.degree && profile.graduationYear
+                ? `${profile.degree}${profile.branch ? ` · ${profile.branch}` : ''} · Class of ${profile.graduationYear}`
+                : 'Complete your degree & skills to sharpen matching.'}
+            </p>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => onOpenPassport()}
-                className="text-xs font-semibold text-[#C4B5FD] hover:text-[#F8FAFC] inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>
-                  {completeness.overallPercentage < 100
-                    ? 'Complete or edit Passport'
-                    : 'View or edit Passport'}
-                </span>
+                <span>{completeness.overallPercentage < 100 ? 'Finish Passport' : 'Edit Passport'}</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
 
@@ -298,32 +315,23 @@ export function StudentDashboardWorkspace({
                 onClick={() => onOpenRadar()}
                 iconRight={<ArrowRight className="w-3.5 h-3.5" />}
               >
-                Discover
+                Explore Radar
               </Button>
             </div>
           </div>
         </div>
 
-        {/* New User / Incomplete Profile Banner */}
-        {(isBrandNewUser ||
-          recommendationsResult.personalizationStatusMessage) && (
-          <div className="mt-5 pt-4 border-t border-[#293650] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-start sm:items-center gap-2 text-[#A7B4CC]">
-              <AlertCircle
-                className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5 sm:mt-0"
-                aria-hidden="true"
-              />
+        {(isBrandNewUser || recommendationsResult.personalizationStatusMessage) && (
+          <div className="mt-5 pt-4 border-t border-[var(--eiq-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start sm:items-center gap-2 text-[var(--eiq-muted)]">
+              <AlertCircle className="w-4 h-4 text-[var(--color-warning-text)] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <span>
                 {recommendationsResult.personalizationStatusMessage ||
-                  'Personalization is limited until your profile is complete. You can still browse all published opportunities anytime.'}
+                  'Personalization improves once your Passport has your degree and skills—browse anytime meanwhile.'}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onOpenPassport('education')}
-              >
+              <Button variant="secondary" size="sm" onClick={() => onOpenPassport('education')}>
                 Complete Passport
               </Button>
             </div>
@@ -332,60 +340,91 @@ export function StudentDashboardWorkspace({
       </section>
 
       {/* =====================================================================
-          B. ONE USEFUL NEXT ACTION (PRIORITIZED TOP ACTION + COLLAPSED SECONDARY STEPS)
+          B. PRIORITY 1 — ONE USEFUL NEXT ACTION
          ===================================================================== */}
-      {priorityActions.length === 0 && (
-        <section className="eiq-dashboard-focus eiq-dashboard-start" aria-labelledby="dashboard-start-heading">
-          <div><span className="eiq-focus-kicker">Your next move</span>
-          <h2 id="dashboard-start-heading">{isBrandNewUser ? 'Build your career Passport.' : 'Explore something new.'}</h2>
-          <p>{isBrandNewUser ? 'Add your degree and skills to discover relevant paths.' : 'No priority action was identified from your current data.'}</p></div>
-          <Button variant="primary" onClick={() => isBrandNewUser ? onOpenPassport('education') : onOpenRadar()} iconRight={<ArrowRight size={18}/>}>{isBrandNewUser ? 'Get started' : 'Explore opportunities'}</Button>
-        </section>
-      )}
-      {priorityActions.length > 0 && (
+      {priorityActions.length === 0 ? (
         <section
-          aria-labelledby="dashboard-priority-heading"
-          className="space-y-3"
+          className="eiq-dashboard-focus eiq-dashboard-start"
+          aria-labelledby="dashboard-start-heading"
         >
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h2
-                id="dashboard-priority-heading"
-                className="font-display font-bold text-lg sm:text-xl text-[#F8FAFC]"
+          <div className="max-w-2xl">
+            <span className="eiq-focus-kicker">Your next move</span>
+            <h2 id="dashboard-start-heading">
+              {isBrandNewUser ? (
+                <>
+                  Build your <em className="sj-serif-accent text-[var(--eiq-primary)]">Eligibility Passport.</em>
+                </>
+              ) : (
+                <>
+                  Explore a <em className="sj-serif-accent text-[var(--eiq-primary)]">new pathway.</em>
+                </>
+              )}
+            </h2>
+            <p>
+              {isBrandNewUser
+                ? 'Select your degree and skills in two minutes, or jump straight into recurring flagship programs and career pathways.'
+                : 'No urgent action pending right now. Discover recurring annual cohorts or explore your career pathway map.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              <Button
+                variant="primary"
+                onClick={() => (isBrandNewUser ? onOpenPassport('education') : onOpenRadar())}
+                iconRight={<ArrowRight className="w-4 h-4" />}
               >
-                Your next move
-              </h2>
-              <p className="text-xs text-[#A7B4CC]">
-                Focus on what matters next.
-              </p>
+                {isBrandNewUser ? 'Get started' : 'Explore opportunities'}
+              </Button>
+              <Link
+                href="/programs"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--eiq-surface)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] transition-colors"
+              >
+                <Compass className="w-3.5 h-3.5 text-[var(--eiq-primary)]" aria-hidden="true" />
+                <span>Recurring Programs</span>
+              </Link>
+              <Link
+                href="/career-pathways"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--eiq-surface)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] transition-colors"
+              >
+                <GitFork className="w-3.5 h-3.5 text-[var(--eiq-blue)]" aria-hidden="true" />
+                <span>Career Pathways</span>
+              </Link>
             </div>
           </div>
-
+          {recommendationsResult.items.length > 0 && (
+            <EmptyStateHorizonArtwork className="w-44 shrink-0 hidden md:block" />
+          )}
+        </section>
+      ) : (
+        <section aria-labelledby="dashboard-priority-heading" className="space-y-3">
           {(() => {
             const topAction = priorityActions[0];
             const isHighUrgency = topAction.urgency === 'high';
             const secondaryActions = priorityActions.slice(1);
             return (
-              <div className="space-y-2.5">
-                <div className="eiq-dashboard-focus rounded-2xl border border-[#8B5CF6]/45 bg-[#121A2F] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
+              <div className="space-y-3">
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+                  className="eiq-dashboard-focus flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 max-w-2xl">
                     <div className="flex items-center gap-2 text-xs">
                       <span
-                        className={`font-semibold ${
-                          isHighUrgency ? 'text-[#FBBF24]' : 'text-[#22D3EE]'
+                        className={`font-bold uppercase tracking-wider ${
+                          isHighUrgency ? 'text-[var(--color-error)]' : 'text-[var(--eiq-primary)]'
                         }`}
                       >
-                        {isHighUrgency ? 'Time-sensitive action' : 'Next step'}
+                        {isHighUrgency ? 'Time-sensitive action' : 'Your next move'}
                       </span>
-                      <span aria-hidden="true" className="text-[#64748B]">·</span>
-                      <span className="text-[#C4B5FD] sj-serif-accent italic text-sm">
-                        Priority focus
+                      <span aria-hidden="true" className="text-[var(--eiq-muted)]">·</span>
+                      <span className="sj-serif-accent text-sm text-[var(--eiq-muted)]">
+                        Top priority
                       </span>
                     </div>
-                    <h3 className="font-display font-bold text-base sm:text-lg text-[#F8FAFC]">
+                    <h2 id="dashboard-priority-heading" className="font-display font-bold text-[var(--eiq-ink)]">
                       {topAction.title}
-                    </h3>
-                    <p className="text-xs text-[#A7B4CC] leading-relaxed max-w-2xl">
+                    </h2>
+                    <p className="text-sm text-[var(--eiq-muted)] leading-relaxed">
                       {topAction.description}
                     </p>
                   </div>
@@ -393,47 +432,34 @@ export function StudentDashboardWorkspace({
                   <div className="shrink-0">
                     <Button
                       variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        if (topAction.targetOpportunityId) {
-                          onInspectOpportunity(topAction.targetOpportunityId);
-                        } else if (topAction.targetPassportSection) {
-                          onOpenPassport(topAction.targetPassportSection);
-                        } else if (topAction.targetNavTab === 'tracker') {
-                          onOpenTracker('applications');
-                        } else if (topAction.targetNavTab === 'passport') {
-                          onOpenPassport();
-                        } else {
-                          onOpenRadar();
-                        }
-                      }}
-                      iconRight={<ArrowRight className="w-3.5 h-3.5" />}
+                      size="md"
+                      onClick={() => handlePriorityActionTrigger(topAction)}
+                      iconRight={<ArrowRight className="w-4 h-4" />}
                     >
                       {topAction.ctaLabel}
                     </Button>
                   </div>
-                </div>
+                </motion.div>
 
                 {secondaryActions.length > 0 && (
-                  <details className="group rounded-xl border border-[#293650] bg-[#121A2F]/70 overflow-hidden">
-                    <summary className="px-4 py-2.5 text-xs font-semibold text-[#A7B4CC] hover:text-[#F8FAFC] flex items-center justify-between cursor-pointer list-none">
+                  <details className={`group ${styles.disclosurePanel}`}>
+                    <summary className={styles.disclosureSummary}>
                       <span>
-                        View {secondaryActions.length} more{' '}
-                        {secondaryActions.length === 1 ? 'action' : 'actions'}
+                        More suggested actions ({secondaryActions.length})
                       </span>
-                      <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
+                      <ChevronDown className="w-4 h-4 text-[var(--eiq-muted)] transition-transform group-open:rotate-180" />
                     </summary>
-                    <div className="p-4 pt-2 border-t border-[#293650]/70 grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className={`${styles.disclosureBody} grid grid-cols-1 md:grid-cols-3 gap-3`}>
                       {secondaryActions.map((action) => (
                         <div
                           key={action.id}
-                          className="rounded-xl border border-[#293650] bg-[#0B1020] p-3.5 flex flex-col justify-between gap-3"
+                          className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 flex flex-col justify-between gap-3"
                         >
                           <div className="space-y-1">
-                            <h4 className="font-display font-bold text-xs text-[#F8FAFC]">
+                            <h3 className="font-display font-bold text-sm text-[var(--eiq-ink)]">
                               {action.title}
-                            </h4>
-                            <p className="text-[11px] text-[#A7B4CC] leading-relaxed">
+                            </h3>
+                            <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
                               {action.description}
                             </p>
                           </div>
@@ -441,19 +467,7 @@ export function StudentDashboardWorkspace({
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() => {
-                                if (action.targetOpportunityId) {
-                                  onInspectOpportunity(action.targetOpportunityId);
-                                } else if (action.targetPassportSection) {
-                                  onOpenPassport(action.targetPassportSection);
-                                } else if (action.targetNavTab === 'tracker') {
-                                  onOpenTracker('applications');
-                                } else if (action.targetNavTab === 'passport') {
-                                  onOpenPassport();
-                                } else {
-                                  onOpenRadar();
-                                }
-                              }}
+                              onClick={() => handlePriorityActionTrigger(action)}
                             >
                               {action.ctaLabel}
                             </Button>
@@ -470,490 +484,72 @@ export function StudentDashboardWorkspace({
       )}
 
       {/* =====================================================================
-          H. QUICK ACTIONS BAR (COMPACT, PURPOSEFUL SHORTCUTS)
+          C. PRIORITY 2 — PERSONALIZED OPPORTUNITIES FOR YOU
          ===================================================================== */}
-      <section aria-label="Quick navigation actions">
-        <div className="student-quick-links grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenRadar()}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Explore
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {publishedOpportunities.length} published listings
-              </div>
-            </div>
-            <Compass
-              className="w-4 h-4 text-[#22D3EE] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenPassport()}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                My Passport
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {completeness.overallPercentage}% configured
-              </div>
-            </div>
-            <UserCheck
-              className="w-4 h-4 text-[#C4B5FD] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTracker('saved')}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Saved
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {trackerSummary.savedCount} saved
-              </div>
-            </div>
-            <Bookmark
-              className="w-4 h-4 text-[#22D3EE] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTracker('applications')}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Applications
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {trackerSummary.totalTracked} tracked
-              </div>
-            </div>
-            <Layers
-              className="w-4 h-4 text-[#22D3EE] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTracker('calendar')}
-            className="col-span-2 sm:col-span-1 rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Upcoming Deadlines
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {closingSoonItems.length} closing within 30 days
-              </div>
-            </div>
-            <Calendar
-              className="w-4 h-4 text-[#FBBF24] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </section>
-
-      {/* =====================================================================
-          A2. DEADLINE INTELLIGENCE · COLLAPSED SECONDARY DISCLOSURE
-         ===================================================================== */}
-      {(deadlineAttentionSummary.whatNeedsAttention.length > 0 ||
-        deadlineAttentionSummary.overdueStudentTasks.length > 0 ||
-        deadlineAttentionSummary.groupedDeadlines.expiredOpportunityDeadlines
-          .length > 0) && (
-        <details
-          data-testid="dashboard-deadline-attention-summary"
-          className="group rounded-2xl border border-[#293650] bg-[#121A2F] overflow-hidden"
-        >
-          <summary className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer list-none">
-            <div>
-              <h2
-                id="dashboard-attention-heading"
-                className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2"
-              >
-                <span>What Needs Attention?</span>
-                <ChevronDown className="w-4 h-4 text-[#A7B4CC] transition-transform group-open:rotate-180" />
-              </h2>
-              <p className="text-xs text-[#A7B4CC]">
-                Grouped by urgency. Overdue personal tasks are separated from
-                expired opportunity deadlines.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-[#A7B4CC]">
-              <span>
-                Closing ≤48h:{' '}
-                <strong className="text-[#F87171]">
-                  {
-                    deadlineAttentionSummary.groupedDeadlines
-                      .closingTodayOr48h.length
-                  }
-                </strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Closing ≤7d:{' '}
-                <strong className="text-[#FBBF24]">
-                  {
-                    deadlineAttentionSummary.groupedDeadlines.closingWithin7d
-                      .length
-                  }
-                </strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Overdue Student Tasks:{' '}
-                <strong className="text-[#22D3EE]">
-                  {deadlineAttentionSummary.overdueStudentTasks.length}
-                </strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Expired Deadlines:{' '}
-                <strong className="text-[#A7B4CC]">
-                  {
-                    deadlineAttentionSummary.groupedDeadlines
-                      .expiredOpportunityDeadlines.length
-                  }
-                </strong>
-              </span>
-            </div>
-          </summary>
-
-          {deadlineAttentionSummary.whatNeedsAttention.length > 0 && (
-            <div className="px-5 pb-5 pt-2 border-t border-[#293650]/70 grid grid-cols-1 md:grid-cols-2 gap-3">
-              {deadlineAttentionSummary.whatNeedsAttention.map((attn) => (
-                <div
-                  key={attn.id}
-                  className="rounded-xl border border-[#293650] bg-[#0B1020] p-4 flex flex-col justify-between gap-2.5"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span
-                        className={`font-semibold ${
-                          attn.urgencyBadge === 'Critical'
-                            ? 'text-[#F87171]'
-                            : attn.urgencyBadge === 'High'
-                              ? 'text-[#FBBF24]'
-                              : 'text-[#22D3EE]'
-                        }`}
-                      >
-                        {attn.urgencyBadge}
-                      </span>
-                      <span aria-hidden="true" className="text-[#A7B4CC]">
-                        ·
-                      </span>
-                      <span className="text-[#A7B4CC]">
-                        {attn.kind === 'overdue_student_task'
-                          ? 'Overdue Personal Task'
-                          : attn.kind === 'deadline_changed_or_extended'
-                            ? 'Deadline Update'
-                            : 'Tracked Deadline'}
-                      </span>
-                    </div>
-                    <h3 className="font-display font-bold text-sm text-[#F8FAFC]">
-                      {attn.title}
-                    </h3>
-                    <p className="text-xs text-[#A7B4CC]">{attn.subtitle}</p>
-                  </div>
-                  <div className="flex items-center justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (attn.opportunityId && attn.targetWorkspace === 'discover') {
-                          onInspectOpportunity(attn.opportunityId);
-                        } else {
-                          onOpenTracker(attn.targetSubTab || 'reminders');
-                        }
-                      }}
-                      className="text-xs font-semibold text-[#22D3EE] hover:text-[#F8FAFC] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{attn.actionLabel}</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </details>
-      )}
-
-      {/* =====================================================================
-          C. OPPORTUNITIES CLOSING SOON
-         ===================================================================== */}
-      <section
-        aria-labelledby="dashboard-closing-soon-heading"
-        className="space-y-4"
-      >
+      <section aria-labelledby="dashboard-recommended-heading" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <h2
-              id="dashboard-closing-soon-heading"
-              className="font-display font-bold text-xl sm:text-2xl text-[#F8FAFC] tracking-tight"
+              id="dashboard-recommended-heading"
+              className="font-display font-bold text-2xl sm:text-3xl text-[var(--eiq-ink)] tracking-tight"
             >
-              Opportunities closing soon
+              Personalized <em className="sj-serif-accent text-[var(--eiq-primary)]">matches</em>
             </h2>
-            <p className="text-xs sm:text-sm text-[#A7B4CC] mt-0.5">
-              Verified opportunities with confirmed upcoming deadlines, ordered
-              by closest deadline first.
+            <p className="text-sm text-[var(--eiq-muted)] mt-0.5">
+              Ranked by fit to your goals, with eligibility rules evaluated separately against your Passport.
             </p>
           </div>
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => onOpenRadar({ sortBy: 'deadline_soonest' })}
+            onClick={() => onOpenRadar({ sortBy: 'relevance' })}
             iconRight={<ArrowRight className="w-3.5 h-3.5" />}
           >
-            View all by deadline
+            Explore all in Radar
           </Button>
         </div>
 
-        {closingSoonItems.length === 0 ? (
-          <EmptyStateCard
-            icon={<Clock className="w-6 h-6" />}
-            title="No upcoming fixed deadlines in the current window"
-            description="There are currently no opportunities with confirmed upcoming fixed deadlines in the available catalog. Browse the full Opportunity Radar to explore rolling applications and open programs."
-            actionLabel="Browse Opportunity Radar"
-            onAction={() => onOpenRadar()}
-          />
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {closingSoonItems.map(
-              ({
-                opp,
-                deadlineMetrics,
-                eligibility,
-                passportState,
-                savedStage,
-                hasVerifiedCompensation,
-              }) => {
-                const catMeta = getCategoryVisualMeta(opp.category);
-                const CatIcon = catMeta.icon;
-                return (
-                  <article
-                    key={opp.id}
-                    className="rounded-2xl border border-[#293650] bg-[#121A2F] hover:border-[#8B5CF6]/50 p-5 flex flex-col justify-between gap-4 transition-all"
-                  >
-                    <div className="space-y-3">
-                      {/* Top Meta Row: Unboxed text with subtle separators */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A7B4CC]">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <CatIcon
-                            className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span className="font-semibold text-[#F8FAFC]">
-                            {opp.category}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate max-w-[200px]">
-                            {opp.organization}
-                          </span>
-                        </div>
-                        <DeadlineIndicator deadline={opp.deadline} />
-                      </div>
-
-                      {/* Title */}
-                      <h3 className="font-display font-bold text-base sm:text-lg text-[#F8FAFC] leading-snug">
-                        <button
-                          type="button"
-                          onClick={() => onInspectOpportunity(opp.id)}
-                          className="text-left hover:text-[#C4B5FD] transition-colors cursor-pointer"
-                        >
-                          {opp.title}
-                        </button>
-                      </h3>
-
-                      {/* Key Facts: Deadline date, Location/Work mode, Compensation, Eligibility */}
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#A7B4CC]">
-                        <EligibilityIndicator
-                          status={eligibility.status}
-                          passportState={passportState}
-                        />
-                        <span className="font-mono tabular-nums">
-                          Due {opp.deadline} ({deadlineMetrics.label})
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin
-                            className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {opp.workMode === 'Remote'
-                              ? 'Remote'
-                              : `${opp.location} (${opp.workMode})`}
-                          </span>
-                        </span>
-                        {hasVerifiedCompensation && (
-                          <span className="inline-flex items-center gap-1 font-mono text-[#F8FAFC]">
-                            <Wallet
-                              className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span>{opp.compensation}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Footer Actions */}
-                    <div className="pt-3 border-t border-[#293650]/80 flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateStage(
-                            opp.id,
-                            savedStage ? 'Remove' : 'Saved'
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A7B4CC] hover:text-[#F8FAFC] transition-colors cursor-pointer"
-                      >
-                        <Bookmark
-                          className={`w-3.5 h-3.5 ${
-                            savedStage
-                              ? 'text-[#C4B5FD] fill-[#C4B5FD]'
-                              : ''
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span>{savedStage ? `Saved (${savedStage})` : 'Save'}</span>
-                      </button>
-
-                      <div className="flex items-center gap-2">
-                        {opp.officialUrl && (
-                          <a
-                            href={opp.officialUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-xl border border-[#293650] bg-[#0B1020] hover:bg-[#18233B] text-xs font-medium text-[#A7B4CC] hover:text-[#F8FAFC] inline-flex items-center gap-1 transition-colors"
-                          >
-                            <span>Official Link</span>
-                            <ExternalLink
-                              className="w-3 h-3"
-                              aria-hidden="true"
-                            />
-                          </a>
-                        )}
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => onInspectOpportunity(opp.id)}
-                        >
-                          View details
-                        </Button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              }
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* =====================================================================
-          D. RECOMMENDED FOR YOU (DISTINCT INTEREST RELEVANCE vs. ELIGIBILITY)
-         ===================================================================== */}
-      <section
-        aria-labelledby="dashboard-recommended-heading"
-        className="space-y-4"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <h2
-              id="dashboard-recommended-heading"
-              className="font-display font-bold text-xl sm:text-2xl text-[#F8FAFC] tracking-tight"
-            >
-              Recommended for you
-            </h2>
-            <p className="text-xs sm:text-sm text-[#A7B4CC] mt-0.5">
-              Matched to your interests, skills, and preferences, with
-              rule-by-rule eligibility evaluated separately against your
-              Passport.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {recommendationsResult.potentialMismatchItems &&
-              recommendationsResult.potentialMismatchItems.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowPotentialMismatches((v) => !v)}
-                >
-                  {showPotentialMismatches
-                    ? 'Hide potential mismatches'
-                    : `Explore potential mismatches (${recommendationsResult.potentialMismatchItems.length})`}
+        {recommendationsResult.items.length === 0 ? (
+          <div className={styles.dashboardEmptyBox}>
+            <EmptyStateHorizonArtwork className="w-44" />
+            <div className="space-y-1.5 max-w-lg">
+              <h3 className="font-display font-bold text-lg text-[var(--eiq-ink)]">
+                {opportunities.length === 0
+                  ? 'No active catalogue matches published right now'
+                  : 'Complete your Passport for tailored recommendations'}
+              </h3>
+              <p className="text-sm text-[var(--eiq-muted)]">
+                {opportunities.length === 0
+                  ? 'Verified opportunities appear here as live listings are published. Explore recurring annual cohorts or career pathways meanwhile.'
+                  : 'Add your degree and interests in two minutes, or explore recurring annual cohorts and career pathways right away.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              {opportunities.length === 0 ? (
+                <Button variant="primary" size="sm" onClick={() => onOpenRadar({ sortBy: 'relevance' })}>
+                  Explore Radar
+                </Button>
+              ) : (
+                <Button variant="primary" size="sm" onClick={() => onOpenPassport('education')}>
+                  Complete Passport
                 </Button>
               )}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onOpenRadar({ sortBy: 'relevance' })}
-              iconRight={<ArrowRight className="w-3.5 h-3.5" />}
-            >
-              Explore all in Radar
-            </Button>
-          </div>
-        </div>
-
-        {recommendationsResult.catalogSummary && (
-          <div className="rounded-xl border border-[#293650] bg-[#121A2F]/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#A7B4CC]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[#F8FAFC]">
-                Eligibility &amp; Relevance Summary:
-              </span>
-              <span className="text-[#C4B5FD] font-mono">
-                {recommendationsResult.catalogSummary.strongMatchesCount} Eligible &amp; Relevant
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#22D3EE] font-mono">
-                {recommendationsResult.catalogSummary.eligibleLowerRelevanceCount} Eligible (Lower Relevance)
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#FBBF24] font-mono">
-                {recommendationsResult.catalogSummary.moreInformationNeededCount} More Information Needed
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#F87171] font-mono">
-                {recommendationsResult.catalogSummary.potentialMismatchCount} Potential Mismatch (Excluded from feed)
-              </span>
+              <Link
+                href="/programs"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] transition-colors"
+              >
+                <span>Recurring Programs</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/career-pathways"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] transition-colors"
+              >
+                <span>Career Pathways</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
             </div>
-            <span className="text-[11px] text-[#64748B]">
-              Relevance ranks fit only and never guarantees selection
-            </span>
           </div>
-        )}
-
-        {recommendationsResult.items.length === 0 ? (
-          <EmptyStateCard
-            icon={<Compass className="w-6 h-6" />}
-            title="Complete your Passport to unlock tailored recommendations"
-            description="Add your degree, graduation year, skills, and opportunity interests in your Eligibility Passport so EligibleIQ can explain why each listing fits you."
-            actionLabel="Complete Eligibility Passport"
-            onAction={() => onOpenPassport('education')}
-            secondaryAction={
-              <Button variant="secondary" size="md" onClick={() => onOpenRadar()}>
-                Browse all opportunities
-              </Button>
-            }
-          />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {recommendationsResult.items.map(
@@ -971,45 +567,29 @@ export function StudentDashboardWorkspace({
                 return (
                   <article
                     key={opp.id}
-                    className="rounded-2xl border border-[#293650] bg-[#121A2F] hover:border-[#8B5CF6]/50 p-5 flex flex-col justify-between gap-4 transition-all"
+                    className={`${styles.dashboardSurfaceCard} p-5 flex flex-col justify-between gap-4`}
                   >
                     <div className="space-y-3">
-                      {/* Top Row: Category · Organization + Save */}
                       <div className="flex items-start justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A7B4CC] min-w-0">
-                          <CatIcon
-                            className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span className="font-semibold text-[#F8FAFC]">
-                            {opp.category}
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--eiq-muted)] min-w-0">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border font-semibold ${catMeta.badgeClass}`}>
+                            <CatIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{opp.category}</span>
                           </span>
+                          <span className="truncate max-w-[180px] font-medium">{opp.organization}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="truncate max-w-[190px]">
-                            {opp.organization}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#22D3EE] font-medium">
-                            {interestRelevanceLevel}
-                          </span>
+                          <span className="text-[var(--eiq-primary)] font-semibold">{interestRelevanceLevel}</span>
                         </div>
 
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateStage(
-                              opp.id,
-                              savedStage ? 'Remove' : 'Saved'
-                            )
-                          }
+                          onClick={() => onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')}
                           aria-label={`Save ${opp.title}`}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#A7B4CC] hover:text-[#F8FAFC] shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] shrink-0 cursor-pointer"
                         >
                           <Bookmark
                             className={`w-3.5 h-3.5 ${
-                              savedStage
-                                ? 'text-[#C4B5FD] fill-[#C4B5FD]'
-                                : ''
+                              savedStage ? 'text-[var(--eiq-primary)] fill-[var(--eiq-primary)]' : ''
                             }`}
                             aria-hidden="true"
                           />
@@ -1017,85 +597,68 @@ export function StudentDashboardWorkspace({
                         </button>
                       </div>
 
-                      {/* Title & Summary */}
                       <div className="space-y-1">
-                        <h3 className="font-display font-bold text-base sm:text-lg text-[#F8FAFC] leading-snug">
+                        <h3 className="font-display font-bold text-lg text-[var(--eiq-ink)] leading-snug">
                           <button
                             type="button"
                             onClick={() => onInspectOpportunity(opp.id)}
-                            className="text-left hover:text-[#C4B5FD] transition-colors cursor-pointer"
+                            className="text-left hover:text-[var(--eiq-primary)] transition-colors cursor-pointer"
                           >
                             {opp.title}
                           </button>
                         </h3>
-                        <p className="text-xs text-[#A7B4CC] line-clamp-2 leading-relaxed">
+                        <p className="text-xs sm:text-sm text-[var(--eiq-muted)] line-clamp-2 leading-relaxed">
                           {opp.summary}
                         </p>
                       </div>
 
-                      {/* Explicit 3-Axis Separation: Eligibility Assessment + Deadline + Mode */}
                       <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                        <EligibilityIndicator
-                          status={eligibility.status}
-                          passportState={passportState}
-                        />
+                        <EligibilityIndicator status={eligibility.status} passportState={passportState} />
                         <DeadlineIndicator deadline={opp.deadline} />
-                        <span className="text-[#A7B4CC]">
+                        <span className="text-[var(--eiq-muted)]">
                           · {opp.workMode === 'Remote' ? 'Remote' : `${opp.location} (${opp.workMode})`}
                         </span>
                       </div>
 
-                      {/* Why Recommended Explanations (Strictly backed by Passport & Opportunity data) */}
-                      <div className="rounded-xl bg-[#0B1020]/70 border border-[#293650] p-3 space-y-1.5">
-                        <div className="text-[11px] font-semibold text-[#F8FAFC]">
-                          Why this appears for you:
-                        </div>
-                        <ul className="space-y-1 text-xs text-[#A7B4CC]">
-                          {whyRecommended.map((reason, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start gap-1.5 leading-snug"
-                            >
-                              <CheckCircle2
-                                className="w-3.5 h-3.5 text-[#22D3EE] shrink-0 mt-0.5"
-                                aria-hidden="true"
-                              />
-                              <span>{reason}</span>
-                            </li>
-                          ))}
-                        </ul>
+                      {whyRecommended.length > 0 && (
+                        <div className="rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] p-3 space-y-1.5">
+                          <ul className="space-y-1 text-xs text-[var(--eiq-muted)]">
+                            {whyRecommended.slice(0, 2).map((reason, idx) => (
+                              <li key={idx} className="flex items-start gap-2 leading-snug">
+                                <CheckCircle2
+                                  className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0 mt-0.5"
+                                  aria-hidden="true"
+                                />
+                                <span>{reason}</span>
+                              </li>
+                            ))}
+                          </ul>
 
-                        {missingFieldPrompt && (
-                          <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-[#293650]/60">
-                            <span className="text-[11px] text-[#FBBF24]">
-                              {missingFieldPrompt.message}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenPassport(missingFieldPrompt.sectionId)
-                              }
-                              className="text-[11px] font-semibold text-[#22D3EE] hover:underline shrink-0 cursor-pointer"
-                            >
-                              Update {missingFieldPrompt.sectionId} →
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                          {missingFieldPrompt && (
+                            <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-[var(--eiq-border)]">
+                              <span className="text-xs text-[var(--color-warning-text)]">
+                                {missingFieldPrompt.message}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenPassport(missingFieldPrompt.sectionId)}
+                                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline shrink-0 cursor-pointer"
+                              >
+                                Update {missingFieldPrompt.sectionId} →
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Footer */}
-                    <div className="pt-3 border-t border-[#293650]/80 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#A7B4CC]">
+                    <div className="pt-3 border-t border-[var(--eiq-border)] flex items-center justify-between gap-2">
+                      <span className="text-xs text-[var(--eiq-muted)]">
                         {passportState === 'Likely eligible'
                           ? 'Verify official rules before applying'
                           : 'Check official criteria in detail view'}
                       </span>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => onInspectOpportunity(opp.id)}
-                      >
+                      <Button variant="primary" size="sm" onClick={() => onInspectOpportunity(opp.id)}>
                         View details
                       </Button>
                     </div>
@@ -1106,414 +669,635 @@ export function StudentDashboardWorkspace({
           </div>
         )}
 
-        {/* SEPARATE EXPLORATION OF POTENTIAL MISMATCHES (Prompt 24 Section 4: Never mixed into eligible recommendations) */}
-        {showPotentialMismatches &&
-          recommendationsResult.potentialMismatchItems &&
-          recommendationsResult.potentialMismatchItems.length > 0 && (
-            <div className="rounded-2xl border border-[#F87171]/40 bg-[#121A2F] p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#293650] pb-3">
-                <div>
-                  <h3 className="font-display font-bold text-sm text-[#F87171]">
-                    Potential Mismatches · Mandatory Requirement Not Satisfied
-                  </h3>
-                  <p className="text-xs text-[#A7B4CC]">
-                    These opportunities match some of your interests or skills, but at least one confirmed mandatory requirement does not match your Passport.
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onOpenPassport('education')}
-                >
-                  Review Passport
-                </Button>
-              </div>
+        {/* Collapsed Catalog Breakdown & Potential Mismatches */}
+        {(recommendationsResult.catalogSummary ||
+          (recommendationsResult.potentialMismatchItems &&
+            recommendationsResult.potentialMismatchItems.length > 0)) && (
+          <details className={`group ${styles.disclosurePanel}`}>
+            <summary className={styles.disclosureSummary}>
+              <span className="flex items-center gap-2">
+                <span>Eligibility breakdown &amp; mismatches</span>
+                {recommendationsResult.catalogSummary && (
+                  <span className="text-xs font-mono font-normal text-[var(--eiq-muted)]">
+                    ({recommendationsResult.catalogSummary.strongMatchesCount} strong ·{' '}
+                    {recommendationsResult.catalogSummary.potentialMismatchCount} mismatches)
+                  </span>
+                )}
+              </span>
+              <ChevronDown className="w-4 h-4 text-[var(--eiq-muted)] transition-transform group-open:rotate-180 shrink-0" />
+            </summary>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {recommendationsResult.potentialMismatchItems.map((mItem) => (
-                  <div
-                    key={mItem.opp.id}
-                    className="rounded-xl border border-[#293650] bg-[#0B1020] p-4 flex flex-col justify-between gap-3"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-[#F8FAFC]">
-                          {mItem.opp.organization} · {mItem.opp.category}
-                        </span>
-                        <span className="text-[#F87171] font-mono text-[11px]">
-                          Potential mismatch
-                        </span>
-                      </div>
-                      <h4 className="font-display font-bold text-sm text-[#F8FAFC]">
-                        <button
-                          type="button"
-                          onClick={() => onInspectOpportunity(mItem.opp.id)}
-                          className="text-left hover:text-[#C4B5FD] cursor-pointer"
-                        >
-                          {mItem.opp.title}
-                        </button>
-                      </h4>
-                      <ul className="space-y-1 text-xs text-[#F87171]">
-                        {(mItem.mismatchReasons || mItem.whyRecommended).map(
-                          (reason, rIdx) => (
-                            <li key={rIdx} className="flex items-start gap-1.5">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                              <span>{reason}</span>
-                            </li>
-                          )
-                        )}
-                      </ul>
-                    </div>
-                    <div className="pt-2 border-t border-[#293650]/60 flex items-center justify-between text-xs">
-                      <span className="text-[#A7B4CC] font-mono">
-                        Due {mItem.opp.deadline}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onInspectOpportunity(mItem.opp.id)}
-                        className="font-semibold text-[#22D3EE] hover:underline cursor-pointer"
-                      >
-                        Inspect requirements →
-                      </button>
-                    </div>
+            <div className={`${styles.disclosureBody} space-y-4`}>
+              {recommendationsResult.catalogSummary && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
+                  <div className="flex flex-wrap items-center gap-3 font-mono">
+                    <span className="text-[var(--color-success)] font-semibold">
+                      {recommendationsResult.catalogSummary.strongMatchesCount} Eligible &amp; Relevant
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[var(--eiq-blue)]">
+                      {recommendationsResult.catalogSummary.eligibleLowerRelevanceCount} Eligible (Lower Fit)
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[var(--color-warning-text)]">
+                      {recommendationsResult.catalogSummary.moreInformationNeededCount} More Info Needed
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[var(--color-error)]">
+                      {recommendationsResult.catalogSummary.potentialMismatchCount} Potential Mismatch
+                    </span>
                   </div>
-                ))}
-              </div>
+                  <span>Fit ranking never guarantees selection</span>
+                </div>
+              )}
+
+              {recommendationsResult.potentialMismatchItems &&
+                recommendationsResult.potentialMismatchItems.length > 0 && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {recommendationsResult.potentialMismatchItems.map((mItem) => (
+                      <div
+                        key={mItem.opp.id}
+                        className="rounded-xl border border-[var(--color-error-border)] bg-[var(--eiq-canvas)] p-4 flex flex-col justify-between gap-2"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-[var(--eiq-ink)]">
+                              {mItem.opp.organization} · {mItem.opp.category}
+                            </span>
+                            <span className="text-[var(--color-error)] font-mono font-semibold">
+                              Mismatch
+                            </span>
+                          </div>
+                          <h4 className="font-display font-bold text-sm text-[var(--eiq-ink)]">
+                            <button
+                              type="button"
+                              onClick={() => onInspectOpportunity(mItem.opp.id)}
+                              className="text-left hover:text-[var(--eiq-primary)] cursor-pointer"
+                            >
+                              {mItem.opp.title}
+                            </button>
+                          </h4>
+                          <ul className="space-y-1 text-xs text-[var(--color-error)]">
+                            {(mItem.mismatchReasons || mItem.whyRecommended).map((reason, rIdx) => (
+                              <li key={rIdx} className="flex items-start gap-1.5">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                <span>{reason}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="pt-2 border-t border-[var(--eiq-border)] flex items-center justify-between text-xs">
+                          <span className="text-[var(--eiq-muted)] font-mono">Due {mItem.opp.deadline}</span>
+                          <button
+                            type="button"
+                            onClick={() => onInspectOpportunity(mItem.opp.id)}
+                            className="font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
+                          >
+                            Inspect criteria →
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
             </div>
-          )}
+          </details>
+        )}
       </section>
 
       {/* =====================================================================
-          E, F & G. SECONDARY INFORMATION (COLLAPSED BY DEFAULT TO AVOID CLUTTER)
+          D. PRIORITY 3 — APPROACHING DEADLINES & UPCOMING PERSONAL TASKS
          ===================================================================== */}
-      <details className="group rounded-2xl border border-[#293650] bg-[#121A2F]/80 overflow-hidden">
-        <summary className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer list-none">
-          <div>
-            <span className="font-display font-bold text-base text-[#F8FAFC] flex items-center gap-2">
-              <span>Recently Added, Program Cycles &amp; Application Progress</span>
-              <ChevronDown className="w-4 h-4 text-[#A7B4CC] transition-transform group-open:rotate-180" />
-            </span>
-            <p className="text-xs text-[#A7B4CC] mt-0.5">
-              Expand to review newly verified listings ({newlyDiscoveredResult.items.length}), upcoming schedule ({upcomingTimelineItems.length}), and tracked applications ({trackerSummary.totalTracked}).
-            </p>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Approaching Deadlines */}
+        <section
+          aria-labelledby="dashboard-closing-soon-heading"
+          className="lg:col-span-7 space-y-4"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2
+                id="dashboard-closing-soon-heading"
+                className="font-display font-bold text-2xl text-[var(--eiq-ink)] tracking-tight"
+              >
+                Approaching <em className="sj-serif-accent text-[var(--eiq-coral)]">deadlines</em>
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--eiq-muted)] mt-0.5">
+                Verified upcoming deadlines ordered soonest first.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onOpenRadar({ sortBy: 'deadline_soonest' })}
+              iconRight={<ArrowRight className="w-3.5 h-3.5" />}
+            >
+              All deadlines
+            </Button>
           </div>
-          <span className="text-xs font-semibold text-[#22D3EE]">
-            Expand secondary panels
-          </span>
-        </summary>
 
-        <div className="p-5 pt-4 border-t border-[#293650]/70 space-y-6">
-          {/* E. NEWLY DISCOVERED OPPORTUNITIES (GENUINE TIMESTAMPS ONLY) */}
-          <section
-            aria-labelledby="dashboard-newly-discovered-heading"
-            className="space-y-4"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div>
-                <h2
-                  id="dashboard-newly-discovered-heading"
-                  className="font-display font-bold text-lg sm:text-xl text-[#F8FAFC] tracking-tight"
-                >
-                  {newlyDiscoveredResult.sectionTitle}
-                </h2>
-                <p className="text-xs text-[#A7B4CC] mt-0.5">
-                  {newlyDiscoveredResult.sectionSubtitle}
+          {closingSoonItems.length === 0 ? (
+            <div className={styles.dashboardEmptyBox}>
+              <Clock className="w-7 h-7 text-[var(--eiq-primary)]" aria-hidden="true" />
+              <div className="space-y-1 max-w-md">
+                <h3 className="font-display font-bold text-base text-[var(--eiq-ink)]">
+                  No fixed deadlines closing within 30 days
+                </h3>
+                <p className="text-xs sm:text-sm text-[var(--eiq-muted)]">
+                  Check annual recurring program windows or browse rolling openings across your career pathways.
                 </p>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onOpenRadar({ sortBy: 'newest_discovered' })}
-                iconRight={<ArrowRight className="w-3.5 h-3.5" />}
-              >
-                View all opportunities
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Link
+                  href="/programs"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--eiq-action)] text-white text-xs font-semibold"
+                >
+                  <span>Recurring Programs</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+                <Link
+                  href="/career-pathways"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)]"
+                >
+                  <span>Career Pathways</span>
+                </Link>
+              </div>
             </div>
-
-            {newlyDiscoveredResult.items.length === 0 ? (
-              <EmptyStateCard
-                icon={<ShieldCheck className="w-6 h-6" />}
-                title="No recently verified additions available"
-                description="Open the Opportunity Radar to browse all active verified listings."
-                actionLabel="Open Opportunity Radar"
-                onAction={() => onOpenRadar()}
-              />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {newlyDiscoveredResult.items.map(
-                  ({
-                    opp,
-                    verifiedTimestampLabel,
-                    eligibility,
-                    passportState,
-                    savedStage,
-                  }) => (
+          ) : (
+            <div className="grid grid-cols-1 gap-3.5">
+              {closingSoonItems.map(
+                ({
+                  opp,
+                  deadlineMetrics,
+                  eligibility,
+                  passportState,
+                  savedStage,
+                  hasVerifiedCompensation,
+                }) => {
+                  const catMeta = getCategoryVisualMeta(opp.category);
+                  const CatIcon = catMeta.icon;
+                  return (
                     <article
                       key={opp.id}
-                      className="rounded-2xl border border-[#293650] bg-[#121A2F] hover:border-[#8B5CF6]/50 p-5 flex flex-col justify-between gap-3 transition-all"
+                      className={`${styles.dashboardSurfaceCard} p-5 flex flex-col justify-between gap-3.5`}
                     >
                       <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A7B4CC]">
-                          <div className="flex items-center gap-1.5">
-                            <ShieldCheck
-                              className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="font-semibold text-[#F8FAFC]">
-                              {opp.category}
-                            </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <CatIcon className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+                            <span className="font-semibold text-[var(--eiq-ink)]">{opp.category}</span>
                             <span aria-hidden="true">·</span>
-                            <span>{opp.organization}</span>
+                            <span className="truncate max-w-[190px]">{opp.organization}</span>
                           </div>
-                          {newlyDiscoveredResult.hasReliableTimestamps && (
-                            <span className="font-mono text-[11px] text-[#A7B4CC] tabular-nums">
-                              Verified {verifiedTimestampLabel}
-                            </span>
-                          )}
+                          <DeadlineIndicator deadline={opp.deadline} />
                         </div>
 
-                        <h3 className="font-display font-bold text-base text-[#F8FAFC] leading-snug">
+                        <h3 className="font-display font-bold text-base sm:text-lg text-[var(--eiq-ink)] leading-snug">
                           <button
                             type="button"
                             onClick={() => onInspectOpportunity(opp.id)}
-                            className="text-left hover:text-[#C4B5FD] transition-colors cursor-pointer"
+                            className="text-left hover:text-[var(--eiq-primary)] transition-colors cursor-pointer"
                           >
                             {opp.title}
                           </button>
                         </h3>
 
-                        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                          <EligibilityIndicator
-                            status={eligibility.status}
-                            passportState={passportState}
-                          />
-                          <DeadlineIndicator deadline={opp.deadline} />
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[var(--eiq-muted)]">
+                          <EligibilityIndicator status={eligibility.status} passportState={passportState} />
+                          <span className="font-mono tabular-nums">
+                            Due {opp.deadline} ({deadlineMetrics.label})
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-[var(--eiq-blue)] shrink-0" aria-hidden="true" />
+                            <span>
+                              {opp.workMode === 'Remote' ? 'Remote' : `${opp.location} (${opp.workMode})`}
+                            </span>
+                          </span>
+                          {hasVerifiedCompensation && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[var(--eiq-ink)]">
+                              <Wallet className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+                              <span>{opp.compensation}</span>
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-[#293650]/70 flex items-center justify-between gap-2">
+                      <div className="pt-3 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')
-                          }
-                          className="text-xs font-medium text-[#A7B4CC] hover:text-[#F8FAFC] inline-flex items-center gap-1 cursor-pointer"
+                          onClick={() => onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] transition-colors cursor-pointer"
                         >
                           <Bookmark
                             className={`w-3.5 h-3.5 ${
-                              savedStage ? 'text-[#C4B5FD] fill-[#C4B5FD]' : ''
+                              savedStage ? 'text-[var(--eiq-primary)] fill-[var(--eiq-primary)]' : ''
                             }`}
                             aria-hidden="true"
                           />
-                          <span>{savedStage || 'Save'}</span>
+                          <span>{savedStage ? `Saved (${savedStage})` : 'Save'}</span>
                         </button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => onInspectOpportunity(opp.id)}
-                        >
-                          Inspect details
-                        </Button>
+
+                        <div className="flex items-center gap-2">
+                          {opp.officialUrl && (
+                            <a
+                              href={opp.officialUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1 transition-colors"
+                            >
+                              <span>Official Link</span>
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          )}
+                          <Button variant="primary" size="sm" onClick={() => onInspectOpportunity(opp.id)}>
+                            View details
+                          </Button>
+                        </div>
                       </div>
                     </article>
-                  )
-                )}
+                  );
+                }
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Right: Upcoming Personal Tasks & Schedule */}
+        <section
+          aria-labelledby="dashboard-upcoming-tasks-heading"
+          className="lg:col-span-5 space-y-4"
+        >
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <h2
+                id="dashboard-upcoming-tasks-heading"
+                className="font-display font-bold text-2xl text-[var(--eiq-ink)] tracking-tight"
+              >
+                Upcoming <em className="sj-serif-accent text-[var(--eiq-blue)]">tasks</em>
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--eiq-muted)] mt-0.5">
+                Personal reminders, saved checks &amp; followed cycles.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenTracker('reminders')}
+              className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline shrink-0 cursor-pointer"
+            >
+              Open Reminders →
+            </button>
+          </div>
+
+          <div className={`${styles.dashboardSurfaceCard} p-5 space-y-4`}>
+            {/* Overdue Personal Tasks (kept strictly distinct from expired deadlines) */}
+            {deadlineAttentionSummary.overdueStudentTasks.length > 0 && (
+              <div className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--color-error)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Overdue Personal Tasks ({deadlineAttentionSummary.overdueStudentTasks.length})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTracker('reminders')}
+                    className="underline cursor-pointer"
+                  >
+                    Resolve
+                  </button>
+                </div>
+                <ul className="space-y-1.5 text-xs text-[var(--eiq-ink)]">
+                  {deadlineAttentionSummary.overdueStudentTasks.slice(0, 3).map((task) => (
+                    <li key={task.id} className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">{task.title}</span>
+                      <span className="font-mono text-[var(--color-error)] shrink-0">{task.dueDateKey}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
-          </section>
 
-          {/* F & G. TWO-COLUMN LOWER GRID */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* F. Upcoming Opportunities & Deadlines */}
-            <section
-              aria-labelledby="dashboard-upcoming-timeline-heading"
-              className="lg:col-span-6 rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2
-                    id="dashboard-upcoming-timeline-heading"
-                    className="font-display font-bold text-lg text-[#F8FAFC]"
-                  >
-                    Upcoming deadlines &amp; program cycles
-                  </h2>
-                  <p className="text-xs text-[#A7B4CC]">
-                    Application deadlines, personal reminders, and followed annual
-                    program windows.
+            {personalTaskItems.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--eiq-border-strong)] bg-[var(--eiq-soft-alt)] p-5 text-center space-y-3">
+                <CheckSquare className="w-6 h-6 text-[var(--eiq-primary)] mx-auto" aria-hidden="true" />
+                <div className="space-y-1">
+                  <h3 className="font-display font-bold text-sm text-[var(--eiq-ink)]">
+                    No upcoming personal tasks yet
+                  </h3>
+                  <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
+                    Save an opportunity to add prep reminders, or follow annual cycles like GSoC &amp; SIH.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenTracker('calendar')}
-                  className="text-xs font-semibold text-[#22D3EE] hover:underline shrink-0 cursor-pointer"
-                >
-                  Open Calendar →
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <Link
+                    href="/programs"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)]"
+                  >
+                    <span>Recurring Programs</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                  <Link
+                    href="/career-pathways"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)]"
+                  >
+                    <span>Career Pathways</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                </div>
               </div>
-
-              {upcomingTimelineItems.length === 0 ? (
-                <div className="rounded-xl border border-[#293650] bg-[#0B1020]/70 p-5 text-center space-y-3">
-                  <p className="text-xs text-[#A7B4CC]">
-                    Save opportunities or follow annual flagship cycles (like GSoC,
-                    SIH, or Mitacs) to see your upcoming schedule here.
-                  </p>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onOpenTracker('calendar')}
+            ) : (
+              <div className="divide-y divide-[var(--eiq-border)]">
+                {personalTaskItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
                   >
-                    Explore Annual Program Cycles
-                  </Button>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#293650]/70">
-                  {upcomingTimelineItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span
-                            className={`font-semibold ${
-                              item.itemType === 'application_deadline'
-                                ? 'text-[#FBBF24]'
-                                : item.itemType === 'personal_reminder'
-                                ? 'text-[#C4B5FD]'
-                                : 'text-[#22D3EE]'
-                            }`}
-                          >
-                            {item.typeBadgeLabel}
-                          </span>
-                          <span aria-hidden="true" className="text-[#64748B]">
-                            ·
-                          </span>
-                          <span className="text-[#A7B4CC] truncate">
-                            {item.organization}
-                          </span>
-                        </div>
-
-                        {item.opportunityId ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onInspectOpportunity(item.opportunityId!)
-                            }
-                            className="font-display font-semibold text-sm text-[#F8FAFC] hover:text-[#C4B5FD] text-left transition-colors block truncate cursor-pointer"
-                          >
-                            {item.title}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onOpenTracker('calendar')}
-                            className="font-display font-semibold text-sm text-[#F8FAFC] hover:text-[#22D3EE] text-left transition-colors block truncate cursor-pointer"
-                          >
-                            {item.title}
-                          </button>
-                        )}
-
-                        <div className="text-xs font-mono text-[#A7B4CC] tabular-nums">
-                          {item.dateLabel}
-                        </div>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span
+                          className={`font-semibold ${
+                            item.itemType === 'application_deadline'
+                              ? 'text-[var(--color-error)]'
+                              : item.itemType === 'personal_reminder'
+                                ? 'text-[var(--eiq-primary)]'
+                                : 'text-[var(--eiq-blue)]'
+                          }`}
+                        >
+                          {item.typeBadgeLabel}
+                        </span>
+                        <span aria-hidden="true" className="text-[var(--eiq-muted)]">·</span>
+                        <span className="text-[var(--eiq-muted)] truncate">{item.organization}</span>
                       </div>
 
-                      {item.savedStage && (
-                        <span className="text-[11px] font-medium text-[#A7B4CC] shrink-0">
-                          {item.savedStage}
-                        </span>
+                      {item.opportunityId ? (
+                        <button
+                          type="button"
+                          onClick={() => onInspectOpportunity(item.opportunityId!)}
+                          className="font-display font-semibold text-sm text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left transition-colors block truncate cursor-pointer"
+                        >
+                          {item.title}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTracker('calendar')}
+                          className="font-display font-semibold text-sm text-[var(--eiq-ink)] hover:text-[var(--eiq-blue)] text-left transition-colors block truncate cursor-pointer"
+                        >
+                          {item.title}
+                        </button>
                       )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
 
-            {/* G. Application Progress Summary */}
+                      <div className="text-xs font-mono text-[var(--eiq-muted)] tabular-nums">
+                        {item.dateLabel}
+                      </div>
+                    </div>
+
+                    {item.savedStage && (
+                      <span className="text-xs font-semibold text-[var(--eiq-muted)] shrink-0">
+                        {item.savedStage}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* =====================================================================
+          E. COLLAPSED SECONDARY METRICS, ATTENTION GROUPING & RECENTLY VERIFIED
+         ===================================================================== */}
+      <div className="space-y-3">
+        {(deadlineAttentionSummary.whatNeedsAttention.length > 0 ||
+          deadlineAttentionSummary.overdueStudentTasks.length > 0 ||
+          deadlineAttentionSummary.groupedDeadlines.expiredOpportunityDeadlines.length > 0) && (
+          <details
+            data-testid="dashboard-deadline-attention-summary"
+            className={`group ${styles.disclosurePanel}`}
+          >
+            <summary className={styles.disclosureSummary}>
+              <div className="flex flex-wrap items-center gap-3">
+                <span>Deadline Attention Summary</span>
+                <span className="text-xs font-mono font-normal text-[var(--eiq-muted)]">
+                  ≤48h: {deadlineAttentionSummary.groupedDeadlines.closingTodayOr48h.length} · ≤7d:{' '}
+                  {deadlineAttentionSummary.groupedDeadlines.closingWithin7d.length} · Overdue tasks:{' '}
+                  {deadlineAttentionSummary.overdueStudentTasks.length}
+                </span>
+              </div>
+              <ChevronDown className="w-4 h-4 text-[var(--eiq-muted)] transition-transform group-open:rotate-180 shrink-0" />
+            </summary>
+
+            {deadlineAttentionSummary.whatNeedsAttention.length > 0 && (
+              <div className={`${styles.disclosureBody} grid grid-cols-1 md:grid-cols-2 gap-3`}>
+                {deadlineAttentionSummary.whatNeedsAttention.map((attn) => (
+                  <div
+                    key={attn.id}
+                    className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 flex flex-col justify-between gap-2.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span
+                          className={`font-bold ${
+                            attn.urgencyBadge === 'Critical'
+                              ? 'text-[var(--color-error)]'
+                              : attn.urgencyBadge === 'High'
+                                ? 'text-[var(--color-warning-text)]'
+                                : 'text-[var(--eiq-blue)]'
+                          }`}
+                        >
+                          {attn.urgencyBadge}
+                        </span>
+                        <span aria-hidden="true" className="text-[var(--eiq-muted)]">·</span>
+                        <span className="text-[var(--eiq-muted)]">
+                          {attn.kind === 'overdue_student_task'
+                            ? 'Overdue Personal Task'
+                            : attn.kind === 'deadline_changed_or_extended'
+                              ? 'Deadline Update'
+                              : 'Tracked Deadline'}
+                        </span>
+                      </div>
+                      <h3 className="font-display font-bold text-sm text-[var(--eiq-ink)]">
+                        {attn.title}
+                      </h3>
+                      <p className="text-xs text-[var(--eiq-muted)]">{attn.subtitle}</p>
+                    </div>
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (attn.opportunityId && attn.targetWorkspace === 'discover') {
+                            onInspectOpportunity(attn.opportunityId);
+                          } else {
+                            onOpenTracker(attn.targetSubTab || 'reminders');
+                          }
+                        }}
+                        className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>{attn.actionLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </details>
+        )}
+
+        <details className={`group ${styles.disclosurePanel}`}>
+          <summary className={styles.disclosureSummary}>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+              <span>Application Metrics, Shortcuts &amp; Recently Added</span>
+              <span className="text-xs font-normal text-[var(--eiq-muted)]">
+                ({trackerSummary.totalTracked} tracked · {newlyDiscoveredResult.items.length} recently verified)
+              </span>
+            </div>
+            <ChevronDown className="w-4 h-4 text-[var(--eiq-muted)] transition-transform group-open:rotate-180 shrink-0" />
+          </summary>
+
+          <div className={`${styles.disclosureBody} space-y-6`}>
+            {/* Compact Quick Shortcuts */}
+            <div className="student-quick-links grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onOpenRadar()}
+                className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div>
+                  <div className="font-display font-bold text-xs text-[var(--eiq-ink)]">Explore</div>
+                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5 font-mono tabular-nums">
+                    {publishedOpportunities.length} listings
+                  </div>
+                </div>
+                <Compass className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenPassport()}
+                className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div>
+                  <div className="font-display font-bold text-xs text-[var(--eiq-ink)]">My Passport</div>
+                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5 font-mono tabular-nums">
+                    {completeness.overallPercentage}% ready
+                  </div>
+                </div>
+                <UserCheck className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenTracker('saved')}
+                className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div>
+                  <div className="font-display font-bold text-xs text-[var(--eiq-ink)]">Saved</div>
+                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5 font-mono tabular-nums">
+                    {trackerSummary.savedCount} saved
+                  </div>
+                </div>
+                <Bookmark className="w-4 h-4 text-[var(--eiq-blue)] shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenTracker('applications')}
+                className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div>
+                  <div className="font-display font-bold text-xs text-[var(--eiq-ink)]">Tracker</div>
+                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5 font-mono tabular-nums">
+                    {trackerSummary.totalTracked} active
+                  </div>
+                </div>
+                <Layers className="w-4 h-4 text-[var(--eiq-blue)] shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenTracker('calendar')}
+                className="col-span-2 sm:col-span-1 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div>
+                  <div className="font-display font-bold text-xs text-[var(--eiq-ink)]">Calendar</div>
+                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5 font-mono tabular-nums">
+                    {closingSoonItems.length} closing
+                  </div>
+                </div>
+                <Calendar className="w-4 h-4 text-[var(--eiq-coral)] shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Secondary Application Progress Metrics */}
             <section
               aria-labelledby="dashboard-tracker-progress-heading"
-              className="lg:col-span-6 rounded-2xl border border-[#293650] bg-[#121A2F] p-6 space-y-4"
+              className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2
                     id="dashboard-tracker-progress-heading"
-                    className="font-display font-bold text-lg text-[#F8FAFC]"
+                    className="font-display font-bold text-base text-[var(--eiq-ink)]"
                   >
                     Application progress
                   </h2>
-                  <p className="text-xs text-[#A7B4CC]">
-                    Summary of your saved and active applications across canonical
-                    tracker stages.
+                  <p className="text-xs text-[var(--eiq-muted)]">
+                    Pipeline breakdown across saved, preparing, applied, and interview stages.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenTracker('applications')}
-                  className="text-xs font-semibold text-[#22D3EE] hover:underline shrink-0 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline shrink-0 cursor-pointer"
                 >
                   Full Tracker →
                 </button>
               </div>
 
-              {/* 4-Stage Summary Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="rounded-xl border border-[#293650] bg-[#0B1020]/80 p-3">
-                  <div className="text-[11px] text-[#A7B4CC]">Saved</div>
-                  <div className="font-mono font-bold text-xl text-[#F8FAFC] tabular-nums mt-0.5">
+                <div className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3">
+                  <div className="text-xs text-[var(--eiq-muted)]">Saved</div>
+                  <div className="font-mono font-bold text-xl text-[var(--eiq-ink)] tabular-nums mt-0.5">
                     {trackerSummary.savedCount}
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#293650] bg-[#0B1020]/80 p-3">
-                  <div className="text-[11px] text-[#A7B4CC]">Preparing</div>
-                  <div className="font-mono font-bold text-xl text-[#FBBF24] tabular-nums mt-0.5">
+                <div className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3">
+                  <div className="text-xs text-[var(--eiq-muted)]">Preparing</div>
+                  <div className="font-mono font-bold text-xl text-[var(--color-warning-text)] tabular-nums mt-0.5">
                     {trackerSummary.inProgressCount}
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#293650] bg-[#0B1020]/80 p-3">
-                  <div className="text-[11px] text-[#A7B4CC]">Applied</div>
-                  <div className="font-mono font-bold text-xl text-[#22D3EE] tabular-nums mt-0.5">
+                <div className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3">
+                  <div className="text-xs text-[var(--eiq-muted)]">Applied</div>
+                  <div className="font-mono font-bold text-xl text-[var(--eiq-blue)] tabular-nums mt-0.5">
                     {trackerSummary.submittedCount}
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#293650] bg-[#0B1020]/80 p-3">
-                  <div className="text-[11px] text-[#A7B4CC]">Interview / Final</div>
-                  <div className="font-mono font-bold text-xl text-[#C4B5FD] tabular-nums mt-0.5">
-                    {trackerSummary.activeStageCount +
-                      trackerSummary.completedCount}
+                <div className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3">
+                  <div className="text-xs text-[var(--eiq-muted)]">Interview / Final</div>
+                  <div className="font-mono font-bold text-xl text-[var(--eiq-primary)] tabular-nums mt-0.5">
+                    {trackerSummary.activeStageCount + trackerSummary.completedCount}
                   </div>
                 </div>
               </div>
 
               {trackerSummary.totalTracked === 0 ? (
-                <div className="rounded-xl border border-[#293650] bg-[#0B1020]/70 p-5 space-y-2.5">
-                  <div className="font-display font-bold text-sm text-[#F8FAFC]">
-                    Start tracking your applications
-                  </div>
-                  <p className="text-xs text-[#A7B4CC] leading-relaxed">
-                    Bookmark any opportunity in the Radar to track document
-                    preparation, submission deadlines, online assessments, and
-                    interviews in one place.
+                <div className="rounded-xl border border-dashed border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-[var(--eiq-muted)]">
+                    Bookmark opportunities to track prep, forms, and interviews.
                   </p>
-                  <div className="pt-1 flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => onOpenRadar()}
-                    >
-                      Find an opportunity to save
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="primary" size="sm" onClick={() => onOpenRadar()}>
+                      Find opportunities
                     </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={onOpenCollections}
-                    >
+                    <Button variant="secondary" size="sm" onClick={onOpenCollections}>
                       Browse Collections
                     </Button>
                   </div>
                 </div>
               ) : (
-                <div className="divide-y divide-[#293650]/70">
+                <div className="divide-y divide-[var(--eiq-border)]">
                   {trackerSummary.recentApplications.map((app) => (
                     <div
                       key={app.id}
@@ -1523,11 +1307,11 @@ export function StudentDashboardWorkspace({
                         <button
                           type="button"
                           onClick={() => onInspectOpportunity(app.opportunityId)}
-                          className="font-display font-semibold text-sm text-[#F8FAFC] hover:text-[#C4B5FD] text-left truncate block cursor-pointer"
+                          className="font-display font-semibold text-sm text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left truncate block cursor-pointer"
                         >
                           {app.opportunityTitle}
                         </button>
-                        <div className="flex items-center gap-2 text-xs text-[#A7B4CC]">
+                        <div className="flex items-center gap-2 text-xs text-[var(--eiq-muted)]">
                           <span className="truncate">{app.organization}</span>
                           <span aria-hidden="true">·</span>
                           <DeadlineIndicator deadline={app.deadline} />
@@ -1538,12 +1322,9 @@ export function StudentDashboardWorkspace({
                         aria-label={`Update application stage for ${app.opportunityTitle}`}
                         value={app.stage}
                         onChange={(e) =>
-                          onUpdateStage(
-                            app.opportunityId,
-                            e.target.value as ApplicationStage
-                          )
+                          onUpdateStage(app.opportunityId, e.target.value as ApplicationStage)
                         }
-                        className="bg-[#0B1020] border border-[#293650] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#F8FAFC] shrink-0 cursor-pointer"
+                        className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--eiq-ink)] shrink-0 cursor-pointer"
                       >
                         {APPLICATION_STAGES.map((st) => (
                           <option key={st} value={st}>
@@ -1556,9 +1337,109 @@ export function StudentDashboardWorkspace({
                 </div>
               )}
             </section>
+
+            {/* Recently Discovered / Verified Additions */}
+            <section
+              aria-labelledby="dashboard-newly-discovered-heading"
+              className="space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                <div>
+                  <h2
+                    id="dashboard-newly-discovered-heading"
+                    className="font-display font-bold text-base text-[var(--eiq-ink)]"
+                  >
+                    {newlyDiscoveredResult.sectionTitle}
+                  </h2>
+                  <p className="text-xs text-[var(--eiq-muted)]">
+                    {newlyDiscoveredResult.sectionSubtitle}
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onOpenRadar({ sortBy: 'newest_discovered' })}
+                  iconRight={<ArrowRight className="w-3.5 h-3.5" />}
+                >
+                  View all
+                </Button>
+              </div>
+
+              {newlyDiscoveredResult.items.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
+                  <span>No recently verified additions available right now.</span>
+                  <div className="flex items-center gap-2">
+                    <Link href="/programs" className="font-semibold text-[var(--eiq-primary)] hover:underline">
+                      Recurring Programs →
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {newlyDiscoveredResult.items.map(
+                    ({ opp, verifiedTimestampLabel, eligibility, passportState, savedStage }) => (
+                      <article
+                        key={opp.id}
+                        className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
+                            <div className="flex items-center gap-1.5">
+                              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0" aria-hidden="true" />
+                              <span className="font-semibold text-[var(--eiq-ink)]">{opp.category}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{opp.organization}</span>
+                            </div>
+                            {newlyDiscoveredResult.hasReliableTimestamps && (
+                              <span className="font-mono text-xs tabular-nums">
+                                Verified {verifiedTimestampLabel}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="font-display font-bold text-sm text-[var(--eiq-ink)] leading-snug">
+                            <button
+                              type="button"
+                              onClick={() => onInspectOpportunity(opp.id)}
+                              className="text-left hover:text-[var(--eiq-primary)] transition-colors cursor-pointer"
+                            >
+                              {opp.title}
+                            </button>
+                          </h3>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <EligibilityIndicator status={eligibility.status} passportState={passportState} />
+                            <DeadlineIndicator deadline={opp.deadline} />
+                          </div>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-[var(--eiq-border)] flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')}
+                            className="text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Bookmark
+                              className={`w-3.5 h-3.5 ${
+                                savedStage ? 'text-[var(--eiq-primary)] fill-[var(--eiq-primary)]' : ''
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span>{savedStage || 'Save'}</span>
+                          </button>
+                          <Button variant="secondary" size="sm" onClick={() => onInspectOpportunity(opp.id)}>
+                            Inspect
+                          </Button>
+                        </div>
+                      </article>
+                    )
+                  )}
+                </div>
+              )}
+            </section>
           </div>
-        </div>
-      </details>
+        </details>
+      </div>
 
       <StudentPlanUpgradeModal
         isOpen={isUpgradeModalOpen}
