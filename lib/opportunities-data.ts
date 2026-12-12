@@ -101,6 +101,8 @@ export interface OpportunityRecord {
   canonicalUrl?: string;
   applicationUrl?: string;
   openingDate?: string;
+  assessmentDate?: string;
+  applicationFee?: string;
   firstDiscoveredAt?: string;
   lastContentChangeAt?: string;
   lastVerifiedAt?: string;
