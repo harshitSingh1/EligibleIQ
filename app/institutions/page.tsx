@@ -1,11 +1,119 @@
 import Link from 'next/link';
-import { PROGRAMS } from '@/lib/discovery/program-directory';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import BrandLogo from '@/components/BrandLogo';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
+import InstitutionsDirectoryClient from '@/components/career/InstitutionsDirectoryClient';
+import { getEditorialProviders } from '@/lib/discovery/program-directory';
 import { loadPublicOrganizationsDirectory } from '@/lib/seo/public-organization-server';
 import styles from '@/components/career/Directory.module.css';
-export const dynamic='force-dynamic';
-export const metadata={title:'Companies & institutions | EligibleIQ',description:'Explore student programs and verified organization profiles.'};
-export default async function InstitutionsPage(){
- const directory=await loadPublicOrganizationsDirectory();
- const providers=Array.from(new Set(PROGRAMS.map(p=>p.organization))).sort();
- return <main className={styles.page}><nav><Link href="/">EligibleIQ</Link><Link href="/programs">Program library</Link></nav><header><small>Explore organizations</small><h1>Meet the people <em>behind opportunities.</em></h1><p>Discover program providers and verified organization profiles.</p></header><section><h2>Program providers</h2><p>Editorial resource directory, not a list of verified EligibleIQ partners.</p><div className={styles.grid}>{providers.map(name=><article className={styles.card} key={name}><h3>{name}</h3>{PROGRAMS.filter(p=>p.organization===name).map(p=><Link key={p.slug} href={'/programs/'+p.slug}>{p.name} ↗</Link>)}</article>)}</div></section><section><h2>Verified organization profiles</h2>{!directory.available?<p role="status">Organization directory temporarily unavailable.</p>:directory.organizations.length===0?<p role="status">No verified organization profiles are available yet.</p>:<div className={styles.grid}>{directory.organizations.map(o=><Link className={styles.card} key={o.id} href={'/organizations/'+encodeURIComponent(o.slug)}><small>{o.organizationType}</small><h3>{o.displayName}</h3><p>{o.industryDomain}</p><strong>Explore profile ↗</strong></Link>)}</div>}<Link href="/organizations">Organization portal ↗</Link></section></main>;
+
+export const dynamic = 'force-dynamic';
+
+export const metadata = {
+  title: 'Companies & Institutions | EligibleIQ',
+  description:
+    'Search editorial student program providers and verified EligibleIQ organization profiles with a clear partner boundary.',
+};
+
+export default async function InstitutionsPage() {
+  const directory = await loadPublicOrganizationsDirectory().catch(() => ({
+    available: false,
+    organizations: [],
+    campaigns: [],
+  }));
+  const providers = getEditorialProviders();
+
+  return (
+    <div className={styles.shell} data-surface="institutions">
+      <header className={styles.header}>
+        <Link href="/" aria-label="EligibleIQ home">
+          <BrandLogo size="md" showWordmark />
+        </Link>
+        <div className={styles.headerActions}>
+          <nav aria-label="Primary directories" className={styles.headerNav}>
+            <Link className={styles.headerNavLink} href="/careers/freshers">
+              Career hubs
+            </Link>
+            <Link className={styles.headerNavLink} href="/programs">
+              Programs
+            </Link>
+            <Link className={styles.headerNavLink} href="/institutions" aria-current="page">
+              Institutions
+            </Link>
+          </nav>
+          <Link className={styles.exploreLink} href="/?tab=discover">
+            Explore all
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        <nav aria-label="Directory views" className={styles.subNav}>
+          <div className={styles.pillTabs}>
+            <Link href="/programs">Program library</Link>
+            <Link href="/institutions" aria-current="page">
+              Companies &amp; institutions
+            </Link>
+            <Link href="/careers/scholarships">Scholarships</Link>
+            <Link href="/careers/apprenticeships">Apprenticeships</Link>
+          </div>
+        </nav>
+
+        <section className={styles.hero} aria-labelledby="institutions-hero-title">
+          <div className={styles.heroCopy}>
+            <p className={styles.kicker}>
+              <span className={styles.kickerDot} aria-hidden="true" />
+              Companies &amp; institutions
+            </p>
+            <h1 id="institutions-hero-title">
+              Meet the teams
+              <span className={styles.heroAccent}>behind opportunities.</span>
+            </h1>
+            <p className={styles.heroIntro}>
+              Search established program providers alongside registered EligibleIQ verified
+              organization profiles—with transparent separation between editorial directories and
+              verified partners.
+            </p>
+            <div className={styles.heroActions}>
+              <a className={styles.primary} href="#directory-search">
+                Search directory
+                <ArrowRight size={18} aria-hidden="true" />
+              </a>
+              <Link className={styles.secondary} href="/programs">
+                Explore program library
+                <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          <div className={styles.stage} aria-hidden="true">
+            <div className={styles.stageVector}>
+              <DirectoryHeroVector variant="institutions" />
+            </div>
+            <span className={styles.stageCaption}>Editorial providers · Verified partners</span>
+          </div>
+        </section>
+
+        <InstitutionsDirectoryClient
+          providers={providers}
+          organizations={directory.organizations}
+          organizationsAvailable={directory.available}
+        />
+      </main>
+
+      <footer className={styles.footer}>
+        <Link href="/">EligibleIQ</Link>
+        <span>Never find out too late.</span>
+        <div className={styles.footerLinks}>
+          <Link href="/careers/freshers">Career hubs</Link>
+          <Link href="/programs">Programs</Link>
+          <Link href="/organizations">Organization portal</Link>
+          <Link href="/?tab=passport">Your Passport</Link>
+        </div>
+      </footer>
+    </div>
+  );
 }

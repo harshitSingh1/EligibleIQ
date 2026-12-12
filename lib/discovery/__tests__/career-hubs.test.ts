@@ -458,12 +458,80 @@ describe('D02.07–09 experience classification', () => {
   });
 });
 
-describe('D02 final hubs',()=>{
- test('scholarships and apprenticeships stay distinct',()=>{
-  expect(matchesCareerHub({...record,category:'Scholarships'},'scholarships')).toBe(true);
-  expect(matchesCareerHub({...record,category:'Apprenticeships'},'apprenticeships')).toBe(true);
-  expect(matchesCareerHub(record,'apprenticeships')).toBe(false);
-  expect(matchesExperienceTrack({...record,title:'NATS graduate apprentice'},'apprenticeships','nats')).toBe(true);
-  expect(matchesExperienceTrack({...record,title:'Merit scholarship'},'scholarships','merit')).toBe(true);
- });
+describe('D02.10 Scholarships and D02.11 Apprenticeships', () => {
+  test('scholarships tracks distinguish merit, income-based, national, and state without inferring financial eligibility', () => {
+    const genericScholarship: OpportunityRecord = {
+      ...record,
+      id: 'sch-generic',
+      category: 'Scholarships',
+      title: 'STEM Undergraduate Scholarship',
+      classification: 'Scholarship',
+      summary: 'Annual education grant for undergraduate students.',
+    };
+    const incomeBased: OpportunityRecord = {
+      ...genericScholarship,
+      id: 'sch-need',
+      title: 'Merit-cum-Means Financial Assistance Scheme',
+      summary: 'Income-based scholarship with official annual income criteria.',
+    };
+    const national: OpportunityRecord = {
+      ...genericScholarship,
+      id: 'sch-national',
+      title: 'Central Sector Scheme of Scholarships',
+      summary: 'National scholarship hosted by central government ministry.',
+    };
+    const state: OpportunityRecord = {
+      ...genericScholarship,
+      id: 'sch-state',
+      title: 'Karnataka State Scholarship Post-Matric',
+      summary: 'State government funding for domiciled students.',
+    };
+
+    expect(matchesCareerHub(genericScholarship, 'scholarships')).toBe(true);
+    expect(matchesCareerHub(record, 'scholarships')).toBe(false);
+
+    expect(matchesExperienceTrack(genericScholarship, 'scholarships', 'need')).toBe(false);
+    expect(matchesExperienceTrack(genericScholarship, 'scholarships', 'merit')).toBe(false);
+    expect(matchesExperienceTrack(genericScholarship, 'scholarships', 'national')).toBe(false);
+    expect(matchesExperienceTrack(genericScholarship, 'scholarships', 'state')).toBe(false);
+
+    expect(matchesExperienceTrack(incomeBased, 'scholarships', 'need')).toBe(true);
+    expect(matchesExperienceTrack(incomeBased, 'scholarships', 'merit')).toBe(true);
+    expect(matchesExperienceTrack(national, 'scholarships', 'national')).toBe(true);
+    expect(matchesExperienceTrack(national, 'scholarships', 'state')).toBe(false);
+    expect(matchesExperienceTrack(state, 'scholarships', 'state')).toBe(true);
+    expect(matchesExperienceTrack(state, 'scholarships', 'national')).toBe(false);
+  });
+
+  test('apprenticeships tracks cleanly distinguish NATS, NAPS, graduate, and technician routes', () => {
+    const natsGraduate: OpportunityRecord = {
+      ...record,
+      id: 'app-nats',
+      category: 'Apprenticeships',
+      title: 'NATS Graduate Apprentice (Computer Science)',
+      classification: 'Apprenticeship',
+      summary: 'National Apprenticeship Training Scheme degree graduate training.',
+    };
+    const napsTechnician: OpportunityRecord = {
+      ...record,
+      id: 'app-naps',
+      category: 'Apprenticeships',
+      title: 'NAPS Technician Apprentice - Electrical Trade',
+      classification: 'Apprenticeship',
+      summary: 'National Apprenticeship Promotion Scheme trade apprentice notice.',
+    };
+
+    expect(matchesCareerHub(natsGraduate, 'apprenticeships')).toBe(true);
+    expect(matchesCareerHub(record, 'apprenticeships')).toBe(false);
+
+    expect(matchesExperienceTrack(natsGraduate, 'apprenticeships', 'nats')).toBe(true);
+    expect(matchesExperienceTrack(natsGraduate, 'apprenticeships', 'graduate')).toBe(true);
+    expect(matchesExperienceTrack(natsGraduate, 'apprenticeships', 'naps')).toBe(false);
+    expect(matchesExperienceTrack(natsGraduate, 'apprenticeships', 'technician')).toBe(false);
+
+    expect(matchesExperienceTrack(napsTechnician, 'apprenticeships', 'naps')).toBe(true);
+    expect(matchesExperienceTrack(napsTechnician, 'apprenticeships', 'technician')).toBe(true);
+    expect(matchesExperienceTrack(napsTechnician, 'apprenticeships', 'nats')).toBe(false);
+    expect(matchesExperienceTrack(napsTechnician, 'apprenticeships', 'graduate')).toBe(false);
+  });
 });

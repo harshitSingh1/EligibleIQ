@@ -1,5 +1,121 @@
 import Link from 'next/link';
-import { PROGRAMS } from '@/lib/discovery/program-directory';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import BrandLogo from '@/components/BrandLogo';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
+import ProgramsDirectoryClient from '@/components/career/ProgramsDirectoryClient';
+import { PROGRAMS, selectProgramCycles } from '@/lib/discovery/program-directory';
+import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
 import styles from '@/components/career/Directory.module.css';
-export const metadata = {title:'Recurring programs | EligibleIQ',description:'Explore established student programs and prepare for future cycles.'};
-export default function ProgramsPage(){return <main className={styles.page}><nav><Link href="/">EligibleIQ</Link><Link href="/institutions">Companies & institutions</Link></nav><header><small>Program library</small><h1>Good things <em>come around.</em></h1><p>Explore established programs even between application cycles.</p></header><div className={styles.grid}>{PROGRAMS.map(p=><Link className={styles.card} key={p.slug} href={'/programs/'+p.slug}><small>{p.organization}</small><h2>{p.name}</h2><p>{p.overview}</p><strong>Explore program ↗</strong></Link>)}</div></main>}
+
+export const dynamic = 'force-dynamic';
+
+export const metadata = {
+  title: 'Program Library | EligibleIQ',
+  description:
+    'Search established student programs, explore preparation journeys, and inspect verified open cycles without fabricated dates.',
+};
+
+export default async function ProgramsPage() {
+  const records = await loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(
+    () => null
+  );
+
+  const openCycleCounts: Record<string, number> = {};
+  if (records) {
+    for (const program of PROGRAMS) {
+      openCycleCounts[program.slug] = selectProgramCycles(program, records).length;
+    }
+  }
+
+  return (
+    <div className={styles.shell} data-surface="programs">
+      <header className={styles.header}>
+        <Link href="/" aria-label="EligibleIQ home">
+          <BrandLogo size="md" showWordmark />
+        </Link>
+        <div className={styles.headerActions}>
+          <nav aria-label="Primary directories" className={styles.headerNav}>
+            <Link className={styles.headerNavLink} href="/careers/freshers">
+              Career hubs
+            </Link>
+            <Link className={styles.headerNavLink} href="/programs" aria-current="page">
+              Programs
+            </Link>
+            <Link className={styles.headerNavLink} href="/institutions">
+              Institutions
+            </Link>
+          </nav>
+          <Link className={styles.exploreLink} href="/?tab=discover">
+            Explore all
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        <nav aria-label="Directory views" className={styles.subNav}>
+          <div className={styles.pillTabs}>
+            <Link href="/programs" aria-current="page">
+              Program library
+            </Link>
+            <Link href="/institutions">Companies &amp; institutions</Link>
+            <Link href="/careers/scholarships">Scholarships</Link>
+            <Link href="/careers/apprenticeships">Apprenticeships</Link>
+          </div>
+        </nav>
+
+        <section className={styles.hero} aria-labelledby="programs-hero-title">
+          <div className={styles.heroCopy}>
+            <p className={styles.kicker}>
+              <span className={styles.kickerDot} aria-hidden="true" />
+              Program library
+            </p>
+            <h1 id="programs-hero-title">
+              Good things
+              <span className={styles.heroAccent}>come around.</span>
+            </h1>
+            <p className={styles.heroIntro}>
+              Study established student programs even between application windows. Compare
+              preparation workflows and jump directly to official portals without guessed dates.
+            </p>
+            <div className={styles.heroActions}>
+              <a className={styles.primary} href="#program-library">
+                Browse program guides
+                <ArrowRight size={18} aria-hidden="true" />
+              </a>
+              <Link className={styles.secondary} href="/institutions">
+                Companies &amp; institutions
+                <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          <div className={styles.stage} aria-hidden="true">
+            <div className={styles.stageVector}>
+              <DirectoryHeroVector variant="programs" />
+            </div>
+            <span className={styles.stageCaption}>Prepare ahead · Never guessed dates</span>
+          </div>
+        </section>
+
+        <ProgramsDirectoryClient
+          programs={PROGRAMS}
+          openCycleCounts={openCycleCounts}
+          catalogueUnavailable={records === null}
+        />
+      </main>
+
+      <footer className={styles.footer}>
+        <Link href="/">EligibleIQ</Link>
+        <span>Never find out too late.</span>
+        <div className={styles.footerLinks}>
+          <Link href="/careers/freshers">Career hubs</Link>
+          <Link href="/institutions">Institutions</Link>
+          <Link href="/?tab=passport">Your Passport</Link>
+        </div>
+      </footer>
+    </div>
+  );
+}

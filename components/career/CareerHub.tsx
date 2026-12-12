@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -72,6 +72,24 @@ export default function CareerHub({
   unavailable: boolean;
 }) {
   const config = CAREER_HUBS[hub];
+  const tabsRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const centerActiveTab = () => {
+      const nav = tabsRef.current;
+      if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      const offsetWithinNav = activeRect.left - navRect.left + nav.scrollLeft;
+      const targetLeft = offsetWithinNav - (nav.clientWidth - activeRect.width) / 2;
+      nav.scrollLeft = Math.max(0, targetLeft);
+    };
+    centerActiveTab();
+    window.addEventListener('resize', centerActiveTab);
+    return () => window.removeEventListener('resize', centerActiveTab);
+  }, [hub]);
 
   const [degree, setDegree] = useState<HubDegree | 'All'>('All');
   const [query, setQuery] = useState('');
@@ -159,6 +177,14 @@ export default function CareerHub({
           <BrandLogo size="md" showWordmark />
         </Link>
         <div className={styles.headerActions}>
+          <nav aria-label="Directories" className={styles.headerDirectories}>
+            <Link className={styles.headerDirLink} href="/programs">
+              Programs
+            </Link>
+            <Link className={styles.headerDirLink} href="/institutions">
+              Institutions
+            </Link>
+          </nav>
           <Link className={styles.exploreLink} href="/?tab=discover">
             Explore all
             <ArrowUpRight size={16} aria-hidden="true" />
@@ -168,7 +194,7 @@ export default function CareerHub({
       </header>
 
       <main className={styles.main}>
-        <nav aria-label="Career hubs" className={styles.tabs}>
+        <nav ref={tabsRef} aria-label="Career hubs" className={styles.tabs}>
           {(Object.keys(CAREER_HUBS) as CareerHubId[]).map((id) => (
             <Link
               key={id}
@@ -213,7 +239,11 @@ export default function CareerHub({
                               ? 'Explore learning journeys'
                               : hub === 'virtual-experience'
                                 ? 'Compare virtual formats'
-                                : 'Start with your degree'}
+                                : hub === 'scholarships'
+                                  ? 'Compare funding routes'
+                                  : hub === 'apprenticeships'
+                                    ? 'Compare training routes'
+                                    : 'Start with your degree'}
               </a>
             </div>
           </div>
@@ -525,7 +555,11 @@ export default function CareerHub({
                         ? 'Compare Google Cloud Arcade, campus developer communities, ambassador tracks, and skill challenges.'
                         : hub === 'virtual-experience'
                           ? 'Separate self-paced job simulations from supervised virtual internships, industry training, and guided projects.'
-                          : hub === 'scholarships' ? 'Explore funding schemes' : hub === 'apprenticeships' ? 'Explore training routes' : 'Explore lab internships, academic research programs, fellowships, and explicitly funded grants.'}
+                          : hub === 'scholarships'
+                            ? 'Compare merit, income-based, national, and state funding routes—without ever assuming financial eligibility.'
+                            : hub === 'apprenticeships'
+                              ? 'Distinguish NATS, NAPS, graduate, and technician training routes before registering on official portals.'
+                              : 'Explore lab internships, academic research programs, fellowships, and explicitly funded grants.'}
               </p>
             </div>
 
@@ -699,6 +733,30 @@ export default function CareerHub({
                     <strong>No assumed eligibility or funding:</strong> Qualification tags reflect
                     common institute notice patterns, and the Funded research filter strictly
                     requires a documented stipend or grant amount on record.
+                  </div>
+                </div>
+              )}
+
+              {hub === 'scholarships' && (
+                <div className={styles.noticeBox} role="note">
+                  <ShieldAlert size={20} aria-hidden="true" />
+                  <div>
+                    <strong>Financial eligibility is never inferred:</strong> Family income limits,
+                    domicile rules, category criteria, and institutional verification vary by
+                    scheme and cycle. Confirm every requirement directly on the official scholarship
+                    notice.
+                  </div>
+                </div>
+              )}
+
+              {hub === 'apprenticeships' && (
+                <div className={styles.noticeBox} role="note">
+                  <ShieldAlert size={20} aria-hidden="true" />
+                  <div>
+                    <strong>Supervised training, distinct portals:</strong> NATS (MoE / BoAT) serves
+                    degree and diploma graduates while NAPS (MSDE) covers designated and optional
+                    trades. Apprenticeships are fixed-term supervised training—not guaranteed
+                    permanent employment.
                   </div>
                 </div>
               )}
@@ -944,7 +1002,11 @@ export default function CareerHub({
       <footer className={styles.footer}>
         <Link href="/">EligibleIQ</Link>
         <span>Never find out too late.</span>
-        <Link href="/?tab=passport">Your Passport</Link>
+        <div className={styles.footerLinks}>
+          <Link href="/programs">Programs</Link>
+          <Link href="/institutions">Institutions</Link>
+          <Link href="/?tab=passport">Your Passport</Link>
+        </div>
       </footer>
     </div>
   );

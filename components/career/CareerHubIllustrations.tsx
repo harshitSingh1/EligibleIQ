@@ -4,23 +4,301 @@ import React, { useId } from 'react';
 import type { CareerHubId } from '@/lib/discovery/career-hubs';
 
 /**
- * Bespoke dimensional vector scenes for D02.01–D02.09.
+ * Bespoke dimensional vector scenes for D02.01–D02.11.
  * Uses pure geometric vector lighting, orbital planes, and theme-aware surfaces.
  * Zero decorative green; respects prefers-reduced-motion via CSS module classes.
  */
 export function CareerHubHeroVector({ hub }: { hub: CareerHubId }) {
   const uid = useId().replace(/:/g, '');
 
-  if (hub === 'scholarships' || hub === 'apprenticeships') {
-    const funding = hub === 'scholarships';
-    const color = funding ? '#B42B66' : '#4263FF';
-    return <svg viewBox="0 0 460 360" aria-hidden="true" className="w-full h-auto max-w-[460px] select-none">
-      <defs><linearGradient id={uid+'-award'} x2="100%" y2="100%"><stop stopColor="#fff"/><stop offset="1" stopColor={color}/></linearGradient></defs>
-      <ellipse cx="230" cy="290" rx="145" ry="24" fill={color} opacity=".18"/>
-      <ellipse cx="230" cy="180" rx="180" ry="88" transform="rotate(-20 230 180)" stroke={color} strokeDasharray="6 8" fill="none"/>
-      {funding ? <g><path d="M80 125L230 65L380 125L230 190Z" fill={'url(#'+uid+'-award)'}/><path d="M145 155V225Q230 285 315 225V155L230 190Z" fill="#A72F67"/><path d="M380 125V218" stroke="#FFC857" strokeWidth="8"/><circle cx="380" cy="226" r="12" fill="#FFC857"/><circle cx="230" cy="232" r="32" fill="#FFC857"/><path d="M215 232L226 243L245 219" stroke="#18152C" strokeWidth="5" fill="none"/></g> : <g><rect x="116" y="99" width="228" height="172" rx="25" fill="#294AC6"/><rect x="100" y="83" width="228" height="172" rx="25" fill={'url(#'+uid+'-award)'}/><path d="M162 83V59H266V83" stroke="#4263FF" strokeWidth="14" fill="none"/><path d="M100 150H328" stroke="#294AC6" strokeWidth="5"/><rect x="190" y="136" width="48" height="34" rx="8" fill="#FFC857"/><path d="M153 201H274" stroke="#fff" strokeWidth="9" strokeLinecap="round"/></g>}
-      <circle cx="77" cy="75" r="10" fill="#FFC857"/><circle cx="383" cy="275" r="8" fill="#80B7FF"/>
-    </svg>;
+  if (hub === 'scholarships') {
+    return (
+      <svg
+        viewBox="0 0 460 360"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-hidden="true"
+        className="w-full h-auto max-w-[460px] select-none"
+      >
+        <defs>
+          <radialGradient id={`${uid}-sc-orb`} cx="34%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#FFE9D6" />
+            <stop offset="46%" stopColor="#D94B24" />
+            <stop offset="100%" stopColor="#5D160B" />
+          </radialGradient>
+          <linearGradient id={`${uid}-sc-arc`} x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FFB84D" />
+            <stop offset="52%" stopColor="#D94B24" />
+            <stop offset="100%" stopColor="#9B1D4E" />
+          </linearGradient>
+          <linearGradient id={`${uid}-sc-crest`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFD984" />
+            <stop offset="100%" stopColor="#F59E0B" />
+          </linearGradient>
+          <filter id={`${uid}-sc-shadow`} x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="18" stdDeviation="16" floodColor="#2A120D" floodOpacity="0.24" />
+          </filter>
+        </defs>
+
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="186"
+          ry="78"
+          transform="rotate(-17 230 182)"
+          stroke={`url(#${uid}-sc-arc)`}
+          strokeWidth="2.5"
+          strokeDasharray="6 8"
+          opacity="0.72"
+        />
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="132"
+          ry="58"
+          transform="rotate(20 230 182)"
+          stroke="var(--hub-accent)"
+          strokeWidth="1.6"
+          opacity="0.34"
+        />
+
+        <g filter={`url(#${uid}-sc-shadow)`}>
+          <rect
+            x="156"
+            y="84"
+            width="148"
+            height="182"
+            rx="30"
+            transform="rotate(-7 230 175)"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+            opacity="0.94"
+          />
+          <circle cx="230" cy="176" r="69" fill={`url(#${uid}-sc-orb)`} />
+          <ellipse
+            cx="206"
+            cy="145"
+            rx="24"
+            ry="13"
+            transform="rotate(-28 206 145)"
+            fill="#FFFFFF"
+            opacity="0.34"
+          />
+          <path
+            d="M188 164 L230 144 L272 164 L230 184 Z"
+            fill="#FFFFFF"
+            opacity="0.96"
+          />
+          <path
+            d="M204 174 V194 C204 202 256 202 256 194 V174 L230 186 Z"
+            fill={`url(#${uid}-sc-crest)`}
+          />
+          <path
+            d="M270 165 V196"
+            stroke="#FFD984"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <circle cx="270" cy="200" r="5" fill="#FFD984" />
+        </g>
+
+        <g filter={`url(#${uid}-sc-shadow)`}>
+          <rect
+            x="24"
+            y="72"
+            width="126"
+            height="72"
+            rx="18"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="48" cy="96" r="9" fill="#D94B24" />
+          <path d="M44 96 L47 99 L52 93" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="66" y="88" width="66" height="8" rx="4" fill="var(--hub-accent)" opacity="0.88" />
+          <rect x="66" y="102" width="48" height="6" rx="3" fill="var(--hub-border)" />
+          <rect x="40" y="120" width="90" height="8" rx="4" fill="#FFB84D" opacity="0.52" />
+        </g>
+
+        <g filter={`url(#${uid}-sc-shadow)`}>
+          <rect
+            x="306"
+            y="212"
+            width="132"
+            height="76"
+            rx="18"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <rect x="322" y="228" width="46" height="10" rx="5" fill="#FFB84D" />
+          <rect x="376" y="228" width="44" height="10" rx="5" fill="var(--hub-accent)" opacity="0.28" />
+          <rect x="322" y="248" width="98" height="8" rx="4" fill="var(--hub-accent)" opacity="0.72" />
+          <rect x="322" y="264" width="68" height="6" rx="3" fill="var(--hub-border)" />
+        </g>
+
+        <g filter={`url(#${uid}-sc-shadow)`}>
+          <circle
+            cx="94"
+            cy="266"
+            r="24"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="94" cy="266" r="14" fill={`url(#${uid}-sc-crest)`} />
+          <path d="M94 258 V274 M88 264 H100" stroke="#5D160B" strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+
+        <circle cx="386" cy="76" r="8" fill="#FFB84D" />
+        <circle cx="364" cy="100" r="4.5" fill="#D94B24" />
+        <circle cx="64" cy="204" r="5.5" fill="#9B1D4E" opacity="0.75" />
+      </svg>
+    );
+  }
+
+  if (hub === 'apprenticeships') {
+    return (
+      <svg
+        viewBox="0 0 460 360"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        role="img"
+        aria-hidden="true"
+        className="w-full h-auto max-w-[460px] select-none"
+      >
+        <defs>
+          <radialGradient id={`${uid}-ap-orb`} cx="32%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#D7EEFA" />
+            <stop offset="48%" stopColor="#1D6291" />
+            <stop offset="100%" stopColor="#0E253B" />
+          </radialGradient>
+          <linearGradient id={`${uid}-ap-arc`} x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#E69A4C" />
+            <stop offset="52%" stopColor="#2A7BB0" />
+            <stop offset="100%" stopColor="#5C6BF0" />
+          </linearGradient>
+          <linearGradient id={`${uid}-ap-brass`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#F5C37C" />
+            <stop offset="100%" stopColor="#D17B2F" />
+          </linearGradient>
+          <filter id={`${uid}-ap-shadow`} x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="18" stdDeviation="16" floodColor="#0C1B2A" floodOpacity="0.26" />
+          </filter>
+        </defs>
+
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="186"
+          ry="78"
+          transform="rotate(-16 230 182)"
+          stroke={`url(#${uid}-ap-arc)`}
+          strokeWidth="2.5"
+          strokeDasharray="6 8"
+          opacity="0.72"
+        />
+        <ellipse
+          cx="230"
+          cy="182"
+          rx="136"
+          ry="58"
+          transform="rotate(21 230 182)"
+          stroke="var(--hub-accent)"
+          strokeWidth="1.6"
+          opacity="0.34"
+        />
+
+        <path
+          d="M94 242 C142 206, 174 186, 230 176 C286 166, 326 142, 372 108"
+          stroke={`url(#${uid}-ap-arc)`}
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+
+        <g filter={`url(#${uid}-ap-shadow)`}>
+          <rect
+            x="156"
+            y="88"
+            width="148"
+            height="176"
+            rx="28"
+            transform="rotate(7 230 176)"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+            opacity="0.94"
+          />
+          <circle cx="230" cy="176" r="68" fill={`url(#${uid}-ap-orb)`} />
+          <ellipse
+            cx="206"
+            cy="145"
+            rx="24"
+            ry="13"
+            transform="rotate(-28 206 145)"
+            fill="#FFFFFF"
+            opacity="0.34"
+          />
+          <rect
+            x="196"
+            y="160"
+            width="68"
+            height="46"
+            rx="11"
+            fill="#FFFFFF"
+            opacity="0.95"
+          />
+          <path
+            d="M216 160 V151 C216 147 219 144 223 144 H237 C241 144 244 147 244 151 V160"
+            stroke="#F5C37C"
+            strokeWidth="4"
+            strokeLinecap="round"
+          />
+          <rect x="222" y="176" width="16" height="12" rx="4" fill={`url(#${uid}-ap-brass)`} />
+          <path d="M196 181 H222 M238 181 H264" stroke="#1D6291" strokeWidth="2.4" opacity="0.45" />
+        </g>
+
+        <g filter={`url(#${uid}-ap-shadow)`}>
+          <rect
+            x="24"
+            y="206"
+            width="132"
+            height="78"
+            rx="18"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <rect x="40" y="222" width="44" height="10" rx="5" fill="#1D6291" />
+          <rect x="92" y="222" width="48" height="10" rx="5" fill="var(--hub-border)" />
+          <rect x="40" y="242" width="96" height="8" rx="4" fill="var(--hub-accent)" opacity="0.72" />
+          <rect x="40" y="258" width="66" height="6" rx="3" fill="#E69A4C" opacity="0.82" />
+        </g>
+
+        <g filter={`url(#${uid}-ap-shadow)`}>
+          <rect
+            x="306"
+            y="66"
+            width="130"
+            height="74"
+            rx="18"
+            fill="var(--hub-card)"
+            stroke="var(--hub-border)"
+            strokeWidth="1.5"
+          />
+          <circle cx="330" cy="90" r="10" fill={`url(#${uid}-ap-brass)`} />
+          <rect x="348" y="84" width="70" height="8" rx="4" fill="var(--hub-accent)" opacity="0.88" />
+          <rect x="348" y="98" width="46" height="6" rx="3" fill="var(--hub-border)" />
+          <rect x="322" y="116" width="96" height="8" rx="4" fill="#5C6BF0" opacity="0.34" />
+        </g>
+
+        <circle cx="88" cy="90" r="8" fill="#F5C37C" />
+        <circle cx="110" cy="112" r="4.5" fill="#1D6291" />
+        <circle cx="386" cy="264" r="6.5" fill="#5C6BF0" opacity="0.75" />
+      </svg>
+    );
   }
   if (hub === 'developer-programs') {
     return (

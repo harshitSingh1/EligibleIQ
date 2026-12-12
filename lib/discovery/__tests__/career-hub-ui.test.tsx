@@ -496,13 +496,128 @@ describe('D02.07–09 route presentation', () => {
   });
 });
 
-describe('D02 final hub states',()=>{
- for(const hub of ['scholarships','apprenticeships'] as const){
-  test(hub+' renders pathways and empty state',()=>{
-   const html=renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false}/>);
-   expect(html).toContain('id="hub-diagram"');
-   expect(html).toContain('No verified openings right now');
-   expect(html).toContain('rel="noopener noreferrer"');
-  });
- }
+const SAMPLE_FUNDING_APPRENTICE_OPENINGS: Record<
+  Extract<CareerHubId, 'scholarships' | 'apprenticeships'>,
+  OpportunityRecord[]
+> = {
+  scholarships: [
+    {
+      id: 'sch-1',
+      slug: 'aicte-pragati-merit-scholarship',
+      title: 'AICTE Pragati Merit Scholarship Scheme',
+      organization: 'AICTE',
+      category: 'Scholarships',
+      classification: 'Merit Scholarship',
+      summary: 'Technical education scholarship with official academic and income rules.',
+      location: 'India',
+      workMode: 'Remote',
+      compensation: 'INR 50,000 / year',
+      compensationType: 'Grant',
+      deadline: '2026-12-30',
+      deadlineType: 'Officially announced',
+      eligibleStages: ['Undergraduate'],
+      eligibleDegrees: ['B.Tech / B.E.'],
+      eligibleBatches: [2026, 2027],
+      maxExperienceMonths: 0,
+      minExperienceMonths: 0,
+      requiredSkills: ['Academic'],
+      requiredExam: 'None',
+      officialUrl: 'https://scholarships.gov.in/',
+      sourceType: 'Official source',
+      sourceName: 'National Scholarship Portal',
+      lastChecked: '2026-12-11',
+      lastVerifiedAt: '2026-12-11T00:00:00Z',
+      verificationStatus: 'officially_verified',
+      status: 'published',
+      createdBy: '',
+      lifecycleState: 'published',
+    },
+  ],
+  apprenticeships: [
+    {
+      id: 'app-1',
+      slug: 'bhel-nats-graduate-apprentice-2026',
+      title: 'NATS Graduate Apprentice (Computer Science)',
+      organization: 'BHEL',
+      category: 'Apprenticeships',
+      classification: 'Graduate Apprentice',
+      summary: 'One-year supervised graduate apprenticeship under NATS 2.0.',
+      location: 'Bengaluru',
+      workMode: 'On-site',
+      compensation: 'INR 9,000 / month',
+      compensationType: 'Stipend',
+      deadline: '2026-12-31',
+      deadlineType: 'Officially announced',
+      eligibleStages: ['Recent Graduate'],
+      eligibleDegrees: ['B.Tech / B.E.'],
+      eligibleBatches: [2025, 2026],
+      maxExperienceMonths: 12,
+      minExperienceMonths: 0,
+      requiredSkills: ['Systems'],
+      requiredExam: 'None',
+      officialUrl: 'https://nats.education.gov.in/',
+      sourceType: 'Official source',
+      sourceName: 'NATS 2.0 Portal',
+      lastChecked: '2026-12-11',
+      lastVerifiedAt: '2026-12-11T00:00:00Z',
+      verificationStatus: 'officially_verified',
+      status: 'published',
+      createdBy: '',
+      lifecycleState: 'published',
+    },
+  ],
+};
+
+describe('D02.10–11 Scholarships & Apprenticeships route presentation', () => {
+  for (const hub of ['scholarships', 'apprenticeships'] as const) {
+    test(hub + ' renders populated openings, tailored safeguards, and cross-directory links', () => {
+      const html = renderToStaticMarkup(
+        <CareerHub
+          hub={hub}
+          openings={SAMPLE_FUNDING_APPRENTICE_OPENINGS[hub]}
+          unavailable={false}
+        />
+      );
+      expect(html).toContain('id="hub-diagram"');
+      expect(html).toContain('id="guides-title"');
+      expect(html).toContain('id="openings-title"');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).toContain('href="/programs"');
+      expect(html).toContain('href="/institutions"');
+
+      for (const item of SAMPLE_FUNDING_APPRENTICE_OPENINGS[hub]) {
+        expect(html).toContain(item.title);
+        expect(html).toContain(`/opportunities/${encodeURIComponent(item.slug || item.id)}`);
+      }
+
+      if (hub === 'scholarships') {
+        expect(html).toContain('Financial eligibility is never inferred');
+        expect(html).toContain('Merit awards');
+        expect(html).toContain('Income-based aid');
+        expect(html).toContain('National schemes');
+        expect(html).toContain('State schemes');
+      }
+
+      if (hub === 'apprenticeships') {
+        expect(html).toContain('Supervised training, distinct portals');
+        expect(html).toContain('NATS');
+        expect(html).toContain('NAPS');
+        expect(html).toContain('Graduate apprenticeships');
+        expect(html).toContain('Technician apprenticeships');
+      }
+    });
+
+    test(hub + ' renders pathways, empty state, and unavailable state safely', () => {
+      const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
+      expect(html).toContain('id="hub-diagram"');
+      expect(html).toContain('No verified openings right now');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).not.toContain('/opportunities/');
+
+      const unavailable = renderToStaticMarkup(
+        <CareerHub hub={hub} openings={[]} unavailable={true} />
+      );
+      expect(unavailable).toContain('Catalogue temporarily unavailable');
+    });
+  }
 });

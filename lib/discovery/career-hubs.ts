@@ -333,74 +333,76 @@ export const CAREER_HUBS: Record<
       },
     ],
   },
-  'scholarships': {
-  "code": "D02.10",
-  "title": "Scholarships",
-  "lead": "Fund your",
-  "accent": "future.",
-  "intro": "Explore education funding, merit awards and financial support.",
-  "category": "Scholarships",
-  "guides": [
-    {
-      "title": "National schemes",
-      "subtitle": "Check scheme-specific income, degree and domicile rules.",
-      "url": "https://scholarships.gov.in/",
-      "tag": "Public funding"
-    },
-    {
-      "title": "State schemes",
-      "subtitle": "Check your state and official scheme notice.",
-      "url": "https://scholarships.gov.in/",
-      "tag": "State funding"
-    },
-    {
-      "title": "Merit awards",
-      "subtitle": "Check the published academic criteria.",
-      "url": "https://www.aicte-india.org/",
-      "tag": "Academic achievement"
-    },
-    {
-      "title": "Need-based aid",
-      "subtitle": "Check income and documentation requirements.",
-      "url": "https://scholarships.gov.in/",
-      "tag": "Financial support"
-    }
-  ]
-},
-  'apprenticeships': {
-  "code": "D02.11",
-  "title": "Apprenticeships",
-  "lead": "Learn on",
-  "accent": "the job.",
-  "intro": "Discover supervised industry training and graduate apprenticeship routes.",
-  "category": "Apprenticeships",
-  "guides": [
-    {
-      "title": "NATS",
-      "subtitle": "Check qualification and employer-specific requirements.",
-      "url": "https://nats.education.gov.in/",
-      "tag": "Graduate training"
-    },
-    {
-      "title": "NAPS",
-      "subtitle": "Explore apprenticeship opportunities under published scheme rules.",
-      "url": "https://www.apprenticeshipindia.gov.in/",
-      "tag": "Industry training"
-    },
-    {
-      "title": "Graduate apprenticeships",
-      "subtitle": "Check accepted degrees and training terms.",
-      "url": "https://nats.education.gov.in/",
-      "tag": "Degree route"
-    },
-    {
-      "title": "Technician apprenticeships",
-      "subtitle": "Check diploma or trade qualifications in the notice.",
-      "url": "https://www.apprenticeshipindia.gov.in/",
-      "tag": "Technical training"
-    }
-  ]
-},
+  scholarships: {
+    code: 'D02.10',
+    title: 'Scholarships',
+    lead: 'Fund your',
+    accent: 'future.',
+    intro:
+      'Compare national, state, merit, and income-based education funding—with clear official rules and zero assumed financial eligibility.',
+    category: 'Scholarships',
+    guides: [
+      {
+        title: 'National Scholarship Portal',
+        subtitle: 'Central ministry, UGC, and AICTE-linked schemes—check scheme-specific income, course, and domicile criteria.',
+        url: 'https://scholarships.gov.in/',
+        tag: 'National schemes',
+      },
+      {
+        title: 'State & Domicile Portals',
+        subtitle: 'State-administered post-matric and technical scholarships—confirm residency, college nodal, and renewal norms.',
+        url: 'https://scholarships.gov.in/',
+        tag: 'State funding',
+      },
+      {
+        title: 'AICTE Student Schemes',
+        subtitle: 'Pragati, Saksham, and Swanath technical education awards—verify institutional approval and academic benchmarks.',
+        url: 'https://www.aicte-india.org/schemes/students-development-schemes',
+        tag: 'Merit & technical',
+      },
+      {
+        title: 'Income & Need-Based Aid',
+        subtitle: 'Means-tested and merit-cum-means grants—confirm annual family income ceilings and valid certificate formats directly.',
+        url: 'https://scholarships.gov.in/',
+        tag: 'Income-verified',
+      },
+    ],
+  },
+  apprenticeships: {
+    code: 'D02.11',
+    title: 'Apprenticeships',
+    lead: 'Learn on',
+    accent: 'the job.',
+    intro:
+      'Distinguish NATS, NAPS, graduate, and technician training routes with clear portal governance and qualification boundaries.',
+    category: 'Apprenticeships',
+    guides: [
+      {
+        title: 'NATS 2.0 Portal (MoE)',
+        subtitle: 'National Apprenticeship Training Scheme for degree and engineering diploma graduates via Boards of Apprenticeship Training.',
+        url: 'https://nats.education.gov.in/',
+        tag: 'NATS · BoAT',
+      },
+      {
+        title: 'NAPS Portal (MSDE)',
+        subtitle: 'National Apprenticeship Promotion Scheme covering designated trades, optional trades, and employer contracts.',
+        url: 'https://www.apprenticeshipindia.gov.in/',
+        tag: 'NAPS · MSDE',
+      },
+      {
+        title: 'Graduate Apprenticeship Track',
+        subtitle: 'Supervised 1-year workplace training for engineering and non-engineering degree holders—confirm accepted disciplines per notice.',
+        url: 'https://nats.education.gov.in/',
+        tag: 'Graduate route',
+      },
+      {
+        title: 'Technician & Trade Track',
+        subtitle: 'Hands-on industrial and shop-floor training for engineering diploma, vocational, and ITI candidates.',
+        url: 'https://www.apprenticeshipindia.gov.in/',
+        tag: 'Technician route',
+      },
+    ],
+  },
 };
 
 export const HUB_DEGREES = [
@@ -1691,298 +1693,180 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       ],
     },
   ],
-  'scholarships': [
-  {
-    "id": "national",
-    "index": "01",
-    "label": "National schemes",
-    "cue": "Public funding",
-    "detail": "Check scheme-specific income, degree and domicile rules.",
-    "summary": "Check scheme-specific income, degree and domicile rules.",
-    "distinction": "Check scheme-specific income, degree and domicile rules.",
-    "basis": "Public funding",
-    "portalUrl": "https://scholarships.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  },
-  {
-    "id": "state",
-    "index": "02",
-    "label": "State schemes",
-    "cue": "State funding",
-    "detail": "Check your state and official scheme notice.",
-    "summary": "Check your state and official scheme notice.",
-    "distinction": "Check your state and official scheme notice.",
-    "basis": "State funding",
-    "portalUrl": "https://scholarships.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  },
-  {
-    "id": "merit",
-    "index": "03",
-    "label": "Merit awards",
-    "cue": "Academic achievement",
-    "detail": "Check the published academic criteria.",
-    "summary": "Check the published academic criteria.",
-    "distinction": "Check the published academic criteria.",
-    "basis": "Academic achievement",
-    "portalUrl": "https://www.aicte-india.org/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  },
-  {
-    "id": "need",
-    "index": "04",
-    "label": "Need-based aid",
-    "cue": "Financial support",
-    "detail": "Check income and documentation requirements.",
-    "summary": "Check income and documentation requirements.",
-    "distinction": "Check income and documentation requirements.",
-    "basis": "Financial support",
-    "portalUrl": "https://scholarships.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  }
-],
-  'apprenticeships': [
-  {
-    "id": "nats",
-    "index": "01",
-    "label": "NATS",
-    "cue": "Graduate training",
-    "detail": "Check qualification and employer-specific requirements.",
-    "summary": "Check qualification and employer-specific requirements.",
-    "distinction": "Check qualification and employer-specific requirements.",
-    "basis": "Graduate training",
-    "portalUrl": "https://nats.education.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  },
-  {
-    "id": "naps",
-    "index": "02",
-    "label": "NAPS",
-    "cue": "Industry training",
-    "detail": "Explore apprenticeship opportunities under published scheme rules.",
-    "summary": "Explore apprenticeship opportunities under published scheme rules.",
-    "distinction": "Explore apprenticeship opportunities under published scheme rules.",
-    "basis": "Industry training",
-    "portalUrl": "https://www.apprenticeshipindia.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  },
-  {
-    "id": "graduate",
-    "index": "03",
-    "label": "Graduate apprenticeships",
-    "cue": "Degree route",
-    "detail": "Check accepted degrees and training terms.",
-    "summary": "Check accepted degrees and training terms.",
-    "distinction": "Check accepted degrees and training terms.",
-    "basis": "Degree route",
-    "portalUrl": "https://nats.education.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  },
-  {
-    "id": "technician",
-    "index": "04",
-    "label": "Technician apprenticeships",
-    "cue": "Technical training",
-    "detail": "Check diploma or trade qualifications in the notice.",
-    "summary": "Check diploma or trade qualifications in the notice.",
-    "distinction": "Check diploma or trade qualifications in the notice.",
-    "basis": "Technical training",
-    "portalUrl": "https://www.apprenticeshipindia.gov.in/",
-    "portalLabel": "Official portal",
-    "steps": [
-      "Find notice",
-      "Check eligibility",
-      "Prepare documents",
-      "Apply"
-    ],
-    "stepDetails": [
-      {
-        "label": "Find notice",
-        "detail": "Use the official portal."
-      },
-      {
-        "label": "Check eligibility",
-        "detail": "Read the current scheme rules."
-      },
-      {
-        "label": "Prepare documents",
-        "detail": "Collect only required documents."
-      },
-      {
-        "label": "Apply",
-        "detail": "Follow the published application process."
-      }
-    ]
-  }
-],
+  scholarships: [
+    {
+      id: 'merit',
+      index: '01',
+      label: 'Merit awards',
+      cue: 'Academic record',
+      detail: 'Awarded against published board, university, or national exam benchmarks.',
+      summary: 'Recognizes strong academic scores, institutional rank, or approved technical stream performance.',
+      distinction:
+        'Merit awards evaluate published marks, percentile thresholds, or course accreditation—some schemes still include an income ceiling, so always confirm both academic and financial clauses.',
+      basis: 'Published academic cutoffs',
+      employmentStatus: 'Academic criteria · Verify notice rules',
+      portalUrl: 'https://www.aicte-india.org/schemes/students-development-schemes',
+      portalLabel: 'Explore AICTE schemes',
+      steps: ['Check scheme cutoff', 'Confirm institute code', 'Gather transcripts', 'Submit & track'],
+      stepDetails: [
+        { label: 'Check scheme cutoff', detail: 'Verify board/CGPA threshold and accepted degree streams.' },
+        { label: 'Confirm institute code', detail: 'Ensure your college is registered on AISHE/NSP or AICTE.' },
+        { label: 'Gather transcripts', detail: 'Prepare verified mark sheets, admission receipt, and ID.' },
+        { label: 'Submit & track', detail: 'Complete student submission and institute nodal verification.' },
+      ],
+    },
+    {
+      id: 'need',
+      index: '02',
+      label: 'Income-based aid',
+      cue: 'Means-tested',
+      detail: 'Support tied to official family income ceilings and valid authority certificates.',
+      summary: 'Covers tuition or maintenance for students meeting scheme-defined household income rules.',
+      distinction:
+        'EligibleIQ never infers financial eligibility. Income ceilings, issuing authorities, renewal conditions, and non-overlap rules must be verified directly in the official scheme notice.',
+      basis: 'Documented income rules',
+      employmentStatus: 'Never inferred · Official verification required',
+      portalUrl: 'https://scholarships.gov.in/',
+      portalLabel: 'Visit National Scholarship Portal',
+      steps: ['Verify income ceiling', 'Obtain valid certificate', 'Check bank seeding', 'Submit via portal'],
+      stepDetails: [
+        { label: 'Verify income ceiling', detail: 'Read the exact annual household income limit for the current year.' },
+        { label: 'Obtain valid certificate', detail: 'Use a certificate issued by the state-authorized revenue office.' },
+        { label: 'Check bank seeding', detail: 'Confirm Aadhaar-seeded bank account rules if DBT applies.' },
+        { label: 'Submit via portal', detail: 'Apply before the official deadline and retain the receipt.' },
+      ],
+    },
+    {
+      id: 'national',
+      index: '03',
+      label: 'National schemes',
+      cue: 'Central ministries',
+      detail: 'Central Sector, UGC, AICTE, and ministry-backed programs hosted on national portals.',
+      summary: 'Pan-India public scholarships across central ministries, technical councils, and statutory bodies.',
+      distinction:
+        'National schemes run on centrally published calendars with strict one-time registration (OTR), institutional nodal verification, and DBT disbursement rules.',
+      basis: 'Central calendar & OTR',
+      employmentStatus: 'Central funding · Scheme-specific rules',
+      portalUrl: 'https://scholarships.gov.in/',
+      portalLabel: 'Open NSP central directory',
+      steps: ['Complete OTR', 'Select central scheme', 'Upload proofs', 'Nodal verification'],
+      stepDetails: [
+        { label: 'Complete OTR', detail: 'Generate your One-Time Registration ID on the official portal.' },
+        { label: 'Select central scheme', detail: 'Match course level, ministry scope, and fresh vs. renewal status.' },
+        { label: 'Upload proofs', detail: 'Attach bonafide, fee structure, and required category/income records.' },
+        { label: 'Nodal verification', detail: 'Track approval from Institute Nodal Officer to ministry sanction.' },
+      ],
+    },
+    {
+      id: 'state',
+      index: '04',
+      label: 'State schemes',
+      cue: 'Domicile & state',
+      detail: 'Post-matric, tuition reimbursement, and regional technical schemes by state.',
+      summary: 'Funding administered by state governments with domicile, institution, and category rules.',
+      distinction:
+        'State scholarships require state residency/domicile proofs and often run on dedicated state portals or state sections of NSP with distinct application windows.',
+      basis: 'Domicile & state calendar',
+      employmentStatus: 'State administered · Domicile rules apply',
+      portalUrl: 'https://scholarships.gov.in/',
+      portalLabel: 'Check NSP state schemes',
+      steps: ['Confirm domicile rule', 'Locate state portal', 'Verify college mapping', 'Submit & renew'],
+      stepDetails: [
+        { label: 'Confirm domicile rule', detail: 'Check whether your home state or study state governs the scheme.' },
+        { label: 'Locate state portal', detail: 'Verify if the scheme uses NSP or a dedicated state scholarship portal.' },
+        { label: 'Verify college mapping', detail: 'Confirm your institute and course code appear in the state list.' },
+        { label: 'Submit & renew', detail: 'Complete fresh submission and note annual renewal attendance rules.' },
+      ],
+    },
+  ],
+  apprenticeships: [
+    {
+      id: 'nats',
+      index: '01',
+      label: 'NATS',
+      cue: 'MoE · BoAT portal',
+      detail: 'National Apprenticeship Training Scheme for degree and diploma graduates.',
+      summary: 'Ministry of Education portal connecting graduates and diploma holders with PSU and industry hosts.',
+      distinction:
+        'NATS is governed by the Ministry of Education through regional Boards of Apprenticeship Training (BoAT) and serves engineering/general graduates and diploma holders—distinct from NAPS.',
+      basis: 'MoE / BoAT governance',
+      employmentStatus: 'Supervised training · Not permanent employment',
+      referencedDegrees: ['B.Tech / B.E.', 'B.Sc.', 'BCA'],
+      portalUrl: 'https://nats.education.gov.in/',
+      portalLabel: 'Open NATS 2.0 portal',
+      steps: ['Register on NATS 2.0', 'Verify institute record', 'Apply to host seats', 'Sign training contract'],
+      stepDetails: [
+        { label: 'Register on NATS 2.0', detail: 'Create a student profile with graduation year and qualification.' },
+        { label: 'Verify institute record', detail: 'Wait for enrollment ID approval against college/board data.' },
+        { label: 'Apply to host seats', detail: 'Browse PSU, government lab, and private establishment notices.' },
+        { label: 'Sign training contract', detail: 'Confirm duration, stipend split, and location before joining.' },
+      ],
+    },
+    {
+      id: 'naps',
+      index: '02',
+      label: 'NAPS',
+      cue: 'MSDE · Trade & ops',
+      detail: 'National Apprenticeship Promotion Scheme across designated and optional trades.',
+      summary: 'MSDE industry apprenticeship portal spanning manufacturing, IT operations, and service trades.',
+      distinction:
+        'NAPS operates on Apprenticeship India under MSDE, covering designated trades and employer-designed optional trades with structured on-the-job training contracts.',
+      basis: 'MSDE / Apprenticeship India',
+      employmentStatus: 'Apprenticeship contract · Employer-defined terms',
+      portalUrl: 'https://www.apprenticeshipindia.gov.in/',
+      portalLabel: 'Open Apprenticeship India',
+      steps: ['Create candidate profile', 'Complete eKYC & bank', 'Filter trade notices', 'Accept contract'],
+      stepDetails: [
+        { label: 'Create candidate profile', detail: 'Register on Apprenticeship India with education and trade details.' },
+        { label: 'Complete eKYC & bank', detail: 'Verify Aadhaar eKYC and DBT-enabled bank details for stipend flow.' },
+        { label: 'Filter trade notices', detail: 'Inspect designated vs. optional trade scope and host location.' },
+        { label: 'Accept contract', detail: 'Review stipend, working hours, and training syllabus on the portal.' },
+      ],
+    },
+    {
+      id: 'graduate',
+      index: '03',
+      label: 'Graduate apprenticeships',
+      cue: 'Degree route',
+      detail: 'Structured 1-year workplace training for engineering and general degree graduates.',
+      summary: 'Degree-level apprenticeships at PSUs, R&D labs, and enterprise engineering teams.',
+      distinction:
+        'Graduate apprenticeships require a completed bachelor’s degree in an accepted discipline (often within a specific graduation-year window) and provide supervised training rather than direct permanent hiring.',
+      basis: 'Bachelor’s degree notice',
+      employmentStatus: 'Degree-level training · Confirm graduation window',
+      referencedDegrees: ['B.Tech / B.E.', 'BCA', 'B.Sc.', 'MCA'],
+      portalUrl: 'https://nats.education.gov.in/',
+      portalLabel: 'Explore graduate routes on NATS',
+      steps: ['Verify degree & batch', 'Enroll on official portal', 'Submit host application', 'Complete verification'],
+      stepDetails: [
+        { label: 'Verify degree & batch', detail: 'Check accepted branches and maximum years since graduation.' },
+        { label: 'Enroll on official portal', detail: 'Keep your NATS enrollment number active before host deadlines.' },
+        { label: 'Submit host application', detail: 'Apply via both the portal and any separate PSU/employer form.' },
+        { label: 'Complete verification', detail: 'Present provisional degree, mark sheets, and medical fitness if asked.' },
+      ],
+    },
+    {
+      id: 'technician',
+      index: '04',
+      label: 'Technician apprenticeships',
+      cue: 'Diploma & trade',
+      detail: 'Applied technical and shop-floor apprenticeships for diploma, vocational, and ITI holders.',
+      summary: 'Hands-on equipment, systems maintenance, and industrial operations training routes.',
+      distinction:
+        'Technician and trade apprenticeships target polytechnic diploma, vocational, and ITI qualifications—always check whether a host advertises under NATS (diploma) or NAPS (trade).',
+      basis: 'Diploma / ITI / vocational',
+      employmentStatus: 'Technical training · Distinct from graduate route',
+      portalUrl: 'https://www.apprenticeshipindia.gov.in/',
+      portalLabel: 'Explore technical routes on NAPS',
+      steps: ['Confirm diploma/trade', 'Pick NATS or NAPS', 'Check location & shifts', 'Sign & onboard'],
+      stepDetails: [
+        { label: 'Confirm diploma/trade', detail: 'Verify if the notice seeks an engineering diploma, ITI, or vocational trade.' },
+        { label: 'Pick NATS or NAPS', detail: 'Register on NATS for diploma technician seats or NAPS for trade seats.' },
+        { label: 'Check location & shifts', detail: 'Review plant/lab site rules, safety gear, and monthly stipend.' },
+        { label: 'Sign & onboard', detail: 'Finalize the digital apprenticeship contract before reporting.' },
+      ],
+    },
+  ],
 };
 
 export function matchesExperienceTrack(
@@ -2003,13 +1887,13 @@ export function matchesExperienceTrack(
     if (track === 'national') return /\b(national scholarship|central sector|central government)\b/i.test(text);
     if (track === 'state') return /\b(state scholarship|state government)\b/i.test(text);
     if (track === 'merit') return /\bmerit\b/i.test(text);
-    return /\b(need.based|means.tested|income criteria|merit.cum.means)\b/i.test(text);
+    return /\b(income.based|need.based|means.tested|income criteria|merit.cum.means)\b/i.test(text);
   }
   if (hub === 'apprenticeships') {
     if (track === 'nats') return /\b(nats|national apprenticeship training scheme)\b/i.test(text);
     if (track === 'naps') return /\b(naps|national apprenticeship promotion scheme)\b/i.test(text);
-    if (track === 'graduate') return /\bgraduate apprentice/i.test(text);
-    return /\b(technician apprentice|diploma apprentice|trade apprentice)/i.test(text);
+    if (track === 'graduate') return /\b(graduate apprentice|degree apprentice)/i.test(text);
+    return /\b(technician apprentice|diploma apprentice|trade apprentice|vocational apprentice)/i.test(text);
   }
   if (hub === 'developer-programs') {
     if (track === 'arcade') return /\b(google cloud arcade|cloud arcade|the arcade)\b/i.test(text);
