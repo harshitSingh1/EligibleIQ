@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
+import workspaceStyles from './StudentWorkspaceD04.module.css';
 import {
   Bookmark,
   Calendar as CalendarIcon,
@@ -741,63 +743,24 @@ export function SavedTrackerCalendarWorkspace({
          ===================================================================== */}
       {activeSubTab === 'saved' && (
         <div className="space-y-6" data-testid="saved-opportunities-workspace">
-          {/* A. Saved Opportunities Overview Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-              <span className="text-xs font-medium text-[#A7B4CC]">
-                Total Saved Opportunities
-              </span>
-              <div className="font-mono font-bold text-2xl text-[#F8FAFC]">
-                {savedOverview.totalSavedCount}
-              </div>
-              <p className="text-[11px] text-[#64748B]">
-                Synchronized with Opportunity Radar
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-              <span className="text-xs font-medium text-[#A7B4CC]">
-                Upcoming Deadlines
-              </span>
-              <div className="font-mono font-bold text-2xl text-[#22D3EE]">
-                {savedOverview.upcomingDeadlinesCount}
-              </div>
-              <p className="text-[11px] text-[#64748B]">
-                Open opportunities with future dates
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-              <span className="text-xs font-medium text-[#A7B4CC]">
-                Currently Preparing
-              </span>
-              <div className="font-mono font-bold text-2xl text-[#FBBF24]">
-                {savedOverview.preparingCount}
-              </div>
-              <p className="text-[11px] text-[#64748B]">
-                Marked as Preparing in your tracker
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#293650] bg-[#121A2F] p-4 space-y-1">
-              <span className="text-xs font-medium text-[#A7B4CC]">
-                Applications Submitted
-              </span>
-              <div className="font-mono font-bold text-2xl text-[#22D3EE]">
-                {savedOverview.submittedCount}
-              </div>
-              <p className="text-[11px] text-[#64748B]">
-                Applied, Assessment, Interview, or Selected
-              </p>
-            </div>
-          </div>
-
+          <section className={workspaceStyles.savedHero} aria-label="Saved library">
+            <div><Bookmark size={28} aria-hidden="true"/><h2>Your next chapter, <em>bookmarked.</em></h2><p>{savedOverview.totalSavedCount} saved opportunities · {savedOverview.upcomingDeadlinesCount} upcoming deadlines</p></div>
+            <button type="button" onClick={onExploreRadar} className={workspaceStyles.action}>Discover more ↗</button>
+          </section>
+          <section className={workspaceStyles.programShelf} aria-labelledby="saved-programs-heading">
+            <div className={workspaceStyles.cardTop}><h2 id="saved-programs-heading">Followed programs</h2><Link href="/programs">Program library ↗</Link></div>
+            {profile.followedPrograms.length===0?<p>No programs followed yet. Explore recurring cycles in your calendar.</p>:<div className={workspaceStyles.cards}>{profile.followedPrograms.map(id=>{
+              const program=RECURRING_PROGRAMS.find(p=>p.id===id);
+              return <article className={workspaceStyles.card} key={id}><small>{program?.organization || 'Saved program reference'}</small><h3>{program?.name || id}</h3><p>Check official announcements for confirmed dates.</p><button type="button" onClick={()=>void onToggleFollowProgram(id)}>Unfollow program</button></article>;
+            })}</div>}
+            <button type="button" className={workspaceStyles.detail} onClick={()=>onChangeSubTab('calendar')}>Manage followed cycles ↗</button>
+          </section>
           {/* C. Organizing Saved Opportunities Controls */}
-          <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 sm:p-5 space-y-4">
+          <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 sm:p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {/* Search Saved */}
               <div className="lg:col-span-2 relative flex items-center">
-                <Search className="w-4 h-4 text-[#A7B4CC] absolute left-3 pointer-events-none" />
+                <Search className="w-4 h-4 text-[var(--eiq-muted)] absolute left-3 pointer-events-none" />
                 <input
                   type="search"
                   aria-label="Search saved opportunities"
@@ -809,7 +772,7 @@ export function SavedTrackerCalendarWorkspace({
                     }))
                   }
                   placeholder="Search saved by title, organization, or notes..."
-                  className="w-full bg-[#0B1020] border border-[#293650] rounded-xl pl-9 pr-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
+                  className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl pl-9 pr-3 py-2 text-xs text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]"
                 />
               </div>
 
@@ -885,9 +848,9 @@ export function SavedTrackerCalendarWorkspace({
             </div>
 
             {/* Secondary Row: Deadline Filter + Curated Collection Filter (Reusing CURATED_COLLECTIONS) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#293650]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--eiq-border)]">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-[#A7B4CC] mr-1">
+                <span className="text-[11px] font-semibold text-[var(--eiq-muted)] mr-1">
                   Deadlines:
                 </span>
                 {(
@@ -911,8 +874,8 @@ export function SavedTrackerCalendarWorkspace({
                       }
                       className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#22D3EE]/15 border-[#22D3EE] text-[#22D3EE]'
-                          : 'bg-[#0B1020] border-[#293650] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                          ? 'bg-[var(--eiq-primary)]/15 border-[var(--eiq-primary)] text-[var(--eiq-primary)]'
+                          : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
                       }`}
                     >
                       {dl.label}
@@ -922,7 +885,7 @@ export function SavedTrackerCalendarWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold text-[#A7B4CC]">
+                <span className="text-[11px] font-semibold text-[var(--eiq-muted)]">
                   Collection:
                 </span>
                 <select
@@ -934,7 +897,7 @@ export function SavedTrackerCalendarWorkspace({
                       collectionId: e.target.value,
                     }))
                   }
-                  className="bg-[#0B1020] border border-[#293650] rounded-lg px-2.5 py-1 text-xs font-medium text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
+                  className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--eiq-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]"
                 >
                   <option value="all">All Collections</option>
                   {CURATED_COLLECTIONS.map((col) => (
@@ -952,7 +915,7 @@ export function SavedTrackerCalendarWorkspace({
                   <button
                     type="button"
                     onClick={() => setSavedFilters(DEFAULT_SAVED_FILTERS)}
-                    className="text-xs font-semibold text-[#22D3EE] hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
                   >
                     Reset filters
                   </button>
@@ -971,13 +934,13 @@ export function SavedTrackerCalendarWorkspace({
               onAction={onExploreRadar}
             />
           ) : filteredSavedItems.length === 0 ? (
-            <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-8 text-center space-y-3">
-              <div className="font-display font-bold text-base text-[#F8FAFC]">
+            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-8 text-center space-y-3">
+              <div className="font-display font-bold text-base text-[var(--eiq-ink)]">
                 {savedFilters.query.trim()
                   ? `No saved opportunities match "${savedFilters.query.trim()}"`
                   : 'No saved opportunities match these active filters'}
               </div>
-              <p className="text-xs text-[#A7B4CC]">
+              <p className="text-xs text-[var(--eiq-muted)]">
                 Reset your search or filter selections to view all{' '}
                 {savedOverview.totalSavedCount} saved opportunity record(s).
               </p>
@@ -1013,7 +976,7 @@ export function SavedTrackerCalendarWorkspace({
                 return (
                   <article
                     key={app.id}
-                    className="rounded-2xl border border-[#293650] bg-[#121A2F] hover:border-[#8B5CF6]/50 p-5 sm:p-6 flex flex-col justify-between gap-4 transition-all"
+                    className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] hover:border-[var(--eiq-primary)]/50 p-5 sm:p-6 flex flex-col justify-between gap-4 transition-all"
                   >
                     <div className="space-y-3">
                       {/* Top Meta Row: Category, Eligibility, and Deadline */}
@@ -1040,36 +1003,36 @@ export function SavedTrackerCalendarWorkspace({
                         <button
                           type="button"
                           onClick={() => onInspectOpportunity(app.opportunityId)}
-                          className="font-display font-bold text-lg text-[#F8FAFC] hover:text-[#22D3EE] text-left transition-colors cursor-pointer"
+                          className="font-display font-bold text-lg text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left transition-colors cursor-pointer"
                         >
                           {item.title}
                         </button>
-                        <p className="text-xs font-medium text-[#A7B4CC] mt-0.5">
+                        <p className="text-xs font-medium text-[var(--eiq-muted)] mt-0.5">
                           {item.organization}
                         </p>
                       </div>
 
                       {/* Short Description */}
-                      <p className="text-xs text-[#A7B4CC] line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-[var(--eiq-muted)] line-clamp-2 leading-relaxed">
                         {item.summary}
                       </p>
 
                       {/* Location, Work Mode, Verified Compensation, and Date Saved */}
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#A7B4CC]">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650]">
-                          <MapPin className="w-3.5 h-3.5 text-[#22D3EE]" />
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--eiq-muted)]">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--eiq-canvas)] border border-[var(--eiq-border)]">
+                          <MapPin className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
                           <span>
                             {item.location} ({item.workMode})
                           </span>
                         </span>
                         {item.verifiedCompensation && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1020] border border-[#293650] text-[#C4B5FD] font-medium">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-[var(--eiq-primary)] font-medium">
                             <IndianRupee className="w-3.5 h-3.5" />
                             <span>{item.verifiedCompensation}</span>
                           </span>
                         )}
                         {(app.savedAt || app.updatedAt) && (
-                          <span className="text-[11px] font-mono text-[#64748B]">
+                          <span className="text-[11px] font-mono text-[var(--eiq-muted)]">
                             Saved:{' '}
                             {formatHumanCalendarDate(
                               app.savedAt || app.updatedAt || ''
@@ -1080,11 +1043,11 @@ export function SavedTrackerCalendarWorkspace({
                     </div>
 
                     {/* Action Bar: Stage Update, View Details, Add Reminder, Official Portal, Remove */}
-                    <div className="pt-3.5 border-t border-[#293650] flex flex-wrap items-center justify-between gap-3">
+                    <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         <label
                           htmlFor={`saved-stage-${app.id}`}
-                          className="text-xs font-medium text-[#A7B4CC]"
+                          className="text-xs font-medium text-[var(--eiq-muted)]"
                         >
                           Status:
                         </label>
@@ -1097,7 +1060,7 @@ export function SavedTrackerCalendarWorkspace({
                               stage: e.target.value as ApplicationStage,
                             })
                           }
-                          className="bg-[#0B1020] border border-[#293650] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#22D3EE] cursor-pointer"
+                          className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--eiq-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)] cursor-pointer"
                         >
                           {APPLICATION_STAGES.map((st) => (
                             <option key={st} value={st}>
@@ -1126,7 +1089,7 @@ export function SavedTrackerCalendarWorkspace({
                               defaultDate: item.deadline,
                             })
                           }
-                          iconLeft={<Bell className="w-3.5 h-3.5 text-[#22D3EE]" />}
+                          iconLeft={<Bell className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />}
                         >
                           Remind
                         </Button>
@@ -1135,7 +1098,7 @@ export function SavedTrackerCalendarWorkspace({
                             href={app.officialUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-lg bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                            className="px-3 py-1.5 rounded-lg bg-[var(--eiq-primary)] hover:bg-[#7C3AED] text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
                           >
                             <span>Official Page</span>
                             <ExternalLink className="w-3 h-3" />
@@ -1148,7 +1111,7 @@ export function SavedTrackerCalendarWorkspace({
                           }
                           aria-label={`Remove ${item.title} from saved opportunities`}
                           title="Remove from saved opportunities"
-                          className="p-1.5 rounded-lg text-[#A7B4CC] hover:text-[#F87171] hover:bg-[#F87171]/10 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-[var(--eiq-muted)] hover:text-[#F87171] hover:bg-[#F87171]/10 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
