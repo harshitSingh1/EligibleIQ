@@ -579,22 +579,27 @@ export function SavedTrackerCalendarWorkspace({
       <section className="student-page-heading space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--eiq-primary)]">
               <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Your journey</span>
             </div>
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F8FAFC] tracking-tight">
-              {activeSubTab === 'saved'
-                ? 'Your saved opportunities'
-                : activeSubTab === 'applications'
-                ? 'Application Tracker'
-                : activeSubTab === 'reminders'
-                ? 'Personal Reminders & Follow-Ups'
-                : 'Opportunity & Application Calendar'}
+            <h1 className="font-display font-bold text-2xl sm:text-4xl text-[var(--eiq-ink)] tracking-tight">
+              {activeSubTab === 'saved' ? (
+                <>
+                  Your next chapter,{' '}
+                  <em className={workspaceStyles.savedHeadingAccent}>bookmarked.</em>
+                </>
+              ) : activeSubTab === 'applications' ? (
+                'Application Tracker'
+              ) : activeSubTab === 'reminders' ? (
+                'Personal Reminders & Follow-Ups'
+              ) : (
+                'Opportunity & Application Calendar'
+              )}
             </h1>
-            <p className="text-sm text-[#A7B4CC]">
+            <p className="text-sm text-[var(--eiq-muted)]">
               {activeSubTab === 'saved'
-                ? 'Keep the opportunities you care about in one place and decide what to pursue next.'
+                ? `${savedOverview.totalSavedCount} saved ${savedOverview.totalSavedCount === 1 ? 'opportunity' : 'opportunities'} · ${savedOverview.upcomingDeadlinesCount} upcoming ${savedOverview.upcomingDeadlinesCount === 1 ? 'deadline' : 'deadlines'} · ${profile.followedPrograms.length} followed ${profile.followedPrograms.length === 1 ? 'program' : 'programs'}`
                 : activeSubTab === 'applications'
                 ? 'Manage your progress from Saved and Preparing through Applied, Interviews, and final outcomes.'
                 : activeSubTab === 'reminders'
@@ -608,7 +613,7 @@ export function SavedTrackerCalendarWorkspace({
               variant="secondary"
               size="sm"
               onClick={() => openCreateReminderModal()}
-              iconLeft={<Plus className="w-3.5 h-3.5 text-[#22D3EE]" />}
+              iconLeft={<Plus className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />}
             >
               Add Reminder
             </Button>
@@ -720,13 +725,13 @@ export function SavedTrackerCalendarWorkspace({
 
       {/* Guest Session Honesty Banner */}
       {!isAuthenticated && (
-        <div className="rounded-2xl border border-[#8B5CF6]/40 bg-[#18233B]/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-2xl border border-[var(--eiq-border-strong)] bg-[var(--eiq-soft-alt)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <div className="text-xs font-display font-bold text-[#F8FAFC] flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-[#22D3EE]" aria-hidden="true" />
+            <div className="text-xs font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 text-[var(--eiq-primary)]" aria-hidden="true" />
               <span>Stored locally in this browser session</span>
             </div>
-            <p className="text-xs text-[#A7B4CC]">
+            <p className="text-xs text-[var(--eiq-muted)]">
               Your {savedOverview.totalSavedCount} saved opportunity record(s)
               and {reminders.length} personal reminder(s) are saved on this
               device. Sign in to back them up across devices.
@@ -743,17 +748,107 @@ export function SavedTrackerCalendarWorkspace({
          ===================================================================== */}
       {activeSubTab === 'saved' && (
         <div className="space-y-6" data-testid="saved-opportunities-workspace">
-          <section className={workspaceStyles.savedHero} aria-label="Saved library">
-            <div><Bookmark size={28} aria-hidden="true"/><h2>Your next chapter, <em>bookmarked.</em></h2><p>{savedOverview.totalSavedCount} saved opportunities · {savedOverview.upcomingDeadlinesCount} upcoming deadlines</p></div>
-            <button type="button" onClick={onExploreRadar} className={workspaceStyles.action}>Discover more ↗</button>
-          </section>
-          <section className={workspaceStyles.programShelf} aria-labelledby="saved-programs-heading">
-            <div className={workspaceStyles.cardTop}><h2 id="saved-programs-heading">Followed programs</h2><Link href="/programs">Program library ↗</Link></div>
-            {profile.followedPrograms.length===0?<p>No programs followed yet. Explore recurring cycles in your calendar.</p>:<div className={workspaceStyles.cards}>{profile.followedPrograms.map(id=>{
-              const program=RECURRING_PROGRAMS.find(p=>p.id===id);
-              return <article className={workspaceStyles.card} key={id}><small>{program?.organization || 'Saved program reference'}</small><h3>{program?.name || id}</h3><p>Check official announcements for confirmed dates.</p><button type="button" onClick={()=>void onToggleFollowProgram(id)}>Unfollow program</button></article>;
-            })}</div>}
-            <button type="button" className={workspaceStyles.detail} onClick={()=>onChangeSubTab('calendar')}>Manage followed cycles ↗</button>
+          <section
+            className={workspaceStyles.programShelf}
+            aria-labelledby="saved-programs-heading"
+            data-testid="followed-programs-shelf"
+          >
+            <div className={workspaceStyles.cardTop}>
+              <div>
+                <h2 id="saved-programs-heading">Followed programs</h2>
+                <p className="text-xs text-[var(--eiq-muted)] mt-0.5">
+                  Track recurring flagship programs privately. Always verify confirmed dates on official portals.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link href="/programs">Program library ↗</Link>
+                <button
+                  type="button"
+                  className={workspaceStyles.inlineLink}
+                  onClick={() => onChangeSubTab('calendar')}
+                >
+                  Open calendar cycles ↗
+                </button>
+              </div>
+            </div>
+
+            {profile.followedPrograms.length === 0 ? (
+              <p>
+                No recurring programs followed yet. Choose any flagship program below to
+                keep it in your library.
+              </p>
+            ) : (
+              <div className={workspaceStyles.programGrid}>
+                {profile.followedPrograms.map((id) => {
+                  const program = RECURRING_PROGRAMS.find((p) => p.id === id);
+                  return (
+                    <article
+                      className={workspaceStyles.programCard}
+                      key={id}
+                      data-testid={`followed-program-card-${id}`}
+                    >
+                      <div>
+                        <small>
+                          {program?.organization || 'Saved program reference'}
+                          {program?.typicalWindow
+                            ? ` · Typical cycle: ${program.typicalWindow}`
+                            : ''}
+                        </small>
+                        <h3>{program?.name || id}</h3>
+                        <p className="mt-1.5">
+                          Check official announcements for confirmed dates.
+                        </p>
+                      </div>
+                      <div className={workspaceStyles.programCardActions}>
+                        <button
+                          type="button"
+                          className={workspaceStyles.unfollowBtn}
+                          onClick={() => void onToggleFollowProgram(id)}
+                        >
+                          Unfollow program
+                        </button>
+                        <Link href="/programs" className={workspaceStyles.inlineLink}>
+                          Guide ↗
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            <details className={workspaceStyles.programPicker}>
+              <summary>
+                Follow or manage recurring flagship programs ({profile.followedPrograms.length}/
+                {RECURRING_PROGRAMS.length})
+              </summary>
+              <div
+                className={workspaceStyles.programPickerGrid}
+                role="group"
+                aria-label="Toggle followed recurring programs"
+              >
+                {RECURRING_PROGRAMS.map((prog) => {
+                  const isFollowing = profile.followedPrograms.includes(prog.id);
+                  return (
+                    <button
+                      key={prog.id}
+                      type="button"
+                      aria-pressed={isFollowing}
+                      data-testid={`toggle-follow-program-${prog.id}`}
+                      className={workspaceStyles.programChip}
+                      onClick={() => void onToggleFollowProgram(prog.id)}
+                    >
+                      {isFollowing ? (
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{prog.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </details>
           </section>
           {/* C. Organizing Saved Opportunities Controls */}
           <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 sm:p-5 space-y-4">
@@ -884,8 +979,8 @@ export function SavedTrackerCalendarWorkspace({
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold text-[var(--eiq-muted)]">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0 max-w-full">
+                <span className="text-[11px] font-semibold text-[var(--eiq-muted)] shrink-0">
                   Collection:
                 </span>
                 <select
@@ -897,7 +992,7 @@ export function SavedTrackerCalendarWorkspace({
                       collectionId: e.target.value,
                     }))
                   }
-                  className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--eiq-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]"
+                  className="w-full sm:w-auto max-w-full min-w-0 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--eiq-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]"
                 >
                   <option value="all">All Collections</option>
                   {CURATED_COLLECTIONS.map((col) => (

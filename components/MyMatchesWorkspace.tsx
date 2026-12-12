@@ -1,28 +1,490 @@
 'use client';
-import {useMemo,useState} from 'react';
-import {Bookmark,ArrowRight,CheckCircle2,AlertCircle,HelpCircle} from 'lucide-react';
-import {buildUnifiedOpportunityRecommendations} from '@/lib/passport/eligibility-recommendation-engine';
-import {verifiedExplorerRecords} from '@/lib/discovery/student-pathways';
-import type {OpportunityRecord,StudentProfile,TrackedApplication} from '@/lib/opportunities-data';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  CheckCircle2,
+  EyeOff,
+  HelpCircle,
+  RotateCcw,
+  X,
+} from 'lucide-react';
+import { buildUnifiedOpportunityRecommendations } from '@/lib/passport/eligibility-recommendation-engine';
+import { verifiedExplorerRecords } from '@/lib/discovery/student-pathways';
+import type {
+  OpportunityRecord,
+  StudentProfile,
+  TrackedApplication,
+} from '@/lib/opportunities-data';
 import styles from './StudentWorkspaceD04.module.css';
 
-type Props={opportunities:OpportunityRecord[];profile:StudentProfile;applications:TrackedApplication[];loading:boolean;error:string|null;onInspect:(id:string)=>void;onPassport:()=>void;onDiscover:()=>void;onBookmark:(id:string)=>void;onUnsave:(id:string)=>void};
-const views=[{id:'eligibleAndRelevant',label:'Best matches'},{id:'eligibleLowerRelevance',label:'Other eligible'},{id:'moreInformationNeeded',label:'Needs checking'},{id:'potentialMismatch',label:'Requirements not met'}] as const;
-export default function MyMatchesWorkspace({opportunities,profile,applications,loading,error,onInspect,onPassport,onDiscover,onBookmark,onUnsave}:Props){
- const [view,setView]=useState<typeof views[number]['id']>('eligibleAndRelevant');
- const [query,setQuery]=useState('');
- const [limit,setLimit]=useState(12);
- const result=useMemo(()=>buildUnifiedOpportunityRecommendations({opportunities:verifiedExplorerRecords(opportunities),profile,applications,hiddenOpportunityIds:profile.hiddenOpportunityIds||[]}),[opportunities,profile,applications]);
- const items=result.groups[view].filter(r=>[r.opp.title,r.opp.organization,r.opp.category].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
- return <div className={'student-journey '+styles.workspace} data-testid="my-matches-workspace">
- <header className={styles.hero}><div><small>My Matches</small><h1>Find what <em>fits you.</em></h1><p>See why each opportunity matches your Passport, and what still needs checking.</p><button type="button" className={styles.action} onClick={onPassport}>Update Passport <ArrowRight size={18}/></button></div><div className={styles.matchArt} aria-hidden="true"><svg viewBox="0 0 240 160"><path d="M30 50L120 90L210 30M120 90L198 132" stroke="#7955ff" strokeWidth="3" strokeDasharray="5 5" fill="none"/><rect x="6" y="24" width="65" height="52" rx="14" fill="#dcebff"/><rect x="84" y="55" width="76" height="76" rx="20" fill="#643cff"/><path d="M105 93L118 106L141 78" fill="none" stroke="white" strokeWidth="7" strokeLinecap="round"/><rect x="179" y="7" width="54" height="48" rx="13" fill="#ffe2ec"/><rect x="172" y="109" width="60" height="44" rx="12" fill="#ffc857"/></svg></div></header>
- {loading?<p role="status">Loading opportunities…</p>:error?<p role="alert">Catalogue temporarily unavailable. {error}</p>:<>
- {result.profileCompletenessMessage&&<div className={styles.notice}>{result.profileCompletenessMessage} <button type="button" onClick={onPassport}>Complete Passport</button></div>}
- <div className={styles.tabs} role="group" aria-label="Eligibility match groups">{views.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>{setView(v.id);setLimit(12);}}>{v.label} <span>{result.groups[v.id].length}</span></button>)}</div>
- <label className={styles.search}>Search matches<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setLimit(12);}} placeholder="Search roles or organizations"/></label>
- {items.length===0?<div className={styles.empty}><h2>No matching openings in this view</h2><p>{result.totalEvaluated===0?'No verified open opportunities are available right now.':'Try another match group or clear your search.'}</p><button type="button" onClick={onDiscover}>Explore opportunities ↗</button></div>:<div className={styles.cards}>{items.slice(0,limit).map(r=>{const o=r.opp;const saved=applications.some(a=>a.opportunityId===o.id&&(a.isSavedBookmark===true||(a.isSavedBookmark===undefined&&a.stage==='Saved')));return <article className={styles.card} key={o.id}><div className={styles.cardTop}><small>{o.category} · {o.organization}</small><button type="button" aria-pressed={saved} aria-label={(saved?'Unsave ':'Save ')+o.title} onClick={()=>saved?onUnsave(o.id):onBookmark(o.id)}><Bookmark size={20} fill={saved?'currentColor':'none'}/></button></div><h2>{o.title}</h2><p>{o.deadline||'Deadline not specified'}</p><strong>{r.eligibilityOutcome==='eligible'?'Matches recorded requirements':r.eligibilityOutcome==='potential_mismatch'?'Requirements not met':'Needs confirmation'}</strong>
- <ul className={styles.reasons}>{r.matchingReasons.slice(0,2).map((v,i)=><li key={'m'+i}><CheckCircle2 size={17}/>{v}</li>)}{r.mismatchReasons.slice(0,2).map((v,i)=><li key={'f'+i}><AlertCircle size={17}/>{v}</li>)}{r.missingInformationReasons.slice(0,2).map((v,i)=><li key={'u'+i}><HelpCircle size={17}/>{v}</li>)}</ul><button className={styles.detail} type="button" onClick={()=>onInspect(o.id)}>View full eligibility <ArrowRight size={17}/></button></article>})}</div>}
- {items.length>limit&&<button type="button" className={styles.action} onClick={()=>setLimit(n=>n+12)}>Show more</button>}
- <p className={styles.note}>Matches use published requirements and your self-reported Passport. They are not selection probabilities or guarantees.</p></>}
- </div>;
+export interface MyMatchesWorkspaceProps {
+  opportunities: OpportunityRecord[];
+  profile: StudentProfile;
+  applications: TrackedApplication[];
+  loading: boolean;
+  error: string | null;
+  onInspect: (id: string) => void;
+  onPassport: () => void;
+  onDiscover: () => void;
+  onBookmark: (id: string) => void;
+  onUnsave: (id: string) => void;
+  onHideOpportunity?: (id: string) => void;
+  onRestoreHiddenOpportunities?: () => void;
+}
+
+const MATCH_VIEWS = [
+  { id: 'eligibleAndRelevant', label: 'Best matches' },
+  { id: 'eligibleLowerRelevance', label: 'Other eligible' },
+  { id: 'moreInformationNeeded', label: 'Needs checking' },
+  { id: 'potentialMismatch', label: 'Requirements not met' },
+] as const;
+
+type MatchViewId = (typeof MATCH_VIEWS)[number]['id'];
+
+export default function MyMatchesWorkspace({
+  opportunities,
+  profile,
+  applications,
+  loading,
+  error,
+  onInspect,
+  onPassport,
+  onDiscover,
+  onBookmark,
+  onUnsave,
+  onHideOpportunity,
+  onRestoreHiddenOpportunities,
+}: MyMatchesWorkspaceProps) {
+  const [view, setView] = useState<MatchViewId>('eligibleAndRelevant');
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(12);
+
+  const verifiedOpportunities = useMemo(
+    () => verifiedExplorerRecords(opportunities),
+    [opportunities]
+  );
+
+  const hiddenIds = useMemo(
+    () => profile.hiddenOpportunityIds || [],
+    [profile.hiddenOpportunityIds]
+  );
+
+  const result = useMemo(
+    () =>
+      buildUnifiedOpportunityRecommendations({
+        opportunities: verifiedOpportunities,
+        profile,
+        applications,
+        hiddenOpportunityIds: hiddenIds,
+      }),
+    [verifiedOpportunities, profile, applications, hiddenIds]
+  );
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const items = useMemo(() => {
+    const groupItems = result.groups[view];
+    if (!normalizedQuery) return groupItems;
+    return groupItems.filter((item) =>
+      [item.opp.title, item.opp.organization, item.opp.category, item.opp.location]
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedQuery)
+    );
+  }, [result.groups, view, normalizedQuery]);
+
+  const hiddenVerifiedCount = useMemo(
+    () => verifiedOpportunities.filter((opp) => hiddenIds.includes(opp.id)).length,
+    [verifiedOpportunities, hiddenIds]
+  );
+
+  const hasSearchFilter = normalizedQuery.length > 0;
+
+  return (
+    <div
+      className={`student-journey ${styles.workspace}`}
+      data-testid="my-matches-workspace"
+    >
+      <header className={styles.hero}>
+        <div>
+          <small>My Matches</small>
+          <h1>
+            Find what <em>fits you.</em>
+          </h1>
+          <p>
+            See why each verified opportunity matches your Passport, what still needs
+            checking, and which requirements do not align yet.
+          </p>
+          <div className={styles.heroActions}>
+            <button
+              type="button"
+              className={styles.action}
+              onClick={onPassport}
+            >
+              Update Passport
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={onDiscover}
+            >
+              Browse full catalogue
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.matchArt} aria-hidden="true">
+          <svg viewBox="0 0 240 160" role="presentation">
+            <path
+              d="M34 50L120 90L206 32M120 90L198 130"
+              stroke="#7c5cff"
+              strokeWidth="3"
+              strokeDasharray="5 5"
+              fill="none"
+            />
+            <rect x="8" y="24" width="66" height="52" rx="14" fill="#dcebff" />
+            <rect x="84" y="52" width="76" height="76" rx="20" fill="#5835dc" />
+            <path
+              d="M105 90L118 103L141 75"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <rect x="176" y="10" width="54" height="46" rx="13" fill="#ffe2ec" />
+            <rect x="170" y="106" width="60" height="44" rx="12" fill="#ffc857" />
+          </svg>
+        </div>
+      </header>
+
+      {loading ? (
+        <div
+          role="status"
+          className={styles.empty}
+          data-testid="my-matches-loading"
+        >
+          <h2>Checking verified opportunities</h2>
+          <p>
+            Loading published opportunities and comparing them against your Eligibility
+            Passport. Synthetic records are never displayed.
+          </p>
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className={styles.empty}
+          data-testid="my-matches-error"
+        >
+          <h2>Catalogue temporarily unavailable</h2>
+          <p>
+            {error} Your Passport remains saved, and live matches will appear as soon as
+            verified listings load.
+          </p>
+          <div className={styles.heroActions}>
+            <Link href="/programs" className={styles.inlineLink}>
+              Explore recurring programs <ArrowUpRight size={15} className="inline" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          {result.profileCompletenessMessage && (
+            <div
+              className={styles.notice}
+              data-testid="my-matches-completeness-notice"
+            >
+              <span>{result.profileCompletenessMessage}</span>
+              <button type="button" onClick={onPassport}>
+                Complete Passport ↗
+              </button>
+            </div>
+          )}
+
+          <div className={styles.controlsBar}>
+            <div
+              className={styles.tabs}
+              role="group"
+              aria-label="Eligibility match groups"
+            >
+              {MATCH_VIEWS.map((tab) => (
+                <button
+                  type="button"
+                  key={tab.id}
+                  aria-pressed={view === tab.id}
+                  data-testid={`match-group-tab-${tab.id}`}
+                  onClick={() => {
+                    setView(tab.id);
+                    setLimit(12);
+                  }}
+                >
+                  {tab.label}
+                  <span>{result.groups[tab.id].length}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className={styles.searchRow}>
+              <label className={styles.search}>
+                <span>Search matches</span>
+                <span className={styles.searchInputWrap}>
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setLimit(12);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && query) {
+                        e.preventDefault();
+                        setQuery('');
+                        setLimit(12);
+                      }
+                    }}
+                    placeholder="Search roles, organizations, or categories"
+                  />
+                  {hasSearchFilter && (
+                    <button
+                      type="button"
+                      className={styles.searchClear}
+                      aria-label="Clear match search"
+                      onClick={() => {
+                        setQuery('');
+                        setLimit(12);
+                      }}
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+              </label>
+
+              {hiddenVerifiedCount > 0 && (
+                <div
+                  className={styles.hiddenNote}
+                  data-testid="my-matches-hidden-count"
+                >
+                  <span>
+                    {hiddenVerifiedCount} hidden{' '}
+                    {hiddenVerifiedCount === 1 ? 'opportunity' : 'opportunities'}
+                  </span>
+                  {onRestoreHiddenOpportunities && (
+                    <button
+                      type="button"
+                      className={styles.inlineLink}
+                      onClick={onRestoreHiddenOpportunities}
+                    >
+                      <RotateCcw
+                        size={14}
+                        className="inline mr-1"
+                        aria-hidden="true"
+                      />
+                      Restore all
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {items.length === 0 ? (
+            <div className={styles.empty} data-testid="my-matches-empty">
+              <h2>
+                {hasSearchFilter
+                  ? `No matches found for "${query.trim()}"`
+                  : result.totalEvaluated === 0
+                    ? 'No verified open opportunities right now'
+                    : 'No matching openings in this group'}
+              </h2>
+              <p>
+                {hasSearchFilter
+                  ? 'Try clearing your search or checking another eligibility group.'
+                  : result.totalEvaluated === 0
+                    ? 'No verified open opportunities are currently published in the live catalogue. Explore recurring programs or career pathways while preparing your Passport.'
+                    : 'Switch match groups above to review opportunities that need confirmation or update your Passport details.'}
+              </p>
+              <div className={styles.heroActions}>
+                {hasSearchFilter ? (
+                  <button
+                    type="button"
+                    className={styles.secondaryAction}
+                    onClick={() => setQuery('')}
+                  >
+                    Clear search
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.secondaryAction}
+                      onClick={onDiscover}
+                    >
+                      Explore opportunities ↗
+                    </button>
+                    <Link href="/programs" className={styles.inlineLink}>
+                      Recurring programs ↗
+                    </Link>
+                    <Link href="/career-pathways" className={styles.inlineLink}>
+                      Career pathways ↗
+                    </Link>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className={styles.cards} data-testid="my-matches-list">
+              {items.slice(0, limit).map((rec) => {
+                const opp = rec.opp;
+                const saved = applications.some(
+                  (app) =>
+                    app.opportunityId === opp.id &&
+                    (app.isSavedBookmark === true ||
+                      (app.isSavedBookmark === undefined && app.stage === 'Saved'))
+                );
+                const outcomeClass =
+                  rec.eligibilityOutcome === 'eligible'
+                    ? styles.outcomeEligible
+                    : rec.eligibilityOutcome === 'potential_mismatch'
+                      ? styles.outcomeMismatch
+                      : styles.outcomeNeedsCheck;
+                const outcomeText =
+                  rec.eligibilityOutcome === 'eligible'
+                    ? 'Matches recorded requirements'
+                    : rec.eligibilityOutcome === 'potential_mismatch'
+                      ? 'Requirements not met'
+                      : 'Needs confirmation';
+
+                return (
+                  <article
+                    className={styles.card}
+                    key={opp.id}
+                    data-testid={`match-card-${opp.id}`}
+                  >
+                    <div className={styles.cardTop}>
+                      <small>
+                        {opp.category} · {opp.organization}
+                      </small>
+                      <div className={styles.cardActions}>
+                        {onHideOpportunity && (
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            aria-label={`Hide ${opp.title} from matches`}
+                            title="Hide from matches"
+                            onClick={() => onHideOpportunity(opp.id)}
+                          >
+                            <EyeOff size={18} aria-hidden="true" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          aria-pressed={saved}
+                          aria-label={`${saved ? 'Unsave' : 'Save'} ${opp.title}`}
+                          title={saved ? 'Remove bookmark' : 'Save bookmark'}
+                          onClick={() =>
+                            saved ? onUnsave(opp.id) : onBookmark(opp.id)
+                          }
+                        >
+                          <Bookmark
+                            size={19}
+                            fill={saved ? 'currentColor' : 'none'}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h2>{opp.title}</h2>
+                    <p className={styles.cardMeta}>
+                      {opp.deadline
+                        ? `Deadline: ${opp.deadline}`
+                        : 'Deadline not specified'}
+                      {opp.workMode ? ` · ${opp.workMode}` : ''}
+                    </p>
+
+                    <div className={`${styles.outcomeLabel} ${outcomeClass}`}>
+                      {rec.eligibilityOutcome === 'eligible' ? (
+                        <CheckCircle2 size={16} aria-hidden="true" />
+                      ) : rec.eligibilityOutcome === 'potential_mismatch' ? (
+                        <AlertCircle size={16} aria-hidden="true" />
+                      ) : (
+                        <HelpCircle size={16} aria-hidden="true" />
+                      )}
+                      <span>{outcomeText}</span>
+                    </div>
+
+                    <ul className={styles.reasons}>
+                      {rec.matchingReasons.slice(0, 2).map((reason, idx) => (
+                        <li key={`m-${idx}`} className={styles.reasonPass}>
+                          <CheckCircle2 size={16} aria-hidden="true" />
+                          <span>{reason}</span>
+                        </li>
+                      ))}
+                      {rec.missingInformationReasons.slice(0, 2).map((reason, idx) => (
+                        <li key={`u-${idx}`} className={styles.reasonMissing}>
+                          <HelpCircle size={16} aria-hidden="true" />
+                          <span>{reason}</span>
+                        </li>
+                      ))}
+                      {rec.mismatchReasons.slice(0, 2).map((reason, idx) => (
+                        <li key={`f-${idx}`} className={styles.reasonFail}>
+                          <AlertCircle size={16} aria-hidden="true" />
+                          <span>{reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className={styles.cardFooter}>
+                      <button
+                        className={styles.detail}
+                        type="button"
+                        onClick={() => onInspect(opp.id)}
+                      >
+                        View full eligibility
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </button>
+                      {rec.missingInformationReasons.length > 0 && (
+                        <button
+                          type="button"
+                          className={styles.inlineLink}
+                          onClick={onPassport}
+                        >
+                          Add missing details
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {items.length > limit && (
+            <div>
+              <button
+                type="button"
+                className={styles.action}
+                onClick={() => setLimit((n) => n + 12)}
+              >
+                Show more matches
+              </button>
+            </div>
+          )}
+
+          <p className={styles.note}>
+            Matches use published requirements and your self-reported Passport. They are
+            not selection probabilities or guarantees.
+          </p>
+        </>
+      )}
+    </div>
+  );
 }

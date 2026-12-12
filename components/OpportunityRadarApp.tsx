@@ -27,6 +27,7 @@ import {
   CheckSquare,
   Clock,
   Search,
+  Sparkles,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { useFirebase } from './FirebaseProvider';
@@ -1563,6 +1564,23 @@ export default function OpportunityRadarApp({
     });
   };
 
+  const handleHideOpportunity = async (opportunityId: string) => {
+    const current = profile.hiddenOpportunityIds || [];
+    if (current.includes(opportunityId)) return;
+    await handleSaveProfile({
+      ...profile,
+      hiddenOpportunityIds: [...current, opportunityId],
+    });
+  };
+
+  const handleRestoreHiddenOpportunities = async () => {
+    if (!(profile.hiddenOpportunityIds || []).length) return;
+    await handleSaveProfile({
+      ...profile,
+      hiddenOpportunityIds: [],
+    });
+  };
+
   const handleClearLocalData = useCallback(() => {
     clearMaukaLoopLocalData();
     if (!canonicalIdentity.authenticated) {
@@ -1857,6 +1875,7 @@ export default function OpportunityRadarApp({
                   className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                     isMoreMenuOpen ||
                     activeTab === 'dashboard' ||
+                    activeTab === 'matches' ||
                     (activeTab === 'tracker' && trackerSubTab === 'calendar')
                       ? 'bg-[var(--eiq-action)] text-white shadow-[var(--eiq-shadow-sm)]'
                       : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
@@ -1923,6 +1942,27 @@ export default function OpportunityRadarApp({
                       <span className="flex items-center gap-2.5">
                         <LayoutDashboard className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
                         <span>Student Dashboard</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="nav-more-my-matches"
+                      onClick={() => {
+                        setActiveTab('matches');
+                        setIsMoreMenuOpen(false);
+                        setShowStudioNav(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'matches'
+                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
+                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <span>My Matches</span>
                       </span>
                     </button>
 
@@ -2579,6 +2619,29 @@ export default function OpportunityRadarApp({
                     <button
                       type="button"
                       onClick={() => {
+                        setActiveTab('matches');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <span>My Matches</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrackerSubTab('saved');
+                        setActiveTab('tracker');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                    >
+                      <Bookmark className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <span>Saved Bookmarks</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
                         setActiveTab('settings');
                         setIsMobileMenuOpen(false);
                       }}
@@ -2830,12 +2893,23 @@ export default function OpportunityRadarApp({
             TAB 1: OPPORTUNITY RADAR (DISCOVERY WORKSPACE)
            =================================================================== */}
         {activeTab === 'matches' && (
-          <MyMatchesWorkspace opportunities={activePublicOpportunities} profile={profile} applications={applications}
-            loading={isCatalogueLoading} error={catalogueError}
-            onInspect={setInspectedOppId} onPassport={()=>setActiveTab('passport')}
-            onDiscover={()=>setActiveTab('discover')}
-            onBookmark={(id)=>{const o=opportunities.find(x=>x.id===id);if(o)void handleUpdateApplication({opportunity:o,isSavedBookmark:true});}}
-            onUnsave={(id)=>void handleUnsaveFromSavedList(id)} />
+          <MyMatchesWorkspace
+            opportunities={activePublicOpportunities}
+            profile={profile}
+            applications={applications}
+            loading={isCatalogueLoading}
+            error={catalogueError}
+            onInspect={setInspectedOppId}
+            onPassport={() => setActiveTab('passport')}
+            onDiscover={() => setActiveTab('discover')}
+            onBookmark={(id) => {
+              const opp = activePublicOpportunities.find((x) => x.id === id);
+              if (opp) void handleUpdateApplication({ opportunity: opp, isSavedBookmark: true });
+            }}
+            onUnsave={(id) => void handleUnsaveFromSavedList(id)}
+            onHideOpportunity={(id) => void handleHideOpportunity(id)}
+            onRestoreHiddenOpportunities={() => void handleRestoreHiddenOpportunities()}
+          />
         )}
         {activeTab === 'discover' && (
           <OpportunityDiscoveryWorkspace
@@ -2962,7 +3036,7 @@ export default function OpportunityRadarApp({
             }}
             onExploreOpportunities={() => {
               setFocusedPassportSection(null);
-              setActiveTab('discover');
+              setActiveTab('matches');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenSignIn={() =>

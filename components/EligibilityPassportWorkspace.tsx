@@ -389,6 +389,14 @@ export function EligibilityPassportWorkspace({
     setStatusBanner(null);
     setPendingCancelConfirm(null);
     setEditingSection(target);
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        const el = document.querySelector(`[data-testid="passport-section-${target}"]`);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
   };
 
   const requestCancelSection = (section: PassportSectionId) => {
@@ -2136,47 +2144,110 @@ export function EligibilityPassportWorkspace({
           </div>
         </div>
 
-        <section className={walletStyles.wallet} aria-label="Qualification wallet">
+        <section
+          className={walletStyles.wallet}
+          aria-label="Qualification wallet"
+          data-testid="qualification-wallet"
+        >
           <div className={walletStyles.walletLead}>
-            <ShieldCheck size={30} aria-hidden="true"/>
-            <div><small>My qualification wallet</small><h2>{normalizedProfile.degree || 'Add your degree'}</h2><p>{normalizedProfile.branch || 'Specialization not specified'}{normalizedProfile.graduationYear ? ' · Class of '+normalizedProfile.graduationYear : ''}</p></div>
-            <button type="button" onClick={()=>requestStartEditSection('education')} aria-label="Edit education"><Edit3 size={18}/></button>
+            <div className={walletStyles.walletLeadIcon} aria-hidden="true">
+              <ShieldCheck size={28} />
+            </div>
+            <div className={walletStyles.walletLeadBody}>
+              <small>My qualification wallet</small>
+              <h2>{normalizedProfile.degree || 'Add your degree'}</h2>
+              <p className={walletStyles.walletLeadSub}>
+                {normalizedProfile.branch || 'Specialization not specified'}
+                {normalizedProfile.graduationYear
+                  ? ` · Class of ${normalizedProfile.graduationYear}`
+                  : ''}
+                {normalizedProfile.institution ? ` · ${normalizedProfile.institution}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => requestStartEditSection('education')}
+              aria-label="Edit education"
+              title="Edit education"
+            >
+              <Edit3 size={18} aria-hidden="true" />
+            </button>
           </div>
+
           <div className={walletStyles.walletTiles}>
-            <button type="button" onClick={()=>requestStartEditSection('skills')}><Code2 size={22}/><strong>{normalizedProfile.skills.length} skills</strong><span>Manage skills ↗</span></button>
-            <button type="button" onClick={()=>requestStartEditSection('skills')}><GraduationCap size={22}/><strong>{normalizedProfile.qualifiedExams.length} exams</strong><span>Exam Passport ↗</span></button>
-            <button type="button" onClick={()=>requestStartEditSection('goals')}><Compass size={22}/><strong>Career goals</strong><span>Manage interests ↗</span></button>
-            <button type="button" onClick={()=>requestStartEditSection('preferences')}><SlidersHorizontal size={22}/><strong>Preferences</strong><span>Manage settings ↗</span></button>
+            <button
+              type="button"
+              onClick={() => requestStartEditSection('skills')}
+              data-testid="wallet-tile-skills"
+            >
+              <Code2 size={21} aria-hidden="true" />
+              <strong>
+                {normalizedProfile.skills.length}{' '}
+                {normalizedProfile.skills.length === 1 ? 'skill' : 'skills'}
+              </strong>
+              <span>Manage skills ↗</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => requestStartEditSection('skills')}
+              data-testid="wallet-tile-exams"
+            >
+              <GraduationCap size={21} aria-hidden="true" />
+              <strong>
+                {(normalizedProfile.examQualifications?.length ||
+                  normalizedProfile.qualifiedExams.length)}{' '}
+                {(normalizedProfile.examQualifications?.length ||
+                  normalizedProfile.qualifiedExams.length) === 1
+                  ? 'exam'
+                  : 'exams'}
+              </strong>
+              <span>Exam Passport ↗</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => requestStartEditSection('goals')}
+              data-testid="wallet-tile-goals"
+            >
+              <Compass size={21} aria-hidden="true" />
+              <strong>Career goals</strong>
+              <span>
+                {(normalizedProfile.opportunityTypesOfInterest || []).length > 0
+                  ? `${normalizedProfile.opportunityTypesOfInterest?.length} tracks selected ↗`
+                  : 'Manage interests ↗'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => requestStartEditSection('preferences')}
+              data-testid="wallet-tile-preferences"
+            >
+              <SlidersHorizontal size={21} aria-hidden="true" />
+              <strong>Preferences</strong>
+              <span>
+                {normalizedProfile.preferredWorkModes.slice(0, 2).join(' · ') || 'Manage settings'} ↗
+              </span>
+            </button>
           </div>
-          <p>Self-reported qualifications. This wallet is not an independently verified credential.</p>
-        </section>
-        {/* Completion Bar + 4-State Live Eligibility Summary */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-5 items-stretch">
-          <div className="lg:col-span-5 bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--eiq-ink)]">
-                  Profile Completeness
-                </span>
-                <span
-                  className="text-base font-mono font-bold text-[var(--eiq-primary)] tabular-nums"
-                  data-testid="passport-completion-percentage"
-                >
-                  {completeness.overallPercentage}%
-                </span>
-              </div>
-              <div className="w-full h-2 bg-[var(--eiq-soft-alt)] rounded-full overflow-hidden mb-2.5">
+
+          <div className={walletStyles.walletFooter}>
+            <div className={walletStyles.walletProgress}>
+              <span className="text-xs font-semibold text-[var(--eiq-ink)] whitespace-nowrap">
+                Passport completeness
+              </span>
+              <div className={walletStyles.walletProgressTrack} aria-hidden="true">
                 <div
-                  className="h-full bg-[var(--eiq-action)] transition-all duration-300"
+                  className={walletStyles.walletProgressFill}
                   style={{ width: `${completeness.overallPercentage}%` }}
                 />
               </div>
-              <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">{completeness.calculationExplanation}</p>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-[var(--eiq-muted)] mt-3 font-mono">
-              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                Updated:{' '}
+              <span
+                className="text-sm font-mono font-bold text-[var(--eiq-primary)] tabular-nums"
+                data-testid="passport-completion-percentage"
+              >
+                {completeness.overallPercentage}%
+              </span>
+              <span className="text-xs text-[var(--eiq-muted)] hidden sm:inline font-mono">
+                · Updated{' '}
                 {profile.lastUpdatedAt
                   ? new Date(profile.lastUpdatedAt).toLocaleDateString('en-IN', {
                       day: 'numeric',
@@ -2186,42 +2257,65 @@ export function EligibilityPassportWorkspace({
                   : 'Active session'}
               </span>
             </div>
+            <p className={walletStyles.walletDisclaimer}>
+              Self-reported qualifications. Not an independently verified credential.
+            </p>
           </div>
+        </section>
 
-          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-4">
-              <div className="text-xs font-semibold text-[var(--color-success)]">Likely eligible</div>
-              <div className="text-2xl font-bold font-mono text-[var(--eiq-ink)] mt-1 tabular-nums">
-                {catalogImpact.likelyEligibleCount}
+        {/* Compact Progressive-Disclosure Live Eligibility Summary */}
+        <details
+          className={walletStyles.impactDisclosure}
+          open={opportunities.length > 0}
+          data-testid="passport-eligibility-breakdown"
+        >
+          <summary>
+            <span>
+              Live catalogue eligibility summary ({opportunities.length} verified{' '}
+              {opportunities.length === 1 ? 'listing' : 'listings'})
+            </span>
+            <span className="text-xs font-mono text-[var(--eiq-muted)] tabular-nums">
+              {catalogImpact.likelyEligibleCount} likely eligible ·{' '}
+              {catalogImpact.moreInfoNeededCount} needs info ·{' '}
+              {catalogImpact.potentialMismatchCount} mismatch
+            </span>
+          </summary>
+          <div className="pt-3 mt-3 border-t border-[var(--eiq-border)] space-y-3">
+            <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
+              {completeness.calculationExplanation}
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
+                <div className="text-xs font-semibold text-[var(--eiq-primary)]">Likely eligible</div>
+                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
+                  {catalogImpact.likelyEligibleCount}
+                </div>
+                <div className="text-xs text-[var(--eiq-muted)]">Stated rules pass</div>
               </div>
-              <div className="text-xs text-[var(--eiq-muted)] mt-0.5">Stated rules pass</div>
-            </div>
-
-            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-4">
-              <div className="text-xs font-semibold text-[var(--color-warning-text)]">More info needed</div>
-              <div className="text-2xl font-bold font-mono text-[var(--eiq-ink)] mt-1 tabular-nums">
-                {catalogImpact.moreInfoNeededCount}
+              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
+                <div className="text-xs font-semibold text-[var(--color-warning-text)]">More info needed</div>
+                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
+                  {catalogImpact.moreInfoNeededCount}
+                </div>
+                <div className="text-xs text-[var(--eiq-muted)]">Confirm score/skills</div>
               </div>
-              <div className="text-xs text-[var(--eiq-muted)] mt-0.5">Confirm score/skills</div>
-            </div>
-
-            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-4">
-              <div className="text-xs font-semibold text-[var(--color-error)]">Potential mismatch</div>
-              <div className="text-2xl font-bold font-mono text-[var(--eiq-ink)] mt-1 tabular-nums">
-                {catalogImpact.potentialMismatchCount}
+              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
+                <div className="text-xs font-semibold text-[var(--color-error)]">Potential mismatch</div>
+                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
+                  {catalogImpact.potentialMismatchCount}
+                </div>
+                <div className="text-xs text-[var(--eiq-muted)]">Batch/degree gap</div>
               </div>
-              <div className="text-xs text-[var(--eiq-muted)] mt-0.5">Batch/degree gap</div>
-            </div>
-
-            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-4">
-              <div className="text-xs font-semibold text-[var(--eiq-muted)]">Not evaluated</div>
-              <div className="text-2xl font-bold font-mono text-[var(--eiq-ink)] mt-1 tabular-nums">
-                {catalogImpact.notEvaluatedCount}
+              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
+                <div className="text-xs font-semibold text-[var(--eiq-muted)]">Not evaluated</div>
+                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
+                  {catalogImpact.notEvaluatedCount}
+                </div>
+                <div className="text-xs text-[var(--eiq-muted)]">Needs core degree</div>
               </div>
-              <div className="text-xs text-[var(--eiq-muted)] mt-0.5">Needs core degree</div>
             </div>
           </div>
-        </div>
+        </details>
       </div>
 
       {/* Status Banner */}
