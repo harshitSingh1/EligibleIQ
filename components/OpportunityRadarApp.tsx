@@ -109,6 +109,7 @@ const EligibilityPassportWorkspace = dynamic(
   { loading: WorkspaceLoadingFallback }
 );
 import { PassportSectionId } from '@/lib/passport/passport-engine';
+const MyMatchesWorkspace = dynamic(() => import('./MyMatchesWorkspace'), { loading: WorkspaceLoadingFallback });
 const StudentDashboardWorkspace = dynamic(
   () => import('./StudentDashboardWorkspace').then((mod) => mod.StudentDashboardWorkspace),
   { loading: WorkspaceLoadingFallback }
@@ -156,6 +157,7 @@ const NotificationCenterDrawer = dynamic(
 );
 
 export type NavTab =
+  | 'matches'
   | 'home'
   | 'dashboard'
   | 'discover'
@@ -431,6 +433,8 @@ export default function OpportunityRadarApp({
           setActiveTab('settings');
         } else if (viewParam === 'dashboard') {
           setActiveTab('dashboard');
+        } else if (viewParam === 'matches') {
+          setActiveTab('matches');
         } else if (viewParam === 'discover') {
           setActiveTab('discover');
         } else if (viewParam === 'collections') {
@@ -2779,6 +2783,7 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 0.5: PERSONALIZED STUDENT DASHBOARD
            =================================================================== */}
+        {activeTab === 'dashboard' && <div className="eiq-personal-shortcuts"><button type="button" onClick={()=>setActiveTab('matches')}>My Matches ↗</button><button type="button" onClick={()=>{setTrackerSubTab('saved');setActiveTab('tracker');}}>Saved opportunities ↗</button></div>}
         {activeTab === 'dashboard' && (
           <StudentDashboardWorkspace
             opportunities={opportunities}
@@ -2824,6 +2829,14 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 1: OPPORTUNITY RADAR (DISCOVERY WORKSPACE)
            =================================================================== */}
+        {activeTab === 'matches' && (
+          <MyMatchesWorkspace opportunities={activePublicOpportunities} profile={profile} applications={applications}
+            loading={isCatalogueLoading} error={catalogueError}
+            onInspect={setInspectedOppId} onPassport={()=>setActiveTab('passport')}
+            onDiscover={()=>setActiveTab('discover')}
+            onBookmark={(id)=>{const o=opportunities.find(x=>x.id===id);if(o)void handleSaveOrUpdateApplication(o,'Saved');}}
+            onUnsave={(id)=>void handleUnsaveFromSavedList(id)} />
+        )}
         {activeTab === 'discover' && (
           <OpportunityDiscoveryWorkspace
             opportunities={opportunities}
