@@ -78,6 +78,8 @@ export const PUBLIC_CATALOGUE_ALLOWLIST_FIELDS = [
   'canonicalUrl',
   'applicationUrl',
   'openingDate',
+  'assessmentDate',
+  'applicationFee',
   'firstDiscoveredAt',
   'lastContentChangeAt',
   'lastVerifiedAt',
