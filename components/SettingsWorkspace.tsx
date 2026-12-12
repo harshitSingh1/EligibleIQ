@@ -656,11 +656,11 @@ export function SettingsWorkspace({
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--sw-accent)]">
             Your account
           </div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-[var(--sw-ink)] tracking-tight">
+          <h1 className="font-display font-bold text-3xl sm:text-5xl text-[var(--sw-ink)] tracking-tight">
             Settings
           </h1>
           <p className="text-sm text-[var(--sw-muted)]">
-            Manage your account, preferences, privacy, and notifications.
+            Your account, your preferences, your control.
           </p>
         </div>
 
@@ -683,7 +683,7 @@ export function SettingsWorkspace({
       {/* Mobile Horizontal Section Switcher */}
       <nav
         aria-label="Settings sections mobile navigation"
-        className="support-mobile-nav lg:hidden flex items-center gap-1.5 overflow-x-auto py-2 px-1"
+        className="support-mobile-nav lg:hidden flex items-center gap-2 overflow-x-auto py-2 px-1 max-w-full"
       >
         {SETTINGS_SECTIONS.map((sec) => {
           const active = activeSection === sec.id;
@@ -693,7 +693,7 @@ export function SettingsWorkspace({
               type="button"
               onClick={() => setActiveSection(sec.id)}
               aria-current={active ? 'page' : undefined}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              className={`px-3.5 py-2 min-h-[44px] rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
                 active
                   ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
                   : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
@@ -722,7 +722,7 @@ export function SettingsWorkspace({
                 onClick={() => setActiveSection(sec.id)}
                 aria-current={active ? 'page' : undefined}
                 data-testid={`settings-nav-${sec.id}`}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                className={`w-full text-left px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer ${
                   active
                     ? 'bg-[var(--sw-action)] text-white'
                     : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)]'

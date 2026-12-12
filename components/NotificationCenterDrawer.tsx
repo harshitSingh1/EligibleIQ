@@ -156,13 +156,13 @@ export function NotificationCenterDrawer({
     >
       <div className="support-workspace support-notification-panel w-full max-w-xl h-full min-h-0 flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="support-notification-header px-4 sm:px-5 py-3.5 border-b flex items-start sm:items-center justify-between gap-3">
+        <div className="support-notification-header px-4 sm:px-5 py-3.5 border-b flex flex-wrap items-start sm:items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <Bell className="w-4 h-4 text-[var(--sw-accent)] shrink-0" aria-hidden="true" />
               <h2
                 id="notification-center-title"
-                className="font-display font-bold text-base text-[var(--sw-ink)] tracking-tight"
+                className="font-display font-bold text-xl text-[var(--sw-ink)] tracking-tight"
               >
                 Notifications
               </h2>
@@ -176,7 +176,7 @@ export function NotificationCenterDrawer({
               )}
             </div>
             <p className="text-xs text-[var(--sw-muted)]">
-              Deadlines, application updates and matches.
+              Deadlines, new matches and followed program updates.
             </p>
           </div>
 
@@ -214,6 +214,10 @@ export function NotificationCenterDrawer({
           </div>
         </div>
 
+        <div className="grid grid-cols-2 gap-3 px-4 sm:px-5 py-3 border-b border-[var(--sw-border)]">
+          <button type="button" aria-pressed={activeTab==='unread'} onClick={()=>setActiveTab('unread')} className="rounded-xl bg-[var(--sw-soft)] p-3 text-left text-[var(--sw-ink)]"><span className="block text-2xl font-bold">{unreadCount}</span><span className="text-sm">Unread updates</span></button>
+          <button type="button" aria-pressed={activeTab==='deadlines'} onClick={()=>setActiveTab('deadlines')} className="rounded-xl border border-[var(--sw-border)] p-3 text-left text-[var(--sw-ink)]"><span className="block text-2xl font-bold">{filterNotificationsByTab(notifications,'deadlines').length}</span><span className="text-sm">Deadline alerts</span></button>
+        </div>
         {/* Quiet Hours & Digest Bar */}
         <div className="px-4 sm:px-5 py-2.5 bg-[var(--sw-bg)] border-b border-[var(--sw-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5 text-[var(--sw-muted)]">
