@@ -11,6 +11,10 @@ import {
 } from '@/lib/auth/auth-types';
 import type { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import type { ScheduledOpportunityReminder } from '@/lib/tracker/deadline-notification-engine';
+import {
+  mergeExamQualifications,
+  sanitizeExamQualifications,
+} from '@/lib/passport/exam-passport';
 
 function sanitizeString(
   val: string | undefined | null,
@@ -327,6 +331,32 @@ function sanitizeExtendedPassportFields(
     }
   }
 
+  if (
+    (Array.isArray(account.examQualifications) && account.examQualifications.length > 0) ||
+    (Array.isArray(guest.examQualifications) && guest.examQualifications.length > 0) ||
+    mergedProfile.qualifiedExams.length > 0
+  ) {
+    mergedProfile.examQualifications = mergeExamQualifications(
+      account.examQualifications,
+      guest.examQualifications,
+      mergedProfile.qualifiedExams
+    );
+    mergedProfile.qualifiedExams = mergedProfile.examQualifications.map((e) => e.exam);
+  }
+
+  if (
+    (Array.isArray(account.examQualifications) && account.examQualifications.length > 0) ||
+    (Array.isArray(guest.examQualifications) && guest.examQualifications.length > 0) ||
+    mergedProfile.qualifiedExams.length > 0
+  ) {
+    mergedProfile.examQualifications = mergeExamQualifications(
+      account.examQualifications,
+      guest.examQualifications,
+      mergedProfile.qualifiedExams
+    );
+    mergedProfile.qualifiedExams = mergedProfile.examQualifications.map((e) => e.exam);
+  }
+
   for (const field of EXTENDED_PASSPORT_ARRAY_FIELDS) {
     const val = source[field];
     if (Array.isArray(val) && val.length > 0) {
@@ -334,6 +364,12 @@ function sanitizeExtendedPassportFields(
     }
   }
 
+  if (Array.isArray(source.examQualifications)) {
+    result.examQualifications = sanitizeExamQualifications(source.examQualifications);
+  }
+  if (Array.isArray(source.examQualifications)) {
+    result.examQualifications = sanitizeExamQualifications(source.examQualifications);
+  }
   if (typeof source.activeBacklogsCount === 'number' && Number.isFinite(source.activeBacklogsCount)) {
     result.activeBacklogsCount = Math.max(0, Math.min(50, Math.floor(source.activeBacklogsCount)));
   }

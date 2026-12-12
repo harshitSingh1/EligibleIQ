@@ -17,6 +17,10 @@ import type {
   GuestSavedCollection,
   NotificationReadStateEntry,
 } from '@/lib/auth/guest-migration';
+import {
+  parseStrictExamQualifications,
+  sanitizeExamQualifications,
+} from '@/lib/passport/exam-passport';
 
 export class StudentPersistenceError extends Error {
   constructor(public readonly code: ApiErrorCode, message: string) {
@@ -657,6 +661,26 @@ export function partitionStudentPatch(
       'publicProfileFields'
     );
   }
+  if (body.examQualifications !== undefined) {
+    const parsedExams = parseStrictExamQualifications(
+      body.examQualifications,
+      reject
+    );
+    extended.examQualifications = parsedExams;
+    if (core.qualifiedExams === undefined) {
+      core.qualifiedExams = parsedExams.map((entry) => entry.exam);
+    }
+  }
+  if (body.examQualifications !== undefined) {
+    const parsedExams = parseStrictExamQualifications(
+      body.examQualifications,
+      reject
+    );
+    extended.examQualifications = parsedExams;
+    if (core.qualifiedExams === undefined) {
+      core.qualifiedExams = parsedExams.map((entry) => entry.exam);
+    }
+  }
   if (body.personalReminders !== undefined) {
     extended.personalReminders = sanitizePersonalReminders(
       body.personalReminders,
@@ -703,6 +727,7 @@ const coreKeys = [
 const extendedKeys = [
   ...extendedStrings,
   ...extendedArrays,
+  'examQualifications',
   'activeBacklogsCount',
   'ageYears',
   'quietHoursEnabled',
@@ -742,9 +767,16 @@ export async function readStudentProfile(user: VerifiedServerIdentity) {
   const extra = extended.data() ?? {};
   const profileUpdatedAt = iso(main.updatedAt) ?? iso(extra.updatedAt);
 
+  const sanitizedExamQualifications = Array.isArray(extra.examQualifications)
+    ? sanitizeExamQualifications(extra.examQualifications)
+    : undefined;
+
   const profile = {
     ...pick(main, coreKeys),
     ...pick(extra, extendedKeys),
+    ...(sanitizedExamQualifications !== undefined
+      ? { examQualifications: sanitizedExamQualifications }
+      : {}),
     uid: user.uid,
     email: user.email,
     displayName:

@@ -15,6 +15,10 @@ import {
   StudentProfile,
   evaluateEligibility,
 } from '@/lib/opportunities-data';
+import {
+  syncExamPassportFields,
+  validateExamQualificationsList,
+} from '@/lib/passport/exam-passport';
 
 export type OnboardingStepId =
   | 'intro'
@@ -264,8 +268,15 @@ export function normalizeStudentPassport(
       ? 'Postgraduate'
       : 'Undergraduate');
 
+  const syncedExams = syncExamPassportFields({
+    qualifiedExams: base.qualifiedExams,
+    examQualifications: base.examQualifications,
+  });
+
   return {
     ...base,
+    qualifiedExams: syncedExams.qualifiedExams,
+    examQualifications: syncedExams.examQualifications,
     educationStatus: inferredEduStatus,
     highestQualification:
       base.highestQualification ??
@@ -418,6 +429,8 @@ export function validatePassportSection(
       errors.experienceMonths =
         'Experience in months must be between 0 and 120.';
     }
+    const examErrors = validateExamQualificationsList(profile.examQualifications);
+    Object.assign(errors, examErrors);
   }
 
   if (section === 'goals') {
@@ -595,9 +608,9 @@ export function calculatePassportCompleteness(
     missingRecommendations.push({
       id: 'rec-exams',
       sectionId: 'skills',
-      fieldLabel: 'Qualified Competitive Exams (Optional)',
+      fieldLabel: 'Exam Passport Qualifications (Optional)',
       whyItHelps:
-        'Unlocks automatic verification for GATE, CSIR-NET, UGC-NET, and TCS NQT opportunities.',
+        'Helps compare self-reported GATE, CSIR-NET, UGC-NET, and NQT details against published exam requirements.',
     });
   }
 

@@ -422,6 +422,12 @@ export function computeStudentProfileEligibilityVersion(
     qualifiedExams: [...(profile.qualifiedExams || [])]
       .map((s) => s.toLowerCase())
       .sort(),
+    examQualifications: [...(profile.examQualifications || [])]
+      .map((e) => `${e.exam}|${e.paper || ''}|${e.score || ''}|${e.year || ''}|${e.validity || ''}`.toLowerCase())
+      .sort(),
+    examQualifications: [...(profile.examQualifications || [])]
+      .map((e) => `${e.exam}|${e.paper || ''}|${e.score || ''}|${e.year || ''}|${e.validity || ''}`.toLowerCase())
+      .sort(),
     interests: [...(profile.interests || [])].sort(),
     opportunityTypesOfInterest: [
       ...(profile.opportunityTypesOfInterest || []),
@@ -1332,8 +1338,12 @@ export function evaluateHardOpportunityEligibility(
   ) {
     const minExp = opp.minExperienceMonths ?? 0;
     const maxExp = opp.maxExperienceMonths ?? 120;
+    const isExperienceUnspecified =
+      typeof profile.experienceMonths === 'number' &&
+      !Number.isFinite(profile.experienceMonths);
     const userExp =
-      typeof profile.experienceMonths === 'number'
+      typeof profile.experienceMonths === 'number' &&
+      Number.isFinite(profile.experienceMonths)
         ? profile.experienceMonths
         : 0;
     const reqExpText =
@@ -1345,7 +1355,26 @@ export function evaluateHardOpportunityEligibility(
         ? '0 months (Freshers only)'
         : `Up to ${maxExp} months experience`;
 
-    if (userExp >= minExp && userExp <= maxExp) {
+    if (isExperienceUnspecified) {
+      evaluations.push({
+        id: 'req-experience',
+        requirement: 'Experience Requirement',
+        importance: 'mandatory',
+        studentValue: 'Not specified',
+        requiredValue: reqExpText,
+        result: 'Unknown',
+        explanation: `Experience not specified. Confirm that you meet the ${reqExpText} requirement.`,
+        missingInformation: 'Formal work experience (months)',
+        fieldKey: 'experienceMonths',
+        passportSectionId: 'skills',
+      });
+      addMissingInfo({
+        fieldKey: 'experienceMonths',
+        label: 'Work Experience (Months)',
+        sectionId: 'skills',
+        explanation: `Add your formal experience in months to confirm the ${reqExpText} rule.`,
+      });
+    } else if (userExp >= minExp && userExp <= maxExp) {
       evaluations.push({
         id: 'req-experience',
         requirement: 'Experience Requirement',
@@ -1444,7 +1473,7 @@ export function evaluateHardOpportunityEligibility(
         studentValue: userExams.join(', '),
         requiredValue: opp.requiredExam,
         result: 'Pass',
-        explanation: `Requires ${opp.requiredExam} — verified in your Eligibility Passport.`,
+        explanation: `Requires ${opp.requiredExam} — recorded (self-reported) in your Exam Passport. Confirm official score and validity cutoffs.`,
         missingInformation: null,
         fieldKey: 'qualifiedExams',
         passportSectionId: 'skills',

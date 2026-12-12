@@ -182,6 +182,14 @@ export type PassportEligibilityState =
   | 'More information needed'
   | 'Not evaluated';
 
+export interface ExamQualificationRecord {
+  exam: string;
+  score?: string;
+  paper?: string;
+  year?: string;
+  validity?: string;
+}
+
 export interface StudentProfile {
   uid: string;
   displayName: string;
@@ -197,6 +205,7 @@ export interface StudentProfile {
   preferredLocations: string[];
   preferredWorkModes: WorkMode[];
   qualifiedExams: string[];
+  examQualifications?: ExamQualificationRecord[];
   digestFrequency: 'Daily' | 'Weekly' | 'Closing Soon Only' | 'Paused';
   quietHours: string;
   followedPrograms: string[];

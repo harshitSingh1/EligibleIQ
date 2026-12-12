@@ -10,6 +10,22 @@ describe('01B.04 persistence boundaries',()=>{
   expect(()=>partitionStudentPatch({skills:['Python',4]})).toThrow();
   expect(()=>partitionStudentPatch({githubUrl:'javascript:alert(1)'})).toThrow();
  });
+ it('persists structured examQualifications in private extended state, syncs qualifiedExams, and rejects invalid exam payloads',()=>{
+  const parsed=partitionStudentPatch({
+   examQualifications:[
+    {exam:'GATE',paper:'CS',score:'742 / 1000',year:'2026',validity:'Valid 3 years'},
+    {exam:'TCS iON NQT',paper:'Cognitive + IT',score:'82%',year:'2026',validity:'Valid 2 years'},
+   ],
+  });
+  expect(parsed.core).toEqual({qualifiedExams:['GATE','TCS iON NQT']});
+  expect(parsed.extended.examQualifications).toEqual([
+   {exam:'GATE',paper:'CS',score:'742 / 1000',year:'2026',validity:'Valid 3 years'},
+   {exam:'TCS iON NQT',paper:'Cognitive + IT',score:'82%',year:'2026',validity:'Valid 2 years'},
+  ]);
+  expect(()=>partitionStudentPatch({examQualifications:[{exam:'GATE',year:'not-a-year'}]})).toThrow();
+  expect(()=>partitionStudentPatch({examQualifications:[{exam:''}]})).toThrow();
+  expect(()=>partitionStudentPatch({examQualifications:'GATE'})).toThrow();
+ });
  it('excludes foreign tracker ownership and reconciled tombstones',()=>{
   const record={userId:'uid-a',opportunityId:'opp-1',stage:'Saved',notes:'Private',history:[]};
   expect(normalizeOwnedApplication('a',record,'uid-b')).toBeNull();
@@ -24,5 +40,22 @@ describe('01B.04 persistence boundaries',()=>{
   expect(authTokenDigest('sample-access-token')).toHaveLength(64);
   expect(authTokenDigest('sample-access-token')).not.toContain('sample');
   expect(authTokenDigest('sample-access-token')).not.toBe(authTokenDigest('different-token'));
+ });
+ it('persists structured examQualifications in extended state and validates score, paper, year and validity',()=>{
+  const result=partitionStudentPatch({
+   examQualifications:[
+    {exam:'TCS iON NQT',paper:'Cognitive + IT',score:'84%',year:'2026',validity:'Valid 2 years'},
+    {exam:'GATE',paper:'CS',score:'742',year:'2026',validity:'Valid until Mar 2029'},
+   ],
+  });
+  expect(result.core).toEqual({qualifiedExams:['TCS iON NQT','GATE']});
+  expect(result.extended).toEqual({
+   examQualifications:[
+    {exam:'TCS iON NQT',paper:'Cognitive + IT',score:'84%',year:'2026',validity:'Valid 2 years'},
+    {exam:'GATE',paper:'CS',score:'742',year:'2026',validity:'Valid until Mar 2029'},
+   ],
+  });
+  expect(()=>partitionStudentPatch({examQualifications:[{exam:'GATE',year:'9999'}]})).toThrow();
+  expect(()=>partitionStudentPatch({examQualifications:'invalid'})).toThrow();
  });
 });

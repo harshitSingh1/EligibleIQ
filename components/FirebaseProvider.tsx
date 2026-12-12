@@ -46,6 +46,7 @@ import {
   ReportReason,
   DEFAULT_STUDENT_PROFILE,
 } from '@/lib/opportunities-data';
+import { syncExamPassportFields } from '@/lib/passport/exam-passport';
 import {
   AuthenticatedUserSummary,
   AuthMethodTab,
@@ -1250,11 +1251,22 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           5,
           20
         ) as StudentProfile['preferredWorkModes'],
-        qualifiedExams: sanitizeStringArray(
-          updates.qualifiedExams ?? profile.qualifiedExams,
-          10,
-          40
-        ),
+        ...syncExamPassportFields({
+          qualifiedExams:
+            updates.qualifiedExams !== undefined
+              ? sanitizeStringArray(updates.qualifiedExams, 10, 40)
+              : updates.examQualifications !== undefined
+                ? updates.examQualifications.map((entry) => entry.exam)
+                : sanitizeStringArray(profile.qualifiedExams, 10, 40),
+          examQualifications:
+            updates.examQualifications !== undefined
+              ? updates.examQualifications
+              : updates.qualifiedExams !== undefined
+                ? (profile.examQualifications ?? []).filter((entry) =>
+                    updates.qualifiedExams!.includes(entry.exam)
+                  )
+                : profile.examQualifications,
+        }),
         followedPrograms: sanitizeStringArray(
           updates.followedPrograms ?? profile.followedPrograms,
           20,

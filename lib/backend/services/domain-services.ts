@@ -158,6 +158,7 @@ export function partitionStudentProfileForFirestoreSync(params: {
     skillsToLearn: profile.skillsToLearn,
     experienceSummary: profile.experienceSummary,
     certifications: profile.certifications,
+    examQualifications: profile.examQualifications,
     opportunityTypesOfInterest: profile.opportunityTypesOfInterest,
     preferredIndustries: profile.preferredIndustries,
     preferredRoles: profile.preferredRoles,

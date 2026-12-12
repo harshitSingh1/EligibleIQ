@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import Link from 'next/link';
-import { examMatches, verifiedExplorerRecords } from '@/lib/discovery/student-pathways';
+import {
+  ExamPassportEditor,
+  ExamPassportOverview,
+} from '@/components/career/ExamPassportCards';
 import {
   ShieldCheck,
   GraduationCap,
@@ -29,10 +31,10 @@ import {
 } from 'lucide-react';
 import {
   StudentProfile,
+  ExamQualificationRecord,
   OpportunityRecord,
   ACADEMIC_STAGES,
   DEGREE_OPTIONS,
-  EXAM_OPTIONS,
   OPPORTUNITY_CATEGORIES,
   WorkMode,
   AcademicStage,
@@ -168,6 +170,29 @@ export function EligibilityPassportWorkspace({
     }
   };
 
+
+
+  const handleExamQualificationsChange = (nextRecords: ExamQualificationRecord[]) => {
+    setDraft((prev) => ({
+      ...prev,
+      examQualifications: nextRecords,
+      qualifiedExams: nextRecords.map((item) => item.exam),
+    }));
+    setValidationErrors((prev) => {
+      const hasExamErr = Object.keys(prev).some(
+        (k) => k === 'examQualifications' || k.startsWith('exam_')
+      );
+      if (!hasExamErr) return prev;
+      const copy: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (k !== 'examQualifications' && !k.startsWith('exam_')) {
+          copy[k] = v;
+        }
+      }
+      return copy;
+    });
+  };
+
   const addCustomTag = (
     field: 'skills' | 'skillsToLearn' | 'certifications',
     rawValue: string,
@@ -234,8 +259,14 @@ export function EligibilityPassportWorkspace({
       return;
     }
 
+    const syncedExams = syncExamPassportFields({
+      qualifiedExams: draft.qualifiedExams,
+      examQualifications: draft.examQualifications,
+    });
     const updatedProfile: StudentProfile = {
       ...draft,
+      qualifiedExams: syncedExams.qualifiedExams,
+      examQualifications: syncedExams.examQualifications,
       onboardingCompleted: true,
       lastUpdatedAt: new Date().toISOString(),
     };
@@ -256,8 +287,14 @@ export function EligibilityPassportWorkspace({
       return;
     }
 
+    const syncedExams = syncExamPassportFields({
+      qualifiedExams: draft.qualifiedExams,
+      examQualifications: draft.examQualifications,
+    });
     const updatedProfile: StudentProfile = {
       ...draft,
+      qualifiedExams: syncedExams.qualifiedExams,
+      examQualifications: syncedExams.examQualifications,
       onboardingCompleted: true,
       lastUpdatedAt: new Date().toISOString(),
     };
@@ -818,34 +855,12 @@ export function EligibilityPassportWorkspace({
             )}
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-1.5">
-              Exam Passport <span className="text-[#64748B] font-normal">(Optional)</span>
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {[...new Set([...EXAM_OPTIONS, 'TCS iON NQT', 'UGC NET', 'CSIR NET', ...draft.qualifiedExams])].map((exam) => {
-                const active = draft.qualifiedExams.includes(exam);
-                return (
-                  <button
-                    key={exam}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      handleFieldChange('qualifiedExams', toggleItem(draft.qualifiedExams, exam))
-                    }
-                    className={`text-xs px-2.5 py-1.5 rounded-lg border transition-all ${
-                      active
-                        ? 'bg-[#8B5CF6]/20 text-[#C4B5FD] border-[#8B5CF6]/50 font-semibold'
-                        : 'bg-[#090D16] text-[#94A3B8] border-[#24324A]'
-                    }`}
-                  >
-                    {active ? '✓ ' : ''}
-                    {exam}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-2 text-sm">Self-reported qualifications only. A scorecard is not a job offer; check validity and exam-specific requirements.</p>
+          <div className="md:col-span-2 pt-3 border-t border-[#1E293B]">
+            <ExamPassportEditor
+              records={draft.examQualifications || []}
+              onChange={handleExamQualificationsChange}
+              validationErrors={validationErrors}
+            />
           </div>
 
           <div className="md:col-span-2">
@@ -1643,6 +1658,18 @@ export function EligibilityPassportWorkspace({
                       <span className="text-[#64748B]">Experience:</span> {draft.experienceMonths}{' '}
                       months
                     </div>
+                    <div>
+                      <span className="text-[#64748B]">Exam Passport (self-reported):</span>{' '}
+                      {(draft.examQualifications || []).length > 0
+                        ? (draft.examQualifications || [])
+                            .map((rec) =>
+                              [rec.exam, rec.paper, rec.score, rec.year]
+                                .filter(Boolean)
+                                .join(' · ')
+                            )
+                            .join(' | ')
+                        : 'Optional, none listed'}
+                    </div>
                   </div>
                 </div>
 
@@ -2178,7 +2205,7 @@ export function EligibilityPassportWorkspace({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-3.5">
                     <div className="text-[11px] text-[#64748B] uppercase font-mono">
                       Prior Experience
@@ -2186,23 +2213,6 @@ export function EligibilityPassportWorkspace({
                     <div className="text-sm font-semibold text-[#F8FAFC] mt-1">
                       {normalizedProfile.experienceMonths} months formal experience
                     </div>
-                  </div>
-
-                  <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-3.5">
-                    <div className="text-[11px] text-[#64748B] uppercase font-mono">
-                      Qualified Exams
-                    </div>
-                    <div className="text-sm font-semibold text-[#F8FAFC] mt-1">
-                      {normalizedProfile.qualifiedExams.length > 0
-                        ? normalizedProfile.qualifiedExams.join(', ')
-                        : 'None listed'}
-                    </div>
-                    <p className="mt-2 text-sm">Self-reported, not independently verified.</p>
-                    <div className="mt-3 space-y-2">
-                      {verifiedExplorerRecords(opportunities).filter(o=>examMatches(o,normalizedProfile.qualifiedExams)).slice(0,6).map(o=><Link key={o.id} className="block text-sm font-semibold text-[var(--eiq-primary)]" href={'/opportunities/'+encodeURIComponent(o.slug||o.id)}>{o.title} ↗</Link>)}
-                    </div>
-                    <p className="mt-2 text-sm">Exam-name matches only; other eligibility rules still apply.</p>
-                    <Link href="/careers/exam-to-career" className="mt-2 inline-block text-sm font-semibold text-[var(--eiq-primary)]">Explore exam pathways ↗</Link>
                   </div>
 
                   <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-3.5">
@@ -2222,6 +2232,15 @@ export function EligibilityPassportWorkspace({
                         !normalizedProfile.linkedInUrl && <span>Optional, not provided</span>}
                     </div>
                   </div>
+                </div>
+
+                <div className="pt-2">
+                  <ExamPassportOverview
+                    records={normalizedProfile.examQualifications || []}
+                    qualifiedExams={normalizedProfile.qualifiedExams}
+                    opportunities={opportunities}
+                    onEdit={() => requestStartEditSection('skills')}
+                  />
                 </div>
               </div>
             )}

@@ -3023,7 +3023,10 @@ export default function OpportunityRadarApp({
             isAuthenticated={canonicalIdentity.authenticated}
             isSavingProfile={isSavingProfile}
             initialFocusedSection={focusedPassportSection}
-            onSaveProfile={handleSaveProfile}
+            onSaveProfile={async (updated) => {
+              await handleSaveProfile(updated);
+              setFocusedPassportSection(null);
+            }}
             onExploreOpportunities={() => {
               setFocusedPassportSection(null);
               setActiveTab('discover');
