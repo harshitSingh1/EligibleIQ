@@ -453,6 +453,7 @@ export default function OpportunityRadarApp({
           setTrackerSubTab('reminders');
           setActiveTab('tracker');
         } else if (viewParam === 'passport') {
+          if(params.get('section')==='skills')setFocusedPassportSection('skills');
           setActiveTab('passport');
         }
 
