@@ -186,7 +186,7 @@ export function StudentDashboardWorkspace({
 
   return (
     <div
-      className="student-journey space-y-7 pb-8"
+      className="eiq-dashboard student-journey space-y-7 pb-8"
       data-testid="student-dashboard-workspace"
     >
       {/* =====================================================================
@@ -194,7 +194,7 @@ export function StudentDashboardWorkspace({
          ===================================================================== */}
       <section
         aria-labelledby="dashboard-welcome-heading"
-        className="student-page-heading"
+        className="student-page-heading eiq-dashboard-welcome"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
@@ -332,110 +332,16 @@ export function StudentDashboardWorkspace({
       </section>
 
       {/* =====================================================================
-          H. QUICK ACTIONS BAR (COMPACT, PURPOSEFUL SHORTCUTS)
-         ===================================================================== */}
-      <section aria-label="Quick navigation actions">
-        <div className="student-quick-links grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenRadar()}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Explore Opportunities
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {publishedOpportunities.length} published listings
-              </div>
-            </div>
-            <Compass
-              className="w-4 h-4 text-[#22D3EE] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenPassport()}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Edit Eligibility Passport
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {completeness.overallPercentage}% configured
-              </div>
-            </div>
-            <UserCheck
-              className="w-4 h-4 text-[#C4B5FD] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTracker('saved')}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Saved Opportunities
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {trackerSummary.savedCount} saved
-              </div>
-            </div>
-            <Bookmark
-              className="w-4 h-4 text-[#22D3EE] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTracker('applications')}
-            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Application Tracker
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {trackerSummary.totalTracked} tracked
-              </div>
-            </div>
-            <Layers
-              className="w-4 h-4 text-[#22D3EE] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTracker('calendar')}
-            className="col-span-2 sm:col-span-1 rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div>
-              <div className="font-display font-bold text-xs text-[#F8FAFC]">
-                Upcoming Deadlines
-              </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
-                {closingSoonItems.length} closing within 30 days
-              </div>
-            </div>
-            <Calendar
-              className="w-4 h-4 text-[#FBBF24] shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </section>
-
-      {/* =====================================================================
           B. ONE USEFUL NEXT ACTION (PRIORITIZED TOP ACTION + COLLAPSED SECONDARY STEPS)
          ===================================================================== */}
+      {priorityActions.length === 0 && (
+        <section className="eiq-dashboard-focus eiq-dashboard-start" aria-labelledby="dashboard-start-heading">
+          <div><span className="eiq-focus-kicker">Your next move</span>
+          <h2 id="dashboard-start-heading">{isBrandNewUser ? 'Build your career Passport.' : 'Explore something new.'}</h2>
+          <p>{isBrandNewUser ? 'Add your degree and skills to discover relevant paths.' : 'No priority action was identified from your current data.'}</p></div>
+          <Button variant="primary" onClick={() => isBrandNewUser ? onOpenPassport('education') : onOpenRadar()} iconRight={<ArrowRight size={18}/>}>{isBrandNewUser ? 'Get started' : 'Explore opportunities'}</Button>
+        </section>
+      )}
       {priorityActions.length > 0 && (
         <section
           aria-labelledby="dashboard-priority-heading"
@@ -447,10 +353,10 @@ export function StudentDashboardWorkspace({
                 id="dashboard-priority-heading"
                 className="font-display font-bold text-lg sm:text-xl text-[#F8FAFC]"
               >
-                Recommended next action
+                Your next move
               </h2>
               <p className="text-xs text-[#A7B4CC]">
-                Your highest-leverage next step based on approaching deadlines and eligibility checks.
+                Focus on what matters next.
               </p>
             </div>
           </div>
@@ -461,7 +367,7 @@ export function StudentDashboardWorkspace({
             const secondaryActions = priorityActions.slice(1);
             return (
               <div className="space-y-2.5">
-                <div className="rounded-2xl border border-[#8B5CF6]/45 bg-[#121A2F] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="eiq-dashboard-focus rounded-2xl border border-[#8B5CF6]/45 bg-[#121A2F] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-xs">
                       <span
@@ -512,7 +418,7 @@ export function StudentDashboardWorkspace({
                   <details className="group rounded-xl border border-[#293650] bg-[#121A2F]/70 overflow-hidden">
                     <summary className="px-4 py-2.5 text-xs font-semibold text-[#A7B4CC] hover:text-[#F8FAFC] flex items-center justify-between cursor-pointer list-none">
                       <span>
-                        View {secondaryActions.length} more suggested next{' '}
+                        View {secondaryActions.length} more{' '}
                         {secondaryActions.length === 1 ? 'action' : 'actions'}
                       </span>
                       <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
@@ -562,6 +468,108 @@ export function StudentDashboardWorkspace({
           })()}
         </section>
       )}
+
+      {/* =====================================================================
+          H. QUICK ACTIONS BAR (COMPACT, PURPOSEFUL SHORTCUTS)
+         ===================================================================== */}
+      <section aria-label="Quick navigation actions">
+        <div className="student-quick-links grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenRadar()}
+            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <div>
+              <div className="font-display font-bold text-xs text-[#F8FAFC]">
+                Explore
+              </div>
+              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
+                {publishedOpportunities.length} published listings
+              </div>
+            </div>
+            <Compass
+              className="w-4 h-4 text-[#22D3EE] shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenPassport()}
+            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <div>
+              <div className="font-display font-bold text-xs text-[#F8FAFC]">
+                My Passport
+              </div>
+              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
+                {completeness.overallPercentage}% configured
+              </div>
+            </div>
+            <UserCheck
+              className="w-4 h-4 text-[#C4B5FD] shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenTracker('saved')}
+            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <div>
+              <div className="font-display font-bold text-xs text-[#F8FAFC]">
+                Saved
+              </div>
+              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
+                {trackerSummary.savedCount} saved
+              </div>
+            </div>
+            <Bookmark
+              className="w-4 h-4 text-[#22D3EE] shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenTracker('applications')}
+            className="rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <div>
+              <div className="font-display font-bold text-xs text-[#F8FAFC]">
+                Applications
+              </div>
+              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
+                {trackerSummary.totalTracked} tracked
+              </div>
+            </div>
+            <Layers
+              className="w-4 h-4 text-[#22D3EE] shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenTracker('calendar')}
+            className="col-span-2 sm:col-span-1 rounded-xl border border-[#293650] bg-[#121A2F] hover:bg-[#18233B] hover:border-[#8B5CF6]/50 p-3.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <div>
+              <div className="font-display font-bold text-xs text-[#F8FAFC]">
+                Upcoming Deadlines
+              </div>
+              <div className="text-[11px] text-[#A7B4CC] mt-0.5 font-mono tabular-nums">
+                {closingSoonItems.length} closing within 30 days
+              </div>
+            </div>
+            <Calendar
+              className="w-4 h-4 text-[#FBBF24] shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </section>
 
       {/* =====================================================================
           A2. DEADLINE INTELLIGENCE · COLLAPSED SECONDARY DISCLOSURE

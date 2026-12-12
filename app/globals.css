@@ -2355,3 +2355,40 @@ html:not(.dark) .divide-\[\#293650\]\/40 > :not([hidden]) ~ :not([hidden]) {
 .eiq-hub-links{display:flex;flex-wrap:wrap;gap:12px}
 .eiq-hub-links>a{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:12px 18px;border-radius:100px;border:1px solid var(--eiq-border);background:var(--eiq-surface);font-weight:650;color:var(--eiq-ink)}
 .eiq-hub-links>a:hover{background:var(--eiq-soft);color:var(--eiq-primary)}
+
+/* D04.01–03: welcoming student workspace */
+.eiq-auth-panel { max-width: 490px; max-height: calc(100dvh - 32px); overflow-y:auto; overscroll-behavior:contain; border-radius:28px; background:var(--eiq-surface); color:var(--eiq-ink); }
+.eiq-auth-panel h2 { font-size:clamp(1.5rem,4vw,2rem); line-height:1.1; display:block; }
+.eiq-auth-panel :is(input,button[type="submit"]) { font-size:1rem; min-height:48px; }
+.eiq-auth-panel button:not([aria-label="Close authentication dialog"]) { min-height:44px; }
+.eiq-auth-panel button[aria-label="Close authentication dialog"] { min-width:44px; min-height:44px; }
+.eiq-auth-art { display:grid; justify-items:center; padding:10px 16px 16px; background:radial-gradient(ellipse at 40% 0%,#fff,transparent 70%),#e8dfff; border-radius:20px; color:#18152c; overflow:hidden; }
+.eiq-auth-art svg { width:min(100%,290px); height:100px; }
+.eiq-auth-art span { font-family:var(--eiq-serif,Georgia,serif); font-size:1.6rem; font-style:italic; line-height:1.15; text-align:center; }
+.eiq-onboarding-intro { border-radius:28px; }
+.eiq-onboarding-hero { display:grid; grid-template-columns:1.15fr 1fr; gap:20px; align-items:center; padding:12px 0 24px; }
+.eiq-onboarding-hero h1 { font-family:var(--eiq-display); font-size:clamp(2.8rem,6vw,4.5rem); line-height:1.02; letter-spacing:-.055em; font-weight:700; color:var(--eiq-ink); }
+.eiq-onboarding-hero em { font-family:var(--eiq-serif); font-weight:400; color:var(--eiq-primary); }
+.eiq-onboarding-hero p { color:var(--eiq-muted); font-size:1.05rem; margin-top:16px; line-height:1.5; }
+.eiq-onboarding-hero svg { width:100%; max-height:230px; background:#e8dfff; border-radius:28px; }
+.eiq-onboarding-topics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:12px 0 20px; }
+.eiq-onboarding-topics>div { display:grid; gap:8px; min-width:0; padding:16px; background:var(--eiq-surface); border:1px solid var(--eiq-border); border-radius:18px; }
+.eiq-onboarding-topics svg { color:var(--eiq-primary); width:28px; height:28px; }
+.eiq-onboarding-topics strong { font-size:1.1rem; color:var(--eiq-ink); }
+.eiq-onboarding-topics span,.eiq-onboarding-note { font-size:.9375rem; color:var(--eiq-muted); }
+.eiq-onboarding-note { margin:16px 0; }
+.eiq-onboarding-progress { height:7px; border-radius:99px; background:var(--eiq-border); overflow:hidden; margin:0 0 18px; }
+.eiq-onboarding-progress span { display:block; height:100%; background:#643cff; transition:width .25s ease; border-radius:inherit; }
+.eiq-onboarding-wizard nav button { min-height:54px; }
+.eiq-onboarding-wizard nav button[aria-current="step"] { border-color:var(--eiq-primary); }
+.eiq-onboarding-wizard :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { font-size:1rem; min-height:44px; }
+.eiq-dashboard .eiq-dashboard-welcome h1 { font-size:clamp(2.4rem,4.8vw,4.25rem); line-height:1.06; letter-spacing:-.045em; }
+.eiq-dashboard-focus { background:var(--eiq-soft)!important; border:1px solid var(--eiq-border)!important; border-radius:24px; padding:clamp(20px,3vw,32px); }
+.eiq-dashboard-focus h2,.eiq-dashboard-focus h3 { color:var(--eiq-ink)!important; font-size:clamp(1.4rem,2.8vw,2rem); line-height:1.2; font-weight:700; }
+.eiq-dashboard-focus p { color:var(--eiq-muted)!important; font-size:1rem!important; line-height:1.55; }
+.eiq-dashboard-start { display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; }
+.eiq-dashboard-start>div { display:grid; gap:8px; }
+.eiq-focus-kicker { font-size:.875rem; font-weight:700; color:var(--eiq-primary); }
+.eiq-dashboard .student-quick-links button { min-height:72px; }
+@media(max-width:600px){.eiq-auth-panel{max-height:calc(100dvh - 24px);border-radius:22px}.eiq-auth-art svg{height:76px}.eiq-onboarding-hero{grid-template-columns:1fr}.eiq-onboarding-hero svg{max-height:160px}.eiq-onboarding-topics{grid-template-columns:1fr}.eiq-onboarding-topics>div{grid-template-columns:32px 1fr;align-items:center}.eiq-onboarding-topics span{grid-column:2}.eiq-dashboard-start{align-items:flex-start}}
+@media(prefers-reduced-motion:reduce){.eiq-onboarding-progress span{transition:none}}
