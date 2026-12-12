@@ -12,7 +12,7 @@ export const PATHWAY_DEGREES = ['B.Tech / B.E.','BCA','B.Sc.','MCA','M.Sc.','M.T
 export function pathwayOptions(group:string, records:OpportunityRecord[], degree:string, now=new Date()) {
  const hubs = PATHWAY_GROUPS.filter(g=>group==='all'||g.id===group).flatMap(g=>[...g.hubs]);
  const live=verifiedExplorerRecords(records,now);
- return hubs.map(id=>({id,title:CAREER_HUBS[id].title,intro:CAREER_HUBS[id].intro,count:live.filter(o=>matchesCareerHub(o,id as CareerHubId)&&(!degree||o.eligibleDegrees.some(d=>d.toLowerCase().trim()===degree.toLowerCase().trim()))).length}));
+ return hubs.map(id=>({id,title:CAREER_HUBS[id].title,intro:CAREER_HUBS[id].intro,count:live.filter(o=>matchesCareerHub(o,id as CareerHubId)&&(!degree||(o.eligibleDegrees || []).some(d=>d.toLowerCase().trim()===degree.toLowerCase().trim()))).length}));
 }
 export function verifiedExplorerRecords(records:OpportunityRecord[],now=new Date()) {
  return records.filter(o=>{
