@@ -905,6 +905,9 @@ export function EligibleIQHomepage({
           <p>Start with an acronym, exam or goal.</p>
         </div>
         <nav aria-label="Career discovery hubs" className="eiq-hub-links">
+          <Link href="/career-pathways">Career pathways <ArrowUpRight size={18}/></Link>
+          <Link href="/eligibility-explorer">Eligibility explorer <ArrowUpRight size={18}/></Link>
+          <Link href="/?tab=passport&amp;section=skills">Exam Passport <ArrowUpRight size={18}/></Link>
           <Link href="/careers/freshers">Fresher careers <ArrowUpRight size={18}/></Link>
           <Link href="/careers/exam-to-career">Exam to career <ArrowUpRight size={18}/></Link>
           <Link href="/careers/government-tech">Government technology <ArrowUpRight size={18}/></Link>
