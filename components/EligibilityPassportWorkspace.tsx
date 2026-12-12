@@ -1338,7 +1338,7 @@ export function EligibilityPassportWorkspace({
     if (onboardingStage === 'intro') {
       return (
         <div
-          className="student-journey max-w-3xl mx-auto bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6 sm:p-10 shadow-xl"
+          className="eiq-onboarding-intro student-journey max-w-3xl mx-auto bg-[#0F1626] border border-[#1E293B] rounded-2xl p-6 sm:p-10 shadow-xl"
           data-testid="onboarding-intro-screen"
         >
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#C4B5FD] bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 px-3 py-1 rounded-lg mb-4">
@@ -1346,34 +1346,21 @@ export function EligibilityPassportWorkspace({
             <span>Eligibility Passport Setup</span>
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-bold font-display text-[#F8FAFC] tracking-tight">
-            Let&apos;s find opportunities that fit you.
-          </h1>
-          <p className="text-sm sm:text-base text-[#A7B4CC] mt-3 leading-relaxed">
-            Your EligibleIQ Eligibility Passport powers deterministic, rule-by-rule eligibility checks across internships, off-campus drives, scholarships, fellowships, research programs, and public-sector notifications.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-6">
-            <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-4">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F8FAFC] mb-1.5">
-                <GraduationCap className="w-4 h-4 text-[#8B5CF6]" />
-                <span>What we collect & why</span>
-              </div>
-              <p className="text-xs text-[#A7B4CC] leading-relaxed">
-                Your degree, stream, graduation year, current skills, and preferred work modes so we can compare them directly against official batch and qualification cutoffs.
-              </p>
-            </div>
-
-            <div className="bg-[#090D16] border border-[#1E293B] rounded-xl p-4">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F8FAFC] mb-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#22D3EE]" />
-                <span>What is optional & editable</span>
-              </div>
-              <p className="text-xs text-[#A7B4CC] leading-relaxed">
-                Academic scores (CGPA/%), portfolio links, and scholarship criteria are 100% optional. You can skip any optional field now and edit individual sections anytime.
-              </p>
-            </div>
+          <div className="eiq-onboarding-hero">
+            <div><h1>Your future, <em>your way.</em></h1><p>Tell us what you study, what you know and where you want to go.</p></div>
+            <svg viewBox="0 0 280 180" aria-hidden="true">
+              <ellipse cx="145" cy="156" rx="100" ry="13" fill="#643cff" opacity=".15"/>
+              <g transform="rotate(-9 115 95)"><rect x="48" y="22" width="110" height="130" rx="16" fill="#5030d5"/><rect x="42" y="15" width="110" height="130" rx="16" fill="#e8dfff"/><path d="M65 51L97 33L129 51L97 69Z" fill="#643cff"/><path d="M77 61V78Q97 89 117 78V61" fill="#7955ff"/><rect x="65" y="98" width="64" height="7" rx="3" fill="#7955ff"/><rect x="65" y="115" width="44" height="7" rx="3" fill="#a78bff"/></g>
+              <g transform="rotate(12 190 96)"><rect x="150" y="47" width="90" height="106" rx="14" fill="#294ac6"/><rect x="144" y="40" width="90" height="106" rx="14" fill="#dcebff"/><path d="M176 74L163 87L176 100M202 74L215 87L202 100" stroke="#4263ff" strokeWidth="6" fill="none" strokeLinecap="round"/><rect x="163" y="119" width="52" height="7" rx="3" fill="#4263ff"/></g>
+              <circle cx="220" cy="29" r="13" fill="#ffc857"/><path d="M215 29L219 33L226 25" fill="none" stroke="#18152c" strokeWidth="3" strokeLinecap="round"/>
+            </svg>
           </div>
+          <div className="eiq-onboarding-topics">
+            <div><GraduationCap aria-hidden="true"/><strong>Education</strong><span>Degree &amp; graduation year</span></div>
+            <div><Code2 aria-hidden="true"/><strong>Skills</strong><span>What you can do</span></div>
+            <div><Compass aria-hidden="true"/><strong>Goals</strong><span>What you want to explore</span></div>
+          </div>
+          <p className="eiq-onboarding-note">Optional details can wait. Edit your Passport anytime or browse without completing it.</p>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
@@ -1485,7 +1472,7 @@ export function EligibilityPassportWorkspace({
     const activeStepMeta = ONBOARDING_STEPS_META[activeStepIndex] || ONBOARDING_STEPS_META[0];
 
     return (
-      <div className="student-journey max-w-4xl mx-auto space-y-5" data-testid="onboarding-wizard-container">
+      <div className="eiq-onboarding-wizard student-journey max-w-4xl mx-auto space-y-5" data-testid="onboarding-wizard-container">
         {/* Top Progress Header */}
         <div className="bg-[#0F1626] border border-[#1E293B] rounded-2xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -1515,6 +1502,7 @@ export function EligibilityPassportWorkspace({
             </div>
           </div>
 
+          <div className="eiq-onboarding-progress" role="progressbar" aria-label="Questionnaire step" aria-valuemin={1} aria-valuemax={ONBOARDING_STEPS_META.length} aria-valuenow={activeStepIndex+1}><span style={{width:((activeStepIndex+1)/ONBOARDING_STEPS_META.length*100)+'%'}}/></div>
           {/* Step Indicator Bar: Education -> Skills -> Goals -> Preferences -> Review */}
           <nav aria-label="Onboarding steps" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {ONBOARDING_STEPS_META.map((step, index) => {
@@ -1529,6 +1517,7 @@ export function EligibilityPassportWorkspace({
                     setStatusBanner(null);
                     setOnboardingStage(step.id);
                   }}
+                  aria-current={isCurrent ? "step" : undefined}
                   data-testid={`onboarding-step-tab-${step.id}`}
                   className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
                     isCurrent
