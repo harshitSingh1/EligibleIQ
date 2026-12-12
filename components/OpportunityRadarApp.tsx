@@ -2834,7 +2834,7 @@ export default function OpportunityRadarApp({
             loading={isCatalogueLoading} error={catalogueError}
             onInspect={setInspectedOppId} onPassport={()=>setActiveTab('passport')}
             onDiscover={()=>setActiveTab('discover')}
-            onBookmark={(id)=>{const o=opportunities.find(x=>x.id===id);if(o)void handleSaveOrUpdateApplication(o,'Saved');}}
+            onBookmark={(id)=>{const o=opportunities.find(x=>x.id===id);if(o)void handleUpdateApplication({opportunity:o,isSavedBookmark:true});}}
             onUnsave={(id)=>void handleUnsaveFromSavedList(id)} />
         )}
         {activeTab === 'discover' && (
