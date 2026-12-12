@@ -953,7 +953,7 @@ export default function AuthenticationModal({
                 onClick={handleDismissModal}
                 className="text-[#4b4460] dark:text-[#d0c7e8] hover:text-[#17132d] dark:hover:text-[#f8f5ff] font-medium underline underline-offset-2"
               >
-                Explore as guest
+                Continue browsing without signing in
               </button>
             </div>
           )}
