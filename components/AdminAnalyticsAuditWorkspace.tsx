@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { hasAdminPermission, type AdminActor } from '@/lib/admin/admin-engine';
+import { hasAdminPermission, type AdminActorIdentity } from '@/lib/admin/admin-engine';
 import {
   ANALYTICS_WINDOW_LABELS,
   formatAuditTimestamp,
@@ -30,7 +30,7 @@ import styles from './AdminD06AnalyticsAudit.module.css';
 export type AnalyticsAuditTab = 'catalogue' | 'discovery' | 'operations' | 'audit';
 
 interface AdminAnalyticsAuditWorkspaceProps {
-  actor: AdminActor;
+  actor: AdminActorIdentity;
   getToken: () => Promise<string | null>;
   initialTab?: AnalyticsAuditTab;
   onOpenIngestionMonitoring?: () => void;
@@ -143,7 +143,7 @@ export default function AdminAnalyticsAuditWorkspace({
           }
         );
         const body = await res.json().catch(() => null);
-        if (!res.ok || !body?.ok) {
+        if (!res.ok || !body?.success) {
           throw new Error(
             body?.error?.message || `Failed to load operational analytics (HTTP ${res.status}).`
           );
@@ -163,8 +163,9 @@ export default function AdminAnalyticsAuditWorkspace({
       }
     };
 
-    void loadAnalytics();
+    const timer = window.setTimeout(() => { void loadAnalytics(); }, 0);
     return () => {
+      window.clearTimeout(timer);
       cancelled = true;
       controller.abort();
     };
@@ -230,7 +231,7 @@ export default function AdminAnalyticsAuditWorkspace({
           signal: controller.signal,
         });
         const body = await res.json().catch(() => null);
-        if (!res.ok || !body?.ok) {
+        if (!res.ok || !body?.success) {
           throw new Error(
             body?.error?.message || `Failed to load audit log records (HTTP ${res.status}).`
           );
@@ -250,8 +251,9 @@ export default function AdminAnalyticsAuditWorkspace({
       }
     };
 
-    void loadAuditLogs();
+    const timer = window.setTimeout(() => { void loadAuditLogs(); }, 0);
     return () => {
+      window.clearTimeout(timer);
       cancelled = true;
       controller.abort();
     };
@@ -283,7 +285,7 @@ export default function AdminAnalyticsAuditWorkspace({
         },
       });
       const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.ok) {
+      if (!res.ok || !body?.success) {
         throw new Error(body?.error?.message || `Audit export failed (HTTP ${res.status}).`);
       }
 
