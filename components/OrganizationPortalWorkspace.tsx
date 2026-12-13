@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
+import orgStyles from './OrganizationD05.module.css';
 import {
   Building2,
   ShieldCheck,
@@ -1193,13 +1194,13 @@ export function OrganizationPortalWorkspace({
 
         <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 py-10 sm:py-12 space-y-14">
           {/* Open-Canvas Hero Section */}
-          <section className="support-page-heading pb-8 space-y-5">
+          <section className={`support-page-heading ${orgStyles.hero}`}><div className="space-y-5">
             <div className="text-xs font-semibold text-[var(--sw-accent)]">
               Employer, University &amp; Organization Portal · Editorial
               Verification Standard
             </div>
             <h1 className="font-display font-bold tracking-tight max-w-3xl">
-              Reach the students who are ready for their next opportunity.
+              Find the students <em>who fit.</em>
             </h1>
             <p className="text-base sm:text-lg text-[var(--sw-muted)] max-w-3xl leading-relaxed">
               Publish internships, jobs, scholarships, competitions, and student
@@ -1230,13 +1231,13 @@ export function OrganizationPortalWorkspace({
                 </button>
               )}
             </div>
-          </section>
+          </div><div className={orgStyles.art} aria-hidden="true"><svg viewBox="0 0 420 300"><ellipse cx="210" cy="260" rx="150" ry="24" fill="#643cff" opacity=".12"/><path d="M80 80L210 150L340 65M210 150L340 230" fill="none" stroke="#7955ff" strokeWidth="4" strokeDasharray="8 8"/><rect x="26" y="35" width="120" height="95" rx="20" fill="#4263ff"/><path d="M55 100V66H117V100M70 66V52H102V66" stroke="white" fill="none" strokeWidth="5"/><rect x="143" y="92" width="140" height="130" rx="26" fill="#5030d5"/><rect x="132" y="80" width="140" height="130" rx="26" fill="#7955ff"/><path d="M160 145L185 170L240 115" stroke="white" strokeWidth="10" fill="none" strokeLinecap="round" strokeLinejoin="round"/><rect x="300" y="20" width="100" height="85" rx="20" fill="#ff91be"/><rect x="294" y="194" width="110" height="76" rx="18" fill="#ffc857"/><path d="M318 220H378M318 237H365" stroke="#885117" strokeWidth="5" strokeLinecap="round"/></svg></div></section>
 
           {/* Benefits by Institution Type */}
           <section id="benefits" className="space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display font-bold text-2xl tracking-tight">
-                Built for Every Institution Creating Student Opportunities
+                Built for organizations that invest in students.
               </h2>
               <p className="text-sm text-[var(--sw-muted)] max-w-2xl">
                 Structured eligibility matching ensures students see clear
@@ -1289,7 +1290,7 @@ export function OrganizationPortalWorkspace({
             className="support-soft-panel p-6 sm:p-8 space-y-6"
           >
             <h2 className="font-display font-bold text-2xl tracking-tight">
-              How Verification, Editorial Review &amp; Campaigns Work
+              From your organization to the right students.
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
               <div className="space-y-2">
@@ -1529,7 +1530,7 @@ export function OrganizationPortalWorkspace({
             >
               <div className="space-y-1.5">
                 <h1 className="font-display font-bold text-2xl">
-                  Register Your Organization on EligibleIQ
+                  Create your organization workspace
                 </h1>
                 <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
                   Organizations are never automatically marked Verified on
@@ -1539,6 +1540,7 @@ export function OrganizationPortalWorkspace({
                 </p>
               </div>
 
+              <ol className={orgStyles.steps} aria-label="Registration sections">{['Organization','Representative','Verification evidence'].map((label,i)=><li key={label}><span>0{i+1}</span>{label}</li>)}</ol>
               {regErrors.form && (
                 <div className="support-status-err rounded-xl p-3 text-xs font-medium">
                   {regErrors.form}
@@ -2467,6 +2469,7 @@ export function OrganizationPortalWorkspace({
                 </div>
               </div>
 
+              <section className={orgStyles.dashboardLead}><div><small>Organization workspace</small><h2>Make your next opportunity count.</h2><p>Prepare listings, respond to review requests and manage published opportunities.</p></div><div className={orgStyles.quickActions}><Button variant="secondary" onClick={()=>setActiveTab('submissions')}>Review submissions</Button><Button variant="secondary" onClick={()=>setActiveTab('verification')}>Verification status</Button></div></section>
               {/* Priority 4-Metric Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
@@ -3036,7 +3039,7 @@ export function OrganizationPortalWorkspace({
                   <h1 className="font-display font-bold text-xl">
                     {editingSubmissionId
                       ? `Edit Opportunity (${editingSubmissionId})`
-                      : 'Submit New Opportunity (6-Step Guided Workflow)'}
+                      : 'Create an opportunity'}
                   </h1>
                   <p className="text-xs text-[var(--sw-muted)]">
                     Organizations cannot publish directly. Submitting places
@@ -3065,6 +3068,7 @@ export function OrganizationPortalWorkspace({
                   <button
                     key={s.step}
                     type="button"
+                    aria-current={wizardStep === s.step ? 'step' : undefined}
                     onClick={() => setWizardStep(s.step)}
                     className={`px-3 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer border min-h-[40px] ${
                       wizardStep === s.step
@@ -3083,6 +3087,7 @@ export function OrganizationPortalWorkspace({
                 </div>
               )}
 
+              <section className={orgStyles.preview} aria-label="Draft opportunity preview"><div className={orgStyles.previewTop}><span>Student-facing preview</span><strong>Draft · not published</strong></div><small>{activeOrganization.displayName} · {oppForm.category || 'Category not specified'}</small><h2>{oppForm.title || 'Your opportunity title'}</h2><p>{oppForm.summary || 'Add a concise description of the opportunity.'}</p><div className={orgStyles.previewGrid}>{[['Deadline',oppForm.deadline],['Compensation',oppForm.compensation],['Eligible degrees',oppDegreesText],['Graduation years',oppBatchesText],['Selection',oppForm.selectionProcess],['Location',oppForm.location]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value?.trim() || 'Not specified'}</strong></div>)}</div></section>
               {/* Step 1: Basic Information */}
               {wizardStep === 1 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -3659,6 +3664,7 @@ export function OrganizationPortalWorkspace({
                   <Button
                     variant="primary"
                     size="sm"
+                    disabled={wizardStep !== 6}
                     onClick={() =>
                       handleSaveOrSubmitOpportunity('submit_for_review')
                     }
