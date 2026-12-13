@@ -27,7 +27,7 @@ import {
   type RequesterSupportTicketView,
   type SupportCategory,
   type SupportEmailDispatchOutcome,
-} from '@/lib/support/support-tickets';
+} from '@/lib/support/support-ticket-types';
 import styles from './HelpCenterExperience.module.css';
 
 interface HelpRouteAction {
