@@ -242,15 +242,14 @@ async function trySendSupportEmail(params: {
 
   try {
     const res = await adapter.deliver({
-      notificationId: `sup_email_${params.referenceCode}_${Date.now()}`,
-      userId: params.userId,
+      outboxId: `sup_email_${params.referenceCode}_${Date.now()}`,
+      recipientUid: params.userId,
       channel: 'email',
       category: 'security_alert',
       priority: 'normal',
       recipientEmail: params.recipientEmail,
       subject: params.subject,
       renderedBody: params.bodyText,
-      idempotencyKey: `support_${params.referenceCode}_${Date.now()}`,
     });
 
     if (res.status === 'accepted' || res.status === 'delivered') {
