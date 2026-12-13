@@ -1304,7 +1304,7 @@ export function OrganizationPortalWorkspace({
   const handleLoadCampaignForEdit = (camp: OrganizationCampaignRecord) => {
     if (!isCampaignEditableByTenant(camp)) {
       showBanner(
-        'info',
+        'error',
         `Campaign "${camp.title}" is ${camp.status} and cannot be edited directly. Contact moderation if an approved campaign requires changes.`
       );
       return;
@@ -2311,7 +2311,7 @@ export function OrganizationPortalWorkspace({
                           </div>
                           <div className={orgStyles.publicCampaignOppFooter}>
                             <span className="font-semibold text-[var(--sw-accent)]">
-                              {opp.compensation || opp.location || opp.mode}
+                              {opp.compensation || opp.location || opp.workMode || 'Not specified'}
                             </span>
                             {safeOppUrl && (
                               <a
