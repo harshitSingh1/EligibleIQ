@@ -664,7 +664,7 @@ export function buildDuplicateWorkerExecutions(
   for (const entry of itemIdempotency) {
     if ((Number(entry.attemptCount) || 0) <= 1) continue;
     items.push({
-      id: `witem_${entry.key}`,
+      id: `witem_${entry.id}`,
       executionKind: 'item_idempotency_repeat',
       jobName: entry.jobName,
       windowKey: entry.windowKey,
