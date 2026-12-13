@@ -122,7 +122,7 @@ export default function AdminModerationHubWorkspace({
         cache: 'no-store',
       });
       const json = await res.json();
-      if (!res.ok || !json?.ok || !json?.data?.inbox) {
+      if (!res.ok || !json?.success || !json?.data?.inbox) {
         throw new Error(
           json?.error?.message || 'Unable to load authoritative moderation queues.'
         );
@@ -140,7 +140,8 @@ export default function AdminModerationHubWorkspace({
   }, [getToken]);
 
   useEffect(() => {
-    void loadInbox();
+    const timer = window.setTimeout(() => { void loadInbox(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadInbox]);
 
   const allInboxItems = useMemo(() => {
@@ -206,7 +207,7 @@ export default function AdminModerationHubWorkspace({
         body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (!res.ok || !json?.ok) {
+      if (!res.ok || !json?.success) {
         throw new Error(json?.error?.message || 'Moderation action could not be saved.');
       }
       setFeedbackBanner({ kind: 'success', message: successMessage });
