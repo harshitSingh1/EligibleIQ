@@ -49,31 +49,31 @@ export const SOURCE_CATEGORY_OPTIONS: readonly SourceCategoryOption[] = [
     defaultPollingMinutes: 720,
   },
   {
-    slug: 'official_university_research',
+    slug: 'official_university_research_institute',
     label: 'University & Research Institute',
     trustSummary: 'IITs, IISc, NITs, IIITs, central universities, and funded research labs.',
     defaultPollingMinutes: 720,
   },
   {
-    slug: 'official_company_careers',
-    label: 'Official Company Careers',
+    slug: 'official_corporate_foundation_csr',
+    label: 'Official Corporate & Foundation',
     trustSummary: 'Verified employer career portals, graduate cohorts, and university hiring feeds.',
     defaultPollingMinutes: 360,
   },
   {
-    slug: 'official_foundation_fellowship',
-    label: 'Foundation & Fellowship Body',
-    trustSummary: 'Public charitable trusts, scholarship foundations, and fellowship programs.',
+    slug: 'public_rss_structured_feed',
+    label: 'Public RSS & Structured Feed',
+    trustSummary: 'Official public structured feeds with documented syndication permission.',
     defaultPollingMinutes: 1440,
   },
   {
-    slug: 'authorized_partner_network',
+    slug: 'authorized_partner_feed',
     label: 'Authorized Partner Feed',
     trustSummary: 'Explicitly contracted partner APIs and structured institution feeds.',
     defaultPollingMinutes: 360,
   },
   {
-    slug: 'verified_organization_submission',
+    slug: 'verified_organizer_portal',
     label: 'Verified Organization Portal',
     trustSummary: 'First-party verified organization submissions and manually curated notices.',
     defaultPollingMinutes: 1440,
@@ -146,17 +146,17 @@ export const PERMISSION_STATUS_OPTIONS: ReadonlyArray<{
   summary: string;
 }> = [
   {
-    value: 'explicit_written_permission',
-    label: 'Explicit Written Permission',
+    value: 'partner_agreement',
+    label: 'Partner Agreement',
     summary: 'Signed partner approval, written email authorization, or institutional MOU.',
   },
   {
-    value: 'documented_public_api',
+    value: 'explicit_api_terms',
     label: 'Documented Public API',
     summary: 'Published public API terms permitting automated structured retrieval.',
   },
   {
-    value: 'public_feed_permitted',
+    value: 'public_rss_feed',
     label: 'Public Feed Permitted',
     summary: 'Official public RSS/Atom syndication feed published for redistribution.',
   },
@@ -164,6 +164,11 @@ export const PERMISSION_STATUS_OPTIONS: ReadonlyArray<{
     value: 'robots_txt_permitted',
     label: 'robots.txt Permitted Public Page',
     summary: 'Public static page explicitly allowed by robots.txt with no login wall.',
+  },
+  {
+    value: 'organization_self_submitted',
+    label: 'Organization self-submitted',
+    summary: 'First-party organization submission subject to verification.',
   },
   {
     value: 'prohibited_or_unverified',
@@ -177,9 +182,10 @@ export const ROBOTS_STATUS_OPTIONS: ReadonlyArray<{
   label: string;
 }> = [
   { value: 'unverified', label: 'Unverified' },
-  { value: 'allowed', label: 'Allowed by robots.txt' },
-  { value: 'not_applicable_api_or_feed', label: 'Not applicable (API / Feed / Manual)' },
+  { value: 'permitted', label: 'Allowed by robots.txt' },
+  { value: 'not_applicable', label: 'Not applicable (API / Feed / Manual)' },
   { value: 'disallowed', label: 'Disallowed by robots.txt' },
+  { value: 'unreachable', label: 'robots.txt unreachable' },
 ];
 
 export const LIFECYCLE_STATE_OPTIONS: readonly SourceLifecycleState[] = [
@@ -201,14 +207,14 @@ export const SUPPORTED_OPPORTUNITY_CATEGORIES: readonly OpportunityCategory[] = 
   'Jobs',
   'Fellowships',
   'Scholarships',
-  'Research programs',
+  'Research',
   'Hackathons',
   'Competitions',
-  'Grants',
+  'Open source',
   'Apprenticeships',
   'Government',
   'Exam-based recruitment',
-  'Bootcamps',
+  'Student programs',
   'Virtual experiences',
 ];
 
