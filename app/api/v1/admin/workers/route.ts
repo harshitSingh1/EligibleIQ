@@ -149,9 +149,9 @@ export async function POST(req: NextRequest) {
 
     const actor: AdminActorIdentity = {
       uid: permCheck.identity.uid,
-      email: permCheck.identity.email,
-      displayName: permCheck.identity.displayName || permCheck.identity.email,
-      emailVerified: permCheck.identity.emailVerified !== false,
+      email: permCheck.identity.email ?? '',
+      displayName: permCheck.identity.displayName || permCheck.identity.email || permCheck.identity.uid,
+      emailVerified: permCheck.identity.emailVerified === true,
       role: permCheck.identity.adminRole,
     };
 

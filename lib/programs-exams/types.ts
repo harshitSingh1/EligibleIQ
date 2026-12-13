@@ -12,7 +12,7 @@
  * - Never infer future application cycle dates from historical windows.
  */
 
-import type { CareerHubId } from '@/lib/discovery/career-hubs';
+import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import type { RecurringProgram } from '@/lib/discovery/program-directory';
 import type { ExamPresetMeta } from '@/lib/passport/exam-passport';
 
@@ -239,19 +239,7 @@ export interface ValidationResult {
   errors: Record<string, string>;
 }
 
-const VALID_CAREER_HUB_IDS: ReadonlySet<CareerHubId> = new Set<CareerHubId>([
-  'freshers',
-  'internships',
-  'hackathons',
-  'open-source',
-  'developer-programs',
-  'virtual-experience',
-  'exam-to-career',
-  'government-tech',
-  'research',
-  'scholarships',
-  'apprenticeships',
-]);
+const VALID_CAREER_HUB_IDS: ReadonlySet<string> = new Set(Object.keys(CAREER_HUBS));
 
 const VALID_EXAM_CATEGORIES: ReadonlySet<ExamDefinitionCategory> = new Set([
   'nqt',

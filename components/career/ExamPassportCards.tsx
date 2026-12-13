@@ -398,6 +398,10 @@ export function ExamPassportOverview({
   onManageExams,
 }: ExamPassportOverviewProps) {
   const publishedDefinitions = usePublishedExamDefinitions();
+  const availablePresets = useMemo(
+    () => mergeExamPresetsWithDefinitions(publishedDefinitions.map(toExamPresetMeta)),
+    [publishedDefinitions]
+  );
   const records = useMemo(
     () => syncExamPassportFields({ qualifiedExams, examQualifications }).examQualifications,
     [qualifiedExams, examQualifications]
@@ -461,7 +465,7 @@ export function ExamPassportOverview({
         <>
           <div className={styles.cardsGrid}>
             {records.map((rec, index) => {
-              const meta = getExamPresetMeta(rec.exam);
+              const meta = resolveExamPresetMeta(rec.exam, availablePresets);
               const slug = examKey(rec.exam).replace(/\s+/g, '-');
 
               return (

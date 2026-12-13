@@ -7,6 +7,7 @@ import {
   jsonSuccess,
   parseBoundedJsonBody,
   requireServerAdminPermission,
+  type VerifiedServerIdentity,
 } from '@/lib/backend';
 import { hasAdminPermission, type AdminActorIdentity } from '@/lib/admin/admin-engine';
 import { loadAdminOpportunityCatalogue } from '@/lib/catalogue/server';
@@ -32,13 +33,13 @@ import type {
 
 export const dynamic = 'force-dynamic';
 
-function buildActor(authResult: Awaited<ReturnType<typeof verifyRequestAuthToken>>): AdminActorIdentity {
+function buildActor(identity: VerifiedServerIdentity): AdminActorIdentity {
   return {
-    uid: authResult.uid || 'unknown',
-    email: authResult.email || '',
-    displayName: authResult.displayName || authResult.email || 'Admin',
-    emailVerified: Boolean(authResult.emailVerified),
-    role: authResult.adminRole || 'none',
+    uid: identity.uid,
+    email: identity.email || '',
+    displayName: identity.displayName || identity.email || 'Admin',
+    emailVerified: Boolean(identity.emailVerified),
+    role: identity.adminRole,
   };
 }
 
@@ -55,11 +56,13 @@ export async function GET(req: NextRequest) {
       listAdminProgramsServer(200),
       listAdminExamsServer(200),
       listProgramExamAuditLogsServer(80),
-      loadAdminOpportunityCatalogue().catch(() => []),
+      hasAdminPermission(perm.identity.adminRole, 'view_opportunities_cms')
+        ? loadAdminOpportunityCatalogue(perm.identity).then((result) => result.opportunities)
+        : Promise.resolve([]),
     ]);
 
     const publishedOpportunities = opportunities
-      .filter((o) => o.status === 'Published' || o.lifecycleState === 'Published')
+      .filter((o) => !o.isDemoData && o.status === 'published' && o.verificationStatus === 'officially_verified')
       .map((o) => ({
         id: o.id,
         slug: o.slug || o.id,
@@ -93,8 +96,11 @@ export async function GET(req: NextRequest) {
       { requestId }
     );
   } catch (err) {
+    if (err instanceof ProgramExamStoreError && err.code === 'EXTERNAL_PROVIDER_UNCONFIGURED') {
+      return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', err.message, { requestId });
+    }
     return jsonError(
-      'INTERNAL_ERROR',
+      'INTERNAL_SERVER_ERROR',
       err instanceof Error
         ? err.message
         : 'Unable to load authoritative programs and examinations from Firestore.',
@@ -113,12 +119,12 @@ export async function POST(req: NextRequest) {
 
   const parsed = await parseBoundedJsonBody<Record<string, unknown>>(req, 128 * 1024);
   if (!parsed.ok) {
-    return jsonError(parsed.errorCode, parsed.message, { requestId });
+    return jsonError(parsed.code, parsed.message, { requestId });
   }
 
   const body = parsed.data;
   const action = typeof body.action === 'string' ? body.action.trim() : '';
-  const actor = buildActor(authResult);
+  const actor = buildActor(basePerm.identity);
 
   const canEdit =
     hasAdminPermission(actor.role, 'manage_taxonomy') ||
@@ -296,6 +302,9 @@ export async function POST(req: NextRequest) {
     return jsonError('VALIDATION_ERROR', `Unsupported action "${action}".`, { requestId });
   } catch (err) {
     if (err instanceof ProgramExamStoreError) {
+      if (err.code === 'EXTERNAL_PROVIDER_UNCONFIGURED') {
+        return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', err.message, { requestId });
+      }
       return jsonError(
         err.code === 'FORBIDDEN'
           ? 'FORBIDDEN'
@@ -309,7 +318,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return jsonError(
-      'INTERNAL_ERROR',
+      'INTERNAL_SERVER_ERROR',
       err instanceof Error ? err.message : 'Unable to save program or examination changes.',
       { requestId }
     );

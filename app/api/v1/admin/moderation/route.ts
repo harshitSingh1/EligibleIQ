@@ -44,16 +44,16 @@ import type { IssueReportRecord, OpportunityRecord } from '@/lib/opportunities-d
 
 function toActor(identity: {
   uid: string;
-  email: string;
+  email: string | null;
   displayName?: string | null;
   emailVerified?: boolean;
   adminRole: AdminRole;
 }): AdminActorIdentity {
   return {
     uid: identity.uid,
-    email: identity.email,
-    displayName: identity.displayName || identity.email,
-    emailVerified: identity.emailVerified !== false,
+    email: identity.email ?? '',
+    displayName: identity.displayName || identity.email || identity.uid,
+    emailVerified: identity.emailVerified === true,
     role: identity.adminRole,
   };
 }
