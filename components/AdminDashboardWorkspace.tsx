@@ -182,26 +182,26 @@ const DEFAULT_CMS_FORM: OpportunityCmsInput = {
   organization: '',
   summary: '',
   category: 'Internships',
-  classification: 'Summer Internship',
-  location: 'Bengaluru / Hybrid',
+  classification: '',
+  location: '',
   workMode: 'Hybrid',
-  compensation: '₹50,000 / month',
+  compensation: '',
   compensationType: 'Stipend',
-  openingDate: '2026-11-01',
-  deadline: '2026-11-30',
+  openingDate: '',
+  deadline: '',
   deadlineType: 'Officially announced',
-  eligibleStages: ['Third Year', 'Final Year'],
-  eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / M.E.', 'BCA / MCA'],
-  eligibleBatches: [2026, 2027],
+  eligibleStages: [],
+  eligibleDegrees: [],
+  eligibleBatches: [],
   maxExperienceMonths: 12,
-  requiredSkills: ['TypeScript', 'Python', 'Data Structures'],
-  requiredExam: 'None',
-  officialUrl: 'https://',
+  requiredSkills: [],
+  requiredExam: '',
+  officialUrl: '',
   canonicalUrl: '',
   sourceName: '',
   sourceType: 'Official source',
-  selectionProcess: 'Online Coding Assessment -> Technical Interviews',
-  requiredDocuments: ['Resume / CV', 'Academic Transcript'],
+  selectionProcess: '',
+  requiredDocuments: [],
   verificationNotes: '',
   targetLifecycleStatus: 'draft',
 };
@@ -1749,7 +1749,7 @@ export function AdminDashboardWorkspace({
         } else if (cmsStatusFilter === 'closing_soon') {
           if (lc !== 'published') return false;
           const dlMs = new Date(`${o.deadline}T23:59:59+05:30`).getTime();
-          const nowMs = new Date('2026-11-03T00:00:00+05:30').getTime();
+          const nowMs = Date.now();
           const days = (dlMs - nowMs) / (1000 * 60 * 60 * 24);
           if (Number.isNaN(days) || days < 0 || days > 7) return false;
         } else if (cmsStatusFilter !== 'all' && lc !== cmsStatusFilter) {
@@ -2237,7 +2237,7 @@ export function AdminDashboardWorkspace({
                       Platform operations
                     </span>
                     <h1 className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1">
-                      Overview
+                      Admin dashboard
                     </h1>
                     <p className="text-xs text-[var(--sw-muted)] mt-1">
                       Triage moderation queues, pending organization approvals, and operational failures first.
@@ -2258,6 +2258,7 @@ export function AdminDashboardWorkspace({
                   )}
                 </div>
 
+                <section className="support-soft-panel p-5 sm:p-6 space-y-3"><h2 className="font-display font-bold text-xl">Your priority queue</h2><div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{([{id:'moderation',label:'Review opportunities',count:analyticsReport.opportunityMetrics.pendingReviewCount},{id:'org_verification',label:'Organization approvals',count:pendingOrgVerificationsCount},{id:'org_campaigns',label:'Campaign approvals',count:pendingOrgCampaignsCount}] as const).filter(item=>visibleNavItems.some(n=>n.id===item.id)).map(item=><button key={item.id} type="button" onClick={()=>setActiveSection(item.id)} className="support-surface p-4 text-left rounded-xl min-h-[44px]"><span className="block text-2xl font-bold tabular-nums">{item.count}</span><span className="text-sm font-semibold">{item.label} ↗</span></button>)}</div><p className="text-sm text-[var(--sw-muted)]">Counts reflect the records currently loaded by this workspace.</p></section>
                 {/* Focused 4-Metric Priority Strip */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   {[
@@ -2274,8 +2275,7 @@ export function AdminDashboardWorkspace({
                     {
                       label: 'Sources Attention',
                       value:
-                        analyticsReport.sourceMetrics.needsReviewSourcesCount +
-                        analyticsReport.sourceMetrics.overdueSourcesCount,
+                        sourcesNeedingAttention.length,
                       sub: `${analyticsReport.sourceMetrics.totalSources} registered`,
                     },
                     {
@@ -2535,7 +2535,7 @@ export function AdminDashboardWorkspace({
               <div className="support-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                    Opportunity Content Management System (CMS)
+                    Manage opportunities
                   </h1>
                   <p className="text-xs text-[var(--sw-muted)] mt-1">
                     Search, filter, edit, preview, and transition opportunity
@@ -2577,6 +2577,7 @@ export function AdminDashboardWorkspace({
                     <button
                       key={tab.id}
                       type="button"
+                      aria-pressed={cmsStatusFilter === tab.id}
                       onClick={() => {
                         setCmsStatusFilter(tab.id);
                         setCmsPage(1);
@@ -2602,6 +2603,7 @@ export function AdminDashboardWorkspace({
                         setCmsSearchQuery(e.target.value);
                         setCmsPage(1);
                       }}
+                      aria-label="Search opportunities"
                       placeholder="Search title, org, category, or ID..."
                       className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--sw-border)] text-xs text-[var(--sw-ink)]"
                     />
