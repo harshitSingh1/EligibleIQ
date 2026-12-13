@@ -56,15 +56,13 @@ export interface RegisterSourceFormPayload {
     authMode: 'none' | 'api_key_header_env_ref' | 'bearer_env_ref' | 'hmac_partner_env_ref';
     secretEnvVarName?: string;
     paginationConfig: {
-      type: 'none' | 'cursor' | 'page_number';
-      maxPagesPerRun: number;
-      pageSize?: number;
+      mode: 'none' | 'cursor' | 'page_number';
+      maxPages: number;
     };
     crawlPolicy: {
-      respectRobotsTxt: boolean;
+      requireRobotsTxt: boolean;
       maxDepth: number;
       maxResponseBytes: number;
-      staticHtmlOnly: boolean;
     };
     geminiExtractionEnabled: boolean;
     isEnabled: boolean;
@@ -123,7 +121,7 @@ export default function AdminSourceRegistrationForm({
   >('none');
   const [secretEnvVarName, setSecretEnvVarName] = useState('');
   const [paginationType, setPaginationType] = useState<
-    'none' | 'cursor' | 'page_number' | 'link_header'
+    'none' | 'cursor' | 'page_number'
   >('cursor');
   const [maxPagesPerRun, setMaxPagesPerRun] = useState(2);
   const [maxResponseBytesKb, setMaxResponseBytesKb] = useState(512);
@@ -218,15 +216,13 @@ export default function AdminSourceRegistrationForm({
           ? { secretEnvVarName: secretEnvVarName.trim() }
           : {}),
         paginationConfig: {
-          type: paginationType,
-          maxPagesPerRun: Math.max(1, Math.min(10, maxPagesPerRun)),
-          pageSize: Math.min(100, maxRecordsPerRun),
+          mode: paginationType,
+          maxPages: Math.max(1, Math.min(10, maxPagesPerRun)),
         },
         crawlPolicy: {
-          respectRobotsTxt: true,
+          requireRobotsTxt: true,
           maxDepth: 1,
           maxResponseBytes: Math.max(64, Math.min(4096, maxResponseBytesKb)) * 1024,
-          staticHtmlOnly: true,
         },
         geminiExtractionEnabled,
         isEnabled: true,
@@ -452,7 +448,7 @@ export default function AdminSourceRegistrationForm({
                 value={paginationType}
                 onChange={(e) =>
                   setPaginationType(
-                    e.target.value as 'none' | 'cursor' | 'page_number' | 'link_header'
+                    e.target.value as 'none' | 'cursor' | 'page_number'
                   )
                 }
               >
