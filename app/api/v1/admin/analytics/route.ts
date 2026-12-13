@@ -984,8 +984,8 @@ export async function GET(req: NextRequest) {
   const workerRunsInWindow =
     cutoffMs !== null
       ? workerRuns.filter((r) => {
-          const ms = parseMs(r.completedAt || r.startedAt);
-          return ms === null || ms >= cutoffMs;
+          const ms = r.finishedAtMs ?? r.lastAttemptStartedAtMs ?? r.startedAtMs;
+          return Number.isFinite(ms) && ms >= cutoffMs && ms <= nowMs;
         })
       : workerRuns;
 
@@ -1002,7 +1002,7 @@ export async function GET(req: NextRequest) {
     (d) => d.retryEligible !== true && d.recoveryStatus !== 'requeued_for_next_window'
   ).length;
   const failedWorkerRuns = workerRunsInWindow.filter(
-    (r) => r.status === 'failed' || r.status === 'partial_failure'
+    (r) => r.status === 'failed' || r.failedCount > 0 || r.deadLetteredCount > 0
   ).length;
 
   let activeSourceCount = 0;
