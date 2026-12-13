@@ -1,0 +1,6 @@
+.state{display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:center;gap:1rem;min-width:0;padding:clamp(2rem,7vw,5rem) 1rem;color:var(--eiq-ink);background:var(--eiq-canvas)}
+.art{width:clamp(100px,24vw,180px);height:auto}.title{font-family:'Space Grotesk',sans-serif;font-size:clamp(1.5rem,4vw,2.5rem);font-weight:700;line-height:1.2;letter-spacing:-.035em}
+.description{max-width:48ch;color:var(--eiq-muted);font-size:1rem;line-height:1.65;margin:.6rem auto 0}.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem}
+.link,.actions button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--eiq-border);border-radius:12px;padding:.6rem 1rem;font-weight:650;font-size:.9rem;color:var(--eiq-ink);cursor:pointer}
+.actions button{background:#643CFF;color:white;border-color:#643CFF}.actions :focus-visible{outline:3px solid var(--eiq-primary);outline-offset:3px}
+.signal{transform-origin:90px 48px;animation:rotate 1.5s linear infinite}@keyframes rotate{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.signal{animation:none}}
