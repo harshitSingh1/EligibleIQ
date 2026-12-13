@@ -57,7 +57,7 @@ import {
 import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
 import AuthenticationModal from './AuthenticationModal';
-import SourceGovernancePanel from './SourceGovernancePanel';
+import DurableSourceWorkspace from './DurableSourceWorkspace';
 import {
   AcademicStage,
   DeadlineType,
@@ -3699,25 +3699,7 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'sources' && (
             <div className="space-y-6">
-              <SourceGovernancePanel
-                actorUid={actor.uid}
-                actorEmail={actor.email}
-                canManageSources={hasAdminPermission(actor.role, 'manage_sources')}
-                canApproveOpportunities={hasAdminPermission(
-                  actor.role,
-                  'approve_reject_opportunity'
-                )}
-                existingOpportunities={opportunities}
-                onPublishOpportunityFromQueue={(newOpp) => {
-                  void persistOpportunities([newOpp, ...opportunities], newOpp, true).then(
-                    (res) => {
-                      if (!res.ok) {
-                        notify('error', res.error || 'Queue publication could not be persisted.');
-                      }
-                    }
-                  );
-                }}
-              />
+              <DurableSourceWorkspace key={actor.uid} canManage={hasAdminPermission(actor.role,'manage_sources')} getToken={async()=>{if(!user||user.uid!==actor.uid)throw Error('Admin session unavailable');return user.getIdToken(false);}} />
               <div className="support-surface p-6 space-y-2">
                 <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
                   Source Directory, Reliability &amp; SSRF-Safe Verification
