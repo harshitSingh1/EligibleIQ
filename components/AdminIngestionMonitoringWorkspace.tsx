@@ -90,7 +90,7 @@ async function fetchAuthoritativeFeed<T>(
     });
 
     const json = await res.json().catch(() => null);
-    if (res.ok && json?.ok && json?.data) {
+    if (res.ok && json?.success && json?.data) {
       return {
         state: { status: 'available' },
         data: json.data as T,
@@ -181,7 +181,9 @@ export default function AdminIngestionMonitoringWorkspace({
 
   const [busyDeadLetterId, setBusyDeadLetterId] = useState<string | null>(null);
   const getTokenRef = useRef(getToken);
-  getTokenRef.current = getToken;
+  useEffect(() => {
+    getTokenRef.current = getToken;
+  }, [getToken]);
 
   const hydrateAll = useCallback(async () => {
     setRefreshing(true);
@@ -275,7 +277,8 @@ export default function AdminIngestionMonitoringWorkspace({
   }, []);
 
   useEffect(() => {
-    void hydrateAll();
+    const timer = window.setTimeout(() => { void hydrateAll(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [hydrateAll]);
 
   // Derived deterministic operational views from authoritative server records
@@ -386,7 +389,7 @@ export default function AdminIngestionMonitoringWorkspace({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
+      if (!res.ok || !json?.success) {
         throw new Error(json?.error?.message || 'Dead-letter recovery request failed.');
       }
 
