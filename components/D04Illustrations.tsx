@@ -135,3 +135,95 @@ export function EmptyStateHorizonArtwork({ className = '' }: { className?: strin
     </svg>
   );
 }
+
+export function TrackerJourneyArtwork({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 280 148" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="d04-tracker-card" x1="168" y1="22" x2="242" y2="96" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#EAE3FF" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="140" cy="132" rx="108" ry="11" fill="#643CFF" opacity="0.14" />
+      {/* Connecting recruitment journey path */}
+      <path
+        d="M52 104C92 78 122 86 154 64C182 44 206 46 226 36"
+        stroke="#643CFF"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeDasharray="6 6"
+      />
+      {/* Step 1: Saved card */}
+      <rect x="22" y="78" width="58" height="44" rx="12" fill="#E8DFFF" stroke="#643CFF" strokeWidth="2.2" />
+      <rect x="33" y="92" width="26" height="5" rx="2.5" fill="#643CFF" />
+      <rect x="33" y="103" width="36" height="4.5" rx="2.25" fill="#9C7EFF" />
+      {/* Step 2: Applied / Interview card */}
+      <rect x="108" y="48" width="64" height="48" rx="13" fill="#DCEBFF" stroke="#4263FF" strokeWidth="2.2" />
+      <rect x="120" y="63" width="32" height="5" rx="2.5" fill="#4263FF" />
+      <rect x="120" y="74" width="40" height="4.5" rx="2.25" fill="#7D97FF" />
+      {/* Step 3: Outcome / Selected elevated card */}
+      <rect x="190" y="24" width="68" height="62" rx="16" fill="#643CFF" />
+      <rect x="184" y="18" width="68" height="62" rx="16" fill="url(#d04-tracker-card)" stroke="#5030D5" strokeWidth="2.4" />
+      <circle cx="218" cy="43" r="13" fill="#643CFF" />
+      <path d="M212 43L216.5 47.5L225 38.5" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="200" y="63" width="36" height="5" rx="2.5" fill="#5030D5" opacity="0.6" />
+      {/* Accent orbs */}
+      <circle cx="88" cy="34" r="7.5" fill="#FFC857" />
+      <circle cx="256" cy="100" r="6" fill="#FF527D" />
+    </svg>
+  );
+}
+
+export function NotificationInboxArtwork({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 240 132" fill="none" className={className} aria-hidden="true">
+      <ellipse cx="120" cy="116" rx="76" ry="10" fill="#4263FF" opacity="0.14" />
+      {/* Layered calm tray */}
+      <rect x="52" y="54" width="136" height="54" rx="16" fill="#5030D5" />
+      <rect x="48" y="46" width="136" height="54" rx="16" fill="#FFFFFF" stroke="#643CFF" strokeWidth="2.4" />
+      {/* Bell silhouette */}
+      <path
+        d="M116 20C102.7 20 92 30.7 92 44V58L83 68H149L140 58V44C140 30.7 129.3 20 116 20Z"
+        fill="#E8DFFF"
+        stroke="#5030D5"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <circle cx="116" cy="73" r="5" fill="#643CFF" />
+      {/* Priority spark accents */}
+      <circle cx="164" cy="30" r="9.5" fill="#FFC857" />
+      <path d="M160 30L163 33L169 27" stroke="#18152C" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="62" cy="30" r="6" fill="#FF527D" />
+      <rect x="76" y="84" width="80" height="5" rx="2.5" fill="#A78BFF" />
+    </svg>
+  );
+}
+
+export function SettingsControlArtwork({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 220 124" fill="none" className={className} aria-hidden="true">
+      <ellipse cx="110" cy="108" rx="74" ry="9" fill="#643CFF" opacity="0.14" />
+      {/* Dimensional control plate */}
+      <rect x="40" y="28" width="144" height="72" rx="18" fill="#5030D5" />
+      <rect x="34" y="22" width="144" height="72" rx="18" fill="#FFFFFF" stroke="#643CFF" strokeWidth="2.4" />
+      {/* Slider tracks */}
+      <rect x="52" y="42" width="70" height="7" rx="3.5" fill="#E8DFFF" />
+      <rect x="52" y="42" width="38" height="7" rx="3.5" fill="#643CFF" />
+      <circle cx="90" cy="45.5" r="8" fill="#FFFFFF" stroke="#5030D5" strokeWidth="2.8" />
+      <rect x="52" y="66" width="70" height="7" rx="3.5" fill="#DCEBFF" />
+      <rect x="52" y="66" width="54" height="7" rx="3.5" fill="#4263FF" />
+      <circle cx="106" cy="69.5" r="8" fill="#FFFFFF" stroke="#4263FF" strokeWidth="2.8" />
+      {/* Privacy shield emblem */}
+      <path
+        d="M148 36L164 42V55C164 65.5 157 73 148 77C139 73 132 65.5 132 55V42L148 36Z"
+        fill="#643CFF"
+      />
+      <path d="M142.5 56L146.5 60L154.5 51.5" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Accent dots */}
+      <circle cx="192" cy="34" r="7" fill="#FFC857" />
+      <circle cx="26" cy="78" r="5.5" fill="#FF527D" />
+    </svg>
+  );
+}
+

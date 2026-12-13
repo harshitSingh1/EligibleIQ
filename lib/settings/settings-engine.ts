@@ -98,7 +98,7 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     shortLabel: 'Privacy & Data',
     title: 'Data Export, Local Storage & Account Deletion',
     description:
-      'Download a structured backup of your MaukaLoop data, inspect cloud vs. local storage behavior, clear local browser data, or permanently delete your account.',
+      'Download a structured backup of your EligibleIQ data, inspect cloud vs. local storage behavior, clear local browser data, or permanently delete your account.',
   },
 ];
 
@@ -758,7 +758,7 @@ export function buildSafePublicProfileRepresentation(
     view.avatarInitials = initials || 'ML';
   }
   if (flags.showDisplayName) {
-    view.displayName = normalized.displayName || 'MaukaLoop Student';
+    view.displayName = normalized.displayName || 'EligibleIQ Student';
   }
   if (flags.showHeadline) {
     view.headline =

@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import workspaceStyles from './StudentWorkspaceD04.module.css';
+import { TrackerJourneyArtwork } from './D04Illustrations';
 import {
   Bookmark,
   Calendar as CalendarIcon,
@@ -590,20 +591,29 @@ export function SavedTrackerCalendarWorkspace({
                   <em className={workspaceStyles.savedHeadingAccent}>bookmarked.</em>
                 </>
               ) : activeSubTab === 'applications' ? (
-                'Application Tracker'
+                <>
+                  Every application,{' '}
+                  <em className={workspaceStyles.savedHeadingAccent}>one step closer.</em>
+                </>
               ) : activeSubTab === 'reminders' ? (
-                'Personal Reminders & Follow-Ups'
+                <>
+                  Personal reminders &amp;{' '}
+                  <em className={workspaceStyles.savedHeadingAccent}>follow-ups.</em>
+                </>
               ) : (
-                'Opportunity & Application Calendar'
+                <>
+                  Deadlines &amp;{' '}
+                  <em className={workspaceStyles.savedHeadingAccent}>milestones.</em>
+                </>
               )}
             </h1>
             <p className="text-sm text-[var(--eiq-muted)]">
               {activeSubTab === 'saved'
                 ? `${savedOverview.totalSavedCount} saved ${savedOverview.totalSavedCount === 1 ? 'opportunity' : 'opportunities'} · ${savedOverview.upcomingDeadlinesCount} upcoming ${savedOverview.upcomingDeadlinesCount === 1 ? 'deadline' : 'deadlines'} · ${profile.followedPrograms.length} followed ${profile.followedPrograms.length === 1 ? 'program' : 'programs'}`
                 : activeSubTab === 'applications'
-                ? 'Manage your progress from Saved and Preparing through Applied, Interviews, and final outcomes.'
+                ? `${applications.length} tracked ${applications.length === 1 ? 'application' : 'applications'} · ${(stageCounts['Applied'] || 0) + (stageCounts['Assessment'] || 0) + (stageCounts['Interview'] || 0)} in progress · ${stageCounts['Selected'] || 0} selected`
                 : activeSubTab === 'reminders'
-                ? 'Stay ahead of application submissions, assessments, and recruiter follow-ups.'
+                ? `${reminderCounts.active} active ${reminderCounts.active === 1 ? 'reminder' : 'reminders'} · ${reminderCounts.dueToday} due today · ${reminderCounts.overdue} overdue`
                 : 'See confirmed application deadlines, personal reminders, opening dates, and recurring flagship cycles in one calendar.'}
             </p>
           </div>
@@ -629,85 +639,105 @@ export function SavedTrackerCalendarWorkspace({
         </div>
 
         {/* 4 Connected Sub-Workspaces */}
-        <div
-          role="tablist"
-          aria-label="Opportunity management sections"
-          className="student-tab-strip flex flex-wrap items-center gap-1.5"
-        >
-          {(
-            [
-              {
-                id: 'saved',
-                label: 'Saved',
-                count: savedOverview.totalSavedCount,
-              },
-              {
-                id: 'applications',
-                label: 'Tracker',
-                count: applications.length,
-              },
-              {
-                id: 'reminders',
-                label: 'Reminders',
-                count: reminderCounts.active,
-                urgentCount: reminderCounts.overdue + reminderCounts.dueToday,
-              },
-              {
-                id: 'calendar',
-                label: 'Calendar',
-                count: upcomingTimelineEvents.length,
-              },
-            ] as const
-          ).map((tab) => {
-            const active = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onChangeSubTab(tab.id)}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-                  active
-                    ? 'bg-[#8B5CF6] text-white shadow-[0_2px_10px_rgba(139,92,246,0.35)]'
-                    : 'text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B]'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[#121A2F] text-[#22D3EE] border border-[#293650]'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-                {'urgentCount' in tab && tab.urgentCount > 0 && (
-                  <span
-                    className="w-2 h-2 rounded-full bg-[#F87171]"
-                    title={`${tab.urgentCount} due today or overdue`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {(() => {
+          const subTabs = [
+            {
+              id: 'saved' as const,
+              label: 'Saved',
+              count: savedOverview.totalSavedCount,
+            },
+            {
+              id: 'applications' as const,
+              label: 'Tracker',
+              count: applications.length,
+            },
+            {
+              id: 'reminders' as const,
+              label: 'Reminders',
+              count: reminderCounts.active,
+              urgentCount: reminderCounts.overdue + reminderCounts.dueToday,
+            },
+            {
+              id: 'calendar' as const,
+              label: 'Calendar',
+              count: upcomingTimelineEvents.length,
+            },
+          ];
+          return (
+            <div
+              role="tablist"
+              aria-label="Opportunity management sections"
+              className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 pt-1"
+              onKeyDown={(e) => {
+                const idx = subTabs.findIndex((t) => t.id === activeSubTab);
+                if (idx < 0) return;
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  onChangeSubTab(subTabs[(idx + 1) % subTabs.length].id);
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  onChangeSubTab(
+                    subTabs[(idx - 1 + subTabs.length) % subTabs.length].id
+                  );
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  onChangeSubTab(subTabs[0].id);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  onChangeSubTab(subTabs[subTabs.length - 1].id);
+                }
+              }}
+            >
+              {subTabs.map((tab) => {
+                const active = activeSubTab === tab.id;
+                const urgentCount = 'urgentCount' in tab ? tab.urgentCount : 0;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`journey-subtab-${tab.id}`}
+                    onClick={() => onChangeSubTab(tab.id)}
+                    className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
+                      active
+                        ? 'bg-[var(--eiq-action)] text-white'
+                        : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`font-mono text-xs tabular-nums ${
+                        active
+                          ? 'text-white/90'
+                          : (urgentCount ?? 0) > 0
+                            ? 'text-[#BE123C] dark:text-[#FF7395] font-bold'
+                            : 'text-[var(--eiq-muted)]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
       </section>
 
       {/* Persistence Error Recovery Banner (if a cloud write failed) */}
       {persistenceError && (
         <div
           role="alert"
-          className="rounded-2xl border border-[#F87171]/50 bg-[#F87171]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+          className="rounded-2xl border border-[#BE123C]/35 dark:border-[#FF7395]/45 bg-[#FFF1F5] dark:bg-[#2F1522] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-[#F87171] shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-[#BE123C] dark:text-[#FF7395] shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <div className="font-bold text-[#F8FAFC]">
+              <div className="font-bold text-[var(--eiq-ink)]">
                 Cloud sync needs attention
               </div>
-              <p className="text-[#A7B4CC] mt-0.5">{persistenceError}</p>
+              <p className="text-[var(--eiq-muted)] mt-0.5">{persistenceError}</p>
             </div>
           </div>
           {onRetryPersistence && (
@@ -1225,19 +1255,56 @@ export function SavedTrackerCalendarWorkspace({
          ===================================================================== */}
       {activeSubTab === 'applications' && (
         <div className="space-y-6" data-testid="application-tracker-workspace">
-          <section className={workspaceStyles.savedHero} aria-label="Application progress">
-            <div><h2>Every application, <em>one step closer.</em></h2><p>Track your own progress, not a predicted hiring outcome.</p></div>
-            <div className="flex flex-wrap gap-2">{(['Saved','Applied','Interview','Selected'] as const).map(stage=><button type="button" key={stage} aria-pressed={trackerStageFilter===stage} onClick={()=>setTrackerStageFilter(prev=>prev===stage?'All':stage)} className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-4 py-3 text-left min-w-[95px]"><span className="block text-2xl font-bold text-[var(--eiq-ink)]">{stageCounts[stage]}</span><span className="text-sm text-[var(--eiq-muted)]">{stage}</span></button>)}</div>
+          {/* Dimensional Recruitment Journey Banner */}
+          <section className={workspaceStyles.trackerHero} aria-label="Application progress">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--eiq-primary)]">
+                Recruitment journey
+              </div>
+              <h2 className="font-display font-extrabold text-xl sm:text-2xl text-[var(--eiq-ink)] tracking-tight mt-1">
+                From first save to final outcome
+              </h2>
+              <p className="text-sm text-[var(--eiq-muted)] mt-1.5 leading-relaxed max-w-xl">
+                Track your own stages, private notes, interviews, and follow-ups across all nine canonical milestones. Stage counts reflect your recorded updates, not predicted hiring outcomes.
+              </p>
+
+              <div className={workspaceStyles.trackerHeroStats}>
+                {(['Saved', 'Applied', 'Interview', 'Selected'] as const).map((stage) => (
+                  <button
+                    type="button"
+                    key={stage}
+                    aria-pressed={trackerStageFilter === stage}
+                    onClick={() =>
+                      setTrackerStageFilter((prev) => (prev === stage ? 'All' : stage))
+                    }
+                    className={workspaceStyles.trackerStatBtn}
+                  >
+                    <span className={workspaceStyles.trackerStatCount}>
+                      {stageCounts[stage] || 0}
+                    </span>
+                    <span className={workspaceStyles.trackerStatLabel}>{stage}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className={workspaceStyles.trackerArtWrap}>
+              <TrackerJourneyArtwork className="w-full max-w-[260px]" />
+            </div>
           </section>
-          {/* A. Tracker Overview: 4 Stage Groups + All 9 Canonical Stages */}
-          <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-5 space-y-4">
+
+          {/* A. Interactive 4-Phase / 9-Stage Recruitment Timeline */}
+          <div
+            className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-5 sm:p-6 space-y-4"
+            data-testid="tracker-stage-timeline"
+          >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="font-display font-bold text-sm text-[var(--eiq-ink)]">
-                  Your application journey
+                <h2 className="font-display font-bold text-base text-[var(--eiq-ink)]">
+                  Interactive stage timeline
                 </h2>
-                <p className="text-xs text-[var(--eiq-muted)]">
-                  Choose a stage to see your applications.
+                <p className="text-sm text-[var(--eiq-muted)]">
+                  Select a phase or any of the nine canonical stages to focus your list.
                 </p>
               </div>
               {trackerStageFilter !== 'All' && (
@@ -1251,8 +1318,8 @@ export function SavedTrackerCalendarWorkspace({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {APPLICATION_STAGE_GROUPS.map((group) => {
+            <div className={workspaceStyles.stageTimelineRail}>
+              {APPLICATION_STAGE_GROUPS.map((group, groupIndex) => {
                 const groupTotal = group.stages.reduce(
                   (acc, st) => acc + (stageCounts[st] || 0),
                   0
@@ -1261,29 +1328,30 @@ export function SavedTrackerCalendarWorkspace({
                 return (
                   <div
                     key={group.key}
-                    className={`rounded-xl border p-3.5 space-y-2.5 transition-all ${
-                      isGroupSelected
-                        ? 'bg-[var(--eiq-soft)] border-[var(--eiq-action)]'
-                        : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)]'
-                    }`}
+                    data-active={isGroupSelected}
+                    className={workspaceStyles.stageGroupNode}
                   >
                     <button
                       type="button"
                       onClick={() =>
-                        setTrackerStageFilter(
-                          isGroupSelected ? 'All' : group.key
-                        )
+                        setTrackerStageFilter(isGroupSelected ? 'All' : group.key)
                       }
-                      className="w-full flex items-center justify-between text-left cursor-pointer"
+                      className={workspaceStyles.stageGroupHead}
                     >
-                      <span className="font-display font-bold text-xs text-[var(--eiq-ink)]">
-                        {group.label}
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <span className={workspaceStyles.stageStepIndex} aria-hidden="true">
+                          0{groupIndex + 1}
+                        </span>
+                        <span className="font-display font-bold text-sm text-[var(--eiq-ink)] truncate">
+                          {group.label}
+                        </span>
                       </span>
-                      <span className="font-mono font-bold text-base text-[var(--eiq-primary)]">
+                      <span className="font-mono font-bold text-base text-[var(--eiq-primary)] tabular-nums">
                         {groupTotal}
                       </span>
                     </button>
-                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--eiq-border)]">
+
+                    <div className={workspaceStyles.stageChipRow}>
                       {group.stages.map((st) => {
                         const isStageActive = trackerStageFilter === st;
                         return (
@@ -1292,18 +1360,12 @@ export function SavedTrackerCalendarWorkspace({
                             type="button"
                             aria-pressed={isStageActive}
                             onClick={() =>
-                              setTrackerStageFilter(
-                                isStageActive ? 'All' : st
-                              )
+                              setTrackerStageFilter(isStageActive ? 'All' : st)
                             }
-                            className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
-                              isStageActive
-                                ? 'bg-[var(--eiq-action)] border-[var(--eiq-action)] text-white'
-                                : 'bg-[var(--eiq-surface)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
-                            }`}
+                            className={workspaceStyles.stageChip}
                           >
-                            {st}:{' '}
-                            <strong className="font-mono">
+                            <span>{st}</span>
+                            <strong className="font-mono tabular-nums opacity-85">
                               {stageCounts[st] || 0}
                             </strong>
                           </button>
@@ -1319,56 +1381,64 @@ export function SavedTrackerCalendarWorkspace({
           {/* B. Tracker Toolbar: Search + View Mode Switcher (List / Board / Calendar) */}
           <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md flex items-center">
-              <Search className="w-4 h-4 text-[var(--eiq-muted)] absolute left-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--eiq-muted)] absolute left-3.5 pointer-events-none" />
               <input
                 type="search"
                 aria-label="Search tracked applications"
                 value={trackerSearchQuery}
                 onChange={(e) => setTrackerSearchQuery(e.target.value)}
-                placeholder="Filter applications by title, organization, or stage..."
-                className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl pl-9 pr-3 py-2 text-xs text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]"
+                placeholder="Search by title, organization, or stage..."
+                className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 overflow-x-auto max-w-full">
               <div
                 role="group"
                 aria-label="Tracker layout mode"
-                className="flex items-center gap-1 bg-[var(--eiq-canvas)] p-1 rounded-xl border border-[var(--eiq-border)]"
+                className="flex items-center gap-1 bg-[var(--eiq-canvas)] p-1 rounded-xl border border-[var(--eiq-border)] shrink-0"
               >
                 <button
                   type="button"
                   aria-pressed={trackerViewMode === 'list'}
+                  data-testid="tracker-view-list"
                   onClick={() => setTrackerViewMode('list')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 sm:px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                     trackerViewMode === 'list'
                       ? 'bg-[var(--eiq-action)] text-white'
                       : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
                   }`}
                 >
-                  <LayoutList className="w-3.5 h-3.5" />
-                  <span>List View</span>
+                  <LayoutList className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    List<span className="hidden sm:inline"> View</span>
+                  </span>
                 </button>
                 <button
                   type="button"
                   aria-pressed={trackerViewMode === 'board'}
+                  data-testid="tracker-view-board"
                   onClick={() => setTrackerViewMode('board')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 sm:px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                     trackerViewMode === 'board'
                       ? 'bg-[var(--eiq-action)] text-white'
                       : 'text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
                   }`}
                 >
-                  <Kanban className="w-3.5 h-3.5" />
-                  <span>Board View</span>
+                  <Kanban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Board<span className="hidden sm:inline"> View</span>
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeSubTab('calendar')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer"
+                  className="px-3 sm:px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
                 >
-                  <CalendarIcon className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
-                  <span>Calendar View</span>
+                  <CalendarIcon className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+                  <span>
+                    Calendar<span className="hidden sm:inline"> View</span>
+                  </span>
                 </button>
               </div>
             </div>
@@ -1376,13 +1446,34 @@ export function SavedTrackerCalendarWorkspace({
 
           {/* Empty State or Tracker Views */}
           {applications.length === 0 ? (
-            <EmptyStateCard
-              icon={<Bookmark className="w-6 h-6" />}
-              title="No tracked applications yet"
-              description="Save an opportunity from the Opportunity Radar and move it through Preparing, Applied, Assessment, and Interview stages as you progress."
-              actionLabel="Explore Opportunity Radar"
-              onAction={onExploreRadar}
-            />
+            <div
+              className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-6 py-10 text-center flex flex-col items-center gap-4"
+              data-testid="tracker-empty-state"
+            >
+              <div className="w-48 sm:w-56">
+                <TrackerJourneyArtwork />
+              </div>
+              <div className="space-y-1.5 max-w-md">
+                <h3 className="font-display font-bold text-xl text-[var(--eiq-ink)]">
+                  No tracked applications yet
+                </h3>
+                <p className="text-sm text-[var(--eiq-muted)] leading-relaxed">
+                  Bookmark any verified opportunity to track its progress from Preparing and Applied through Assessments, Interviews, and final outcomes.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Button variant="primary" size="md" onClick={onExploreRadar}>
+                  Explore Opportunity Radar
+                </Button>
+                <Link
+                  href="/programs"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-xl text-sm font-semibold text-[var(--eiq-primary)] hover:bg-[var(--eiq-soft)] transition-colors"
+                >
+                  <span>Recurring programs</span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
           ) : trackerViewMode === 'list' ? (
             /* 1. LIST VIEW */
             filteredTrackerApplications.length === 0 ? (
@@ -1407,9 +1498,14 @@ export function SavedTrackerCalendarWorkspace({
                   const targetOpp = resolveOpportunityForApp(app);
                   const isExpanded = expandedAppId === app.id;
                   const linkedReminders = reminders.filter(
-                    (r) =>
-                      r.opportunityId === app.opportunityId && !r.completed
+                    (r) => r.opportunityId === app.opportunityId && !r.completed
                   );
+
+                  const phaseIndex = APPLICATION_STAGE_GROUPS.findIndex((g) =>
+                    g.stages.includes(app.stage)
+                  );
+                  const isNegativeOutcome =
+                    app.stage === 'Rejected' || app.stage === 'Withdrawn';
 
                   const notesVal =
                     draftNotes[app.id] !== undefined
@@ -1431,45 +1527,77 @@ export function SavedTrackerCalendarWorkspace({
                   return (
                     <article
                       key={app.id}
+                      data-testid={`tracker-card-${app.opportunityId}`}
                       className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-5 sm:p-6 space-y-4 transition-all"
                     >
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-[var(--eiq-primary)] bg-[var(--eiq-action)]/15 border border-[var(--eiq-action)]/30 px-2.5 py-0.5 rounded-md">
+                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                        <div className="space-y-2 min-w-0 flex-1">
+                          {/* Unboxed metadata row */}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--eiq-muted)]">
+                            <span className="font-semibold text-[var(--eiq-primary)]">
                               {app.category}
                             </span>
+                            <span aria-hidden="true">·</span>
                             <DeadlineIndicator deadline={app.deadline} />
-                            {app.updatedAt && (
-                              <span className="text-[11px] font-mono text-[var(--eiq-muted)]">
-                                Updated: {formatHumanCalendarDate(app.updatedAt)}
-                              </span>
-                            )}
                             {app.appliedAt && (
-                              <span className="text-[11px] font-mono text-[var(--eiq-primary)]">
-                                Applied: {formatHumanCalendarDate(app.appliedAt)}
-                              </span>
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono text-[var(--eiq-primary)]">
+                                  Applied {formatHumanCalendarDate(app.appliedAt)}
+                                </span>
+                              </>
+                            )}
+                            {app.updatedAt && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono">
+                                  Updated {formatHumanCalendarDate(app.updatedAt)}
+                                </span>
+                              </>
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onInspectOpportunity(app.opportunityId)
-                            }
-                            className="font-display font-bold text-lg text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left transition-colors cursor-pointer"
-                          >
-                            {app.opportunityTitle}
-                          </button>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => onInspectOpportunity(app.opportunityId)}
+                              className="font-display font-bold text-lg sm:text-xl text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left transition-colors cursor-pointer leading-snug"
+                            >
+                              {app.opportunityTitle}
+                            </button>
+                            <p className="text-sm font-medium text-[var(--eiq-muted)] mt-0.5">
+                              {app.organization}
+                            </p>
+                          </div>
 
-                          <p className="text-xs font-medium text-[var(--eiq-muted)]">
-                            {app.organization}
-                          </p>
+                          {/* 4-Step Inline Mini Journey Bar */}
+                          <div className="flex items-center gap-3 pt-0.5">
+                            <div
+                              className={`${workspaceStyles.miniJourneySteps} flex-1`}
+                              aria-label={`Stage progress: ${app.stage}`}
+                            >
+                              {APPLICATION_STAGE_GROUPS.map((grp, idx) => (
+                                <span
+                                  key={grp.key}
+                                  className={workspaceStyles.miniJourneyBar}
+                                  data-filled={idx <= Math.max(0, phaseIndex)}
+                                  data-outcome={
+                                    isNegativeOutcome && idx === phaseIndex
+                                      ? 'negative'
+                                      : undefined
+                                  }
+                                />
+                              ))}
+                            </div>
+                            <span className="text-xs font-semibold text-[var(--eiq-ink)]">
+                              {app.stage}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Stage Selector & Primary Actions */}
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <div className="flex items-center gap-2 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl px-3 py-1.5">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl px-3 py-1.5 min-h-[38px]">
                             <label
                               htmlFor={`tracker-list-stage-${app.id}`}
                               className="text-xs font-medium text-[var(--eiq-muted)]"
@@ -1509,7 +1637,11 @@ export function SavedTrackerCalendarWorkspace({
                           >
                             {isExpanded
                               ? 'Hide Notes & History'
-                              : 'Notes, Dates & History'}
+                              : app.notes ||
+                                  app.nextFollowUpDate ||
+                                  app.interviewOrAssessmentDate
+                                ? 'Notes, Dates & History'
+                                : 'Add Notes & Dates'}
                           </Button>
 
                           <Button
@@ -1535,64 +1667,62 @@ export function SavedTrackerCalendarWorkspace({
                               href={app.officialUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-3 py-1.5 rounded-lg bg-[var(--eiq-action)] hover:bg-[#7C3AED] text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                              className="px-3.5 py-2 min-h-[38px] rounded-xl bg-[var(--eiq-action)] hover:opacity-95 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity"
                             >
                               <span>Official Link</span>
-                              <ExternalLink className="w-3 h-3" />
+                              <ExternalLink className="w-3.5 h-3.5" />
                             </a>
                           )}
 
                           <button
                             type="button"
-                            onClick={() =>
-                              setConfirmDeleteAppOppId(app.opportunityId)
-                            }
+                            onClick={() => setConfirmDeleteAppOppId(app.opportunityId)}
                             aria-label={`Delete application record for ${app.opportunityTitle}`}
-                            className="p-1.5 rounded-lg text-[var(--eiq-muted)] hover:text-[#F87171] hover:bg-[#F87171]/10 transition-colors cursor-pointer"
+                            className="p-2 min-w-[38px] min-h-[38px] rounded-xl text-[var(--eiq-muted)] hover:text-[#D92652] hover:bg-[#FF527D]/10 transition-colors cursor-pointer grid place-items-center"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
 
-                      {/* Compact Summary of Configured Notes, Follow-up, or Active Reminders */}
+                      {/* Clean Compact Summary Strip (Notes, Round Date, Follow-up, Ref ID, Reminders) */}
                       {(app.notes ||
                         app.nextFollowUpDate ||
                         app.interviewOrAssessmentDate ||
+                        app.referenceId ||
                         linkedReminders.length > 0) &&
                         !isExpanded && (
-                          <div className="pt-3 border-t border-[var(--eiq-border)] flex flex-wrap items-center gap-3 text-xs">
-                            {app.notes && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-[var(--eiq-ink)]">
-                                <Lock
-                                  className="w-3 h-3 text-[var(--eiq-primary)]"
-                                  aria-hidden="true"
-                                />
-                                <span className="truncate max-w-md">
-                                  Note: {app.notes}
-                                </span>
+                          <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--eiq-muted)]">
+                            {app.interviewOrAssessmentDate && (
+                              <span className="font-mono font-semibold text-[var(--eiq-primary)]">
+                                Round: {formatHumanCalendarDate(app.interviewOrAssessmentDate)}
                               </span>
                             )}
                             {app.nextFollowUpDate && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--eiq-primary)]/10 border border-[var(--eiq-primary)]/30 text-[var(--eiq-primary)] font-mono">
-                                Next follow-up:{' '}
-                                {formatHumanCalendarDate(app.nextFollowUpDate)}
+                              <span className="font-mono font-medium text-[var(--eiq-ink)]">
+                                Follow-up: {formatHumanCalendarDate(app.nextFollowUpDate)}
                               </span>
                             )}
-                            {app.interviewOrAssessmentDate && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#60A5FA]/10 border border-[#60A5FA]/30 text-[#93C5FD] font-mono">
-                                Round date:{' '}
-                                {formatHumanCalendarDate(
-                                  app.interviewOrAssessmentDate
-                                )}
+                            {app.referenceId && (
+                              <span className="font-mono">
+                                Ref: {app.referenceId}
+                              </span>
+                            )}
+                            {app.notes && (
+                              <span className="inline-flex items-center gap-1.5 text-[var(--eiq-ink)] max-w-lg truncate">
+                                <Lock
+                                  className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate">{app.notes}</span>
                               </span>
                             )}
                             {linkedReminders.map((rem) => (
                               <span
                                 key={rem.id}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--eiq-action)]/15 border border-[var(--eiq-action)]/30 text-[var(--eiq-primary)]"
+                                className="inline-flex items-center gap-1 text-[var(--eiq-primary)] font-medium"
                               >
-                                <Bell className="w-3 h-3" />
+                                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
                                   {rem.title} ({rem.reminderDate})
                                 </span>
@@ -1601,28 +1731,25 @@ export function SavedTrackerCalendarWorkspace({
                           </div>
                         )}
 
-                      {/* Expanded Application Details: Private Notes, Key Dates & Genuine Application History */}
+                      {/* Expanded Editor: Private Notes, Key Dates & Chronological Application History */}
                       {isExpanded && (
-                        <div className="pt-4 border-t border-[var(--eiq-border)] grid grid-cols-1 lg:grid-cols-12 gap-5">
-                          {/* Left 7 Cols: Private Notes & Key Dates Editor */}
-                          <div className="lg:col-span-7 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 space-y-4">
-                            <div className="flex items-center justify-between">
-                              <span className="font-display font-bold text-xs text-[var(--eiq-ink)] flex items-center gap-1.5">
-                                <Lock className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
-                                <span>
-                                  Private Application Notes &amp; Follow-Up Dates
-                                </span>
+                        <div className="pt-5 border-t border-[var(--eiq-border)] grid grid-cols-1 lg:grid-cols-12 gap-5">
+                          <div className="lg:col-span-7 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-5 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-display font-bold text-sm text-[var(--eiq-ink)] flex items-center gap-2">
+                                <Lock className="w-4 h-4 text-[var(--eiq-primary)]" />
+                                <span>Private Notes, Interviews &amp; Follow-Ups</span>
                               </span>
-                              <span className="text-[11px] text-[var(--eiq-muted)]">
-                                Private by default · Never shown on public profiles
+                              <span className="text-xs text-[var(--eiq-muted)]">
+                                Private to your workspace
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                               <div>
                                 <label
                                   htmlFor={`followup-date-${app.id}`}
-                                  className="block text-[11px] font-medium text-[var(--eiq-muted)] mb-1"
+                                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                                 >
                                   Next Follow-Up Date
                                 </label>
@@ -1642,7 +1769,7 @@ export function SavedTrackerCalendarWorkspace({
                               <div>
                                 <label
                                   htmlFor={`interview-date-${app.id}`}
-                                  className="block text-[11px] font-medium text-[var(--eiq-muted)] mb-1"
+                                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                                 >
                                   Assessment / Interview Date
                                 </label>
@@ -1662,7 +1789,7 @@ export function SavedTrackerCalendarWorkspace({
                               <div>
                                 <label
                                   htmlFor={`ref-id-${app.id}`}
-                                  className="block text-[11px] font-medium text-[var(--eiq-muted)] mb-1"
+                                  className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                                 >
                                   Portal Reference ID
                                 </label>
@@ -1683,14 +1810,14 @@ export function SavedTrackerCalendarWorkspace({
                             <div>
                               <label
                                 htmlFor={`private-notes-${app.id}`}
-                                className="block text-[11px] font-medium text-[var(--eiq-muted)] mb-1"
+                                className="block text-xs font-medium text-[var(--eiq-muted)] mb-1.5"
                               >
                                 Private Notes
                               </label>
                               <TextareaInput
                                 id={`private-notes-${app.id}`}
                                 rows={3}
-                                placeholder="e.g., Need to update resume, contacted recruiter, prepare for technical round..."
+                                placeholder="e.g., Submitted updated resume, recruiter follow-up scheduled, prepare system design notes..."
                                 value={notesVal}
                                 onChange={(e) =>
                                   setDraftNotes((prev) => ({
@@ -1701,7 +1828,7 @@ export function SavedTrackerCalendarWorkspace({
                               />
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                               {app.notes && (
                                 <button
                                   type="button"
@@ -1719,7 +1846,7 @@ export function SavedTrackerCalendarWorkspace({
                                       referenceId: refVal,
                                     });
                                   }}
-                                  className="text-xs font-semibold text-[#F87171] hover:underline cursor-pointer"
+                                  className="text-xs font-semibold text-[#D92652] hover:underline cursor-pointer"
                                 >
                                   Delete private note
                                 </button>
@@ -1753,34 +1880,32 @@ export function SavedTrackerCalendarWorkspace({
                           </div>
 
                           {/* Right 5 Cols: Chronological Application History */}
-                          <div className="lg:col-span-5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 space-y-3">
-                            <div className="flex items-center gap-1.5 font-display font-bold text-xs text-[var(--eiq-ink)]">
-                              <History className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
+                          <div className="lg:col-span-5 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-5 space-y-3.5">
+                            <div className="flex items-center gap-2 font-display font-bold text-sm text-[var(--eiq-ink)]">
+                              <History className="w-4 h-4 text-[var(--eiq-primary)]" />
                               <span>Application History</span>
                             </div>
 
                             {!app.history || app.history.length === 0 ? (
-                              <div className="text-xs text-[var(--eiq-muted)] space-y-1 py-2">
+                              <div className="text-sm text-[var(--eiq-muted)] space-y-1.5 py-2">
                                 <p>
                                   Current status:{' '}
                                   <strong className="text-[var(--eiq-ink)]">
                                     {app.stage}
                                   </strong>
                                 </p>
-                                <p className="text-[11px] text-[var(--eiq-muted)]">
-                                  No earlier stage transitions recorded for this
-                                  entry. Future stage updates and submissions will
-                                  appear here chronologically.
+                                <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
+                                  Stage updates, submissions, and recorded transitions appear here chronologically.
                                 </p>
                               </div>
                             ) : (
-                              <ol className="space-y-2.5 border-l border-[var(--eiq-border)] ml-2 pl-3">
+                              <ol className="space-y-3 border-l-2 border-[var(--eiq-border)] ml-2 pl-4">
                                 {app.history.map((h) => (
                                   <li key={h.id} className="text-xs space-y-0.5">
-                                    <div className="font-medium text-[var(--eiq-ink)]">
+                                    <div className="font-semibold text-[var(--eiq-ink)]">
                                       {h.label}
                                     </div>
-                                    <div className="text-[11px] font-mono text-[var(--eiq-muted)]">
+                                    <div className="text-xs font-mono text-[var(--eiq-muted)]">
                                       {formatHumanCalendarDate(
                                         h.timestamp.slice(0, 10)
                                       )}
@@ -1798,18 +1923,23 @@ export function SavedTrackerCalendarWorkspace({
               </div>
             )
           ) : (
-            /* 2. BOARD VIEW (KANBAN — Responsive Mobile Stage Selector + Desktop Grid, Zero Unusable Overflow) */
+            /* 2. RESPONSIVE KANBAN BOARD (Horizontal Snap Rail on Desktop, Accessible Stage Switcher on Mobile/Tablet) */
             <div className="space-y-4" data-testid="tracker-kanban-board">
-              {/* Mobile Stage Selector Pills (Prevents horizontal overflow on narrow screens) */}
-              <div className="lg:hidden flex flex-wrap items-center gap-1.5 bg-[var(--eiq-surface)] p-3 rounded-xl border border-[var(--eiq-border)]">
+              <div
+                className="lg:hidden flex items-center gap-2 overflow-x-auto bg-[var(--eiq-surface)] p-3 rounded-2xl border border-[var(--eiq-border)]"
+                role="tablist"
+                aria-label="Kanban stage selector"
+              >
                 {APPLICATION_STAGES.map((st) => {
                   const active = mobileBoardStage === st;
                   return (
                     <button
                       key={st}
                       type="button"
+                      role="tab"
+                      aria-selected={active}
                       onClick={() => setMobileBoardStage(st)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         active
                           ? 'bg-[var(--eiq-action)] text-white'
                           : 'bg-[var(--eiq-canvas)] text-[var(--eiq-muted)] border border-[var(--eiq-border)]'
@@ -1821,8 +1951,7 @@ export function SavedTrackerCalendarWorkspace({
                 })}
               </div>
 
-              {/* Desktop Multi-Column Grid & Mobile Selected Column */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+              <div className={workspaceStyles.kanbanRail}>
                 {APPLICATION_STAGES.map((stageCol) => {
                   const colApps = filteredTrackerApplications.filter(
                     (a) => a.stage === stageCol
@@ -1832,34 +1961,35 @@ export function SavedTrackerCalendarWorkspace({
                   return (
                     <div
                       key={stageCol}
-                      className={`${
+                      data-testid={`kanban-col-${stageCol}`}
+                      className={`${workspaceStyles.kanbanColumn} ${
                         isHiddenOnMobile ? 'hidden lg:flex' : 'flex'
-                      } flex-col rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 space-y-3 min-h-[220px]`}
+                      }`}
                     >
-                      <div className="flex items-center justify-between pb-2 border-b border-[var(--eiq-border)]">
-                        <span className="font-display font-bold text-xs text-[var(--eiq-ink)]">
+                      <div className="flex items-center justify-between pb-2.5 border-b border-[var(--eiq-border)]">
+                        <span className="font-display font-bold text-sm text-[var(--eiq-ink)]">
                           {stageCol}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[var(--eiq-canvas)] text-[var(--eiq-primary)] border border-[var(--eiq-border)]">
+                        <span className="font-mono text-xs font-bold text-[var(--eiq-primary)] tabular-nums">
                           {colApps.length}
                         </span>
                       </div>
 
                       {colApps.length === 0 ? (
-                        <div className="flex-1 flex items-center justify-center text-center p-4 text-[11px] text-[var(--eiq-muted)]">
+                        <div className="flex-1 flex items-center justify-center text-center p-4 text-xs text-[var(--eiq-muted)]">
                           No applications in {stageCol}
                         </div>
                       ) : (
-                        <div className="space-y-2.5">
+                        <div className="space-y-3">
                           {colApps.map((app) => {
                             const targetOpp = resolveOpportunityForApp(app);
                             return (
                               <div
                                 key={app.id}
-                                className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3 space-y-2.5"
+                                className={workspaceStyles.kanbanCard}
                               >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-[10px] font-semibold text-[var(--eiq-primary)] truncate">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-semibold text-[var(--eiq-primary)] truncate">
                                     {app.organization}
                                   </span>
                                   <DeadlineIndicator deadline={app.deadline} />
@@ -1870,18 +2000,33 @@ export function SavedTrackerCalendarWorkspace({
                                   onClick={() =>
                                     onInspectOpportunity(app.opportunityId)
                                   }
-                                  className="font-display font-bold text-xs text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left line-clamp-2 cursor-pointer"
+                                  className="font-display font-bold text-sm text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left line-clamp-2 cursor-pointer leading-snug"
                                 >
                                   {app.opportunityTitle}
                                 </button>
 
+                                {(app.interviewOrAssessmentDate || app.nextFollowUpDate) && (
+                                  <div className="text-xs font-mono text-[var(--eiq-muted)] space-y-0.5">
+                                    {app.interviewOrAssessmentDate && (
+                                      <div>
+                                        Round: {formatHumanCalendarDate(app.interviewOrAssessmentDate)}
+                                      </div>
+                                    )}
+                                    {app.nextFollowUpDate && (
+                                      <div>
+                                        Follow-up: {formatHumanCalendarDate(app.nextFollowUpDate)}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
                                 {app.notes && (
-                                  <p className="text-[11px] text-[var(--eiq-muted)] line-clamp-2 bg-[var(--eiq-surface)] p-2 rounded border border-[var(--eiq-border)]">
+                                  <p className="text-xs text-[var(--eiq-muted)] line-clamp-2 bg-[var(--eiq-surface)] px-2.5 py-2 rounded-lg border border-[var(--eiq-border)]">
                                     {app.notes}
                                   </p>
                                 )}
 
-                                <div className="pt-2 border-t border-[var(--eiq-border)] flex items-center justify-between gap-2">
+                                <div className="pt-2.5 border-t border-[var(--eiq-border)] space-y-2">
                                   <label
                                     htmlFor={`board-stage-${app.id}`}
                                     className="sr-only"
@@ -1898,7 +2043,7 @@ export function SavedTrackerCalendarWorkspace({
                                           .value as ApplicationStage,
                                       })
                                     }
-                                    className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--eiq-ink)] w-full cursor-pointer"
+                                    className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-[var(--eiq-ink)] w-full cursor-pointer"
                                   >
                                     {APPLICATION_STAGES.map((st) => (
                                       <option key={st} value={st}>
@@ -1906,6 +2051,16 @@ export function SavedTrackerCalendarWorkspace({
                                       </option>
                                     ))}
                                   </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setExpandedAppId(app.id);
+                                      setTrackerViewMode('list');
+                                    }}
+                                    className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
+                                  >
+                                    Edit notes, dates &amp; history &rarr;
+                                  </button>
                                 </div>
                               </div>
                             );
@@ -1961,8 +2116,9 @@ export function SavedTrackerCalendarWorkspace({
                       <button
                         key={f.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setReminderFilter(f.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                           active
                             ? 'bg-[var(--eiq-action)] text-white'
                             : 'bg-[var(--eiq-canvas)] text-[var(--eiq-muted)] border border-[var(--eiq-border)] hover:text-[var(--eiq-ink)]'
@@ -2013,7 +2169,7 @@ export function SavedTrackerCalendarWorkspace({
                         key={rem.id}
                         className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                       >
-                        <div className="flex items-start gap-3.5">
+                        <div className="flex items-start gap-3.5 min-w-0">
                           <button
                             type="button"
                             onClick={() =>
@@ -2024,27 +2180,26 @@ export function SavedTrackerCalendarWorkspace({
                                 ? `Reopen reminder ${rem.title}`
                                 : `Mark reminder ${rem.title} complete`
                             }
-                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                            className={`mt-0.5 w-6 h-6 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                               rem.completed
                                 ? 'bg-[var(--eiq-action)] border-[var(--eiq-action)] text-white'
                                 : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] hover:border-[var(--eiq-primary)]'
                             }`}
                           >
-                            {rem.completed && <Check className="w-3.5 h-3.5" />}
+                            {rem.completed && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                           </button>
 
-                          <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              {/* Visual Urgency Badge (Distinct from Opportunity Deadlines) */}
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                               <span
-                                className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                                className={`font-semibold ${
                                   urgency === 'overdue'
-                                    ? 'bg-[#F87171]/15 border-[#F87171]/40 text-[#F87171]'
+                                    ? 'text-[#BE123C] dark:text-[#FF7395]'
                                     : urgency === 'due_today'
-                                    ? 'bg-[#FBBF24]/15 border-[#FBBF24]/40 text-[#FBBF24]'
+                                    ? 'text-[#B45309] dark:text-[#FFC857]'
                                     : urgency === 'completed'
-                                    ? 'bg-[var(--eiq-primary)]/15 border-[var(--eiq-primary)]/40 text-[var(--eiq-primary)]'
-                                    : 'bg-[var(--eiq-action)]/15 border-[var(--eiq-action)]/40 text-[var(--eiq-primary)]'
+                                    ? 'text-[var(--eiq-muted)]'
+                                    : 'text-[var(--eiq-primary)]'
                                 }`}
                               >
                                 {urgency === 'overdue'
@@ -2056,11 +2211,15 @@ export function SavedTrackerCalendarWorkspace({
                                   : 'Upcoming Reminder'}
                               </span>
 
-                              <span className="text-[11px] font-medium text-[var(--eiq-muted)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] px-2 py-0.5 rounded">
+                              <span aria-hidden="true" className="text-[var(--eiq-muted)]">·</span>
+
+                              <span className="font-medium text-[var(--eiq-muted)]">
                                 {rem.reminderType}
                               </span>
 
-                              <span className="text-xs font-mono font-semibold text-[var(--eiq-primary)]">
+                              <span aria-hidden="true" className="text-[var(--eiq-muted)]">·</span>
+
+                              <span className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)]">
                                 {formatHumanCalendarDate(rem.reminderDate)}
                                 {formattedTime ? ` · ${formattedTime}` : ''}
                               </span>
@@ -2077,7 +2236,7 @@ export function SavedTrackerCalendarWorkspace({
                             </h3>
 
                             {rem.description && (
-                              <p className="text-xs text-[var(--eiq-muted)]">
+                              <p className="text-sm text-[var(--eiq-muted)] leading-relaxed">
                                 {rem.description}
                               </p>
                             )}
@@ -2088,13 +2247,13 @@ export function SavedTrackerCalendarWorkspace({
                                 onClick={() =>
                                   onInspectOpportunity(rem.opportunityId!)
                                 }
-                                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] rounded"
                               >
                                 <span>
                                   Linked:{' '}
                                   {rem.opportunityTitle || rem.organization}
                                 </span>
-                                <ChevronRight className="w-3.5 h-3.5" />
+                                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
                             )}
                           </div>
@@ -2114,17 +2273,17 @@ export function SavedTrackerCalendarWorkspace({
                             type="button"
                             onClick={() => openEditReminderModal(rem)}
                             aria-label={`Edit reminder ${rem.title}`}
-                            className="p-2 rounded-lg text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors cursor-pointer"
+                            className="p-2.5 min-w-[40px] min-h-[40px] grid place-items-center rounded-xl text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
                           >
-                            <Edit3 className="w-4 h-4" />
+                            <Edit3 className="w-4 h-4" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteReminderId(rem.id)}
                             aria-label={`Delete reminder ${rem.title}`}
-                            className="p-2 rounded-lg text-[var(--eiq-muted)] hover:text-[#F87171] hover:bg-[#F87171]/10 transition-colors cursor-pointer"
+                            className="p-2.5 min-w-[40px] min-h-[40px] grid place-items-center rounded-xl text-[var(--eiq-muted)] hover:text-[#BE123C] dark:hover:text-[#FF7395] hover:bg-[#FFF1F5] dark:hover:bg-[#2F1522] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
                         </div>
                       </article>
@@ -2144,28 +2303,28 @@ export function SavedTrackerCalendarWorkspace({
                   </h2>
                 </div>
 
-                <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
+                <p className="text-sm text-[var(--eiq-muted)] leading-relaxed">
                   In-app reminders appear automatically in your Student
                   Dashboard, Application Tracker, and Calendar. You can also
-                  enable optional browser notifications for active sessions.
+                  enable optional browser notifications when configured.
                 </p>
 
-                <div className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 space-y-3">
+                <div className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 space-y-3">
                   {(() => {
                     const webPushConfigured = isClientWebPushConfigured();
                     return (
                       <>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[var(--eiq-ink)]">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[var(--eiq-ink)]">
                             Browser Web Push
                           </span>
                           <span
-                            className={`text-[11px] font-mono px-2 py-0.5 rounded ${
+                            className={`font-mono font-semibold ${
                               webPushConfigured &&
                               browserNotificationsEnabled &&
                               browserNotificationPermission === 'granted'
-                                ? 'bg-[var(--eiq-primary)]/15 text-[var(--eiq-primary)]'
-                                : 'bg-[var(--eiq-soft)] text-[var(--eiq-muted)]'
+                                ? 'text-[var(--eiq-primary)]'
+                                : 'text-[var(--eiq-muted)]'
                             }`}
                           >
                             {!webPushConfigured
@@ -2181,7 +2340,7 @@ export function SavedTrackerCalendarWorkspace({
                           </span>
                         </div>
 
-                        <p className="text-[11px] text-[var(--eiq-muted)] leading-relaxed">
+                        <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
                           {webPushConfigured
                             ? 'Requests permission only when you click enable. In-app reminders remain active regardless of browser push status.'
                             : 'Optional Browser Web Push is not configured in this environment. Browser permission is not requested, and your in-app reminders and preferences remain fully active.'}
@@ -2259,7 +2418,7 @@ export function SavedTrackerCalendarWorkspace({
                   <h3 className="font-display font-bold text-sm text-[var(--eiq-ink)]">
                     Automated Deadline Offset Schedule
                   </h3>
-                  <span className="text-[11px] font-mono text-[var(--eiq-primary)]">
+                  <span className="text-xs font-mono tabular-nums text-[var(--eiq-primary)] font-semibold">
                     {
                       scheduledReminders.filter(
                         (r) =>
@@ -2271,7 +2430,7 @@ export function SavedTrackerCalendarWorkspace({
                     active
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--eiq-muted)]">
+                <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
                   Deterministic offset reminders (14d, 7d, 3d, 1d, Deadline day).
                   Enable, pause, snooze, or dismiss individually.
                 </p>
@@ -2282,12 +2441,12 @@ export function SavedTrackerCalendarWorkspace({
                     r.status !== 'dismissed' &&
                     r.status !== 'cancelled_stage_terminal'
                 ).length === 0 ? (
-                  <div className="text-xs text-[var(--eiq-muted)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
+                  <div className="text-xs text-[var(--eiq-muted)] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3.5 leading-relaxed">
                     Save or track an opportunity with an upcoming deadline to
                     configure offset alerts.
                   </div>
                 ) : (
-                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                     {scheduledReminders
                       .filter(
                         (r) =>
@@ -2299,22 +2458,22 @@ export function SavedTrackerCalendarWorkspace({
                       .map((sr) => (
                         <div
                           key={sr.id}
-                          className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3 space-y-2"
+                          className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3.5 space-y-2"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[var(--eiq-primary)]">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-[var(--eiq-primary)]">
                               {sr.offsetKey === '0d'
                                 ? 'Deadline day'
                                 : `${sr.offsetKey} before`}
                             </span>
-                            <span className="text-[11px] font-mono text-[var(--eiq-primary)]">
+                            <span className="font-mono tabular-nums text-[var(--eiq-muted)]">
                               {sr.scheduledDateKey} · {sr.scheduledTimeHhMm} IST
                             </span>
                           </div>
-                          <div className="text-xs font-semibold text-[var(--eiq-ink)] truncate">
+                          <div className="text-sm font-semibold text-[var(--eiq-ink)] truncate">
                             {sr.opportunityTitle}
                           </div>
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[var(--eiq-border)]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--eiq-border)] text-xs">
                             <button
                               type="button"
                               onClick={() =>
@@ -2323,17 +2482,17 @@ export function SavedTrackerCalendarWorkspace({
                                   !sr.enabled
                                 )
                               }
-                              className="text-[11px] font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
+                              className="font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] rounded"
                             >
                               {sr.enabled ? 'Disable' : 'Enable'}
                             </button>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-3">
                               <button
                                 type="button"
                                 onClick={() =>
                                   onSnoozeScheduledReminder?.(sr.id)
                                 }
-                                className="text-[11px] text-[#FBBF24] hover:underline cursor-pointer"
+                                className="font-semibold text-[#B45309] dark:text-[#FFC857] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] rounded"
                               >
                                 Snooze +24h
                               </button>
@@ -2342,7 +2501,7 @@ export function SavedTrackerCalendarWorkspace({
                                 onClick={() =>
                                   onDismissScheduledReminder?.(sr.id)
                                 }
-                                className="text-[11px] text-[#F87171] hover:underline cursor-pointer"
+                                className="font-semibold text-[#BE123C] dark:text-[#FF7395] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] rounded"
                               >
                                 Dismiss
                               </button>
@@ -2354,16 +2513,16 @@ export function SavedTrackerCalendarWorkspace({
                 )}
 
                 {/* Clear separation between overdue student tasks vs expired deadlines */}
-                <div className="pt-2 border-t border-[var(--eiq-border)] flex items-center justify-between text-[11px] text-[var(--eiq-muted)]">
+                <div className="pt-3 border-t border-[var(--eiq-border)] flex items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
                   <span>
                     Overdue personal tasks:{' '}
-                    <strong className="text-[#F87171] font-mono">
+                    <strong className="text-[#BE123C] dark:text-[#FF7395] font-mono tabular-nums">
                       {deadlineAttentionSummary.overdueStudentTasks.length}
                     </strong>
                   </span>
                   <span>
                     Expired deadlines:{' '}
-                    <strong className="text-[#94A3B8] font-mono">
+                    <strong className="text-[var(--eiq-ink)] font-mono tabular-nums">
                       {
                         deadlineAttentionSummary.groupedDeadlines
                           .expiredOpportunityDeadlines.length
