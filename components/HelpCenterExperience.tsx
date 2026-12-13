@@ -27,7 +27,7 @@ import {
   type RequesterSupportTicketView,
   type SupportCategory,
   type SupportEmailDispatchOutcome,
-} from '@/lib/support/support-tickets';
+} from '@/lib/support/support-ticket-types';
 import styles from './HelpCenterExperience.module.css';
 
 interface HelpRouteAction {
@@ -369,7 +369,8 @@ export default function HelpCenterExperience() {
   }, [isVerifiedSignedIn, buildRequestHeaders]);
 
   useEffect(() => {
-    void loadMyTickets();
+    const timer = window.setTimeout(() => { void loadMyTickets(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadMyTickets]);
 
   const filteredFaqs = useMemo(() => {

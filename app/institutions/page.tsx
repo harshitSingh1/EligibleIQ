@@ -1,3 +1,4 @@
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
@@ -104,16 +105,7 @@ export default async function InstitutionsPage() {
         />
       </main>
 
-      <footer className={styles.footer}>
-        <Link href="/">EligibleIQ</Link>
-        <span>Never find out too late.</span>
-        <div className={styles.footerLinks}>
-          <Link href="/careers/freshers">Career hubs</Link>
-          <Link href="/programs">Programs</Link>
-          <Link href="/organizations">Organization portal</Link>
-          <Link href="/?tab=passport">Your Passport</Link>
-        </div>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

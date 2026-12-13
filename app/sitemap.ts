@@ -36,6 +36,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
+  for (const path of ['/about', '/trust', '/help', '/programs', '/institutions', '/career-pathways']) {
+    staticRoutes.push({ url: `${baseUrl}${path}`, changeFrequency: 'weekly', priority: 0.6 });
+  }
+
   // 2. Published, open, and deadline-verified opportunities only
   const catalogue = await loadPublishedOpportunityCatalogue().catch(() => []);
   const opportunityRoutes: MetadataRoute.Sitemap = filterIndexableOpportunities(

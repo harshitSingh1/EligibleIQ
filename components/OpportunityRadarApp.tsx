@@ -1,5 +1,6 @@
 'use client';
 
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -3844,82 +3845,7 @@ export default function OpportunityRadarApp({
       {/* =====================================================================
           3.7 UNIFIED STUDIO FOOTER
          ===================================================================== */}
-      <footer className="bg-[var(--eiq-canvas)] border-t border-[var(--eiq-border)] px-4 sm:px-6 py-10 mt-10">
-        <div className="max-w-[1360px] mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={navigateToHome}
-              className="flex flex-wrap items-center gap-2.5 text-left group cursor-pointer"
-            >
-              <BrandLogo size="sm" showWordmark={true} />
-              <span className="text-sm text-[var(--eiq-primary)] font-semibold">
-                · World Beyond Placements
-              </span>
-            </button>
-            <p className="text-sm text-[var(--eiq-muted)] max-w-xl leading-relaxed">
-              Verified internships, scholarships, fellowships, and hackathons with transparent eligibility rules and direct official links.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm font-semibold text-[var(--eiq-muted)]">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('discover');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Discover
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('collections');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Collections
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTrackerSubTab('applications');
-                setActiveTab('tracker');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Tracker
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('passport');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Passport
-            </button>
-            <Link
-              href="/organizations"
-              className="hover:text-[var(--eiq-ink)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              For Organizations
-            </Link>
-          </div>
-        </div>
-        <nav aria-label="About and support" className="max-w-[1360px] mx-auto mt-6 flex flex-wrap gap-x-5 gap-y-3 text-sm text-[var(--eiq-muted)]">
-          <Link href="/about">About</Link>
-          <Link href="/trust">Trust &amp; verification</Link>
-          <Link href="/help">Help &amp; contact</Link>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/terms">Terms</Link>
-        </nav>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

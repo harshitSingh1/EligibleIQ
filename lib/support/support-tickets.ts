@@ -10,94 +10,20 @@ import { loadBackendEnvConfig } from '@/lib/backend/config/env';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import { EmailNotificationAdapter } from '@/lib/notifications/notification-delivery-engine';
 
-export const SUPPORT_CATEGORIES = [
-  'Account access',
-  'Technical issue',
-  'Privacy request',
-  'Organization support',
-  'General question',
-  'Feedback',
-] as const;
+import {
+  isValidSupportCategory,
+  isValidSupportTicketStatus,
+  type SupportCategory,
+  type SupportTicketStatus,
+  type SupportMessageEntry,
+  type SupportAdminInternalNote,
+  type SupportTicketRecord,
+  type RequesterSupportTicketView,
+  type AdminSupportTicketView,
+  type SupportEmailDispatchOutcome,
+} from './support-ticket-types';
 
-export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
-
-export const SUPPORT_TICKET_STATUSES = [
-  'Open',
-  'In Review',
-  'Awaiting Response',
-  'Resolved',
-  'Closed',
-] as const;
-
-export type SupportTicketStatus = (typeof SUPPORT_TICKET_STATUSES)[number];
-
-export interface SupportMessageEntry {
-  id: string;
-  authorRole: 'requester' | 'support';
-  authorLabel: string;
-  body: string;
-  createdAt: string;
-}
-
-export interface SupportAdminInternalNote {
-  id: string;
-  ticketId: string;
-  authorUid: string;
-  authorEmail: string;
-  authorRole: string;
-  body: string;
-  createdAt: string;
-}
-
-export interface SupportTicketRecord {
-  id: string;
-  referenceCode: string;
-  category: SupportCategory;
-  subject: string;
-  opportunityId: string | null;
-  status: SupportTicketStatus;
-  requesterType: 'authenticated' | 'guest';
-  requesterUid: string | null;
-  requesterDisplayName: string;
-  contactEmail: string | null;
-  messages: SupportMessageEntry[];
-  resolutionSummary: string | null;
-  assignedToUid: string | null;
-  assignedToEmail: string | null;
-  createdAt: string;
-  updatedAt: string;
-  lastReplyAt: string | null;
-  resolvedAt: string | null;
-  closedAt: string | null;
-}
-
-export interface RequesterSupportTicketView {
-  id: string;
-  referenceCode: string;
-  category: SupportCategory;
-  subject: string;
-  opportunityId: string | null;
-  status: SupportTicketStatus;
-  requesterType: 'authenticated' | 'guest';
-  contactEmail: string | null;
-  messages: SupportMessageEntry[];
-  resolutionSummary: string | null;
-  createdAt: string;
-  updatedAt: string;
-  lastReplyAt: string | null;
-  resolvedAt: string | null;
-  closedAt: string | null;
-}
-
-export interface AdminSupportTicketView extends SupportTicketRecord {
-  internalNotes: SupportAdminInternalNote[];
-}
-
-export interface SupportEmailDispatchOutcome {
-  attempted: boolean;
-  dispatched: boolean;
-  statusLabel: 'sent' | 'provider_unconfigured' | 'failed' | 'no_recipient';
-}
+export * from './support-ticket-types';
 
 export class SupportTicketStoreError extends Error {
   constructor(
@@ -123,22 +49,6 @@ const PRIVATE_KEY_PATTERN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/i;
 
 function stripUnsafeControlChars(input: string): string {
   return input.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
-}
-
-export function isValidSupportCategory(value: unknown): value is SupportCategory {
-  return (
-    typeof value === 'string' &&
-    (SUPPORT_CATEGORIES as readonly string[]).includes(value)
-  );
-}
-
-export function isValidSupportTicketStatus(
-  value: unknown
-): value is SupportTicketStatus {
-  return (
-    typeof value === 'string' &&
-    (SUPPORT_TICKET_STATUSES as readonly string[]).includes(value)
-  );
 }
 
 function generateTicketReferenceCode(now = new Date()): string {
@@ -332,15 +242,14 @@ async function trySendSupportEmail(params: {
 
   try {
     const res = await adapter.deliver({
-      notificationId: `sup_email_${params.referenceCode}_${Date.now()}`,
-      userId: params.userId,
+      outboxId: `sup_email_${params.referenceCode}_${Date.now()}`,
+      recipientUid: params.userId,
       channel: 'email',
-      category: 'security_alerts',
+      category: 'security_alert',
       priority: 'normal',
       recipientEmail: params.recipientEmail,
       subject: params.subject,
       renderedBody: params.bodyText,
-      idempotencyKey: `support_${params.referenceCode}_${Date.now()}`,
     });
 
     if (res.status === 'accepted' || res.status === 'delivered') {

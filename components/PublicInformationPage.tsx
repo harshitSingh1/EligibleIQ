@@ -1,3 +1,4 @@
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -48,7 +49,7 @@ export default function PublicInformationPage({
           <ThemeToggle />
         </div>
       </header>
-      <main id="main-content" className={openCanvas ? `${styles.main} ${styles.mainOpen}` : styles.main}>
+      <main id="main-content" tabIndex={-1} className={openCanvas ? `${styles.main} ${styles.mainOpen}` : styles.main}>
         <nav aria-label="Information pages" className={styles.nav}>
           {informationLinks.map((link) => (
             <Link
@@ -98,16 +99,7 @@ export default function PublicInformationPage({
         </section>
         <div className={openCanvas ? styles.contentOpen : styles.content}>{children}</div>
       </main>
-      <footer className={styles.footer}>
-        <Link href="/">EligibleIQ</Link>
-        <nav aria-label="Information footer">
-          {informationLinks.map((link) => (
-            <Link key={link.href} href={link.href}>
-              {link.label}
-            </Link>
-          ))}
-        </nav>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

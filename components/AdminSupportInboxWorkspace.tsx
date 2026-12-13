@@ -25,7 +25,7 @@ import {
   type SupportCategory,
   type SupportEmailDispatchOutcome,
   type SupportTicketStatus,
-} from '@/lib/support/support-tickets';
+} from '@/lib/support/support-ticket-types';
 
 interface AdminSupportInboxWorkspaceProps {
   actor: AdminActorIdentity;
@@ -132,7 +132,8 @@ export default function AdminSupportInboxWorkspace({
   }, [canView]);
 
   useEffect(() => {
-    void loadTickets();
+    const timer = window.setTimeout(() => { void loadTickets(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadTickets]);
 
   const filteredTickets = useMemo(() => {
@@ -160,14 +161,18 @@ export default function AdminSupportInboxWorkspace({
     );
   }, [filteredTickets, tickets, selectedId]);
 
-  useEffect(() => {
-    if (!selectedTicket) return;
-    setDraftStatus(selectedTicket.status);
-    setDraftCategory(selectedTicket.category);
-    setDraftResolution(selectedTicket.resolutionSummary || '');
+  // Reset the editor before rendering a different ticket or revision.
+  // A delayed effect could briefly associate a previous ticket's reply with the new selection.
+  const editorKey = selectedTicket ? JSON.stringify([selectedTicket.id, selectedTicket.updatedAt]) : null;
+  const [previousEditorKey, setPreviousEditorKey] = useState<string | null>(null);
+  if (previousEditorKey !== editorKey) {
+    setPreviousEditorKey(editorKey);
+    setDraftStatus(selectedTicket?.status ?? 'Open');
+    setDraftCategory(selectedTicket?.category ?? 'General question');
+    setDraftResolution(selectedTicket?.resolutionSummary ?? '');
     setPublicReplyText('');
     setInternalNoteText('');
-  }, [selectedTicket?.id, selectedTicket?.updatedAt]);
+  }
 
   const summaryCounts = useMemo(() => {
     return {
@@ -461,6 +466,7 @@ export default function AdminSupportInboxWorkspace({
                   key={ticket.id}
                   type="button"
                   onClick={() => setSelectedId(ticket.id)}
+                  disabled={submitting}
                   className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer space-y-2 ${
                     active
                       ? 'bg-[var(--sw-surface)] border-[var(--sw-accent)] shadow-sm'
