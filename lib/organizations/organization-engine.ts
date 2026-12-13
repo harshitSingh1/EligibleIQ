@@ -1136,6 +1136,7 @@ export interface PublicOrganizationProfileView {
   isVerified: boolean;
   verifiedDate?: string;
   publishedOpportunities: OpportunityRecord[];
+  publishedCampaigns?: OrganizationCampaignRecord[];
 }
 
 /**
@@ -1144,13 +1145,14 @@ export interface PublicOrganizationProfileView {
  * - Exposes `isVerified: true` ONLY when `verificationStatus === 'Verified'` and `organizationStatus === 'Verified'`.
  * - Strips all verification documents, registration identifiers, representative personal emails/phones,
  *   and internal reviewer notes.
- * - Includes ONLY `Published` opportunities belonging to this organization.
+ * - Includes ONLY `Published` opportunities and `Published` public campaigns belonging to this organization.
  */
 export function buildPublicOrganizationProfileView(params: {
   organization: OrganizationAccount;
   allOpportunities: OpportunityRecord[];
+  allCampaigns?: OrganizationCampaignRecord[];
 }): PublicOrganizationProfileView | null {
-  const { organization, allOpportunities } = params;
+  const { organization, allOpportunities, allCampaigns } = params;
   if (
     organization.organizationStatus === 'Suspended' ||
     organization.organizationStatus === 'Rejected' ||
@@ -1183,6 +1185,21 @@ export function buildPublicOrganizationProfileView(params: {
       return copy;
     });
 
+  const publishedCampaigns = allCampaigns
+    ? allCampaigns
+        .filter(
+          (camp) =>
+            camp.organizationId === organization.id &&
+            camp.status === 'Published' &&
+            camp.publicVisibility === true
+        )
+        .map((camp) => ({
+          ...camp,
+          createdByUid: '',
+          updatedByUid: '',
+        }))
+    : undefined;
+
   return {
     id: organization.id,
     slug: organization.slug,
@@ -1205,6 +1222,7 @@ export function buildPublicOrganizationProfileView(params: {
     isVerified,
     verifiedDate: isVerified ? organization.verificationDate : undefined,
     publishedOpportunities,
+    ...(publishedCampaigns ? { publishedCampaigns } : {}),
   };
 }
 
@@ -2555,6 +2573,29 @@ export type CampaignStatus =
   | 'Completed'
   | 'Archived';
 
+export type CampaignRecurrenceCadence =
+  | 'One-time'
+  | 'Annual'
+  | 'Semi-annual'
+  | 'Seasonal'
+  | 'Rolling';
+
+export const CAMPAIGN_RECURRENCE_CADENCES: CampaignRecurrenceCadence[] = [
+  'One-time',
+  'Annual',
+  'Semi-annual',
+  'Seasonal',
+  'Rolling',
+];
+
+export interface RecurringProgramCycle {
+  id: string;
+  cycleLabel: string;
+  openingDate: string; // YYYY-MM-DD (explicitly recorded)
+  closingDate: string; // YYYY-MM-DD (explicitly recorded)
+  preparationNotes?: string;
+}
+
 export interface OrganizationCampaignRecord {
   id: string;
   slug: string;
@@ -2568,6 +2609,10 @@ export interface OrganizationCampaignRecord {
   endDate: string; // YYYY-MM-DD
   applicationInstructions: string;
   officialCampaignUrl: string;
+  isRecurringProgram?: boolean;
+  recurrenceCadence?: CampaignRecurrenceCadence;
+  preparationInformation?: string;
+  programCycles?: RecurringProgramCycle[];
   publicVisibility: boolean;
   status: CampaignStatus;
   reviewerFeedback?: string;
@@ -2590,6 +2635,10 @@ export function createOrUpdateOrganizationCampaign(params: {
     endDate: string;
     applicationInstructions: string;
     officialCampaignUrl: string;
+    isRecurringProgram?: boolean;
+    recurrenceCadence?: CampaignRecurrenceCadence;
+    preparationInformation?: string;
+    programCycles?: RecurringProgramCycle[];
   };
   targetAction: 'save_draft' | 'submit_for_review' | 'attempt_direct_publish';
   existingCampaign?: OrganizationCampaignRecord | null;
@@ -2676,6 +2725,75 @@ export function createOrUpdateOrganizationCampaign(params: {
       'Official campaign URL must be a valid http:// or https:// link.';
   }
 
+  // Validate optional recurring program metadata & explicitly recorded application cycles
+  const isRecurringProgram = Boolean(input.isRecurringProgram);
+  let recurrenceCadence: CampaignRecurrenceCadence | undefined;
+  if (isRecurringProgram) {
+    if (
+      input.recurrenceCadence &&
+      CAMPAIGN_RECURRENCE_CADENCES.includes(input.recurrenceCadence)
+    ) {
+      recurrenceCadence = input.recurrenceCadence;
+    } else if (input.recurrenceCadence) {
+      errors.recurrenceCadence = 'Select a valid recurrence cadence.';
+    }
+  }
+
+  const normalizedCycles: RecurringProgramCycle[] = [];
+  if (input.programCycles && input.programCycles.length > 0) {
+    if (input.programCycles.length > 12) {
+      errors.programCycles =
+        'A campaign can record at most 12 application cycles.';
+    } else {
+      const seenLabels = new Set<string>();
+      input.programCycles.forEach((cycle, idx) => {
+        const label = (cycle.cycleLabel || '').trim();
+        const open = (cycle.openingDate || '').trim();
+        const close = (cycle.closingDate || '').trim();
+        const prep = (cycle.preparationNotes || '').trim();
+        const cycleKey = `programCycles.${idx}`;
+
+        if (label.length < 2) {
+          errors[cycleKey] =
+            `Cycle #${idx + 1} needs a descriptive cycle name (minimum 2 characters).`;
+          return;
+        }
+        const lowerLabel = label.toLowerCase();
+        if (seenLabels.has(lowerLabel)) {
+          errors[cycleKey] =
+            `Duplicate cycle name "${label}". Each application cycle must be distinct.`;
+          return;
+        }
+        seenLabels.add(lowerLabel);
+
+        if (!isValidIsoDateString(open) || !isValidIsoDateString(close)) {
+          errors[cycleKey] =
+            `Cycle "${label}" requires explicit YYYY-MM-DD opening and closing dates.`;
+          return;
+        }
+        if (open > close) {
+          errors[cycleKey] =
+            `Cycle "${label}" closing date cannot be earlier than its opening date.`;
+          return;
+        }
+
+        const safeId =
+          cycle.id && /^[a-zA-Z0-9_-]{1,64}$/.test(cycle.id.trim())
+            ? cycle.id.trim()
+            : `cycle-${idx + 1}`;
+        normalizedCycles.push({
+          id: safeId,
+          cycleLabel: label,
+          openingDate: open,
+          closingDate: close,
+          ...(prep ? { preparationNotes: prep } : {}),
+        });
+      });
+    }
+  }
+
+  const preparationInformation = (input.preparationInformation || '').trim();
+
   // Verify all associated opportunity IDs belong to this organization
   const orgOppIds = new Set(
     organizationSubmissions
@@ -2713,6 +2831,10 @@ export function createOrUpdateOrganizationCampaign(params: {
     endDate: input.endDate.trim(),
     applicationInstructions: (input.applicationInstructions || '').trim(),
     officialCampaignUrl: input.officialCampaignUrl.trim(),
+    ...(isRecurringProgram ? { isRecurringProgram: true } : {}),
+    ...(recurrenceCadence ? { recurrenceCadence } : {}),
+    ...(preparationInformation ? { preparationInformation } : {}),
+    ...(normalizedCycles.length > 0 ? { programCycles: normalizedCycles } : {}),
     publicVisibility: false, // Becomes true ONLY when approved/published by MaukaLoop Admin
     status,
     createdByUid: existingCampaign?.createdByUid || actorUser.uid,

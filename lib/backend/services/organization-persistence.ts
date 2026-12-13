@@ -3,7 +3,7 @@ import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import { isTenantId, normalizeOrganizationMembership } from '@/lib/backend/auth/organization-access';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { ACADEMIC_STAGES, OPPORTUNITY_CATEGORIES, type OpportunityRecord } from '@/lib/opportunities-data';
-import { hasOrganizationPermission, saveOrSubmitOrganizationOpportunity, createOrUpdateOrganizationCampaign, updateOrganizationProfileByMember, submitOrRespondOrganizationVerification, CAMPAIGN_TYPES, ORGANIZATION_TYPES, type OrganizationAccount, type OrganizationPermission, type OrganizationOpportunitySubmission, type OrganizationCampaignRecord } from '@/lib/organizations/organization-engine';
+import { hasOrganizationPermission, saveOrSubmitOrganizationOpportunity, createOrUpdateOrganizationCampaign, updateOrganizationProfileByMember, submitOrRespondOrganizationVerification, CAMPAIGN_TYPES, CAMPAIGN_RECURRENCE_CADENCES, ORGANIZATION_TYPES, type OrganizationAccount, type OrganizationPermission, type OrganizationOpportunitySubmission, type OrganizationCampaignRecord, type CampaignRecurrenceCadence, type RecurringProgramCycle } from '@/lib/organizations/organization-engine';
 import type { ApiErrorCode } from '@/lib/backend/core/api-utils';
 
 export class OrganizationPersistenceError extends Error {
@@ -24,6 +24,32 @@ function stringList(value:unknown,field:string):string[]{
 }
 function httpUrl(value:unknown):boolean {
   try {const u=new URL(String(value));return ['https:','http:'].includes(u.protocol)&&!!u.hostname&&!u.username&&!u.password;}catch{return false;}
+}
+function isIsoCalendarDate(value:string):boolean {
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if(!m)return false;
+  const dt=new Date(Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3])));
+  return dt.getUTCFullYear()===Number(m[1])&&dt.getUTCMonth()+1===Number(m[2])&&dt.getUTCDate()===Number(m[3]);
+}
+function parseProgramCycles(value:unknown):RecurringProgramCycle[] {
+  if(value===undefined||value===null)return [];
+  if(!Array.isArray(value)||value.length>12)invalid('Invalid programCycles');
+  const cycles:RecurringProgramCycle[]=[];
+  value.forEach((item,idx)=>{
+    if(!item||typeof item!=='object')invalid('Invalid program cycle');
+    const raw=item as Record<string,unknown>;
+    const cycleLabel=typeof raw.cycleLabel==='string'?raw.cycleLabel.trim():'';
+    const openingDate=typeof raw.openingDate==='string'?raw.openingDate.trim():'';
+    const closingDate=typeof raw.closingDate==='string'?raw.closingDate.trim():'';
+    const preparationNotes=typeof raw.preparationNotes==='string'?raw.preparationNotes.trim():'';
+    const rawId=typeof raw.id==='string'?raw.id.trim():'';
+    if(cycleLabel.length<2||cycleLabel.length>120)invalid('Invalid cycleLabel');
+    if(!isIsoCalendarDate(openingDate)||!isIsoCalendarDate(closingDate)||openingDate>closingDate)invalid('Invalid cycle opening or closing date');
+    if(preparationNotes.length>1200)invalid('Invalid cycle preparationNotes');
+    const id=rawId&&/^[a-zA-Z0-9_-]{1,64}$/.test(rawId)?rawId:`cycle-${idx+1}`;
+    cycles.push({id,cycleLabel,openingDate,closingDate,...(preparationNotes?{preparationNotes}:{})});
+  });
+  return cycles;
 }
 export function parseOpportunitySubmission(body:Record<string,unknown>):Partial<OrganizationOpportunitySubmission> {
   const strings=textFields(body,['title','classification','summary','locationRestrictions','otherEligibilityCriteria','requiredExam','applicationUrl','openingDate','assessmentDate','applicationFee','deadline','deadlineType','applicationInstructions','selectionProcess','workMode','location','compensation','compensationType','duration','benefits','importantDates','officialSourceUrl','sourcePublicationDate','supportingReferences','clarificationContact','notesForReviewer','organizationChangeResponse']);
@@ -93,12 +119,15 @@ export async function persistOrganizationMutation(user:VerifiedServerIdentity,or
     if(kind==='campaign'){
       const previous=existing.exists?{...existing.data(),id:recordId} as OrganizationCampaignRecord:null;
       if(previous&&!['Draft','Pending Review'].includes(previous.status))forbidden('Published or moderated campaign requires separate review workflow');
-      const strings=textFields(body,['title','description','campaignType','startDate','endDate','applicationInstructions','officialCampaignUrl']);
+      const strings=textFields(body,['title','description','campaignType','startDate','endDate','applicationInstructions','officialCampaignUrl','recurrenceCadence','preparationInformation']);
       if(!CAMPAIGN_TYPES.includes(strings.campaignType as OrganizationCampaignRecord['campaignType'])||!httpUrl(strings.officialCampaignUrl))invalid('Invalid campaign type or URL');
+      const isRecurringProgram=body.isRecurringProgram===true;
+      if(isRecurringProgram&&strings.recurrenceCadence&&!CAMPAIGN_RECURRENCE_CADENCES.includes(strings.recurrenceCadence as CampaignRecurrenceCadence))invalid('Invalid recurrenceCadence');
+      const programCycles=parseProgramCycles(body.programCycles);
       const associated=stringList(body.associatedOpportunityIds,'associatedOpportunityIds');
       const linked:OrganizationOpportunitySubmission[]=[];
       for(const id of associated){if(!isTenantId(id))invalid('Invalid opportunity ID');const snap=await tx.get(db.collection('organizationOpportunitySubmissions').doc(id));if(!snap.exists||snap.data()?.organizationId!==orgId)forbidden('Associated opportunity does not belong to this organization');linked.push({...snap.data(),id} as OrganizationOpportunitySubmission);}
-      const res=createOrUpdateOrganizationCampaign({organization,actorUser:actor,memberships,input:{title:strings.title||'',description:strings.description||'',campaignType:strings.campaignType as OrganizationCampaignRecord['campaignType'],associatedOpportunityIds:associated,startDate:strings.startDate||'',endDate:strings.endDate||'',applicationInstructions:strings.applicationInstructions||'',officialCampaignUrl:strings.officialCampaignUrl||''},targetAction,existingCampaign:previous,organizationSubmissions:linked,nowIso});
+      const res=createOrUpdateOrganizationCampaign({organization,actorUser:actor,memberships,input:{title:strings.title||'',description:strings.description||'',campaignType:strings.campaignType as OrganizationCampaignRecord['campaignType'],associatedOpportunityIds:associated,startDate:strings.startDate||'',endDate:strings.endDate||'',applicationInstructions:strings.applicationInstructions||'',officialCampaignUrl:strings.officialCampaignUrl||'',isRecurringProgram,recurrenceCadence:isRecurringProgram&&strings.recurrenceCadence?strings.recurrenceCadence as CampaignRecurrenceCadence:undefined,preparationInformation:strings.preparationInformation||'',programCycles},targetAction,existingCampaign:previous,organizationSubmissions:linked,nowIso});
       if(!res.success||!res.campaign)invalid(Object.values(res.errors||{}).join(' ')||'Campaign rejected');
       const campaign={...res.campaign!,id:recordId,publicVisibility:false};
       tx.set(recordRef,cleanObject(campaign));audit(recordId);return {campaign};

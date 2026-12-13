@@ -34,7 +34,8 @@ function sanitizePublicOpportunity(opp: OpportunityRecord): OpportunityRecord {
 function mapOrganizationProfileDoc(
   docId: string,
   raw: Record<string, unknown>,
-  catalogue: OpportunityRecord[]
+  catalogue: OpportunityRecord[],
+  campaigns: OrganizationCampaignRecord[] = []
 ): PublicOrganizationProfileView | null {
   const slug = safeString(raw, 'slug', 128);
   const displayName = safeString(raw, 'displayName', 240);
@@ -88,6 +89,13 @@ function mapOrganizationProfileDoc(
     })
     .map(sanitizePublicOpportunity);
 
+  const publishedCampaigns = campaigns.filter(
+    (camp) =>
+      camp.organizationId === docId &&
+      camp.status === 'Published' &&
+      camp.publicVisibility === true
+  );
+
   return {
     id: docId,
     slug,
@@ -104,6 +112,7 @@ function mapOrganizationProfileDoc(
     isVerified: true,
     ...(verifiedDate ? { verifiedDate } : {}),
     publishedOpportunities,
+    ...(publishedCampaigns.length > 0 ? { publishedCampaigns } : {}),
   };
 }
 
@@ -132,6 +141,56 @@ function mapPublicCampaignDoc(
         .slice(0, 100)
     : [];
 
+  const isRecurringProgram = raw.isRecurringProgram === true;
+  const recurrenceCadenceRaw = safeString(raw, 'recurrenceCadence', 40);
+  const allowedCadences = new Set([
+    'One-time',
+    'Annual',
+    'Semi-annual',
+    'Seasonal',
+    'Rolling',
+  ]);
+  const recurrenceCadence =
+    isRecurringProgram && allowedCadences.has(recurrenceCadenceRaw)
+      ? (recurrenceCadenceRaw as OrganizationCampaignRecord['recurrenceCadence'])
+      : undefined;
+
+  const preparationInformation = safeString(raw, 'preparationInformation', 3000) || undefined;
+
+  const programCycles = Array.isArray(raw.programCycles)
+    ? raw.programCycles
+        .slice(0, 12)
+        .map((entry, idx) => {
+          if (!entry || typeof entry !== 'object') return null;
+          const obj = entry as Record<string, unknown>;
+          const cycleLabel = safeString(obj, 'cycleLabel', 120);
+          const openingDate = safeString(obj, 'openingDate', 20);
+          const closingDate = safeString(obj, 'closingDate', 20);
+          const preparationNotes = safeString(obj, 'preparationNotes', 1200) || undefined;
+          if (
+            cycleLabel.length < 2 ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(openingDate) ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(closingDate) ||
+            openingDate > closingDate
+          ) {
+            return null;
+          }
+          const rawId = safeString(obj, 'id', 64);
+          const id =
+            rawId && /^[a-zA-Z0-9_-]{1,64}$/.test(rawId)
+              ? rawId
+              : `cycle-${idx + 1}`;
+          return {
+            id,
+            cycleLabel,
+            openingDate,
+            closingDate,
+            ...(preparationNotes ? { preparationNotes } : {}),
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+    : [];
+
   return {
     id: docId,
     organizationId: safeString(raw, 'organizationId', 128),
@@ -146,6 +205,10 @@ function mapPublicCampaignDoc(
     endDate: safeString(raw, 'endDate', 40),
     associatedOpportunityIds,
     applicationInstructions: safeString(raw, 'applicationInstructions', 2000),
+    ...(isRecurringProgram ? { isRecurringProgram: true } : {}),
+    ...(recurrenceCadence ? { recurrenceCadence } : {}),
+    ...(preparationInformation ? { preparationInformation } : {}),
+    ...(programCycles.length > 0 ? { programCycles } : {}),
     status: 'Published',
     publicVisibility: true,
     createdByUid: '',
@@ -173,8 +236,23 @@ export async function loadPublicOrganizationProfile(
   const raw = doc.data();
   if (raw.slug !== slug) return null;
 
-  const catalogue = await loadPublishedOpportunityCatalogue().catch(() => []);
-  return mapOrganizationProfileDoc(doc.id, raw, catalogue);
+  const [catalogue, campaignSnap] = await Promise.all([
+    loadPublishedOpportunityCatalogue().catch(() => [] as OpportunityRecord[]),
+    db
+      .collection('campaigns')
+      .where('organizationId', '==', doc.id)
+      .limit(50)
+      .get()
+      .catch(() => null),
+  ]);
+
+  const publishedCampaigns = campaignSnap
+    ? campaignSnap.docs
+        .map((cDoc) => mapPublicCampaignDoc(cDoc.id, cDoc.data()))
+        .filter((c): c is OrganizationCampaignRecord => c !== null)
+    : [];
+
+  return mapOrganizationProfileDoc(doc.id, raw, catalogue, publishedCampaigns);
 }
 
 export async function loadPublicOrganizationForOpportunity(

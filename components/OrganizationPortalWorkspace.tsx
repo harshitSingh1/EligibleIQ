@@ -8,7 +8,13 @@ import BrandLogo from '@/components/BrandLogo';
 import orgStyles from './OrganizationD05.module.css';
 import {
   OrgAudienceArtwork,
+  OrgCampaignHeroArtwork,
+  OrgCampaignTypeEmblem,
+  OrgGovernanceShieldArtwork,
   OrgHeroNetworkArtwork,
+  OrgLogoEmblem,
+  OrgOpportunityCategoryArtwork,
+  OrgProfileBannerArtwork,
   OrgVerificationSealArtwork,
 } from './OrganizationD05Artwork';
 import {
@@ -44,6 +50,10 @@ import {
   Save,
   Trash2,
   ChevronDown,
+  Calendar,
+  Search,
+  Repeat,
+  BookOpen,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { useFirebase } from './FirebaseProvider';
@@ -60,11 +70,15 @@ import {
   WorkMode,
 } from '@/lib/opportunities-data';
 import {
+  CAMPAIGN_RECURRENCE_CADENCES,
   CAMPAIGN_TYPES,
+  CampaignRecurrenceCadence,
+  CampaignStatus,
   CampaignType,
   computeOrganizationAnalytics,
   computeOrganizationDashboardMetrics,
   createOrUpdateOrganizationCampaign,
+  evaluateAccountDeletionOrganizationOwnership,
   filterRecordsByTenant,
   getVerificationRequirementsForOrgType,
   hasOrganizationPermission,
@@ -124,6 +138,58 @@ import {
   validateOpportunityStudioDraft,
   type OpportunityStudioStep,
 } from '@/lib/organizations/opportunity-studio';
+import {
+  OPPORTUNITY_LIFECYCLE_BY_STATE,
+  OPPORTUNITY_LIFECYCLE_STATES,
+  OPPORTUNITY_SORT_OPTIONS,
+  buildSanitizedPublicListingPreview,
+  buildSubmissionLifecycleModel,
+  countSubmissionsByLifecycleState,
+  filterAndSortOrganizationSubmissions,
+  type OpportunityManagementSort,
+} from '@/lib/organizations/opportunity-management';
+import {
+  buildSanitizedLiveProfilePreview,
+  createProfileDraftFromOrganization,
+  detectProfileVerificationImpact,
+  formatOfficialWebsiteHost,
+  getOrganizationInitials,
+  getPublicProfileApprovedCampaigns,
+  getPublicProfilePublishedOpportunities,
+  isSafeOrganizationHttpUrl,
+  type OrganizationProfileDraft,
+} from '@/lib/organizations/organization-profile';
+import {
+  CAMPAIGN_SORT_OPTIONS,
+  CAMPAIGN_STATUS_LIST,
+  CAMPAIGN_STATUS_META,
+  CAMPAIGN_STUDIO_STEPS,
+  buildCampaignTimelineView,
+  countCampaignsByStatus,
+  createCampaignDraftFromRecord,
+  createEmptyCampaignDraft,
+  createEmptyProgramCycle,
+  filterAndSortOrganizationCampaigns,
+  findEarliestCampaignStepWithErrors,
+  getCampaignStepErrorCounts,
+  isCampaignEditableByTenant,
+  type CampaignDraftInput,
+  type CampaignLibrarySort,
+  type CampaignStudioStep,
+} from '@/lib/organizations/campaign-studio';
+import {
+  ORGANIZATION_ROLES_ORDERED,
+  ORGANIZATION_ROLE_SHORT_LABELS,
+  ORGANIZATION_SETTINGS_SECTIONS,
+  buildAuthoritativePermissionMatrix,
+  buildVerificationTimeline,
+  evaluateMemberControlCapabilities,
+  filterOrganizationActivities,
+  getAssignableRolesForActor,
+  getMemberInitials,
+  getRoleCapabilitySummary,
+  type OrganizationSettingsSectionId,
+} from '@/lib/organizations/organization-settings';
 
 export type OrganizationDashboardTab =
   | 'overview'
@@ -378,32 +444,66 @@ export function OrganizationPortalWorkspace({
   const [submissionFilter, setSubmissionFilter] = useState<
     OrgSubmissionWorkflowState | 'all'
   >('all');
+  const [submissionCategoryFilter, setSubmissionCategoryFilter] = useState<
+    OpportunityCategory | 'all'
+  >('all');
+  const [submissionSort, setSubmissionSort] =
+    useState<OpportunityManagementSort>('status_priority');
+  const [inspectedLifecycleBySub, setInspectedLifecycleBySub] = useState<
+    Record<string, OrgSubmissionWorkflowState>
+  >({});
+  const [previewingSubmission, setPreviewingSubmission] =
+    useState<OrganizationOpportunitySubmission | null>(null);
+  const [submittingSubmissionId, setSubmittingSubmissionId] = useState<
+    string | null
+  >(null);
 
   // ============================================================================
-  // CAMPAIGN FORM STATE (PHASE 9)
+  // CAMPAIGN & RECURRING PROGRAM STUDIO STATE (D05.07)
   // ============================================================================
-  const [campaignForm, setCampaignForm] = useState({
-    title: '',
-    description: '',
-    campaignType: 'Summer Internship Program' as CampaignType,
-    associatedOpportunityIds: [] as string[],
-    startDate: '',
-    endDate: '',
-    applicationInstructions:
-      'Review individual opportunity eligibility criteria and apply via the official links.',
-    officialCampaignUrl: '',
-  });
+  const [campaignForm, setCampaignForm] = useState<CampaignDraftInput>(() =>
+    createEmptyCampaignDraft()
+  );
   const [campaignErrors, setCampaignErrors] = useState<Record<string, string>>(
     {}
   );
+  const [editingCampaignId, setEditingCampaignId] = useState<string | null>(
+    null
+  );
+  const [showCampaignStudio, setShowCampaignStudio] = useState(false);
+  const [campaignStudioStep, setCampaignStudioStep] =
+    useState<CampaignStudioStep>(1);
+  const [isSavingCampaign, setIsSavingCampaign] = useState(false);
+  const [submittingCampaignId, setSubmittingCampaignId] = useState<
+    string | null
+  >(null);
+  const [campaignQuery, setCampaignQuery] = useState('');
+  const [campaignStatusFilter, setCampaignStatusFilter] = useState<
+    'all' | CampaignStatus
+  >('all');
+  const [campaignRecurringOnly, setCampaignRecurringOnly] = useState(false);
+  const [campaignSort, setCampaignSort] =
+    useState<CampaignLibrarySort>('status_priority');
+  const [campaignOppSearch, setCampaignOppSearch] = useState('');
 
   // ============================================================================
-  // TEAM INVITATION STATE (PHASE 8)
+  // TEAM, VERIFICATION & UNIFIED SETTINGS STATE (D05.08)
   // ============================================================================
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<OrganizationMemberRole>(
     'opportunity_manager'
   );
+  const [settingsSectionOverride, setSettingsSectionOverride] = useState<{
+    tab: OrganizationDashboardTab;
+    section: OrganizationSettingsSectionId;
+  } | null>(null);
+  const [pendingRevokeMemberId, setPendingRevokeMemberId] = useState<
+    string | null
+  >(null);
+  const [pendingRevokeInviteId, setPendingRevokeInviteId] = useState<
+    string | null
+  >(null);
+  const [activityQuery, setActivityQuery] = useState('');
 
   // ============================================================================
   // VERIFICATION RESPONSE & DOCUMENT METADATA STATE (PHASE 3.3 & 3.4)
@@ -411,7 +511,7 @@ export function OrganizationPortalWorkspace({
   const [verifResponseText, setVerifResponseText] = useState('');
   const [verifAuthorityText, setVerifAuthorityText] = useState('');
   const [docForm, setDocForm] = useState({
-    fileName: 'Certificate_of_Incorporation_or_Authorization.pdf',
+    fileName: '',
     mimeType: 'application/pdf',
     fileSizeBytes: 420000,
     documentCategory:
@@ -424,11 +524,13 @@ export function OrganizationPortalWorkspace({
   // ============================================================================
   const [showPublicProfilePreview, setShowPublicProfilePreview] =
     useState(false);
-  const [profileDraft, setProfileDraft] = useState({
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<OrganizationProfileDraft>({
     displayName: '',
     legalName: '',
     organizationType: 'Company' as OrganizationType,
     officialWebsite: '',
+    logoUrl: '',
     description: '',
     country: 'India',
     stateRegion: '',
@@ -459,12 +561,32 @@ export function OrganizationPortalWorkspace({
       setOppDocumentsText('');
       setOppErrors({});
       setCampaignErrors({});
+      setCampaignForm(createEmptyCampaignDraft());
+      setEditingCampaignId(null);
+      setShowCampaignStudio(false);
+      setCampaignStudioStep(1);
+      setIsSavingCampaign(false);
+      setSubmittingCampaignId(null);
+      setCampaignQuery('');
+      setCampaignStatusFilter('all');
+      setCampaignRecurringOnly(false);
+      setCampaignSort('status_priority');
+      setCampaignOppSearch('');
       setInviteEmail('');
+      setSettingsSectionOverride(null);
+      setPendingRevokeMemberId(null);
+      setPendingRevokeInviteId(null);
+      setActivityQuery('');
       setVerifResponseText('');
       setVerifAuthorityText('');
       setShowPublicProfilePreview(false);
       setSubmissionFilter('all');
-    setSubmissionQuery('');
+      setSubmissionQuery('');
+      setSubmissionCategoryFilter('all');
+      setSubmissionSort('status_priority');
+      setInspectedLifecycleBySub({});
+      setPreviewingSubmission(null);
+      setSubmittingSubmissionId(null);
       setRegErrors({});
       setRegWizardStep(1);
       setRegDraftSavedAt(null);
@@ -509,20 +631,7 @@ export function OrganizationPortalWorkspace({
   useEffect(() => {
     if (activeOrganization) {
       queueMicrotask(() => {
-        setProfileDraft({
-          displayName: activeOrganization.displayName,
-          legalName: activeOrganization.legalName,
-          organizationType: activeOrganization.organizationType,
-          officialWebsite: activeOrganization.officialWebsite,
-          description: activeOrganization.description,
-          country: activeOrganization.country,
-          stateRegion: activeOrganization.stateRegion,
-          city: activeOrganization.city,
-          publicContactInfo: activeOrganization.publicContactInfo,
-          industryDomain: activeOrganization.industryDomain,
-          organizationSize: activeOrganization.organizationSize || '',
-          registrationIdentifier: activeOrganization.registrationIdentifier,
-        });
+        setProfileDraft(createProfileDraftFromOrganization(activeOrganization));
         setVerifAuthorityText(activeOrganization.authorityProofSummary || '');
       });
     }
@@ -680,22 +789,31 @@ export function OrganizationPortalWorkspace({
     setOppTagsText('');
     setOppDocumentsText('');
     setCampaignErrors({});
-    setCampaignForm({
-      title: '',
-      description: '',
-      campaignType: 'Summer Internship Program',
-      associatedOpportunityIds: [],
-      startDate: '',
-      endDate: '',
-      applicationInstructions:
-        'Review individual opportunity eligibility criteria and apply via the official links.',
-      officialCampaignUrl: '',
-    });
+    setCampaignForm(createEmptyCampaignDraft());
+    setEditingCampaignId(null);
+    setShowCampaignStudio(false);
+    setCampaignStudioStep(1);
+    setIsSavingCampaign(false);
+    setSubmittingCampaignId(null);
+    setCampaignQuery('');
+    setCampaignStatusFilter('all');
+    setCampaignRecurringOnly(false);
+    setCampaignSort('status_priority');
+    setCampaignOppSearch('');
     setInviteEmail('');
+    setSettingsSectionOverride(null);
+    setPendingRevokeMemberId(null);
+    setPendingRevokeInviteId(null);
+    setActivityQuery('');
     setVerifResponseText('');
     setShowPublicProfilePreview(false);
     setSubmissionFilter('all');
     setSubmissionQuery('');
+    setSubmissionCategoryFilter('all');
+    setSubmissionSort('status_priority');
+    setInspectedLifecycleBySub({});
+    setPreviewingSubmission(null);
+    setSubmittingSubmissionId(null);
     try {
       localStorage.setItem(ORG_STORAGE_KEYS.ACTIVE_ORG_ID, nextOrgId);
     } catch {
@@ -989,9 +1107,154 @@ export function OrganizationPortalWorkspace({
     }
   };
 
+  const handleQuickSubmitSubmissionForReview = async (
+    sub: OrganizationOpportunitySubmission
+  ) => {
+    if (
+      !activeOrganization ||
+      !activeMembership ||
+      !user?.uid ||
+      !user?.email ||
+      submittingSubmissionId
+    ) {
+      return;
+    }
+
+    if (
+      !hasOrganizationPermission(
+        activeMembership.role,
+        'submit_opportunity_for_review'
+      )
+    ) {
+      showBanner(
+        'error',
+        'Your current workspace role does not have permission to submit opportunities for moderation.'
+      );
+      return;
+    }
+
+    const activeVerifInfo =
+      VERIFICATION_STATUS_EXPLANATIONS[activeOrganization.verificationStatus];
+    if (!activeVerifInfo.canSubmitOpportunities) {
+      showBanner(
+        'error',
+        'Complete organization verification before submitting opportunities for moderation.'
+      );
+      setActiveTab('verification');
+      return;
+    }
+
+    const studioCheck = validateOpportunityStudioDraft({
+      form: sub,
+      degreesText: (sub.eligibleDegrees || []).join(', '),
+      branchesText: (sub.eligibleBranches || []).join(', '),
+      batchesText: (sub.eligibleBatches || []).join(', '),
+      skillsText: (sub.requiredSkills || []).join(', '),
+      tagsText: (sub.tags || []).join(', '),
+      documentsText: (sub.requiredDocuments || []).join(', '),
+    });
+
+    if (!studioCheck.valid) {
+      handleLoadSubmissionForEdit(sub);
+      setOppErrors(studioCheck.errors);
+      if (studioCheck.earliestErrorStep) {
+        setWizardStep(studioCheck.earliestErrorStep);
+      }
+      showBanner(
+        'error',
+        studioCheck.errors.form ||
+          'Complete the highlighted required fields in the Opportunity Studio before submitting for moderation.'
+      );
+      return;
+    }
+
+    const existingOpp =
+      allOpportunities.find((o) => o.id === sub.id) || null;
+    const result = saveOrSubmitOrganizationOpportunity({
+      organization: activeOrganization,
+      actorUser: { uid: user.uid, email: user.email },
+      memberships,
+      input: {
+        ...sub,
+        eligibleDegrees: studioCheck.parsed.eligibleDegrees,
+        eligibleBranches: studioCheck.parsed.eligibleBranches,
+        eligibleBatches: studioCheck.parsed.eligibleBatches,
+        requiredSkills: studioCheck.parsed.requiredSkills,
+        tags: studioCheck.parsed.tags,
+        requiredDocuments: studioCheck.parsed.requiredDocuments,
+      },
+      targetAction: 'submit_for_review',
+      existingSubmission: sub,
+      existingOpportunityRecord: existingOpp,
+      allOpportunities,
+    });
+
+    if (
+      !result.success ||
+      !result.submission ||
+      !result.canonicalOpportunity
+    ) {
+      handleLoadSubmissionForEdit(sub);
+      const nextErrors = result.errors || {
+        form: 'Please fix the highlighted validation errors before submitting.',
+      };
+      setOppErrors(nextErrors);
+      const earliestStep = findEarliestOpportunityStepWithErrors(nextErrors);
+      if (earliestStep) {
+        setWizardStep(earliestStep);
+      }
+      showBanner(
+        'error',
+        nextErrors.form ||
+          'Please resolve the remaining opportunity fields before submitting for review.'
+      );
+      return;
+    }
+
+    setSubmittingSubmissionId(sub.id);
+    try {
+      await mutateWorkspace(
+        '/api/v1/organizations/' +
+          encodeURIComponent(activeOrganization.id) +
+          '/opportunities',
+        {
+          ...result.submission,
+          action: 'submit_for_review',
+          recordId: sub.id,
+        }
+      );
+      showBanner(
+        'success',
+        `Submitted "${sub.title}" for moderator review while preserving stable ID ${sub.id}.`
+      );
+    } catch (error) {
+      showBanner(
+        'error',
+        error instanceof Error
+          ? error.message
+          : 'Opportunity could not be submitted for review.'
+      );
+    } finally {
+      setSubmittingSubmissionId(null);
+    }
+  };
+
   const handleSaveProfileChanges = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeOrganization || !user?.uid || !user?.email) return;
+    if (!activeOrganization || !user?.uid || !user?.email || isSavingProfile) {
+      return;
+    }
+
+    if (
+      profileDraft.logoUrl.trim() &&
+      !isSafeOrganizationHttpUrl(profileDraft.logoUrl)
+    ) {
+      showBanner(
+        'error',
+        'Organization logo URL must be a valid http:// or https:// URL.'
+      );
+      return;
+    }
 
     const res = updateOrganizationProfileByMember({
       organization: activeOrganization,
@@ -1005,7 +1268,62 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/profile',{...profileDraft,action:'profile'});showBanner('success','Organization profile saved.');}catch(error){showBanner('error',error instanceof Error?error.message:'Profile update failed.');}
+    setIsSavingProfile(true);
+    try {
+      await mutateWorkspace(
+        '/api/v1/organizations/' +
+          encodeURIComponent(activeOrganization.id) +
+          '/profile',
+        { ...profileDraft, action: 'profile' }
+      );
+      showBanner(
+        'success',
+        res.triggeredReverification
+          ? 'Organization profile saved. Because legal identity or official website changed, verification moved to Pending Verification for moderator re-review.'
+          : 'Organization profile saved. Your current verification status remains intact.'
+      );
+    } catch (error) {
+      showBanner(
+        'error',
+        error instanceof Error ? error.message : 'Profile update failed.'
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleStartNewCampaign = () => {
+    setEditingCampaignId(null);
+    setCampaignErrors({});
+    setCampaignForm(createEmptyCampaignDraft());
+    setCampaignStudioStep(1);
+    setCampaignOppSearch('');
+    setShowCampaignStudio(true);
+  };
+
+  const handleLoadCampaignForEdit = (camp: OrganizationCampaignRecord) => {
+    if (!isCampaignEditableByTenant(camp)) {
+      showBanner(
+        'info',
+        `Campaign "${camp.title}" is ${camp.status} and cannot be edited directly. Contact moderation if an approved campaign requires changes.`
+      );
+      return;
+    }
+    setEditingCampaignId(camp.id);
+    setCampaignErrors({});
+    setCampaignForm(createCampaignDraftFromRecord(camp));
+    setCampaignStudioStep(1);
+    setCampaignOppSearch('');
+    setShowCampaignStudio(true);
+  };
+
+  const handleCancelCampaignEdit = () => {
+    setEditingCampaignId(null);
+    setCampaignErrors({});
+    setCampaignForm(createEmptyCampaignDraft());
+    setCampaignStudioStep(1);
+    setCampaignOppSearch('');
+    setShowCampaignStudio(false);
   };
 
   const handleCreateCampaign = async (
@@ -1014,30 +1332,143 @@ export function OrganizationPortalWorkspace({
     if (!activeOrganization || !user?.uid || !user?.email) return;
     setCampaignErrors({});
 
+    const existingCampaign = editingCampaignId
+      ? orgCampaigns.find((c) => c.id === editingCampaignId) || null
+      : null;
+
+    const normalizedPayload: CampaignDraftInput = {
+      ...campaignForm,
+      recurrenceCadence: campaignForm.isRecurringProgram
+        ? campaignForm.recurrenceCadence
+        : 'One-time',
+    };
+
     const res = createOrUpdateOrganizationCampaign({
       organization: activeOrganization,
       actorUser: { uid: user.uid, email: user.email },
       memberships,
-      input: campaignForm,
+      input: normalizedPayload,
       targetAction,
+      existingCampaign,
       organizationSubmissions: orgSubmissions,
     });
 
     if (!res.success || !res.campaign) {
-      setCampaignErrors(
-        res.errors || { form: 'Please fix the campaign validation errors.' }
-      );
+      const nextErrors = res.errors || {
+        form: 'Please fix the campaign validation errors.',
+      };
+      setCampaignErrors(nextErrors);
+      const earliestStep = findEarliestCampaignStepWithErrors(nextErrors);
+      if (earliestStep) {
+        setCampaignStudioStep(earliestStep);
+      }
       return;
     }
 
-    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/campaigns',{...campaignForm,action:targetAction});showBanner('success',targetAction==='submit_for_review'?'Campaign submitted for review.':'Campaign draft saved.');setCampaignForm(prev=>({...prev,title:'',description:'',associatedOpportunityIds:[],startDate:'',endDate:'',applicationInstructions:'',officialCampaignUrl:''}));}catch(error){showBanner('error',error instanceof Error?error.message:'Campaign could not be saved.');}
+    setIsSavingCampaign(true);
+    try {
+      await mutateWorkspace(
+        '/api/v1/organizations/' +
+          encodeURIComponent(activeOrganization.id) +
+          '/campaigns',
+        {
+          ...normalizedPayload,
+          action: targetAction,
+          ...(existingCampaign ? { recordId: existingCampaign.id } : {}),
+        }
+      );
+      showBanner(
+        'success',
+        targetAction === 'submit_for_review'
+          ? existingCampaign
+            ? 'Updated campaign submitted for moderator review. Public visibility remains off until approved.'
+            : 'Campaign submitted for moderator review. Public visibility remains off until approved.'
+          : existingCampaign
+            ? 'Campaign draft updated.'
+            : 'Campaign draft saved.'
+      );
+      setEditingCampaignId(null);
+      setCampaignForm(createEmptyCampaignDraft());
+      setCampaignStudioStep(1);
+      setCampaignOppSearch('');
+      setShowCampaignStudio(false);
+    } catch (error) {
+      showBanner(
+        'error',
+        error instanceof Error ? error.message : 'Campaign could not be saved.'
+      );
+    } finally {
+      setIsSavingCampaign(false);
+    }
   };
 
-  const handleSendTeamInvite = async (e: React.FormEvent) => {
+  const handleQuickSubmitCampaignForReview = async (
+    camp: OrganizationCampaignRecord
+  ) => {
+    if (!activeOrganization || !user?.uid || !user?.email) return;
+    const draft = createCampaignDraftFromRecord(camp);
+    const res = createOrUpdateOrganizationCampaign({
+      organization: activeOrganization,
+      actorUser: { uid: user.uid, email: user.email },
+      memberships,
+      input: draft,
+      targetAction: 'submit_for_review',
+      existingCampaign: camp,
+      organizationSubmissions: orgSubmissions,
+    });
+
+    if (!res.success || !res.campaign) {
+      setEditingCampaignId(camp.id);
+      setCampaignForm(draft);
+      setCampaignErrors(
+        res.errors || {
+          form: 'Complete the required campaign details before submitting for review.',
+        }
+      );
+      setCampaignStudioStep(
+        findEarliestCampaignStepWithErrors(res.errors || {}) || 1
+      );
+      setShowCampaignStudio(true);
+      return;
+    }
+
+    setSubmittingCampaignId(camp.id);
+    try {
+      await mutateWorkspace(
+        '/api/v1/organizations/' +
+          encodeURIComponent(activeOrganization.id) +
+          '/campaigns',
+        {
+          ...draft,
+          action: 'submit_for_review',
+          recordId: camp.id,
+        }
+      );
+      showBanner(
+        'success',
+        `"${camp.title}" submitted for EligibleIQ moderator review.`
+      );
+    } catch (error) {
+      showBanner(
+        'error',
+        error instanceof Error
+          ? error.message
+          : 'Campaign submission failed.'
+      );
+    } finally {
+      setSubmittingCampaignId(null);
+    }
+  };
+
+  const handleSendTeamInvite = async (
+    e: React.FormEvent,
+    overrideRole?: OrganizationMemberRole
+  ) => {
     e.preventDefault();
     if (!activeOrganization || !user?.emailVerified) return;
+    const roleToAssign = overrideRole || inviteRole;
     try {
-      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'invite', invitedEmail: inviteEmail, assignedRole: inviteRole });
+      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'invite', invitedEmail: inviteEmail, assignedRole: roleToAssign });
       setInviteEmail('');
       showBanner('success', 'Invitation created. It will appear for the invited verified email when they sign in. No external email has been sent.');
     } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation failed.'); }
@@ -1106,10 +1537,26 @@ export function OrganizationPortalWorkspace({
   };
 
   // ============================================================================
-  // VIEW 1: PUBLIC ORGANIZATION PROFILE (`/organizations/[slug]`)
+  // VIEW 1: PUBLIC ORGANIZATION PROFILE (`/organizations/[slug]`) — D05.06
   // ============================================================================
   if (mode === 'public_profile') {
     const publicView = initialPublicProfile;
+    const publishedOpportunities = publicView
+      ? getPublicProfilePublishedOpportunities(publicView)
+      : [];
+    const approvedCampaigns = publicView
+      ? getPublicProfileApprovedCampaigns(publicView)
+      : [];
+    const safeLogoUrl =
+      publicView?.logoUrl && isSafeOrganizationHttpUrl(publicView.logoUrl)
+        ? publicView.logoUrl
+        : undefined;
+    const safeWebsiteUrl =
+      publicView?.officialWebsite &&
+      isSafeOrganizationHttpUrl(publicView.officialWebsite)
+        ? publicView.officialWebsite
+        : '';
+    const websiteHost = formatOfficialWebsiteHost(safeWebsiteUrl);
 
     return (
       <div className="support-workspace min-h-screen flex flex-col">
@@ -1139,133 +1586,352 @@ export function OrganizationPortalWorkspace({
           </div>
         </header>
 
-        <main className="max-w-5xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-8">
+        <main
+          className={orgStyles.publicOrgShell}
+          data-testid="d05-public-organization-profile"
+        >
           {!publicView ? (
-            <div className="support-surface p-8 text-center space-y-4">
+            <div className="support-surface p-10 text-center space-y-4">
               <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
-              <h1 className="font-display font-bold text-xl">
+              <h1 className="font-display font-bold text-2xl">
                 {publicDataUnavailable
                   ? 'Organization Directory Temporarily Unavailable'
                   : 'Organization Profile Not Available'}
               </h1>
-              <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto">
+              <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto leading-relaxed">
                 {publicDataUnavailable
                   ? 'The verified organization directory cannot be reached right now. Please try again later.'
                   : 'This organization profile either does not exist or is not currently available for public viewing.'}
               </p>
               <Link
                 href="/organizations"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--sw-action)] text-white text-sm font-semibold whitespace-nowrap"
               >
                 Browse Partner Organizations
               </Link>
             </div>
           ) : (
             <>
-              <section className="support-page-heading space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                  <div className="flex items-start gap-4 min-w-0">
-                    <div className="w-14 h-14 rounded-2xl bg-[var(--sw-soft)] border border-[var(--sw-border)] flex items-center justify-center font-display font-bold text-xl text-[var(--sw-accent)] shrink-0">
-                      {publicView.displayName.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <h1 className="font-display font-bold tracking-tight">
-                          {publicView.displayName}
-                        </h1>
-                        {publicView.isVerified && (
-                          <span className="support-status-ok inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-semibold">
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Verified Organization</span>
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-[var(--sw-muted)]">
-                        {publicView.organizationType} ·{' '}
-                        {publicView.industryDomain} ·{' '}
-                        {publicView.publicLocation}
-                      </div>
-                    </div>
-                  </div>
-                  <a
-                    href={publicView.officialWebsite}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
-                  >
-                    <Globe className="w-3.5 h-3.5" />
-                    <span>Official Website</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+              {/* Hero Banner & Authoritative Public Identity Card */}
+              <motion.section
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                className={orgStyles.publicOrgHeroCard}
+              >
+                <div className={orgStyles.publicOrgBanner}>
+                  <OrgProfileBannerArtwork
+                    organizationType={publicView.organizationType}
+                    isVerified={Boolean(publicView.isVerified)}
+                  />
                 </div>
 
-                <p className="text-sm text-[var(--sw-muted)] leading-relaxed max-w-3xl">
-                  {publicView.description}
-                </p>
+                <div className={orgStyles.publicOrgHeroBody}>
+                  <div className={orgStyles.publicOrgLogoRow}>
+                    <OrgLogoEmblem
+                      displayName={publicView.displayName}
+                      logoUrl={safeLogoUrl}
+                      initials={getOrganizationInitials(publicView.displayName)}
+                      className={orgStyles.publicOrgLogoFrame}
+                    />
 
-                <div className="pt-2 flex flex-wrap items-center gap-6 text-xs text-[var(--sw-muted)]">
-                  <span>
-                    Public Contact:{' '}
-                    <strong className="text-[var(--sw-ink)]">
-                      {publicView.publicContactInfo}
-                    </strong>
+                    <div className={orgStyles.publicOrgPrimaryActions}>
+                      {safeWebsiteUrl && (
+                        <a
+                          href={safeWebsiteUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={orgStyles.publicOrgWebsiteBtn}
+                        >
+                          <Globe className="w-4 h-4" />
+                          <span>
+                            {websiteHost ? websiteHost : 'Official Website'}
+                          </span>
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className={orgStyles.publicOrgIdentityBlock}>
+                    <div className={orgStyles.publicOrgTitleLine}>
+                      <h1 className={orgStyles.publicOrgTitle}>
+                        {publicView.displayName}
+                      </h1>
+                      {publicView.isVerified ? (
+                        <span className={orgStyles.verifiedCrest}>
+                          <ShieldCheck
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>Verified Organization</span>
+                        </span>
+                      ) : (
+                        <span className={orgStyles.unverifiedCrest}>
+                          <ShieldAlert
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>Verification Not Active</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={orgStyles.publicOrgMetaStrip}>
+                      <span className={orgStyles.publicOrgMetaStrong}>
+                        {publicView.organizationType}
+                      </span>
+                      {publicView.industryDomain && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{publicView.industryDomain}</span>
+                        </>
+                      )}
+                      {publicView.publicLocation && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{publicView.publicLocation}</span>
+                        </>
+                      )}
+                      {publicView.verifiedDate && publicView.isVerified && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Verified {publicView.verifiedDate}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </motion.section>
+
+              {/* Concise Introduction & Verified Public Contact Details */}
+              <section className={orgStyles.publicOrgOverviewGrid}>
+                <div className={orgStyles.publicOrgAboutCard}>
+                  <span className={orgStyles.publicOrgSectionEyebrow}>
+                    About this organization
                   </span>
-                  {publicView.foundedYear && (
-                    <span className="tabular-nums">
-                      Founded: {publicView.foundedYear}
-                    </span>
-                  )}
-                  {publicView.organizationSize && (
-                    <span>Scale: {publicView.organizationSize}</span>
-                  )}
+                  <p className={orgStyles.publicOrgAboutCopy}>
+                    {publicView.description ||
+                      `${publicView.displayName} publishes structured student opportunities and programs on EligibleIQ.`}
+                  </p>
+                  <p className={orgStyles.publicOrgTrustNote}>
+                    {publicView.isVerified
+                      ? 'Verified badges are issued only after EligibleIQ moderators review official domain and institutional authority evidence. Private representative contacts and internal verification files are never exposed publicly.'
+                      : 'Only publicly approved profile details are shown here. Private representative details and internal review records are never displayed.'}
+                  </p>
+                </div>
+
+                <div className={orgStyles.publicOrgFactsCard}>
+                  <span className={orgStyles.publicOrgSectionEyebrow}>
+                    Public contact &amp; details
+                  </span>
+                  <dl className={orgStyles.publicOrgFactsList}>
+                    {safeWebsiteUrl && (
+                      <div className={orgStyles.publicOrgFactRow}>
+                        <dt>Official Website</dt>
+                        <dd>
+                          <a
+                            href={safeWebsiteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={orgStyles.publicOrgFactLink}
+                          >
+                            <span>{websiteHost || safeWebsiteUrl}</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                        </dd>
+                      </div>
+                    )}
+
+                    <div className={orgStyles.publicOrgFactRow}>
+                      <dt>Public Contact</dt>
+                      <dd>
+                        {publicView.publicContactInfo ||
+                          'Listed on official website'}
+                      </dd>
+                    </div>
+
+                    {publicView.publicLocation && (
+                      <div className={orgStyles.publicOrgFactRow}>
+                        <dt>Location</dt>
+                        <dd>{publicView.publicLocation}</dd>
+                      </div>
+                    )}
+
+                    {publicView.foundedYear && (
+                      <div className={orgStyles.publicOrgFactRow}>
+                        <dt>Founded</dt>
+                        <dd>{publicView.foundedYear}</dd>
+                      </div>
+                    )}
+
+                    {publicView.organizationSize && (
+                      <div className={orgStyles.publicOrgFactRow}>
+                        <dt>Organization Scale</dt>
+                        <dd>{publicView.organizationSize}</dd>
+                      </div>
+                    )}
+                  </dl>
                 </div>
               </section>
 
-              <section className="space-y-4">
-                <h2 className="font-display font-bold text-lg tabular-nums">
-                  Published Opportunities ({publicView.publishedOpportunities.length})
-                </h2>
-                {publicView.publishedOpportunities.length === 0 ? (
-                  <div className="support-surface p-8 text-center text-xs text-[var(--sw-muted)]">
-                    No published opportunities are currently open for this
-                    organization.
+              {/* Active Published Opportunities */}
+              <section className={orgStyles.publicOrgSection}>
+                <div className={orgStyles.publicOrgSectionHeader}>
+                  <h2 className={orgStyles.publicOrgSectionTitle}>
+                    Active Opportunities ({publishedOpportunities.length})
+                  </h2>
+                  <p className={orgStyles.publicOrgSectionSub}>
+                    Published and moderator-reviewed listings currently open for
+                    students
+                  </p>
+                </div>
+
+                {publishedOpportunities.length === 0 ? (
+                  <div className={orgStyles.publicOrgEmptyBox}>
+                    No published opportunities are currently open for{' '}
+                    {publicView.displayName}.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {publicView.publishedOpportunities.map((opp) => (
-                      <div
+                  <div className={orgStyles.publicOrgCardsGrid}>
+                    {publishedOpportunities.map((opp) => (
+                      <article
                         key={opp.id}
-                        className="support-surface p-5 space-y-3 flex flex-col justify-between"
+                        className={orgStyles.publicOrgOppCard}
                       >
-                        <div className="space-y-2">
-                          <div className="text-xs text-[var(--sw-muted)]">
-                            {opp.category} · {opp.classification} · Deadline:{' '}
-                            <span className="font-mono font-semibold text-[var(--sw-ink)] tabular-nums">
-                              {opp.deadline}
-                            </span>
+                        <div className="space-y-3">
+                          <div className={orgStyles.publicOrgOppTop}>
+                            <div className={orgStyles.publicOrgOppArt}>
+                              <OrgOpportunityCategoryArtwork
+                                category={opp.category}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className={orgStyles.publicOrgCardMeta}>
+                                {opp.category}
+                                {opp.classification
+                                  ? ` · ${opp.classification}`
+                                  : ''}{' '}
+                                · {opp.workMode}
+                              </div>
+                              <h3 className={orgStyles.publicOrgCardTitle}>
+                                {opp.title}
+                              </h3>
+                            </div>
                           </div>
-                          <h3 className="font-display font-bold text-base">
-                            {opp.title}
-                          </h3>
-                          <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
+
+                          <p className={orgStyles.publicOrgCardSummary}>
                             {opp.summary}
                           </p>
+
+                          <div className={orgStyles.publicOrgCardMeta}>
+                            {opp.location} · Deadline:{' '}
+                            <strong className="font-mono text-[var(--sw-ink)]">
+                              {opp.deadline}
+                            </strong>
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
-                          <span className="font-semibold text-[var(--sw-accent)]">
+
+                        <div className={orgStyles.publicOrgCardFooter}>
+                          <span className={orgStyles.publicOrgCompText}>
                             {opp.compensation}
                           </span>
-                          <a
-                            href={opp.officialUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold underline whitespace-nowrap"
-                          >
-                            <span>Official Link</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
+                          <div className={orgStyles.publicOrgCardLinks}>
+                            <Link
+                              href={`/opportunities/${encodeURIComponent(opp.id)}`}
+                              className={orgStyles.publicOrgTextLink}
+                            >
+                              View Details
+                            </Link>
+                            {isSafeOrganizationHttpUrl(opp.officialUrl) && (
+                              <a
+                                href={opp.officialUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={orgStyles.publicOrgTextLink}
+                              >
+                                <span>Official Link</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Approved Programs & Campaigns */}
+              <section className={orgStyles.publicOrgSection}>
+                <div className={orgStyles.publicOrgSectionHeader}>
+                  <h2 className={orgStyles.publicOrgSectionTitle}>
+                    Approved Programs &amp; Campaigns ({approvedCampaigns.length}
+                    )
+                  </h2>
+                  <p className={orgStyles.publicOrgSectionSub}>
+                    Curated hiring drives, fellowship seasons, and institutional
+                    programs
+                  </p>
+                </div>
+
+                {approvedCampaigns.length === 0 ? (
+                  <div className={orgStyles.publicOrgEmptyBox}>
+                    No public programs or seasonal campaigns are currently
+                    active for {publicView.displayName}.
+                  </div>
+                ) : (
+                  <div className={orgStyles.publicOrgCardsGrid}>
+                    {approvedCampaigns.map((camp) => (
+                      <article
+                        key={camp.id}
+                        className={orgStyles.publicOrgCampaignCard}
+                      >
+                        <div className="space-y-2.5">
+                          <div className={orgStyles.publicOrgCardMeta}>
+                            {camp.campaignType} · Window:{' '}
+                            <strong className="font-mono text-[var(--sw-ink)]">
+                              {camp.startDate} to {camp.endDate}
+                            </strong>
+                          </div>
+                          <h3 className={orgStyles.publicOrgCardTitle}>
+                            {camp.title}
+                          </h3>
+                          <p className={orgStyles.publicOrgCardSummary}>
+                            {camp.description}
+                          </p>
+                        </div>
+
+                        <div className={orgStyles.publicOrgCardFooter}>
+                          <span className={orgStyles.publicOrgCardMeta}>
+                            {camp.associatedOpportunityIds.length} linked{' '}
+                            {camp.associatedOpportunityIds.length === 1
+                              ? 'opportunity'
+                              : 'opportunities'}
+                          </span>
+                          <div className={orgStyles.publicOrgCardLinks}>
+                            <Link
+                              href={`/campaigns/${encodeURIComponent(camp.slug)}`}
+                              className={orgStyles.publicOrgTextLink}
+                            >
+                              Explore Program
+                            </Link>
+                            {isSafeOrganizationHttpUrl(
+                              camp.officialCampaignUrl
+                            ) && (
+                              <a
+                                href={camp.officialCampaignUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={orgStyles.publicOrgTextLink}
+                              >
+                                <span>Official Portal</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </article>
                     ))}
                   </div>
                 )}
@@ -1278,10 +1944,24 @@ export function OrganizationPortalWorkspace({
   }
 
   // ============================================================================
-  // VIEW 2: PUBLIC CAMPAIGN LANDING PAGE (`/campaigns/[slug]`)
+  // VIEW 2: PUBLIC CAMPAIGN LANDING PAGE (`/campaigns/[slug]`) (D05.07)
   // ============================================================================
   if (mode === 'public_campaign') {
     const campaignPage = initialPublicCampaign;
+    const timeline = campaignPage
+      ? buildCampaignTimelineView(campaignPage.campaign)
+      : null;
+    const safeCampaignUrl =
+      campaignPage &&
+      isSafeOrganizationHttpUrl(campaignPage.campaign.officialCampaignUrl)
+        ? campaignPage.campaign.officialCampaignUrl
+        : null;
+    const hasPrepInfo = Boolean(
+      campaignPage?.campaign.preparationInformation?.trim()
+    );
+    const hasAppInstructions = Boolean(
+      campaignPage?.campaign.applicationInstructions?.trim()
+    );
 
     return (
       <div className="support-workspace min-h-screen flex flex-col">
@@ -1292,7 +1972,9 @@ export function OrganizationPortalWorkspace({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Campaigns &amp; Organizations</span>
+              <span className="hidden sm:inline">
+                Campaigns &amp; Organizations
+              </span>
               <span className="sm:hidden">Organizations</span>
             </Link>
             <span className="text-[var(--sw-border)]">|</span>
@@ -1303,9 +1985,9 @@ export function OrganizationPortalWorkspace({
           <ThemeToggle />
         </header>
 
-        <main className="max-w-5xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-8">
+        <main className={orgStyles.publicCampaignShell}>
           {!campaignPage ? (
-            <div className="support-surface p-8 text-center space-y-4">
+            <div className="support-surface p-8 sm:p-10 text-center space-y-4">
               <Megaphone className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
               <h1 className="font-display font-bold text-xl">
                 {publicDataUnavailable
@@ -1319,102 +2001,335 @@ export function OrganizationPortalWorkspace({
               </p>
               <Link
                 href="/organizations"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
+                className={orgStyles.publicCampaignPrimaryCta}
               >
                 Return to Organizations Portal
               </Link>
             </div>
           ) : (
             <>
-              <section className="support-page-heading space-y-4">
-                <div className="text-xs font-semibold text-[var(--sw-accent)]">
-                  {campaignPage.campaign.campaignType} ·{' '}
-                  {campaignPage.campaign.organizationName} · Active Window:{' '}
-                  <span className="font-mono tabular-nums">
-                    {campaignPage.campaign.startDate} to{' '}
-                    {campaignPage.campaign.endDate}
-                  </span>
-                </div>
-                <h1 className="font-display font-bold tracking-tight">
-                  {campaignPage.campaign.title}
-                </h1>
-                <p className="text-sm text-[var(--sw-muted)] leading-relaxed max-w-3xl">
-                  {campaignPage.campaign.description}
-                </p>
-                {campaignPage.campaign.applicationInstructions && (
-                  <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)]">
-                    <strong className="text-[var(--sw-ink)]">
-                      Application Instructions:{' '}
-                    </strong>
-                    {campaignPage.campaign.applicationInstructions}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <a
-                    href={campaignPage.campaign.officialCampaignUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
-                  >
-                    <span>Visit Official Campaign Portal</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  {campaignPage.organizationPublicView && (
-                    <Link
-                      href={`/organizations/${campaignPage.organizationPublicView.slug}`}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold whitespace-nowrap hover:border-[var(--sw-accent)]"
-                    >
-                      <span>
-                        View {campaignPage.organizationPublicView.displayName}{' '}
-                        Profile
-                      </span>
-                    </Link>
-                  )}
-                </div>
-              </section>
+              <motion.section
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.32 }}
+                className={orgStyles.publicCampaignHeroCard}
+              >
+                <div className={orgStyles.publicCampaignHeroGrid}>
+                  <div className="min-w-0">
+                    <div className={orgStyles.publicCampaignEyebrowRow}>
+                      <span>{campaignPage.campaign.campaignType}</span>
+                      {campaignPage.campaign.isRecurringProgram && (
+                        <>
+                          <span
+                            className={orgStyles.publicCampaignEyebrowSep}
+                            aria-hidden="true"
+                          >
+                            /
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Repeat className="w-3.5 h-3.5" />
+                            <span>
+                              {campaignPage.campaign.recurrenceCadence
+                                ? `${campaignPage.campaign.recurrenceCadence} Recurring Program`
+                                : 'Recurring Program'}
+                            </span>
+                          </span>
+                        </>
+                      )}
+                    </div>
 
-              <section className="space-y-4">
-                <h2 className="font-display font-bold text-lg tabular-nums">
-                  Published Opportunities in This Campaign (
-                  {campaignPage.publishedOpportunities.length})
-                </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {campaignPage.publishedOpportunities.map((opp) => (
-                    <div
-                      key={opp.id}
-                      className="support-surface p-5 space-y-3 flex flex-col justify-between"
-                    >
-                      <div className="space-y-2">
-                        <div className="text-xs text-[var(--sw-muted)]">
-                          {opp.category} · Deadline:{' '}
-                          <span className="font-mono font-semibold text-[var(--sw-ink)] tabular-nums">
-                            {opp.deadline}
+                    <h1 className={orgStyles.publicCampaignTitle}>
+                      {campaignPage.campaign.title}
+                    </h1>
+
+                    <p className={orgStyles.publicCampaignDesc}>
+                      {campaignPage.campaign.description}
+                    </p>
+
+                    <div className={orgStyles.publicCampaignOrgRow}>
+                      <span>Hosted by</span>
+                      {campaignPage.organizationPublicView ? (
+                        <Link
+                          href={`/organizations/${campaignPage.organizationPublicView.slug}`}
+                          className={orgStyles.publicCampaignOrgLink}
+                        >
+                          <Building2 className="w-4 h-4 text-[var(--sw-accent)]" />
+                          <span>
+                            {campaignPage.organizationPublicView.displayName}
+                          </span>
+                        </Link>
+                      ) : (
+                        <span className="font-semibold text-[var(--sw-ink)]">
+                          {campaignPage.campaign.organizationName}
+                        </span>
+                      )}
+                      {campaignPage.organizationPublicView?.isVerified && (
+                        <span className={orgStyles.publicCampaignVerifiedTag}>
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>Verified Organization</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {timeline && (timeline.windowStart || timeline.windowEnd) && (
+                      <div className={orgStyles.publicCampaignWindowBar}>
+                        {timeline.windowStart && (
+                          <div className={orgStyles.publicCampaignWindowItem}>
+                            <span className={orgStyles.publicCampaignWindowLabel}>
+                              Campaign Opens
+                            </span>
+                            <span className={orgStyles.publicCampaignWindowValue}>
+                              {timeline.windowStart}
+                            </span>
+                          </div>
+                        )}
+                        {timeline.windowEnd && (
+                          <div className={orgStyles.publicCampaignWindowItem}>
+                            <span className={orgStyles.publicCampaignWindowLabel}>
+                              Campaign Closes
+                            </span>
+                            <span className={orgStyles.publicCampaignWindowValue}>
+                              {timeline.windowEnd}
+                            </span>
+                          </div>
+                        )}
+                        {timeline.windowDurationDays !== null && (
+                          <div className={orgStyles.publicCampaignWindowItem}>
+                            <span className={orgStyles.publicCampaignWindowLabel}>
+                              Recorded Span
+                            </span>
+                            <span className={orgStyles.publicCampaignWindowValue}>
+                              {timeline.windowDurationDays}{' '}
+                              {timeline.windowDurationDays === 1
+                                ? 'day'
+                                : 'days'}
+                            </span>
+                          </div>
+                        )}
+                        <div className={orgStyles.publicCampaignWindowItem}>
+                          <span className={orgStyles.publicCampaignWindowLabel}>
+                            Published Listings
+                          </span>
+                          <span className={orgStyles.publicCampaignWindowValue}>
+                            {campaignPage.publishedOpportunities.length}
                           </span>
                         </div>
-                        <h3 className="font-display font-bold text-base">
-                          {opp.title}
-                        </h3>
-                        <p className="text-xs text-[var(--sw-muted)]">
-                          {opp.summary}
-                        </p>
                       </div>
-                      <div className="flex items-center justify-between pt-3 border-t border-[var(--sw-border)] text-xs">
-                        <span className="font-semibold text-[var(--sw-accent)]">
-                          {opp.compensation}
-                        </span>
+                    )}
+
+                    <div className={orgStyles.publicCampaignActions}>
+                      {safeCampaignUrl && (
                         <a
-                          href={opp.officialUrl}
+                          href={safeCampaignUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold underline whitespace-nowrap"
+                          className={orgStyles.publicCampaignPrimaryCta}
                         >
-                          <span>Apply Officially</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Visit Official Campaign Portal</span>
+                          <ExternalLink className="w-4 h-4" />
                         </a>
-                      </div>
+                      )}
+                      {campaignPage.organizationPublicView && (
+                        <Link
+                          href={`/organizations/${campaignPage.organizationPublicView.slug}`}
+                          className={orgStyles.publicCampaignSecondaryCta}
+                        >
+                          <span>
+                            View {campaignPage.organizationPublicView.displayName}{' '}
+                            Profile
+                          </span>
+                          <ArrowRight className="w-4 h-4" />
+                        </Link>
+                      )}
                     </div>
-                  ))}
+                  </div>
+
+                  <div className={orgStyles.publicCampaignArtworkWrap}>
+                    <OrgCampaignHeroArtwork
+                      campaignType={campaignPage.campaign.campaignType}
+                      isRecurring={Boolean(
+                        campaignPage.campaign.isRecurringProgram
+                      )}
+                      className={orgStyles.publicCampaignArtworkSvg}
+                    />
+                  </div>
                 </div>
+              </motion.section>
+
+              {/* Visual Timeline & Explicitly Recorded Application Cycles */}
+              {timeline && timeline.cycles.length > 0 && (
+                <section
+                  aria-labelledby="public-campaign-cycles-heading"
+                  className={orgStyles.publicCampaignPanel}
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2
+                      id="public-campaign-cycles-heading"
+                      className={orgStyles.publicCampaignPanelTitle}
+                    >
+                      <Calendar className="w-4 h-4 text-[var(--sw-accent)]" />
+                      <span>Recorded Application Cycles</span>
+                    </h2>
+                    <span className="text-xs text-[var(--sw-muted)] tabular-nums">
+                      {timeline.cycles.length}{' '}
+                      {timeline.cycles.length === 1
+                        ? 'confirmed cycle'
+                        : 'confirmed cycles'}
+                      {timeline.recurrenceCadence
+                        ? ` · ${timeline.recurrenceCadence} cadence`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className={orgStyles.timelineTrackList}>
+                    {timeline.cycles.map((cycle, index) => (
+                      <article
+                        key={cycle.id}
+                        className={orgStyles.timelineNodeCard}
+                      >
+                        <div className={orgStyles.timelineNodeIndex}>
+                          <span
+                            className={orgStyles.timelineNodeDot}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            Cycle {String(index + 1).padStart(2, '0')}
+                          </span>
+                        </div>
+                        <h3 className={orgStyles.timelineNodeTitle}>
+                          {cycle.cycleLabel}
+                        </h3>
+                        <div className={orgStyles.timelineNodeDates}>
+                          {cycle.openingDate} → {cycle.closingDate}
+                        </div>
+                        {cycle.durationDays !== null && (
+                          <div className={orgStyles.timelineNodeSpan}>
+                            {cycle.durationDays}{' '}
+                            {cycle.durationDays === 1 ? 'day' : 'days'} window
+                          </div>
+                        )}
+                        {cycle.preparationNotes && (
+                          <p className={orgStyles.timelineNodeNotes}>
+                            {cycle.preparationNotes}
+                          </p>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Preparation Information & Application Instructions (only when explicitly recorded) */}
+              {(hasPrepInfo || hasAppInstructions) && (
+                <section
+                  className={
+                    hasPrepInfo && hasAppInstructions
+                      ? orgStyles.publicCampaignInfoGrid
+                      : orgStyles.publicCampaignInfoGridSingle
+                  }
+                >
+                  {hasPrepInfo && (
+                    <div className={orgStyles.publicCampaignPanel}>
+                      <h2 className={orgStyles.publicCampaignPanelTitle}>
+                        <BookOpen className="w-4 h-4 text-[var(--sw-accent)]" />
+                        <span>Preparation Guidance</span>
+                      </h2>
+                      <p className={orgStyles.publicCampaignPanelBody}>
+                        {campaignPage.campaign.preparationInformation}
+                      </p>
+                    </div>
+                  )}
+                  {hasAppInstructions && (
+                    <div className={orgStyles.publicCampaignPanel}>
+                      <h2 className={orgStyles.publicCampaignPanelTitle}>
+                        <FileText className="w-4 h-4 text-[var(--sw-accent)]" />
+                        <span>Application Instructions</span>
+                      </h2>
+                      <p className={orgStyles.publicCampaignPanelBody}>
+                        {campaignPage.campaign.applicationInstructions}
+                      </p>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Associated Published Opportunities */}
+              <section
+                aria-labelledby="public-campaign-opps-heading"
+                className="space-y-4"
+              >
+                <div className={orgStyles.publicCampaignOppsHeader}>
+                  <h2
+                    id="public-campaign-opps-heading"
+                    className={orgStyles.publicCampaignOppsTitle}
+                  >
+                    Approved Opportunities in This Campaign (
+                    {campaignPage.publishedOpportunities.length})
+                  </h2>
+                  <p className={orgStyles.publicCampaignOppsSub}>
+                    Only moderator-approved, published opportunities associated
+                    with this campaign are shown.
+                  </p>
+                </div>
+
+                {campaignPage.publishedOpportunities.length === 0 ? (
+                  <div className={orgStyles.publicCampaignPanel}>
+                    <p className={orgStyles.publicCampaignPanelBody}>
+                      No published opportunities are currently linked to this
+                      campaign. Check the official campaign portal for updates.
+                    </p>
+                  </div>
+                ) : (
+                  <div className={orgStyles.publicCampaignOppGrid}>
+                    {campaignPage.publishedOpportunities.map((opp) => {
+                      const safeOppUrl = isSafeOrganizationHttpUrl(
+                        opp.officialUrl
+                      )
+                        ? opp.officialUrl
+                        : null;
+                      return (
+                        <article
+                          key={opp.id}
+                          className={orgStyles.publicCampaignOppCard}
+                        >
+                          <div className={orgStyles.publicCampaignOppTop}>
+                            <OrgOpportunityCategoryArtwork
+                              category={opp.category}
+                              className={orgStyles.publicCampaignOppArt}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className={orgStyles.publicCampaignOppMeta}>
+                                {opp.category}
+                                {opp.deadline ? ` · Deadline ${opp.deadline}` : ''}
+                              </div>
+                              <h3 className={orgStyles.publicCampaignOppTitle}>
+                                {opp.title}
+                              </h3>
+                              <p className={orgStyles.publicCampaignOppSummary}>
+                                {opp.summary}
+                              </p>
+                            </div>
+                          </div>
+                          <div className={orgStyles.publicCampaignOppFooter}>
+                            <span className="font-semibold text-[var(--sw-accent)]">
+                              {opp.compensation || opp.location || opp.mode}
+                            </span>
+                            {safeOppUrl && (
+                              <a
+                                href={safeOppUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 font-semibold text-[var(--sw-ink)] hover:text-[var(--sw-accent)] whitespace-nowrap"
+                              >
+                                <span>Apply Officially</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             </>
           )}
@@ -3148,9 +4063,37 @@ export function OrganizationPortalWorkspace({
   const verifInfo =
     VERIFICATION_STATUS_EXPLANATIONS[activeOrganization.verificationStatus];
 
-  const filteredSubmissions = orgSubmissions.filter((s) =>
-    (submissionFilter === 'all' || s.workflowState === submissionFilter) && [s.title,s.category,s.classification].join(' ').toLowerCase().includes(submissionQuery.trim().toLowerCase())
+  const canSubmitOpportunityForReview = hasOrganizationPermission(
+    activeMembership.role,
+    'submit_opportunity_for_review'
   );
+
+  const lifecycleCounts = countSubmissionsByLifecycleState(
+    orgSubmissions,
+    activeOrganization.id
+  );
+
+  const filteredSubmissions = filterAndSortOrganizationSubmissions({
+    submissions: orgSubmissions,
+    organizationId: activeOrganization.id,
+    statusFilter: submissionFilter,
+    categoryFilter: submissionCategoryFilter,
+    query: submissionQuery,
+    sortBy: submissionSort,
+  });
+
+  const hasActiveManagementFilters =
+    submissionFilter !== 'all' ||
+    submissionCategoryFilter !== 'all' ||
+    submissionQuery.trim().length > 0 ||
+    submissionSort !== 'status_priority';
+
+  const publicListingPreview = previewingSubmission
+    ? buildSanitizedPublicListingPreview(
+        previewingSubmission,
+        activeOrganization
+      )
+    : null;
 
   return (
     <div className="support-workspace min-h-screen flex flex-col">
@@ -3907,342 +4850,1373 @@ export function OrganizationPortalWorkspace({
             )}
 
           {/* ===============================================================
-              TAB 2: ORGANIZATION PROFILE EDITOR (PHASE 7)
+              TAB 2: D05.06 ORGANIZATION PROFILE EDITOR & LIVE PUBLIC PREVIEW
              =============================================================== */}
-          {activeTab === 'profile' && (
-            <form
-              onSubmit={handleSaveProfileChanges}
-              className="support-surface p-6 space-y-6"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
-                <div>
-                  <h1 className="font-display font-bold text-xl">
-                    Your public identity
-                  </h1>
-                  <p className="text-xs text-[var(--sw-muted)]">
-                    Harmless edits (description, location, public contact) keep
-                    your current verification status intact. Changing your legal
-                    identity or official website triggers moderator
-                    re-verification.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setShowPublicProfilePreview(true)}
-                >
-                  Preview Public Profile
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="Public Display Name" required>
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.displayName}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          displayName: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Legal Name (Verification-Linked)">
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.legalName}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          legalName: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Organization Type (Verification-Linked)">
-                  {(fp) => (
-                    <SelectInput
-                      {...fp}
-                      value={profileDraft.organizationType}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          organizationType: e.target.value as OrganizationType,
-                        }))
-                      }
-                    >
-                      {ORGANIZATION_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </SelectInput>
-                  )}
-                </FormField>
-
-                <FormField label="Official Website (Verification-Linked)">
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.officialWebsite}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          officialWebsite: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="City (Public)">
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.city}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({ ...p, city: e.target.value }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="State / Region (Public)">
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.stateRegion}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          stateRegion: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Industry / Academic Domain (Public)">
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.industryDomain}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          industryDomain: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Public Contact Information (Shown on Public Page)">
-                  {(fp) => (
-                    <TextInput
-                      {...fp}
-                      value={profileDraft.publicContactInfo}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          publicContactInfo: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                </FormField>
-
-                <div className="sm:col-span-2">
-                  <FormField label="Public Description">
-                    {(fp) => (
-                      <TextareaInput
-                        {...fp}
-                        rows={3}
-                        value={profileDraft.description}
-                        onChange={(e) =>
-                          setProfileDraft((p) => ({
-                            ...p,
-                            description: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-                </div>
-              </div>
-
-              {hasOrganizationPermission(
+          {activeTab === 'profile' &&
+            (() => {
+              const canEditProfile = hasOrganizationPermission(
                 activeMembership.role,
                 'edit_org_profile'
-              ) && (
-                <div className="flex justify-end pt-2 border-t border-[var(--sw-border)]">
-                  <Button type="submit" variant="primary">
-                    Save Organization Profile
-                  </Button>
+              );
+              const profileImpact = detectProfileVerificationImpact(
+                activeOrganization,
+                profileDraft
+              );
+              const liveProfilePreview = buildSanitizedLiveProfilePreview({
+                organization: activeOrganization,
+                draft: profileDraft,
+                orgSubmissions,
+                orgCampaigns,
+              });
+              const logoInputInvalid = Boolean(
+                profileDraft.logoUrl.trim() &&
+                  !isSafeOrganizationHttpUrl(profileDraft.logoUrl)
+              );
+
+              return (
+                <div
+                  className={orgStyles.profileStudioShell}
+                  data-testid="d05-organization-profile-editor"
+                >
+                  {/* Editorial Profile Studio Header */}
+                  <header className={orgStyles.profileEditorHeader}>
+                    <div className={orgStyles.manageHeroCopy}>
+                      <span className={orgStyles.eyebrow}>
+                        Public Identity Studio · {activeOrganization.displayName}
+                      </span>
+                      <h1 className={orgStyles.manageHeroTitle}>
+                        Your public identity
+                      </h1>
+                      <p className={orgStyles.manageHeroLead}>
+                        Shape how students see your organization on{' '}
+                        <code className="font-mono text-[var(--sw-ink)]">
+                          /organizations/{activeOrganization.slug}
+                        </code>
+                        . Safe public updates keep your verification intact,
+                        while legal entity or official website changes trigger
+                        moderator re-verification.
+                      </p>
+                    </div>
+
+                    <div className={orgStyles.manageHeroActions}>
+                      {profileImpact.isCurrentlyAuthoritativelyVerified && (
+                        <Link
+                          href={`/organizations/${encodeURIComponent(activeOrganization.slug)}`}
+                          className={orgStyles.manageLiveLink}
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          Open Live Profile
+                        </Link>
+                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setShowPublicProfilePreview(true)}
+                        iconLeft={<Eye className="w-4 h-4" />}
+                      >
+                        Full Public Preview
+                      </Button>
+                    </div>
+                  </header>
+
+                  <div className={orgStyles.profileStudioGrid}>
+                    {/* Left Column: Structured Profile Editor Form */}
+                    <form
+                      onSubmit={handleSaveProfileChanges}
+                      className={orgStyles.profileFormStack}
+                    >
+                      {/* Section 01: Public Identity & Branding */}
+                      <section className={orgStyles.profileSectionCard}>
+                        <div className={orgStyles.profileSectionTop}>
+                          <div className={orgStyles.profileSectionTitleWrap}>
+                            <span className={orgStyles.profileSectionCode}>
+                              SECTION 01
+                            </span>
+                            <h2 className={orgStyles.profileSectionTitle}>
+                              Public identity &amp; brand presentation
+                            </h2>
+                            <p className={orgStyles.profileSectionDesc}>
+                              Visible to students on your public profile header
+                              and opportunity listings.
+                            </p>
+                          </div>
+                          <span className={orgStyles.profileScopeSafe}>
+                            Safe public edits
+                          </span>
+                        </div>
+
+                        <div className={orgStyles.profileFieldGrid}>
+                          <FormField label="Public Display Name" required>
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.displayName}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    displayName: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Organization Logo URL (Optional)"
+                            error={
+                              logoInputInvalid
+                                ? 'Enter a valid https:// or http:// image URL.'
+                                : undefined
+                            }
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="url"
+                                disabled={!canEditProfile}
+                                placeholder="https://example.org/logo.png"
+                                value={profileDraft.logoUrl}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    logoUrl: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <div className={orgStyles.profileFieldSpanFull}>
+                            <FormField label="Public Introduction">
+                              {(fp) => (
+                                <TextareaInput
+                                  {...fp}
+                                  rows={4}
+                                  disabled={!canEditProfile}
+                                  placeholder="Share a concise, factual introduction to your organization and the student programs you run."
+                                  value={profileDraft.description}
+                                  onChange={(e) =>
+                                    setProfileDraft((p) => ({
+                                      ...p,
+                                      description: e.target.value,
+                                    }))
+                                  }
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* Section 02: Location, Domain & Public Contact */}
+                      <section className={orgStyles.profileSectionCard}>
+                        <div className={orgStyles.profileSectionTop}>
+                          <div className={orgStyles.profileSectionTitleWrap}>
+                            <span className={orgStyles.profileSectionCode}>
+                              SECTION 02
+                            </span>
+                            <h2 className={orgStyles.profileSectionTitle}>
+                              Location, domain &amp; public contact
+                            </h2>
+                            <p className={orgStyles.profileSectionDesc}>
+                              Helps students verify where your organization
+                              operates and reach your public recruitment desk.
+                            </p>
+                          </div>
+                          <span className={orgStyles.profileScopeSafe}>
+                            Keeps verification active
+                          </span>
+                        </div>
+
+                        <div className={orgStyles.profileFieldGrid}>
+                          <FormField label="City (Public)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.city}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    city: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="State / Region (Public)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.stateRegion}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    stateRegion: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Country (Public)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.country}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    country: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Industry / Academic Domain (Public)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.industryDomain}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    industryDomain: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Organization Scale (Public)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                placeholder="e.g. 250–1,000 members"
+                                value={profileDraft.organizationSize}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    organizationSize: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Public Contact Information">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                placeholder="e.g. careers@organization.org"
+                                value={profileDraft.publicContactInfo}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    publicContactInfo: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+                        </div>
+                      </section>
+
+                      {/* Section 03: Verification-Sensitive Legal Identity */}
+                      <section
+                        className={`${orgStyles.profileSectionCard} ${orgStyles.profileSectionSensitive}`}
+                      >
+                        <div className={orgStyles.profileSectionTop}>
+                          <div className={orgStyles.profileSectionTitleWrap}>
+                            <span className={orgStyles.profileSectionCode}>
+                              SECTION 03
+                            </span>
+                            <h2 className={orgStyles.profileSectionTitle}>
+                              Verification-sensitive legal identity
+                            </h2>
+                            <p className={orgStyles.profileSectionDesc}>
+                              Editing legal name, organization type, official
+                              website domain, or registration identifier on a
+                              verified organization requires moderator
+                              re-verification before the verified badge returns.
+                            </p>
+                          </div>
+                          <span className={orgStyles.profileScopeSensitive}>
+                            <ShieldAlert
+                              className="w-3.5 h-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            Triggers re-verification
+                          </span>
+                        </div>
+
+                        <div className={orgStyles.profileFieldGrid}>
+                          <FormField label="Legal Entity Name (Verification-Linked)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.legalName}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    legalName: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Organization Type (Verification-Linked)">
+                            {(fp) => (
+                              <SelectInput
+                                {...fp}
+                                disabled={!canEditProfile}
+                                value={profileDraft.organizationType}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    organizationType: e.target
+                                      .value as OrganizationType,
+                                  }))
+                                }
+                              >
+                                {ORGANIZATION_TYPES.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </SelectInput>
+                            )}
+                          </FormField>
+
+                          <FormField label="Official Website (Verification-Linked)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="url"
+                                disabled={!canEditProfile}
+                                value={profileDraft.officialWebsite}
+                                onChange={(e) =>
+                                  setProfileDraft((p) => ({
+                                    ...p,
+                                    officialWebsite: e.target.value,
+                                  }))
+                                }
+                              />
+                            )}
+                          </FormField>
+
+                          <div>
+                            <FormField label="Registration Identifier (Private · Verification-Only)">
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  disabled={!canEditProfile}
+                                  value={profileDraft.registrationIdentifier}
+                                  onChange={(e) =>
+                                    setProfileDraft((p) => ({
+                                      ...p,
+                                      registrationIdentifier: e.target.value,
+                                    }))
+                                  }
+                                />
+                              )}
+                            </FormField>
+                            <span className={orgStyles.profilePrivateFieldHint}>
+                              <Lock
+                                className="w-3.5 h-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                              Private verification record — never shown on your
+                              public page.
+                            </span>
+                          </div>
+                        </div>
+
+                        {profileImpact.willTriggerReverification && (
+                          <div
+                            className={orgStyles.profileReverifyAlert}
+                            role="status"
+                          >
+                            <strong className="inline-flex items-center gap-1.5">
+                              <AlertTriangle className="w-4 h-4 shrink-0" />
+                              Moderator re-verification will be triggered
+                            </strong>
+                            <span>
+                              Modified verification-sensitive fields:{' '}
+                              <strong>
+                                {profileImpact.changedSensitiveFields
+                                  .map((item) => item.label)
+                                  .join(', ')}
+                              </strong>
+                              . Saving moves your status to{' '}
+                              <strong>Pending Verification</strong> and
+                              temporarily removes the verified badge until
+                              moderators confirm the updated identity.
+                            </span>
+                          </div>
+                        )}
+                      </section>
+
+                      {/* Profile Form Action Bar */}
+                      {canEditProfile ? (
+                        <div className={orgStyles.profileActionBar}>
+                          <span className={orgStyles.profileActionHint}>
+                            {profileImpact.hasAnyChanges
+                              ? profileImpact.willTriggerReverification
+                                ? 'Unsaved verification-sensitive changes pending.'
+                                : 'Unsaved public profile updates ready to save.'
+                              : 'All profile fields match your saved organization record.'}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {profileImpact.hasAnyChanges && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  setProfileDraft(
+                                    createProfileDraftFromOrganization(
+                                      activeOrganization
+                                    )
+                                  )
+                                }
+                              >
+                                Discard Changes
+                              </Button>
+                            )}
+                            <Button
+                              type="submit"
+                              variant="primary"
+                              disabled={
+                                isSavingProfile ||
+                                logoInputInvalid ||
+                                !profileImpact.hasAnyChanges
+                              }
+                            >
+                              {isSavingProfile
+                                ? 'Saving…'
+                                : profileImpact.willTriggerReverification
+                                  ? 'Save & Request Re-Verification'
+                                  : 'Save Organization Profile'}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={orgStyles.lockNotice}>
+                          <span className={orgStyles.lockNoticeInline}>
+                            <Lock
+                              className="w-4 h-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Your current role (
+                              {ORGANIZATION_ROLE_LABELS[activeMembership.role]})
+                              has read-only access to organization profile
+                              editing.
+                            </span>
+                          </span>
+                        </div>
+                      )}
+                    </form>
+
+                    {/* Right Column: Responsive Live Public Preview */}
+                    <aside
+                      aria-label="Live public organization profile preview"
+                      className={orgStyles.profilePreviewColumn}
+                    >
+                      <div
+                        className={orgStyles.profilePreviewFrame}
+                        data-testid="d05-live-profile-preview"
+                      >
+                        <div className={orgStyles.profilePreviewBar}>
+                          <span>Live Public Preview</span>
+                          <span className={orgStyles.profilePreviewSlug}>
+                            /organizations/{liveProfilePreview.slug}
+                          </span>
+                        </div>
+
+                        <div className={orgStyles.profilePreviewMiniBanner}>
+                          <OrgProfileBannerArtwork
+                            organizationType={
+                              liveProfilePreview.organizationType
+                            }
+                            isVerified={
+                              liveProfilePreview.isVerifiedBadgeVisible
+                            }
+                          />
+                        </div>
+
+                        <div className={orgStyles.profilePreviewBody}>
+                          <OrgLogoEmblem
+                            displayName={liveProfilePreview.displayName}
+                            logoUrl={liveProfilePreview.logoUrl}
+                            initials={getOrganizationInitials(
+                              liveProfilePreview.displayName
+                            )}
+                            className={orgStyles.profilePreviewLogo}
+                          />
+
+                          <div className="space-y-2">
+                            <h2 className={orgStyles.profilePreviewName}>
+                              {liveProfilePreview.displayName}
+                            </h2>
+
+                            <div>
+                              {liveProfilePreview.isVerifiedBadgeVisible ? (
+                                <span className={orgStyles.verifiedCrest}>
+                                  <ShieldCheck
+                                    className="w-3.5 h-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>
+                                    {liveProfilePreview.verificationBadgeLabel}
+                                  </span>
+                                </span>
+                              ) : liveProfilePreview.willTriggerReverification ? (
+                                <span className={orgStyles.reverifyCrest}>
+                                  <AlertTriangle
+                                    className="w-3.5 h-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>
+                                    {liveProfilePreview.verificationBadgeLabel}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className={orgStyles.unverifiedCrest}>
+                                  <ShieldAlert
+                                    className="w-3.5 h-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>
+                                    {liveProfilePreview.verificationBadgeLabel}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className={orgStyles.profilePreviewMeta}>
+                              {[
+                                liveProfilePreview.organizationType,
+                                liveProfilePreview.industryDomain,
+                                liveProfilePreview.publicLocation,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          </div>
+
+                          <p className={orgStyles.profilePreviewDesc}>
+                            {liveProfilePreview.description ||
+                              'Add a concise public introduction so students understand your organization and programs.'}
+                          </p>
+
+                          <div className={orgStyles.profilePreviewFacts}>
+                            <div className={orgStyles.profilePreviewFactLine}>
+                              <span className={orgStyles.profilePreviewFactKey}>
+                                Website
+                              </span>
+                              <span className={orgStyles.profilePreviewFactVal}>
+                                {liveProfilePreview.websiteHost ||
+                                  'Not provided'}
+                              </span>
+                            </div>
+                            <div className={orgStyles.profilePreviewFactLine}>
+                              <span className={orgStyles.profilePreviewFactKey}>
+                                Public Contact
+                              </span>
+                              <span className={orgStyles.profilePreviewFactVal}>
+                                {liveProfilePreview.publicContactInfo ||
+                                  'Not provided'}
+                              </span>
+                            </div>
+                            {liveProfilePreview.organizationSize && (
+                              <div className={orgStyles.profilePreviewFactLine}>
+                                <span
+                                  className={orgStyles.profilePreviewFactKey}
+                                >
+                                  Scale
+                                </span>
+                                <span
+                                  className={orgStyles.profilePreviewFactVal}
+                                >
+                                  {liveProfilePreview.organizationSize}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className={orgStyles.profilePreviewActivityList}>
+                            <div className={orgStyles.profilePreviewFactLine}>
+                              <span className={orgStyles.profilePreviewFactKey}>
+                                Published Opportunities
+                              </span>
+                              <span className={orgStyles.profilePreviewFactVal}>
+                                {liveProfilePreview.publishedOpportunities.length}
+                              </span>
+                            </div>
+                            {liveProfilePreview.publishedOpportunities
+                              .slice(0, 2)
+                              .map((opp) => (
+                                <div
+                                  key={opp.id}
+                                  className={orgStyles.profilePreviewActivityItem}
+                                >
+                                  <span className="font-semibold text-[var(--sw-ink)] truncate">
+                                    {opp.title}
+                                  </span>
+                                  <span className="font-mono text-xs text-[var(--sw-muted)] shrink-0">
+                                    {opp.deadline || 'Open'}
+                                  </span>
+                                </div>
+                              ))}
+                            <div className={orgStyles.profilePreviewFactLine}>
+                              <span className={orgStyles.profilePreviewFactKey}>
+                                Approved Campaigns
+                              </span>
+                              <span className={orgStyles.profilePreviewFactVal}>
+                                {liveProfilePreview.publishedCampaigns.length}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={orgStyles.profilePrivacyFirewall}>
+                        <strong>Public Privacy Firewall</strong>
+                        <span>
+                          Hidden from students: representative work email &amp;
+                          phone, registration identifier, verification
+                          documents, internal reviewer notes, and unpublished
+                          draft/pending listings.
+                        </span>
+                        <span>
+                          {liveProfilePreview.verificationBadgeDetail}
+                        </span>
+                      </div>
+                    </aside>
+                  </div>
                 </div>
-              )}
-            </form>
-          )}
+              );
+            })()}
 
           {/* ===============================================================
-              TAB 3 & 4: OPPORTUNITIES & SUBMISSIONS (PHASE 6.1 & 6.6)
+              TAB 3 & 4: D05.05 MANAGE OPPORTUNITIES & SUBMISSION LIFECYCLE
              =============================================================== */}
           {(activeTab === 'opportunities' || activeTab === 'submissions') && (
-            <div className="space-y-5">
-              <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="font-display font-bold">
+            <div
+              className={orgStyles.manageShell}
+              data-testid="d05-manage-opportunities"
+            >
+              {/* Editorial Header */}
+              <header className={orgStyles.manageHero}>
+                <div className={orgStyles.manageHeroCopy}>
+                  <span className={orgStyles.eyebrow}>
+                    Opportunity Management · {activeOrganization.displayName}
+                  </span>
+                  <h1 className={orgStyles.manageHeroTitle}>
                     Manage opportunities
                   </h1>
-                  <p className="text-xs text-[var(--sw-muted)] mt-1">
-                    Every opportunity submitted enters the EligibleIQ CMS
-                    moderation workflow. Edits preserve stable IDs and student
-                    application references.
+                  <p className={orgStyles.manageHeroLead}>
+                    Track drafts, moderation reviews, requested corrections, and
+                    live listings in one place. Every revision preserves stable
+                    opportunity IDs and student application references.
                   </p>
                 </div>
-                {hasOrganizationPermission(
-                  activeMembership.role,
-                  'create_edit_opportunity'
-                ) && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleStartNewOpportunity}
-                    iconLeft={<Plus className="w-4 h-4" />}
-                  >
-                    Create Opportunity
-                  </Button>
-                )}
-              </div>
 
-              <label className={orgStyles.managementSearch}>Find a listing<input type="search" value={submissionQuery} onChange={e=>setSubmissionQuery(e.target.value)} placeholder="Search title or category"/></label>
-              {/* Filter Tabs */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    'all',
-                    'draft',
-                    'pending_review',
-                    'needs_changes',
-                    'approved',
-                    'published',
-                    'rejected',
-                    'archived',
-                    'expired',
-                  ] as const
-                ).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    aria-pressed={submissionFilter===st}
-                    onClick={() => setSubmissionFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-                      submissionFilter === st
-                        ? 'bg-[var(--sw-action)] text-white'
-                        : 'bg-[var(--sw-surface)] border border-[var(--sw-border)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
-                    }`}
-                  >
-                    {st === 'all'
-                      ? 'All Listings'
-                      : ORG_SUBMISSION_STATE_LABELS[st]} ({orgSubmissions.filter(s=>st==='all'||s.workflowState===st).length})
-                  </button>
-                ))}
-              </div>
-
-              {filteredSubmissions.length === 0 ? (
-                <div className="support-surface p-10 text-center space-y-3">
-                  <div className="font-display font-bold text-base">
-                    No opportunities in this view
-                  </div>
-                  <p className="text-xs text-[var(--sw-muted)]">
-                    Your next great student opportunity starts here.
-                  </p>
-                  {hasOrganizationPermission(
-                    activeMembership.role,
-                    'create_edit_opportunity'
-                  ) && (
+                <div className={orgStyles.manageHeroActions}>
+                  {canCreateEditOpportunity && (
                     <Button
                       variant="primary"
                       size="sm"
                       onClick={handleStartNewOpportunity}
+                      iconLeft={<Plus className="w-4 h-4" />}
                     >
                       Create Opportunity
                     </Button>
                   )}
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredSubmissions.map((sub) => (
-                    <div
-                      key={sub.id}
-                      className="support-surface p-5 space-y-3"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="text-xs text-[var(--sw-muted)] tabular-nums">
-                            {sub.category} · {sub.classification} · Deadline:{' '}
-                            <span className="font-mono font-semibold text-[var(--sw-ink)]">
-                              {sub.deadline}
-                            </span>{' '}
-                            · Status:{' '}
-                            <strong className="text-[var(--sw-accent)]">
-                              {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}
-                            </strong>
-                          </div>
-                          <h3 className="font-display font-bold text-base">
-                            {sub.title}
-                          </h3>
-                          <div className="text-[11px] font-mono text-[var(--sw-muted)] tabular-nums">
-                            Stable ID: {sub.id} · Revision #{sub.revisionNumber}{' '}
-                            · Updated: {sub.updatedAt}
-                          </div>
-                        </div>
+              </header>
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {hasOrganizationPermission(
-                            activeMembership.role,
-                            'create_edit_opportunity'
-                          ) && (
+              {/* Interactive 8-State Lifecycle Filter Rail */}
+              <section
+                aria-label="Submission lifecycle status filters"
+                className={orgStyles.lifecycleRailSection}
+              >
+                <div className={orgStyles.lifecycleRailHeader}>
+                  <h2 className={orgStyles.lifecycleRailHeading}>
+                    Submission lifecycle
+                  </h2>
+                  <span className={orgStyles.lifecycleRailMeta}>
+                    {filteredSubmissions.length} of {lifecycleCounts.all}{' '}
+                    {lifecycleCounts.all === 1 ? 'listing' : 'listings'} shown
+                  </span>
+                </div>
+
+                <div className={orgStyles.lifecycleFilterGrid}>
+                  <button
+                    type="button"
+                    aria-pressed={submissionFilter === 'all'}
+                    onClick={() => setSubmissionFilter('all')}
+                    className={`${orgStyles.lifecycleFilterBtn} ${
+                      submissionFilter === 'all'
+                        ? orgStyles.lifecycleFilterBtnActive
+                        : ''
+                    }`}
+                  >
+                    <span className={orgStyles.lifecycleFilterLabelWrap}>
+                      <span
+                        className={`${orgStyles.statusDot} ${orgStyles.statusDotViolet}`}
+                        aria-hidden="true"
+                      />
+                      <span className={orgStyles.lifecycleFilterLabel}>
+                        All Listings
+                      </span>
+                    </span>
+                    <span className={orgStyles.lifecycleFilterCount}>
+                      {lifecycleCounts.all}
+                    </span>
+                  </button>
+
+                  {OPPORTUNITY_LIFECYCLE_STATES.map((stateMeta) => {
+                    const isActive = submissionFilter === stateMeta.state;
+                    const dotClass =
+                      stateMeta.tone === 'coral'
+                        ? orgStyles.statusDotCoral
+                        : stateMeta.tone === 'blue'
+                          ? orgStyles.statusDotBlue
+                          : stateMeta.tone === 'violet'
+                            ? orgStyles.statusDotViolet
+                            : orgStyles.statusDotMuted;
+
+                    return (
+                      <button
+                        key={stateMeta.state}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setSubmissionFilter(stateMeta.state)}
+                        className={`${orgStyles.lifecycleFilterBtn} ${
+                          isActive ? orgStyles.lifecycleFilterBtnActive : ''
+                        }`}
+                      >
+                        <span className={orgStyles.lifecycleFilterLabelWrap}>
+                          <span
+                            className={`${orgStyles.statusDot} ${dotClass}`}
+                            aria-hidden="true"
+                          />
+                          <span className={orgStyles.lifecycleFilterLabel}>
+                            {stateMeta.shortLabel}
+                          </span>
+                        </span>
+                        <span className={orgStyles.lifecycleFilterCount}>
+                          {lifecycleCounts[stateMeta.state]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Search, Category & Sort Toolbar */}
+              <div className={orgStyles.manageToolbar}>
+                <label className={orgStyles.managementSearch}>
+                  Find a listing
+                  <input
+                    type="search"
+                    value={submissionQuery}
+                    onChange={(e) => setSubmissionQuery(e.target.value)}
+                    placeholder="Search title, category, location, tag or stable ID"
+                  />
+                </label>
+
+                <label className={orgStyles.manageFieldLabel}>
+                  Category
+                  <select
+                    aria-label="Filter opportunities by category"
+                    value={submissionCategoryFilter}
+                    onChange={(e) =>
+                      setSubmissionCategoryFilter(
+                        e.target.value as OpportunityCategory | 'all'
+                      )
+                    }
+                    className={orgStyles.manageSelect}
+                  >
+                    <option value="all">All categories</option>
+                    {OPPORTUNITY_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={orgStyles.manageFieldLabel}>
+                  Sort by
+                  <select
+                    aria-label="Sort opportunities"
+                    value={submissionSort}
+                    onChange={(e) =>
+                      setSubmissionSort(
+                        e.target.value as OpportunityManagementSort
+                      )
+                    }
+                    className={orgStyles.manageSelect}
+                  >
+                    {OPPORTUNITY_SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {hasActiveManagementFilters && (
+                  <button
+                    type="button"
+                    className={orgStyles.manageResetBtn}
+                    onClick={() => {
+                      setSubmissionFilter('all');
+                      setSubmissionCategoryFilter('all');
+                      setSubmissionQuery('');
+                      setSubmissionSort('status_priority');
+                    }}
+                  >
+                    Reset filters
+                  </button>
+                )}
+              </div>
+
+              {/* Compact Visual Opportunity Listings */}
+              {filteredSubmissions.length === 0 ? (
+                <div className={orgStyles.manageEmptyState}>
+                  <OrgOpportunityCategoryArtwork
+                    category={
+                      submissionCategoryFilter === 'all'
+                        ? 'Internships'
+                        : submissionCategoryFilter
+                    }
+                    className="w-16 h-16"
+                  />
+                  <h2 className={orgStyles.manageEmptyTitle}>
+                    {lifecycleCounts.all === 0
+                      ? 'No opportunities created yet'
+                      : 'No opportunities match these filters'}
+                  </h2>
+                  <p className={orgStyles.manageEmptyCopy}>
+                    {lifecycleCounts.all === 0
+                      ? 'Prepare your first student opportunity in the publishing studio. Drafts stay private to your organization until submitted and approved by moderators.'
+                      : 'Try clearing your search query or switching to All Listings to view every stage of your submission lifecycle.'}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {hasActiveManagementFilters && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSubmissionFilter('all');
+                          setSubmissionCategoryFilter('all');
+                          setSubmissionQuery('');
+                          setSubmissionSort('status_priority');
+                        }}
+                      >
+                        Show All Listings
+                      </Button>
+                    )}
+                    {canCreateEditOpportunity && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleStartNewOpportunity}
+                        iconLeft={<Plus className="w-4 h-4" />}
+                      >
+                        Create Opportunity
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className={orgStyles.manageList}>
+                  {filteredSubmissions.map((sub) => {
+                    const lifecycle = buildSubmissionLifecycleModel(sub, {
+                      canCreateEditOpportunity,
+                      canSubmitOpportunityForReview,
+                      canOrgSubmitByVerification:
+                        verifInfo.canSubmitOpportunities,
+                    });
+
+                    const inspectedState =
+                      inspectedLifecycleBySub[sub.id] ?? sub.workflowState;
+                    const inspectedMeta =
+                      OPPORTUNITY_LIFECYCLE_BY_STATE[inspectedState];
+
+                    const statusToneClass =
+                      lifecycle.meta.tone === 'coral'
+                        ? orgStyles.manageStatusCoral
+                        : lifecycle.meta.tone === 'blue'
+                          ? orgStyles.manageStatusBlue
+                          : lifecycle.meta.tone === 'violet'
+                            ? orgStyles.manageStatusViolet
+                            : '';
+
+                    const statusDotClass =
+                      lifecycle.meta.tone === 'coral'
+                        ? orgStyles.statusDotCoral
+                        : lifecycle.meta.tone === 'blue'
+                          ? orgStyles.statusDotBlue
+                          : lifecycle.meta.tone === 'violet'
+                            ? orgStyles.statusDotViolet
+                            : orgStyles.statusDotMuted;
+
+                    return (
+                      <article
+                        key={sub.id}
+                        className={`${orgStyles.manageCard} ${
+                          sub.workflowState === 'needs_changes'
+                            ? orgStyles.manageCardNeedsChanges
+                            : ''
+                        }`}
+                        data-testid={`org-opportunity-card-${sub.id}`}
+                      >
+                        {/* Top Compact Visual Summary Row */}
+                        <div className={orgStyles.manageCardTop}>
+                          <div className={orgStyles.manageCategoryArt}>
+                            <OrgOpportunityCategoryArtwork
+                              category={sub.category}
+                            />
+                          </div>
+
+                          <div className={orgStyles.manageCardMain}>
+                            <div className={orgStyles.manageStatusRow}>
+                              <span
+                                className={`${orgStyles.manageStatusIndicator} ${statusToneClass}`}
+                              >
+                                <span
+                                  className={`${orgStyles.statusDot} ${statusDotClass}`}
+                                  aria-hidden="true"
+                                />
+                                {lifecycle.meta.label}
+                              </span>
+                              <span className={orgStyles.managePublishingNote}>
+                                {lifecycle.meta.publishingStatusText}
+                              </span>
+                            </div>
+
+                            <h3 className={orgStyles.manageCardTitle}>
+                              {sub.title || 'Untitled opportunity draft'}
+                            </h3>
+
+                            <div className={orgStyles.manageMetaLine}>
+                              <span className={orgStyles.manageMetaStrong}>
+                                {sub.category}
+                              </span>
+                              {sub.classification && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{sub.classification}</span>
+                                </>
+                              )}
+                              {sub.workMode && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{sub.workMode}</span>
+                                </>
+                              )}
+                              {sub.location && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{sub.location}</span>
+                                </>
+                              )}
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                Deadline:{' '}
+                                <span className={orgStyles.manageMetaStrong}>
+                                  {sub.deadline || 'Not set'}
+                                </span>
+                              </span>
+                            </div>
+
+                            <div className={orgStyles.manageIdentityLine}>
+                              <span>Stable ID: {sub.id}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                Revision #{lifecycle.revisionFacts.revisionNumber}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                Updated: {lifecycle.revisionFacts.updatedAt}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Authorized Lifecycle Actions */}
+                          <div className={orgStyles.manageActions}>
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() => handleLoadSubmissionForEdit(sub)}
+                              onClick={() => setPreviewingSubmission(sub)}
+                              iconLeft={<Eye className="w-4 h-4" />}
                             >
-                              {sub.workflowState === 'needs_changes'
-                                ? 'Respond & Resubmit'
-                                : 'Edit / Update'}
+                              Preview Listing
                             </Button>
-                          )}
-                        </div>
-                      </div>
 
-                      <details className={orgStyles.managementDetails}><summary>Review details &amp; revision history</summary><dl><dt>Current status</dt><dd>{ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}</dd><dt>Revision</dt><dd>{sub.revisionNumber}</dd><dt>Submitted</dt><dd>{sub.submittedAt || 'Not recorded'}</dd><dt>Last updated</dt><dd>{sub.updatedAt || 'Not recorded'}</dd></dl>{sub.rejectionReason&&<p>{sub.rejectionReason}</p>}{sub.organizationChangeResponse&&<p>Organization response: {sub.organizationChangeResponse}</p>}<p>Only the latest recorded revision is shown here.</p></details>
-                      {sub.reviewerFeedback && (
-                        <div className="support-soft-panel p-3 text-xs">
-                          <strong className="text-[var(--sw-ink)]">
-                            Moderator Feedback:{' '}
-                          </strong>
-                          <span className="text-[var(--sw-muted)]">
-                            {sub.reviewerFeedback}
-                          </span>
+                            {lifecycle.canOpenPublicListing && (
+                              <Link
+                                href={`/opportunities/${encodeURIComponent(sub.id)}`}
+                                className={orgStyles.manageLiveLink}
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                                Open Live Page
+                              </Link>
+                            )}
+
+                            {lifecycle.canEditInStudio && (
+                              <Button
+                                variant={
+                                  sub.workflowState === 'needs_changes'
+                                    ? 'primary'
+                                    : 'secondary'
+                                }
+                                size="sm"
+                                onClick={() => handleLoadSubmissionForEdit(sub)}
+                                iconLeft={<Edit3 className="w-4 h-4" />}
+                              >
+                                {lifecycle.editButtonLabel}
+                              </Button>
+                            )}
+
+                            {lifecycle.canQuickSubmitForReview && (
+                              <Button
+                                variant={
+                                  sub.workflowState === 'needs_changes'
+                                    ? 'secondary'
+                                    : 'primary'
+                                }
+                                size="sm"
+                                disabled={submittingSubmissionId === sub.id}
+                                onClick={() =>
+                                  handleQuickSubmitSubmissionForReview(sub)
+                                }
+                                iconLeft={<Send className="w-4 h-4" />}
+                              >
+                                {submittingSubmissionId === sub.id
+                                  ? 'Submitting…'
+                                  : sub.workflowState === 'needs_changes'
+                                    ? 'Resubmit Now'
+                                    : 'Submit for Review'}
+                              </Button>
+                            )}
+                          </div>
                         </div>
-                      )}
-                      {sub.materialChangeSummary && (
-                        <div className="support-status-warn rounded-xl p-3 text-xs">
-                          <strong>Pending Material Change Review: </strong>
-                          {sub.materialChangeSummary}
+
+                        {/* Interactive 8-State Submission Lifecycle Diagram */}
+                        <div
+                          className={orgStyles.lifecycleBox}
+                          aria-label={`Submission lifecycle for ${sub.title || sub.id}`}
+                        >
+                          <div className={orgStyles.lifecycleRowHeader}>
+                            <span className={orgStyles.lifecycleRowTitle}>
+                              Interactive publishing lifecycle (8 states)
+                            </span>
+                            <span>
+                              Select any stage to inspect moderation policy
+                            </span>
+                          </div>
+
+                          <div className={orgStyles.lifecyclePrimaryTrack}>
+                            {lifecycle.primaryNodes.map((node) => {
+                              const isCurrent = node.status === 'current';
+                              const isCompleted = node.status === 'completed';
+                              const isInspected = inspectedState === node.state;
+
+                              return (
+                                <button
+                                  key={node.state}
+                                  type="button"
+                                  aria-pressed={isInspected}
+                                  onClick={() =>
+                                    setInspectedLifecycleBySub((prev) => ({
+                                      ...prev,
+                                      [sub.id]: node.state,
+                                    }))
+                                  }
+                                  className={`${orgStyles.lifecycleNodeBtn} ${
+                                    isCurrent
+                                      ? orgStyles.lifecycleNodeCurrent
+                                      : isCompleted
+                                        ? orgStyles.lifecycleNodeCompleted
+                                        : ''
+                                  } ${
+                                    isInspected
+                                      ? orgStyles.lifecycleNodeInspected
+                                      : ''
+                                  }`}
+                                >
+                                  {isCompleted ? (
+                                    <Check
+                                      className="w-3.5 h-3.5 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <span
+                                      className={`${orgStyles.statusDot} ${
+                                        node.tone === 'blue'
+                                          ? orgStyles.statusDotBlue
+                                          : node.tone === 'violet'
+                                            ? orgStyles.statusDotViolet
+                                            : orgStyles.statusDotMuted
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span>{node.shortLabel}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className={orgStyles.lifecycleBranchTrack}>
+                            <span className={orgStyles.lifecycleBranchLabel}>
+                              Review &amp; lifecycle outcomes:
+                            </span>
+                            {lifecycle.branchNodes.map((node) => {
+                              const isBranchActive =
+                                node.status === 'branch_active';
+                              const isInspected = inspectedState === node.state;
+                              const activeClass =
+                                isBranchActive && node.tone === 'coral'
+                                  ? orgStyles.lifecycleNodeBranchActiveCoral
+                                  : isBranchActive
+                                    ? orgStyles.lifecycleNodeBranchActiveMuted
+                                    : '';
+
+                              return (
+                                <button
+                                  key={node.state}
+                                  type="button"
+                                  aria-pressed={isInspected}
+                                  onClick={() =>
+                                    setInspectedLifecycleBySub((prev) => ({
+                                      ...prev,
+                                      [sub.id]: node.state,
+                                    }))
+                                  }
+                                  className={`${orgStyles.lifecycleNodeBtn} ${activeClass} ${
+                                    isInspected
+                                      ? orgStyles.lifecycleNodeInspected
+                                      : ''
+                                  }`}
+                                >
+                                  <span
+                                    className={`${orgStyles.statusDot} ${
+                                      node.tone === 'coral'
+                                        ? orgStyles.statusDotCoral
+                                        : orgStyles.statusDotMuted
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{node.shortLabel}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className={orgStyles.lifecycleGuidanceBar}>
+                            <strong>
+                              {inspectedMeta.label}
+                              {inspectedState === sub.workflowState
+                                ? ' (Current status)'
+                                : ' (Lifecycle stage info)'}
+                              :{' '}
+                            </strong>
+                            {inspectedMeta.guidance}
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  ))}
+
+                        {/* Moderator Feedback, Requested Corrections, Rejection & Organization Response */}
+                        {lifecycle.revisionFacts.hasModerationNotes && (
+                          <div className={orgStyles.feedbackStack}>
+                            {lifecycle.revisionFacts.reviewerFeedback && (
+                              <div
+                                className={`${orgStyles.feedbackCard} ${
+                                  sub.workflowState === 'needs_changes' ||
+                                  sub.workflowState === 'rejected'
+                                    ? orgStyles.feedbackCardCoral
+                                    : orgStyles.feedbackCardBlue
+                                }`}
+                              >
+                                <span className={orgStyles.feedbackHeading}>
+                                  <AlertTriangle
+                                    className="w-4 h-4 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  {sub.workflowState === 'needs_changes'
+                                    ? 'Requested Corrections from Moderator'
+                                    : 'Moderator Feedback'}
+                                </span>
+                                <p className={orgStyles.feedbackBody}>
+                                  {lifecycle.revisionFacts.reviewerFeedback}
+                                </p>
+                              </div>
+                            )}
+
+                            {lifecycle.revisionFacts.rejectionReason && (
+                              <div
+                                className={`${orgStyles.feedbackCard} ${orgStyles.feedbackCardCoral}`}
+                              >
+                                <span className={orgStyles.feedbackHeading}>
+                                  <ShieldAlert
+                                    className="w-4 h-4 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  Recorded Rejection Reason
+                                </span>
+                                <p className={orgStyles.feedbackBody}>
+                                  {lifecycle.revisionFacts.rejectionReason}
+                                </p>
+                              </div>
+                            )}
+
+                            {lifecycle.revisionFacts.materialChangeSummary && (
+                              <div
+                                className={`${orgStyles.feedbackCard} ${orgStyles.feedbackCardBlue}`}
+                              >
+                                <span className={orgStyles.feedbackHeading}>
+                                  <Clock
+                                    className="w-4 h-4 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  Pending Material Change Review
+                                </span>
+                                <p className={orgStyles.feedbackBody}>
+                                  {lifecycle.revisionFacts.materialChangeSummary}
+                                </p>
+                              </div>
+                            )}
+
+                            {lifecycle.revisionFacts
+                              .organizationChangeResponse && (
+                              <div
+                                className={`${orgStyles.feedbackCard} ${orgStyles.feedbackCardViolet}`}
+                              >
+                                <span className={orgStyles.feedbackHeading}>
+                                  <RefreshCw
+                                    className="w-4 h-4 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  Organization Response
+                                </span>
+                                <p className={orgStyles.feedbackBody}>
+                                  {
+                                    lifecycle.revisionFacts
+                                      .organizationChangeResponse
+                                  }
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Honest Verification Gate or Server Lock Notice */}
+                        {lifecycle.requiresVerificationToSubmit && (
+                          <div className={orgStyles.lockNotice}>
+                            <span className={orgStyles.lockNoticeInline}>
+                              <ShieldAlert
+                                className="w-4 h-4 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                Organization verification is{' '}
+                                <strong>
+                                  {activeOrganization.verificationStatus}
+                                </strong>
+                                . Draft edits remain open, and submission for
+                                moderation unlocks once verified.
+                              </span>
+                            </span>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setActiveTab('verification')}
+                            >
+                              Open Verification
+                            </Button>
+                          </div>
+                        )}
+
+                        {lifecycle.lifecycleLockNotice && (
+                          <div className={orgStyles.lockNotice}>
+                            <span className={orgStyles.lockNoticeInline}>
+                              <Lock
+                                className="w-4 h-4 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>{lifecycle.lifecycleLockNotice}</span>
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Genuine Revision History & Recorded Audit Metadata */}
+                        <details className={orgStyles.managementDetails}>
+                          <summary>
+                            <span>
+                              Genuine revision history &amp; moderation metadata
+                              (Revision #{lifecycle.revisionFacts.revisionNumber}
+                              )
+                            </span>
+                            <ChevronDown
+                              className="w-4 h-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          </summary>
+                          <dl>
+                            <div className={orgStyles.revisionFactItem}>
+                              <dt>Stable Canonical ID</dt>
+                              <dd className="font-mono">
+                                {lifecycle.revisionFacts.stableId}
+                              </dd>
+                            </div>
+                            <div className={orgStyles.revisionFactItem}>
+                              <dt>Current Workflow Status</dt>
+                              <dd>{lifecycle.revisionFacts.workflowLabel}</dd>
+                            </div>
+                            <div className={orgStyles.revisionFactItem}>
+                              <dt>Recorded Revision</dt>
+                              <dd>#{lifecycle.revisionFacts.revisionNumber}</dd>
+                            </div>
+                            <div className={orgStyles.revisionFactItem}>
+                              <dt>Submitted By</dt>
+                              <dd>
+                                {lifecycle.revisionFacts.submittedByEmail}
+                              </dd>
+                            </div>
+                            <div className={orgStyles.revisionFactItem}>
+                              <dt>Submitted At</dt>
+                              <dd>{lifecycle.revisionFacts.submittedAt}</dd>
+                            </div>
+                            <div className={orgStyles.revisionFactItem}>
+                              <dt>Last Updated</dt>
+                              <dd>{lifecycle.revisionFacts.updatedAt}</dd>
+                            </div>
+                          </dl>
+                          <p className={orgStyles.revisionDisclosureNote}>
+                            {lifecycle.revisionFacts.historyDisclosure}
+                          </p>
+                        </details>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -5507,269 +7481,1247 @@ export function OrganizationPortalWorkspace({
           )}
 
           {/* ===============================================================
-              TAB 5: CAMPAIGN MANAGEMENT (PHASE 9)
+              TAB 5: CAMPAIGN & PROGRAM MANAGEMENT STUDIO (D05.07)
              =============================================================== */}
-          {activeTab === 'campaigns' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 space-y-4">
-                <h1 className="font-display font-bold text-xl">
-                  Campaigns &amp; programs
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Group your organization’s opportunities into a unified
-                  campaign page. Campaigns become publicly visible only after
-                  EligibleIQ administrator approval, and only link approved,
-                  published opportunities.
-                </p>
+          {activeTab === 'campaigns' && (() => {
+            const canEditCampaign = hasOrganizationPermission(
+              activeMembership.role,
+              'create_edit_campaign'
+            );
+            const canSubmitCampaign = hasOrganizationPermission(
+              activeMembership.role,
+              'submit_campaign_for_review'
+            );
+            const statusCounts = countCampaignsByStatus(
+              campaigns,
+              activeOrganization.id
+            );
+            const filteredCampaigns = filterAndSortOrganizationCampaigns({
+              campaigns,
+              organizationId: activeOrganization.id,
+              query: campaignQuery,
+              statusFilter: campaignStatusFilter,
+              recurringOnly: campaignRecurringOnly,
+              sort: campaignSort,
+            });
+            const stepErrorCounts = getCampaignStepErrorCounts(campaignErrors);
+            const editingCampaignRecord = editingCampaignId
+              ? orgCampaigns.find((c) => c.id === editingCampaignId) || null
+              : null;
+            const filteredPickerOpps = orgSubmissions.filter((sub) => {
+              const q = campaignOppSearch.trim().toLowerCase();
+              if (!q) return true;
+              return `${sub.title} ${sub.category} ${sub.workflowState}`
+                .toLowerCase()
+                .includes(q);
+            });
+            const draftTimelinePreview = buildCampaignTimelineView({
+              startDate: campaignForm.startDate,
+              endDate: campaignForm.endDate,
+              isRecurringProgram: campaignForm.isRecurringProgram,
+              recurrenceCadence: campaignForm.recurrenceCadence,
+              programCycles: campaignForm.programCycles,
+            });
+            const submissionsById = new Map(
+              orgSubmissions.map((s) => [s.id, s])
+            );
 
-                {hasOrganizationPermission(
-                  activeMembership.role,
-                  'create_edit_campaign'
-                ) && (
-                  <div className="space-y-4 pt-4 border-t border-[var(--sw-border)]">
-                    <h2 className="font-display font-bold text-sm">
-                      Create New Campaign
-                    </h2>
+            return (
+              <div className={orgStyles.campaignShell}>
+                {/* Studio Header */}
+                <section className={orgStyles.campaignHeroHeader}>
+                  <div className={orgStyles.campaignHeroCopy}>
+                    <span className={orgStyles.campaignHeroEyebrow}>
+                      Campaigns &amp; Recurring Programs
+                    </span>
+                    <h1 className={orgStyles.campaignHeroTitle}>
+                      Campaign management studio
+                    </h1>
+                    <p className={orgStyles.campaignHeroSubtitle}>
+                      Organize related opportunities into a curated program page
+                      with confirmed schedules and recurring application cycles.
+                      All campaigns stay private until approved by EligibleIQ
+                      moderators.
+                    </p>
+                  </div>
+                  <div className={orgStyles.campaignHeroActions}>
+                    {canEditCampaign && !showCampaignStudio && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleStartNewCampaign}
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>New Campaign</span>
+                      </Button>
+                    )}
+                    {showCampaignStudio && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleCancelCampaignEdit}
+                      >
+                        <span>Close Studio</span>
+                      </Button>
+                    )}
+                  </div>
+                </section>
+
+                {/* Guided 3-Step Campaign Creation & Draft Editing Studio */}
+                {canEditCampaign && showCampaignStudio && (
+                  <motion.section
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.24 }}
+                    aria-labelledby="campaign-studio-heading"
+                    className={orgStyles.campaignStudioCard}
+                  >
+                    <div className={orgStyles.campaignStudioTop}>
+                      <div className="space-y-1">
+                        <h2
+                          id="campaign-studio-heading"
+                          className="font-display font-bold text-lg text-[var(--sw-ink)]"
+                        >
+                          {editingCampaignRecord
+                            ? `Editing ${editingCampaignRecord.status}: ${editingCampaignRecord.title}`
+                            : 'Create New Campaign or Program'}
+                        </h2>
+                        <p className="text-xs text-[var(--sw-muted)]">
+                          Every date, cycle, and instruction must be explicitly
+                          confirmed by your team. Saving a draft keeps it
+                          private; submitting sends it to moderation review.
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold text-[var(--sw-accent)] tabular-nums">
+                        Step {campaignStudioStep} of 3
+                      </span>
+                    </div>
+
+                    {editingCampaignRecord && (
+                      <div className={orgStyles.campaignEditingNotice}>
+                        <span>
+                          Updating existing campaign record (
+                          <strong className="font-mono">
+                            {editingCampaignRecord.status}
+                          </strong>
+                          ). Saving preserves its stable campaign ID and keeps
+                          public visibility off until moderator approval.
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleStartNewCampaign}
+                        >
+                          Switch to New Draft
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* 3-Step Accessible Progress Stepper */}
+                    <div
+                      className={orgStyles.campaignStepsBar}
+                      role="tablist"
+                      aria-label="Campaign studio steps"
+                    >
+                      {CAMPAIGN_STUDIO_STEPS.map((meta) => {
+                        const isActive = campaignStudioStep === meta.step;
+                        const errCount = stepErrorCounts[meta.step];
+                        return (
+                          <button
+                            key={meta.step}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setCampaignStudioStep(meta.step)}
+                            className={`${orgStyles.campaignStepBtn} ${
+                              isActive ? orgStyles.campaignStepBtnActive : ''
+                            } ${errCount > 0 ? orgStyles.campaignStepBtnError : ''}`}
+                          >
+                            <span className={orgStyles.campaignStepCode}>
+                              <span>Step {meta.code}</span>
+                              {errCount > 0 && (
+                                <span className={orgStyles.campaignStepErrorTag}>
+                                  {errCount}{' '}
+                                  {errCount === 1 ? 'issue' : 'issues'}
+                                </span>
+                              )}
+                            </span>
+                            <span className={orgStyles.campaignStepTitle}>
+                              {meta.title}
+                            </span>
+                            <span className={orgStyles.campaignStepSub}>
+                              {meta.subtitle}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     {campaignErrors.form && (
-                      <div className="support-status-err rounded-xl p-3 text-xs font-medium">
+                      <div
+                        role="alert"
+                        className="support-status-err rounded-xl p-3 text-xs font-medium"
+                      >
                         {campaignErrors.form}
                       </div>
                     )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <FormField
-                        label="Campaign Title"
-                        required
-                        error={campaignErrors.title}
-                      >
-                        {(fp) => (
-                          <TextInput
-                            {...fp}
-                            value={campaignForm.title}
-                            onChange={(e) =>
-                              setCampaignForm((p) => ({
-                                ...p,
-                                title: e.target.value,
-                              }))
-                            }
-                            placeholder="e.g. Summer Research & Engineering Cohort 2027"
-                          />
-                        )}
-                      </FormField>
 
-                      <FormField label="Campaign Type" required>
-                        {(fp) => (
-                          <SelectInput
-                            {...fp}
-                            value={campaignForm.campaignType}
-                            onChange={(e) =>
-                              setCampaignForm((p) => ({
-                                ...p,
-                                campaignType: e.target.value as CampaignType,
-                              }))
-                            }
-                          >
-                            {CAMPAIGN_TYPES.map((ct) => (
-                              <option key={ct} value={ct}>
-                                {ct}
-                              </option>
-                            ))}
-                          </SelectInput>
-                        )}
-                      </FormField>
-
-                      <FormField
-                        label="Start Date (YYYY-MM-DD)"
-                        required
-                        error={campaignErrors.startDate}
-                      >
-                        {(fp) => (
-                          <TextInput
-                            {...fp}
-                            value={campaignForm.startDate}
-                            onChange={(e) =>
-                              setCampaignForm((p) => ({
-                                ...p,
-                                startDate: e.target.value,
-                              }))
-                            }
-                          />
-                        )}
-                      </FormField>
-
-                      <FormField
-                        label="End Date (YYYY-MM-DD)"
-                        required
-                        error={campaignErrors.endDate}
-                      >
-                        {(fp) => (
-                          <TextInput
-                            {...fp}
-                            value={campaignForm.endDate}
-                            onChange={(e) =>
-                              setCampaignForm((p) => ({
-                                ...p,
-                                endDate: e.target.value,
-                              }))
-                            }
-                          />
-                        )}
-                      </FormField>
-
-                      <FormField
-                        label="Official Campaign URL"
-                        required
-                        error={campaignErrors.officialCampaignUrl}
-                      >
-                        {(fp) => (
-                          <TextInput
-                            {...fp}
-                            value={campaignForm.officialCampaignUrl}
-                            onChange={(e) =>
-                              setCampaignForm((p) => ({
-                                ...p,
-                                officialCampaignUrl: e.target.value,
-                              }))
-                            }
-                          />
-                        )}
-                      </FormField>
-
-                      <FormField label="Application Instructions">
-                        {(fp) => (
-                          <TextInput
-                            {...fp}
-                            value={campaignForm.applicationInstructions}
-                            onChange={(e) =>
-                              setCampaignForm((p) => ({
-                                ...p,
-                                applicationInstructions: e.target.value,
-                              }))
-                            }
-                          />
-                        )}
-                      </FormField>
-
-                      <div className="sm:col-span-2">
+                    {/* STEP 1: Basics & Schedule */}
+                    {campaignStudioStep === 1 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <FormField
-                          label="Campaign Description"
+                          label="Campaign Title"
                           required
-                          error={campaignErrors.description}
+                          error={campaignErrors.title}
                         >
                           {(fp) => (
-                            <TextareaInput
+                            <TextInput
                               {...fp}
-                              rows={2}
-                              value={campaignForm.description}
+                              value={campaignForm.title}
                               onChange={(e) =>
                                 setCampaignForm((p) => ({
                                   ...p,
-                                  description: e.target.value,
+                                  title: e.target.value,
+                                }))
+                              }
+                              placeholder="e.g. Summer Research & Engineering Cohort 2027"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Campaign Type" required>
+                          {(fp) => (
+                            <SelectInput
+                              {...fp}
+                              value={campaignForm.campaignType}
+                              onChange={(e) =>
+                                setCampaignForm((p) => ({
+                                  ...p,
+                                  campaignType: e.target.value as CampaignType,
+                                }))
+                              }
+                            >
+                              {CAMPAIGN_TYPES.map((ct) => (
+                                <option key={ct} value={ct}>
+                                  {ct}
+                                </option>
+                              ))}
+                            </SelectInput>
+                          )}
+                        </FormField>
+
+                        <FormField
+                          label="Start Date (YYYY-MM-DD)"
+                          required
+                          error={campaignErrors.startDate}
+                        >
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              type="date"
+                              value={campaignForm.startDate}
+                              onChange={(e) =>
+                                setCampaignForm((p) => ({
+                                  ...p,
+                                  startDate: e.target.value,
                                 }))
                               }
                             />
                           )}
                         </FormField>
-                      </div>
-                    </div>
 
-                    {/* Associate Organization Opportunities */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold tabular-nums">
-                        Associate Organization Opportunities (
-                        {orgSubmissions.length} available)
+                        <FormField
+                          label="End Date (YYYY-MM-DD)"
+                          required
+                          error={campaignErrors.endDate}
+                        >
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              type="date"
+                              value={campaignForm.endDate}
+                              onChange={(e) =>
+                                setCampaignForm((p) => ({
+                                  ...p,
+                                  endDate: e.target.value,
+                                }))
+                              }
+                            />
+                          )}
+                        </FormField>
+
+                        <div className="sm:col-span-2">
+                          <FormField
+                            label="Official Campaign URL"
+                            required
+                            error={campaignErrors.officialCampaignUrl}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="url"
+                                value={campaignForm.officialCampaignUrl}
+                                onChange={(e) =>
+                                  setCampaignForm((p) => ({
+                                    ...p,
+                                    officialCampaignUrl: e.target.value,
+                                  }))
+                                }
+                                placeholder="https://example.org/programs/summer-cohort"
+                              />
+                            )}
+                          </FormField>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <FormField
+                            label="Campaign Description"
+                            required
+                            error={campaignErrors.description}
+                          >
+                            {(fp) => (
+                              <TextareaInput
+                                {...fp}
+                                rows={3}
+                                value={campaignForm.description}
+                                onChange={(e) =>
+                                  setCampaignForm((p) => ({
+                                    ...p,
+                                    description: e.target.value,
+                                  }))
+                                }
+                                placeholder="Describe the focus, scope, and verified goals of this campaign or recurring program."
+                              />
+                            )}
+                          </FormField>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        {orgSubmissions.map((sub) => {
-                          const selected =
-                            campaignForm.associatedOpportunityIds.includes(
-                              sub.id
-                            );
-                          return (
-                            <button
-                              key={sub.id}
-                              type="button"
+                    )}
+
+                    {/* STEP 2: Associated Opportunities & Recurring Program Cycles */}
+                    {campaignStudioStep === 2 && (
+                      <div className="space-y-6">
+                        {/* Associate Organization Opportunities */}
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-bold text-[var(--sw-ink)]">
+                                Associate Organization Opportunities (
+                                {campaignForm.associatedOpportunityIds.length}{' '}
+                                selected of {orgSubmissions.length})
+                              </h3>
+                              <p className="text-xs text-[var(--sw-muted)]">
+                                Only listings owned by{' '}
+                                {activeOrganization.displayName} can be linked.
+                                Public campaign pages display approved,
+                                published listings only.
+                              </p>
+                            </div>
+                            {orgSubmissions.length > 4 && (
+                              <div className={orgStyles.campaignSearchWrap}>
+                                <Search className={orgStyles.campaignSearchIcon} />
+                                <input
+                                  type="search"
+                                  value={campaignOppSearch}
+                                  onChange={(e) =>
+                                    setCampaignOppSearch(e.target.value)
+                                  }
+                                  placeholder="Filter your opportunities..."
+                                  aria-label="Filter organization opportunities to link"
+                                  className={orgStyles.campaignSearchInput}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {campaignErrors.associatedOpportunityIds && (
+                            <p
+                              role="alert"
+                              className="text-xs font-medium text-[#d93662]"
+                            >
+                              {campaignErrors.associatedOpportunityIds}
+                            </p>
+                          )}
+
+                          {orgSubmissions.length === 0 ? (
+                            <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)]">
+                              No organization opportunities exist yet. You can
+                              save this campaign draft now and link approved
+                              opportunities once created.
+                            </div>
+                          ) : (
+                            <div className={orgStyles.campaignOppPickerGrid}>
+                              {filteredPickerOpps.map((sub) => {
+                                const selected =
+                                  campaignForm.associatedOpportunityIds.includes(
+                                    sub.id
+                                  );
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() =>
+                                      setCampaignForm((p) => ({
+                                        ...p,
+                                        associatedOpportunityIds: selected
+                                          ? p.associatedOpportunityIds.filter(
+                                              (id) => id !== sub.id
+                                            )
+                                          : [
+                                              ...p.associatedOpportunityIds,
+                                              sub.id,
+                                            ],
+                                      }))
+                                    }
+                                    className={`${orgStyles.campaignOppOption} ${
+                                      selected
+                                        ? orgStyles.campaignOppOptionSelected
+                                        : ''
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <div
+                                        className={
+                                          orgStyles.campaignOppOptionTitle
+                                        }
+                                      >
+                                        {sub.title}
+                                      </div>
+                                      <div
+                                        className={
+                                          orgStyles.campaignOppOptionMeta
+                                        }
+                                      >
+                                        {sub.category} ·{' '}
+                                        {
+                                          ORG_SUBMISSION_STATE_LABELS[
+                                            sub.workflowState
+                                          ]
+                                        }
+                                        {sub.deadline
+                                          ? ` · Deadline ${sub.deadline}`
+                                          : ''}
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={orgStyles.campaignOppCheck}
+                                      aria-hidden="true"
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Recurring Program & Separate Application Cycles */}
+                        <div className={orgStyles.recurringBox}>
+                          <div className={orgStyles.recurringToggleRow}>
+                            <label className={orgStyles.recurringCheckboxLabel}>
+                              <input
+                                type="checkbox"
+                                checked={campaignForm.isRecurringProgram}
+                                onChange={(e) =>
+                                  setCampaignForm((p) => ({
+                                    ...p,
+                                    isRecurringProgram: e.target.checked,
+                                  }))
+                                }
+                                className="w-4 h-4 accent-[#643cff] rounded"
+                              />
+                              <span>
+                                Recurring Program with Separate Application
+                                Cycles
+                              </span>
+                            </label>
+                            {campaignForm.isRecurringProgram && (
+                              <div className="min-w-[180px]">
+                                <SelectInput
+                                  aria-label="Recurrence Cadence"
+                                  value={campaignForm.recurrenceCadence}
+                                  onChange={(e) =>
+                                    setCampaignForm((p) => ({
+                                      ...p,
+                                      recurrenceCadence: e.target
+                                        .value as CampaignRecurrenceCadence,
+                                    }))
+                                  }
+                                >
+                                  {CAMPAIGN_RECURRENCE_CADENCES.filter(
+                                    (c) => c !== 'One-time'
+                                  ).map((cadence) => (
+                                    <option key={cadence} value={cadence}>
+                                      {cadence} Cadence
+                                    </option>
+                                  ))}
+                                </SelectInput>
+                              </div>
+                            )}
+                          </div>
+
+                          <p className="text-xs text-[var(--sw-muted)] m-0">
+                            Record each confirmed cycle separately with explicit
+                            opening and closing dates. Leave cycles empty if
+                            upcoming dates are not yet officially announced.
+                          </p>
+
+                          {campaignErrors.recurrenceCadence && (
+                            <p
+                              role="alert"
+                              className="text-xs font-medium text-[#d93662]"
+                            >
+                              {campaignErrors.recurrenceCadence}
+                            </p>
+                          )}
+
+                          {campaignErrors.programCycles && (
+                            <p
+                              role="alert"
+                              className="text-xs font-medium text-[#d93662]"
+                            >
+                              {campaignErrors.programCycles}
+                            </p>
+                          )}
+
+                          <div className={orgStyles.cycleEditorList}>
+                            {campaignForm.programCycles.map((cycle, idx) => {
+                              const cycleErr =
+                                campaignErrors[`programCycles.${idx}`];
+                              return (
+                                <div
+                                  key={cycle.id}
+                                  className={orgStyles.cycleEditorCard}
+                                >
+                                  <div className={orgStyles.cycleEditorHead}>
+                                    <span className="text-xs font-bold text-[var(--sw-accent)] uppercase tracking-wider">
+                                      Application Cycle #{idx + 1}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCampaignForm((p) => ({
+                                          ...p,
+                                          programCycles: p.programCycles.filter(
+                                            (c) => c.id !== cycle.id
+                                          ),
+                                        }))
+                                      }
+                                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#d93662] hover:underline cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Remove</span>
+                                    </button>
+                                  </div>
+
+                                  {cycleErr && (
+                                    <div
+                                      role="alert"
+                                      className="support-status-err rounded-lg px-3 py-2 text-xs font-medium"
+                                    >
+                                      {cycleErr}
+                                    </div>
+                                  )}
+
+                                  <div className={orgStyles.cycleEditorGrid}>
+                                    <FormField
+                                      label="Cycle Name"
+                                      required
+                                    >
+                                      {(fp) => (
+                                        <TextInput
+                                          {...fp}
+                                          value={cycle.cycleLabel}
+                                          onChange={(e) =>
+                                            setCampaignForm((p) => ({
+                                              ...p,
+                                              programCycles:
+                                                p.programCycles.map((item) =>
+                                                  item.id === cycle.id
+                                                    ? {
+                                                        ...item,
+                                                        cycleLabel:
+                                                          e.target.value,
+                                                      }
+                                                    : item
+                                                ),
+                                            }))
+                                          }
+                                          placeholder="e.g. Summer 2027 Intake"
+                                        />
+                                      )}
+                                    </FormField>
+
+                                    <FormField
+                                      label="Opening Date (YYYY-MM-DD)"
+                                      required
+                                    >
+                                      {(fp) => (
+                                        <TextInput
+                                          {...fp}
+                                          type="date"
+                                          value={cycle.openingDate}
+                                          onChange={(e) =>
+                                            setCampaignForm((p) => ({
+                                              ...p,
+                                              programCycles:
+                                                p.programCycles.map((item) =>
+                                                  item.id === cycle.id
+                                                    ? {
+                                                        ...item,
+                                                        openingDate:
+                                                          e.target.value,
+                                                      }
+                                                    : item
+                                                ),
+                                            }))
+                                          }
+                                        />
+                                      )}
+                                    </FormField>
+
+                                    <FormField
+                                      label="Closing Date (YYYY-MM-DD)"
+                                      required
+                                    >
+                                      {(fp) => (
+                                        <TextInput
+                                          {...fp}
+                                          type="date"
+                                          value={cycle.closingDate}
+                                          onChange={(e) =>
+                                            setCampaignForm((p) => ({
+                                              ...p,
+                                              programCycles:
+                                                p.programCycles.map((item) =>
+                                                  item.id === cycle.id
+                                                    ? {
+                                                        ...item,
+                                                        closingDate:
+                                                          e.target.value,
+                                                      }
+                                                    : item
+                                                ),
+                                            }))
+                                          }
+                                        />
+                                      )}
+                                    </FormField>
+                                  </div>
+
+                                  <FormField label="Cycle Preparation Notes (Optional)">
+                                    {(fp) => (
+                                      <TextInput
+                                        {...fp}
+                                        value={cycle.preparationNotes || ''}
+                                        onChange={(e) =>
+                                          setCampaignForm((p) => ({
+                                            ...p,
+                                            programCycles: p.programCycles.map(
+                                              (item) =>
+                                                item.id === cycle.id
+                                                  ? {
+                                                      ...item,
+                                                      preparationNotes:
+                                                        e.target.value,
+                                                    }
+                                                  : item
+                                            ),
+                                          }))
+                                        }
+                                        placeholder="Optional confirmed requirements or milestones for this cycle"
+                                      />
+                                    )}
+                                  </FormField>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={campaignForm.programCycles.length >= 12}
                               onClick={() =>
                                 setCampaignForm((p) => ({
                                   ...p,
-                                  associatedOpportunityIds: selected
-                                    ? p.associatedOpportunityIds.filter(
-                                        (id) => id !== sub.id
-                                      )
-                                    : [...p.associatedOpportunityIds, sub.id],
+                                  isRecurringProgram: true,
+                                  programCycles: [
+                                    ...p.programCycles,
+                                    createEmptyProgramCycle(
+                                      p.programCycles.length
+                                    ),
+                                  ],
                                 }))
                               }
-                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap ${
-                                selected
-                                  ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                                  : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-ink)]'
-                              }`}
                             >
-                              {sub.title} (
-                              {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]})
-                            </button>
-                          );
-                        })}
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add Application Cycle</span>
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-
-                    <div className="flex justify-end gap-2.5">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleCreateCampaign('save_draft')}
-                      >
-                        Save Campaign Draft
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() =>
-                          handleCreateCampaign('submit_for_review')
-                        }
-                      >
-                        Submit Campaign for Review
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <section className={orgStyles.managementLead}><h2>Campaign library</h2><p>{orgCampaigns.length} recorded campaigns. Each cycle requires its own confirmed dates and review.</p></section>
-              {/* Existing Organization Campaigns */}
-              <div className="space-y-3">{orgCampaigns.length===0&&<p role="status">No campaigns created yet.</p>}
-                {orgCampaigns.map((camp) => (
-                  <div
-                    key={camp.id}
-                    className="support-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="text-xs text-[var(--sw-muted)] tabular-nums">
-                        {camp.campaignType} · Window: {camp.startDate} to{' '}
-                        {camp.endDate} · Status:{' '}
-                        <strong className="text-[var(--sw-accent)]">
-                          {camp.status}
-                        </strong>
-                      </div>
-                      <h3 className="font-display font-bold text-base">
-                        {camp.title}
-                      </h3>
-                      <p className="text-xs text-[var(--sw-muted)]">
-                        {camp.description}
-                      </p>
-                    </div>
-                    {camp.status === 'Published' && camp.publicVisibility && (
-                      <Link
-                        href={`/campaigns/${camp.slug}`}
-                        className="px-3.5 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold shrink-0 whitespace-nowrap hover:border-[var(--sw-accent)]"
-                      >
-                        View Public Campaign Page →
-                      </Link>
                     )}
+
+                    {/* STEP 3: Preparation Information, Instructions & Final Review */}
+                    {campaignStudioStep === 3 && (
+                      <div className={orgStyles.campaignReviewGrid}>
+                        <div className="space-y-4">
+                          <FormField label="Preparation Information (Optional)">
+                            {(fp) => (
+                              <TextareaInput
+                                {...fp}
+                                rows={3}
+                                value={campaignForm.preparationInformation}
+                                onChange={(e) =>
+                                  setCampaignForm((p) => ({
+                                    ...p,
+                                    preparationInformation: e.target.value,
+                                  }))
+                                }
+                                placeholder="Share verified preparation milestones, portfolio readiness, or documentation students should prepare ahead of application windows."
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Application Instructions (Optional)">
+                            {(fp) => (
+                              <TextareaInput
+                                {...fp}
+                                rows={3}
+                                value={campaignForm.applicationInstructions}
+                                onChange={(e) =>
+                                  setCampaignForm((p) => ({
+                                    ...p,
+                                    applicationInstructions: e.target.value,
+                                  }))
+                                }
+                                placeholder="Explain how applicants should navigate the official campaign portal and linked listings."
+                              />
+                            )}
+                          </FormField>
+
+                          <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1">
+                            <strong className="text-[var(--sw-ink)] flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 text-[var(--sw-accent)]" />
+                              <span>Mandatory Editorial Review</span>
+                            </strong>
+                            <p className="m-0">
+                              Saving creates or updates a private draft.
+                              Submitting sends the campaign to EligibleIQ
+                              moderators; it will not appear publicly until
+                              explicitly approved and published.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className={orgStyles.campaignReviewCard}>
+                          <OrgCampaignHeroArtwork
+                            campaignType={campaignForm.campaignType}
+                            isRecurring={campaignForm.isRecurringProgram}
+                            className="w-full h-auto"
+                          />
+                          <h3 className="font-display font-bold text-sm text-[var(--sw-ink)] m-0">
+                            Submission Summary
+                          </h3>
+                          <div className={orgStyles.campaignReviewRow}>
+                            <span className="text-[var(--sw-muted)]">
+                              Title
+                            </span>
+                            <span className="font-semibold text-right text-[var(--sw-ink)]">
+                              {campaignForm.title.trim() || 'Not set'}
+                            </span>
+                          </div>
+                          <div className={orgStyles.campaignReviewRow}>
+                            <span className="text-[var(--sw-muted)]">
+                              Type
+                            </span>
+                            <span className="font-semibold text-right text-[var(--sw-ink)]">
+                              {campaignForm.campaignType}
+                            </span>
+                          </div>
+                          <div className={orgStyles.campaignReviewRow}>
+                            <span className="text-[var(--sw-muted)]">
+                              Confirmed Window
+                            </span>
+                            <span className="font-semibold font-mono text-right text-[var(--sw-ink)] tabular-nums">
+                              {draftTimelinePreview.windowStart &&
+                              draftTimelinePreview.windowEnd
+                                ? `${draftTimelinePreview.windowStart} → ${draftTimelinePreview.windowEnd}`
+                                : 'Dates not set'}
+                            </span>
+                          </div>
+                          <div className={orgStyles.campaignReviewRow}>
+                            <span className="text-[var(--sw-muted)]">
+                              Recurring Program
+                            </span>
+                            <span className="font-semibold text-right text-[var(--sw-ink)]">
+                              {campaignForm.isRecurringProgram
+                                ? `${campaignForm.recurrenceCadence} (${campaignForm.programCycles.length} ${
+                                    campaignForm.programCycles.length === 1
+                                      ? 'cycle'
+                                      : 'cycles'
+                                  })`
+                                : 'Single campaign'}
+                            </span>
+                          </div>
+                          <div className={orgStyles.campaignReviewRow}>
+                            <span className="text-[var(--sw-muted)]">
+                              Linked Opportunities
+                            </span>
+                            <span className="font-semibold text-right text-[var(--sw-ink)] tabular-nums">
+                              {campaignForm.associatedOpportunityIds.length}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Studio Step Footer */}
+                    <div className={orgStyles.campaignStudioFooter}>
+                      <div className="flex items-center gap-2">
+                        {campaignStudioStep > 1 && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              setCampaignStudioStep(
+                                (campaignStudioStep - 1) as CampaignStudioStep
+                              )
+                            }
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            <span>Back</span>
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {campaignStudioStep < 3 && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              setCampaignStudioStep(
+                                (campaignStudioStep + 1) as CampaignStudioStep
+                              )
+                            }
+                          >
+                            <span>Continue</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isSavingCampaign}
+                          onClick={() => handleCreateCampaign('save_draft')}
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>
+                            {isSavingCampaign
+                              ? 'Saving...'
+                              : editingCampaignRecord
+                                ? 'Update Draft'
+                                : 'Save Campaign Draft'}
+                          </span>
+                        </Button>
+                        {canSubmitCampaign && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={isSavingCampaign}
+                            onClick={() =>
+                              handleCreateCampaign('submit_for_review')
+                            }
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>
+                              {isSavingCampaign
+                                ? 'Submitting...'
+                                : 'Submit Campaign for Review'}
+                            </span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </motion.section>
+                )}
+
+                {/* Campaign Library Lead & Search / Filter Toolbar */}
+                <section className={orgStyles.managementLead}>
+                  <h2>Campaign library</h2>
+                  <p>
+                    {orgCampaigns.length}{' '}
+                    {orgCampaigns.length === 1
+                      ? 'recorded campaign'
+                      : 'recorded campaigns'}{' '}
+                    for {activeOrganization.displayName}. Each cycle requires
+                    explicitly confirmed dates and moderator approval.
+                  </p>
+                </section>
+
+                <div className={orgStyles.campaignToolbar}>
+                  <div className={orgStyles.campaignToolbarRow}>
+                    <div className={orgStyles.campaignSearchWrap}>
+                      <Search className={orgStyles.campaignSearchIcon} />
+                      <input
+                        type="search"
+                        value={campaignQuery}
+                        onChange={(e) => setCampaignQuery(e.target.value)}
+                        placeholder="Search campaigns, types, cycles, or dates..."
+                        aria-label="Search organization campaigns"
+                        className={orgStyles.campaignSearchInput}
+                      />
+                    </div>
+
+                    <select
+                      value={campaignSort}
+                      onChange={(e) =>
+                        setCampaignSort(e.target.value as CampaignLibrarySort)
+                      }
+                      aria-label="Sort campaigns"
+                      className={orgStyles.campaignFilterSelect}
+                    >
+                      {CAMPAIGN_SORT_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      aria-pressed={campaignRecurringOnly}
+                      onClick={() =>
+                        setCampaignRecurringOnly((prev) => !prev)
+                      }
+                      className={`${orgStyles.campaignRecurringToggle} ${
+                        campaignRecurringOnly
+                          ? orgStyles.campaignRecurringToggleActive
+                          : ''
+                      }`}
+                    >
+                      <Repeat className="w-3.5 h-3.5" />
+                      <span>Recurring only</span>
+                    </button>
                   </div>
-                ))}
+
+                  <div
+                    className={orgStyles.campaignStatusRail}
+                    role="group"
+                    aria-label="Filter campaigns by status"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={campaignStatusFilter === 'all'}
+                      onClick={() => setCampaignStatusFilter('all')}
+                      className={`${orgStyles.campaignStatusTab} ${
+                        campaignStatusFilter === 'all'
+                          ? orgStyles.campaignStatusTabActive
+                          : ''
+                      }`}
+                    >
+                      <span>All</span>
+                      <span className="tabular-nums">({orgCampaigns.length})</span>
+                    </button>
+                    {CAMPAIGN_STATUS_LIST.map((status) => {
+                      const count = statusCounts[status];
+                      const active = campaignStatusFilter === status;
+                      return (
+                        <button
+                          key={status}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setCampaignStatusFilter(status)}
+                          className={`${orgStyles.campaignStatusTab} ${
+                            active ? orgStyles.campaignStatusTabActive : ''
+                          }`}
+                        >
+                          <span>{CAMPAIGN_STATUS_META[status].shortLabel}</span>
+                          <span className="tabular-nums">({count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Filtered Campaign Library List */}
+                <div className={orgStyles.campaignLibraryList}>
+                  {orgCampaigns.length === 0 ? (
+                    <div className={orgStyles.campaignCard}>
+                      <p role="status" className="text-sm text-[var(--sw-muted)] m-0">
+                        No campaigns created yet for{' '}
+                        {activeOrganization.displayName}.
+                      </p>
+                      {canEditCampaign && !showCampaignStudio && (
+                        <div>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={handleStartNewCampaign}
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span>Create Your First Campaign</span>
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ) : filteredCampaigns.length === 0 ? (
+                    <div className={orgStyles.campaignCard}>
+                      <p role="status" className="text-sm text-[var(--sw-muted)] m-0">
+                        No campaigns match the active search or status filter.
+                      </p>
+                      <div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setCampaignQuery('');
+                            setCampaignStatusFilter('all');
+                            setCampaignRecurringOnly(false);
+                          }}
+                        >
+                          Reset Filters
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    filteredCampaigns.map((camp) => {
+                      const statusMeta = CAMPAIGN_STATUS_META[camp.status];
+                      const statusToneClass =
+                        statusMeta.tone === 'violet'
+                          ? orgStyles.campaignStatusTextViolet
+                          : statusMeta.tone === 'blue'
+                            ? orgStyles.campaignStatusTextBlue
+                            : statusMeta.tone === 'coral'
+                              ? orgStyles.campaignStatusTextCoral
+                              : orgStyles.campaignStatusTextMuted;
+                      const campTimeline = buildCampaignTimelineView(camp);
+                      const editable =
+                        canEditCampaign && isCampaignEditableByTenant(camp);
+                      const canQuickSubmit =
+                        canSubmitCampaign && camp.status === 'Draft';
+                      const linkedOpps = (camp.associatedOpportunityIds || [])
+                        .map((id) => submissionsById.get(id))
+                        .filter(
+                          (
+                            item
+                          ): item is OrganizationOpportunitySubmission =>
+                            Boolean(item)
+                        );
+
+                      return (
+                        <article
+                          key={camp.id}
+                          className={orgStyles.campaignCard}
+                        >
+                          <div className={orgStyles.campaignCardTop}>
+                            <div className={orgStyles.campaignCardIdentity}>
+                              <OrgCampaignTypeEmblem
+                                campaignType={camp.campaignType}
+                                isRecurring={Boolean(camp.isRecurringProgram)}
+                                className={orgStyles.campaignTypeArt}
+                              />
+                              <div className="min-w-0">
+                                <div className={orgStyles.campaignCardMetaLine}>
+                                  <span>{camp.campaignType}</span>
+                                  <span>·</span>
+                                  <span className={statusToneClass}>
+                                    {statusMeta.label}
+                                  </span>
+                                  {camp.isRecurringProgram && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="inline-flex items-center gap-1 font-semibold text-[var(--sw-ink)]">
+                                        <Repeat className="w-3 h-3 text-[var(--sw-accent)]" />
+                                        <span>
+                                          {camp.recurrenceCadence || 'Recurring'}
+                                        </span>
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <h3 className={orgStyles.campaignCardTitle}>
+                                  {camp.title}
+                                </h3>
+                                <p className={orgStyles.campaignCardDesc}>
+                                  {camp.description}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className={orgStyles.campaignCardActions}>
+                              {editable && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() =>
+                                    handleLoadCampaignForEdit(camp)
+                                  }
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>
+                                    {camp.status === 'Draft'
+                                      ? 'Edit Draft'
+                                      : 'Edit Submission'}
+                                  </span>
+                                </Button>
+                              )}
+                              {canQuickSubmit && (
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={submittingCampaignId === camp.id}
+                                  onClick={() =>
+                                    handleQuickSubmitCampaignForReview(camp)
+                                  }
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>
+                                    {submittingCampaignId === camp.id
+                                      ? 'Submitting...'
+                                      : 'Submit for Review'}
+                                  </span>
+                                </Button>
+                              )}
+                              {camp.status === 'Published' &&
+                                camp.publicVisibility && (
+                                  <Link
+                                    href={`/campaigns/${camp.slug}`}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold shrink-0 whitespace-nowrap hover:border-[var(--sw-accent)]"
+                                  >
+                                    <span>View Public Page</span>
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </Link>
+                                )}
+                            </div>
+                          </div>
+
+                          {/* Visual Timeline Strip & Recorded Cycles */}
+                          <div className={orgStyles.campaignTimelineStrip}>
+                            <div className={orgStyles.campaignTimelineHeader}>
+                              <span className="inline-flex items-center gap-1.5">
+                                <Calendar className="w-3.5 h-3.5 text-[var(--sw-accent)]" />
+                                <span>
+                                  Window:{' '}
+                                  {campTimeline.windowStart || camp.startDate} →{' '}
+                                  {campTimeline.windowEnd || camp.endDate}
+                                  {campTimeline.windowDurationDays !== null
+                                    ? ` (${campTimeline.windowDurationDays} ${
+                                        campTimeline.windowDurationDays === 1
+                                          ? 'day'
+                                          : 'days'
+                                      })`
+                                    : ''}
+                                </span>
+                              </span>
+                              <span className="text-xs font-normal text-[var(--sw-muted)]">
+                                {statusMeta.publishingSummary}
+                              </span>
+                            </div>
+
+                            {campTimeline.cycles.length > 0 && (
+                              <div className={orgStyles.campaignCycleList}>
+                                {campTimeline.cycles.map((cycle) => (
+                                  <div
+                                    key={cycle.id}
+                                    className={orgStyles.campaignCycleItem}
+                                  >
+                                    <span
+                                      className={
+                                        orgStyles.campaignCycleItemTitle
+                                      }
+                                    >
+                                      {cycle.cycleLabel}
+                                    </span>
+                                    <span
+                                      className={
+                                        orgStyles.campaignCycleItemDates
+                                      }
+                                    >
+                                      {cycle.openingDate} → {cycle.closingDate}
+                                    </span>
+                                    {cycle.preparationNotes && (
+                                      <span
+                                        className={
+                                          orgStyles.campaignCycleItemNotes
+                                        }
+                                      >
+                                        {cycle.preparationNotes}
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {camp.preparationInformation && (
+                            <div className="text-xs text-[var(--sw-muted)] leading-relaxed">
+                              <strong className="text-[var(--sw-ink)]">
+                                Preparation Guidance:{' '}
+                              </strong>
+                              {camp.preparationInformation}
+                            </div>
+                          )}
+
+                          {camp.reviewerFeedback && (
+                            <div className={orgStyles.campaignFeedbackNote}>
+                              <strong>Moderator Feedback: </strong>
+                              {camp.reviewerFeedback}
+                            </div>
+                          )}
+
+                          {/* Linked Opportunities & Official Link */}
+                          <div className={orgStyles.campaignLinkedRow}>
+                            <div className={orgStyles.campaignLinkedList}>
+                              {linkedOpps.length === 0 ? (
+                                <span>
+                                  No associated opportunities recorded yet
+                                </span>
+                              ) : (
+                                linkedOpps.map((opp) => (
+                                  <span
+                                    key={opp.id}
+                                    className={orgStyles.campaignLinkedItem}
+                                  >
+                                    {opp.title} (
+                                    {
+                                      ORG_SUBMISSION_STATE_LABELS[
+                                        opp.workflowState
+                                      ]
+                                    }
+                                    )
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                            {isSafeOrganizationHttpUrl(
+                              camp.officialCampaignUrl
+                            ) && (
+                              <a
+                                href={camp.officialCampaignUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap"
+                              >
+                                <span>Official Portal</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ===============================================================
               TAB 6: ORGANIZATION ANALYTICS (PHASE 10: HONEST & SCOPED)
@@ -5834,552 +8786,1894 @@ export function OrganizationPortalWorkspace({
           )}
 
           {/* ===============================================================
-              TAB 7: TEAM MEMBER MANAGEMENT & INVITATIONS (PHASE 8)
+              TABS 7–10: UNIFIED ORGANIZATION SETTINGS WORKSPACE (D05.08)
+              Covers Team Members, Invitations, Roles & Permissions,
+              Verification, Public Identity, Activity History, Ownership
              =============================================================== */}
-          {activeTab === 'team' && (
-            <div className="space-y-6">
-              <div className="support-page-heading space-y-1.5">
-                <h1 className="font-display font-bold">
-                  Team Members &amp; Role Permissions (
-                  {activeOrganization.displayName})
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Manage authorized organization members. Organization roles are
-                  strictly scoped to this organization and never grant EligibleIQ
-                  platform administrator privileges. The last Organization Owner
-                  cannot be removed.
-                </p>
-              </div>
-
-              {hasOrganizationPermission(
+          {(activeTab === 'team' ||
+            activeTab === 'verification' ||
+            activeTab === 'activity' ||
+            activeTab === 'settings') &&
+            (() => {
+              const canViewTeam = hasOrganizationPermission(
+                activeMembership.role,
+                'view_team_members'
+              );
+              const canInviteMembers = hasOrganizationPermission(
                 activeMembership.role,
                 'invite_team_members'
-              ) && (
-                <form
-                  onSubmit={handleSendTeamInvite}
-                  className="support-surface p-5 space-y-4"
-                >
-                  <h2 className="font-display font-bold text-sm">
-                    Invite Team Member
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <TextInput
-                      value={inviteEmail}
-                      onChange={(e) => setInviteEmail(e.target.value)}
-                      placeholder="colleague@organization.org"
-                    />
-                    <SelectInput
-                      value={inviteRole}
-                      onChange={(e) =>
-                        setInviteRole(e.target.value as OrganizationMemberRole)
-                      }
-                    >
-                      <option value="opportunity_manager">
-                        Opportunity Manager
-                      </option>
-                      <option value="campaign_manager">Campaign Manager</option>
-                      <option value="analyst">Analyst</option>
-                      <option value="viewer">Viewer</option>
-                      {activeMembership.role === 'organization_owner' && (
-                        <>
-                          <option value="organization_admin">
-                            Organization Admin
-                          </option>
-                          <option value="organization_owner">
-                            Organization Owner
-                          </option>
-                        </>
-                      )}
-                    </SelectInput>
-                    <Button type="submit" variant="primary" size="sm">
-                      Send Invitation
-                    </Button>
-                  </div>
-                </form>
-              )}
+              );
+              const canSubmitVerification = hasOrganizationPermission(
+                activeMembership.role,
+                'submit_org_verification'
+              );
+              const canEditProfile = hasOrganizationPermission(
+                activeMembership.role,
+                'edit_org_profile'
+              );
+              const canManageOrgSettings = hasOrganizationPermission(
+                activeMembership.role,
+                'manage_org_settings'
+              );
 
-              <div className="support-surface p-5 space-y-3">
-                <h2 className="font-display font-bold text-sm tabular-nums">
-                  Active Organization Members ({orgMembers.length})
-                </h2>
-                <div className="space-y-2.5">
-                  {(() => {
-                    const activeOwnersCount = orgMembers.filter(
-                      (m) => m.role === 'organization_owner'
-                    ).length;
-                    const actorIsOwner =
-                      activeMembership.role === 'organization_owner';
-                    const canManageRoles = hasOrganizationPermission(
-                      activeMembership.role,
-                      'manage_member_roles'
-                    );
-                    return orgMembers.map((mem) => {
-                      const isSelf = mem.uid === user.uid;
-                      const targetIsPrivileged =
-                        mem.role === 'organization_owner' ||
-                        mem.role === 'organization_admin';
-                      const isLastActiveOwner =
-                        mem.role === 'organization_owner' &&
-                        activeOwnersCount <= 1;
-                      const canMutateTarget =
-                        canManageRoles &&
-                        !isSelf &&
-                        !isLastActiveOwner &&
-                        (actorIsOwner || !targetIsPrivileged);
-                      return (
-                        <div
-                          key={mem.id}
-                          className="support-soft-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold">
-                              {mem.displayName} ({mem.email}){' '}
-                              {isSelf && (
-                                <span className="font-mono text-[11px] text-[var(--sw-accent)]">
-                                  (You)
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[var(--sw-muted)] tabular-nums">
-                              Role:{' '}
-                              <strong className="text-[var(--sw-accent)]">
-                                {ORGANIZATION_ROLE_LABELS[mem.role]}
-                              </strong>{' '}
-                              · Joined: {mem.joinedAt}
-                            </div>
-                          </div>
+              const defaultSectionForTab: OrganizationSettingsSectionId =
+                activeTab === 'verification'
+                  ? 'verification'
+                  : activeTab === 'activity'
+                    ? 'activity'
+                    : activeTab === 'team'
+                      ? 'team'
+                      : 'team';
 
-                          {canMutateTarget ? (
-                            <div className="flex items-center gap-2 shrink-0">
-                              <SelectInput
-                                value={mem.role}
-                                onChange={(e) =>
-                                  handleMemberRoleUpdate(
-                                    mem.id,
-                                    e.target.value as OrganizationMemberRole
-                                  )
-                                }
-                                aria-label={`Change role for ${mem.email}`}
-                              >
-                                {actorIsOwner && (
-                                  <>
-                                    <option value="organization_owner">
-                                      Organization Owner
-                                    </option>
-                                    <option value="organization_admin">
-                                      Organization Admin
-                                    </option>
-                                  </>
-                                )}
-                                <option value="opportunity_manager">
-                                  Opportunity Manager
-                                </option>
-                                <option value="campaign_manager">
-                                  Campaign Manager
-                                </option>
-                                <option value="analyst">Analyst</option>
-                                <option value="viewer">Viewer</option>
-                              </SelectInput>
-                              <Button
-                                variant="danger"
-                                size="sm"
-                                onClick={() =>
-                                  handleMemberRoleUpdate(mem.id, 'revoke')
-                                }
-                              >
-                                Remove
-                              </Button>
-                            </div>
-                          ) : isLastActiveOwner ? (
-                            <span className="font-mono text-[11px] text-[var(--sw-muted)] shrink-0">
-                              Last Owner Protected
-                            </span>
-                          ) : null}
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
-              </div>
+              const requestedSection: OrganizationSettingsSectionId =
+                settingsSectionOverride &&
+                settingsSectionOverride.tab === activeTab
+                  ? settingsSectionOverride.section
+                  : defaultSectionForTab;
 
-              {orgInvitations.length > 0 && (
-                <div className="support-surface p-5 space-y-3">
-                  <h2 className="font-display font-bold text-sm tabular-nums">
-                    Team Invitations ({orgInvitations.length})
-                  </h2>
-                  {orgInvitations.map((inv) => {
-                    const canRevokeInvite =
-                      inv.status === 'pending' &&
-                      hasOrganizationPermission(
-                        activeMembership.role,
-                        'invite_team_members'
-                      ) &&
-                      (activeMembership.role === 'organization_owner' ||
-                        (inv.assignedRole !== 'organization_owner' &&
-                          inv.assignedRole !== 'organization_admin'));
-                    return (
-                      <div
-                        key={inv.id}
-                        className="support-soft-panel p-3 text-xs flex flex-wrap items-center justify-between gap-2"
-                      >
+              const activeSettingsSection: OrganizationSettingsSectionId =
+                requestedSection === 'ownership' && !canManageOrgSettings
+                  ? 'team'
+                  : requestedSection;
+
+              const handleSelectSettingsSection = (
+                nextSection: OrganizationSettingsSectionId
+              ) => {
+                setPendingRevokeMemberId(null);
+                setPendingRevokeInviteId(null);
+                if (nextSection === 'team') {
+                  setActiveTab('team');
+                  setSettingsSectionOverride({ tab: 'team', section: 'team' });
+                } else if (nextSection === 'verification') {
+                  setActiveTab('verification');
+                  setSettingsSectionOverride({
+                    tab: 'verification',
+                    section: 'verification',
+                  });
+                } else if (nextSection === 'activity') {
+                  setActiveTab('activity');
+                  setSettingsSectionOverride({
+                    tab: 'activity',
+                    section: 'activity',
+                  });
+                } else if (canManageOrgSettings) {
+                  setActiveTab('settings');
+                  setSettingsSectionOverride({
+                    tab: 'settings',
+                    section: nextSection,
+                  });
+                } else {
+                  setSettingsSectionOverride({
+                    tab: activeTab,
+                    section: nextSection,
+                  });
+                }
+              };
+
+              const visibleSections = ORGANIZATION_SETTINGS_SECTIONS.filter(
+                (sec) => {
+                  if (sec.id === 'team' || sec.id === 'invitations') {
+                    return canViewTeam;
+                  }
+                  if (sec.id === 'ownership') {
+                    return canManageOrgSettings;
+                  }
+                  return true;
+                }
+              );
+
+              const activeOwners = orgMembers.filter(
+                (m) => m.role === 'organization_owner'
+              );
+              const activeOwnersCount = activeOwners.length;
+              const actorIsOwner =
+                activeMembership.role === 'organization_owner';
+              const assignableRoles = getAssignableRolesForActor(
+                activeMembership.role
+              );
+              const safeInviteRole: OrganizationMemberRole =
+                assignableRoles.includes(inviteRole)
+                  ? inviteRole
+                  : assignableRoles[0] || 'opportunity_manager';
+
+              const permissionMatrix = buildAuthoritativePermissionMatrix();
+              const verificationSpec = getVerificationRequirementsForOrgType(
+                activeOrganization.organizationType
+              );
+              const verificationTimeline =
+                buildVerificationTimeline(activeOrganization);
+              const filteredActivities = filterOrganizationActivities({
+                activities,
+                organizationId: activeOrganization.id,
+                query: activityQuery,
+              });
+              const unreadNotificationsCount = orgNotifications.filter(
+                (n) => !n.read
+              ).length;
+              const pendingInvitesCount = orgInvitations.filter(
+                (i) => i.status === 'pending'
+              ).length;
+              const deletionAssessment =
+                evaluateAccountDeletionOrganizationOwnership({
+                  uid: user.uid,
+                  email: user.email || '',
+                  organizations: [activeOrganization],
+                  memberships: orgMembers,
+                });
+              const isVerifiedPublicly =
+                activeOrganization.verificationStatus === 'Verified' &&
+                activeOrganization.organizationStatus === 'Verified';
+              const publishedOppsCount = orgSubmissions.filter(
+                (s) => s.workflowState === 'published'
+              ).length;
+              const publishedCampaignsCount = orgCampaigns.filter(
+                (c) => c.status === 'Published' && c.publicVisibility
+              ).length;
+
+              const sectionCounts: Partial<
+                Record<OrganizationSettingsSectionId, number>
+              > = {
+                team: orgMembers.length,
+                invitations: pendingInvitesCount,
+                activity: unreadNotificationsCount,
+              };
+
+              return (
+                <div className={orgStyles.settingsShell}>
+                  {/* Unified Settings Workspace Header */}
+                  <section className={orgStyles.settingsHero}>
+                    <div className={orgStyles.settingsHeroCopy}>
+                      <span className={orgStyles.settingsHeroKicker}>
+                        Organization Governance &amp; Access
+                      </span>
+                      <h1 className={orgStyles.settingsHeroTitle}>
+                        Organization settings
+                      </h1>
+                      <p className={orgStyles.settingsHeroDesc}>
+                        Manage teammates, invitations, authoritative role
+                        permissions, verification evidence, public identity, and
+                        ownership continuity for {activeOrganization.displayName}.
+                      </p>
+                      <div className={orgStyles.settingsHeroMeta}>
                         <span>
-                          {inv.invitedEmail} ·{' '}
-                          {ORGANIZATION_ROLE_LABELS[inv.assignedRole]}
+                          Your role:{' '}
+                          <strong className="text-[var(--sw-ink)]">
+                            {ORGANIZATION_ROLE_LABELS[activeMembership.role]}
+                          </strong>
                         </span>
-                        <div className="flex items-center gap-3 tabular-nums">
-                          <span className="font-mono">
-                            Status: {inv.status} (Expires {inv.expiresAt})
-                          </span>
-                          {canRevokeInvite && (
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Verification:{' '}
+                          <strong className="text-[var(--sw-accent)]">
+                            {activeOrganization.verificationStatus}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {activeOwnersCount}{' '}
+                          {activeOwnersCount === 1
+                            ? 'active owner'
+                            : 'active owners'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className={orgStyles.settingsHeroArtWrap}>
+                      <OrgGovernanceShieldArtwork
+                        isVerified={isVerifiedPublicly}
+                        className={orgStyles.settingsHeroArt}
+                      />
+                    </div>
+                  </section>
+
+                  {/* 7-Section Unified Settings Navigation Rail */}
+                  <nav
+                    className={orgStyles.settingsNavRail}
+                    aria-label="Organization settings sections"
+                    role="tablist"
+                  >
+                    {visibleSections.map((sec) => {
+                      const isActive = activeSettingsSection === sec.id;
+                      const count = sectionCounts[sec.id];
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => handleSelectSettingsSection(sec.id)}
+                          className={`${orgStyles.settingsNavBtn} ${
+                            isActive ? orgStyles.settingsNavBtnActive : ''
+                          }`}
+                        >
+                          <span>{sec.label}</span>
+                          {typeof count === 'number' && count > 0 && (
+                            <span className={orgStyles.settingsNavCount}>
+                              ({count})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {/* SECTION 1: TEAM MEMBERS */}
+                  {activeSettingsSection === 'team' && canViewTeam && (
+                    <motion.section
+                      key="settings-team"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className={orgStyles.settingsPanel}
+                    >
+                      <div className={orgStyles.settingsSectionHead}>
+                        <div>
+                          <h2 className={orgStyles.settingsSectionTitle}>
+                            Team Members ({orgMembers.length})
+                          </h2>
+                          <p className={orgStyles.settingsSectionSub}>
+                            Roles are strictly scoped to{' '}
+                            {activeOrganization.displayName} and enforced on the
+                            server. The last Organization Owner is protected
+                            against removal or demotion.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handleSelectSettingsSection('roles')}
+                          >
+                            <span>View Role Matrix</span>
+                          </Button>
+                          {canInviteMembers && (
                             <Button
-                              variant="danger"
+                              variant="primary"
                               size="sm"
-                              onClick={() => handleRevokeInvitation(inv)}
+                              onClick={() =>
+                                handleSelectSettingsSection('invitations')
+                              }
                             >
-                              Revoke
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Invite Member</span>
                             </Button>
                           )}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
 
-          {/* ===============================================================
-              TAB 8: VERIFICATION & PRIVATE DOCUMENTS (PHASE 3.3 & 3.4)
-             =============================================================== */}
-          {activeTab === 'verification' && (
-            <div className="space-y-6">
-              <div className="support-page-heading space-y-2.5">
-                <div className="text-xs font-semibold text-[var(--sw-accent)]">
-                  Verification Status: {activeOrganization.verificationStatus}
-                </div>
-                <h1 className="font-display font-bold">
-                  {verifInfo.headline}
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  {verifInfo.description}
-                </p>
-                {activeOrganization.verificationDecisionReason && (
-                  <div className="support-soft-panel p-3.5 text-xs">
-                    <strong className="text-[var(--sw-ink)]">
-                      Moderator Decision Note:{' '}
-                    </strong>
-                    {activeOrganization.verificationDecisionReason}
-                  </div>
-                )}
-              </div>
+                      <div className={orgStyles.memberCardList}>
+                        {orgMembers.map((mem) => {
+                          const caps = evaluateMemberControlCapabilities({
+                            actorRole: activeMembership.role,
+                            actorUid: user.uid,
+                            targetMember: mem,
+                            activeOwnersCount,
+                          });
+                          const isConfirmingRevoke =
+                            pendingRevokeMemberId === mem.id;
+                          return (
+                            <article
+                              key={mem.id}
+                              className={orgStyles.memberCard}
+                            >
+                              <div className={orgStyles.memberCardRow}>
+                                <div className={orgStyles.memberIdentity}>
+                                  <div
+                                    className={orgStyles.memberAvatar}
+                                    aria-hidden="true"
+                                  >
+                                    {getMemberInitials(
+                                      mem.displayName,
+                                      mem.email
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className={orgStyles.memberNameLine}>
+                                      <span>{mem.displayName}</span>
+                                      {caps.isSelf && (
+                                        <span className="font-mono text-xs text-[var(--sw-accent)]">
+                                          (You)
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className={orgStyles.memberMetaLine}>
+                                      <span>{mem.email}</span>
+                                      <span aria-hidden="true"> · </span>
+                                      <strong className="text-[var(--sw-ink)]">
+                                        {ORGANIZATION_ROLE_LABELS[mem.role]}
+                                      </strong>
+                                      <span aria-hidden="true"> · </span>
+                                      <span>Joined {mem.joinedAt}</span>
+                                    </div>
+                                  </div>
+                                </div>
 
-              {/* Honest Storage Capability Disclosure + Private Document Metadata Vault */}
-              <div className="support-surface p-6 space-y-4">
-                <h2 className="font-display font-bold text-base">
-                  Verification Evidence &amp; Document Vault (
-                  {storageCapability.storageModeLabel})
-                </h2>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  {storageCapability.honestDisclosure}
-                </p>
+                                {caps.canMutateTarget ? (
+                                  <div className={orgStyles.memberControls}>
+                                    <SelectInput
+                                      value={mem.role}
+                                      onChange={(e) =>
+                                        handleMemberRoleUpdate(
+                                          mem.id,
+                                          e.target
+                                            .value as OrganizationMemberRole
+                                        )
+                                      }
+                                      aria-label={`Change role for ${mem.email}`}
+                                    >
+                                      {actorIsOwner && (
+                                        <>
+                                          <option value="organization_owner">
+                                            Organization Owner
+                                          </option>
+                                          <option value="organization_admin">
+                                            Organization Admin
+                                          </option>
+                                        </>
+                                      )}
+                                      <option value="opportunity_manager">
+                                        Opportunity Manager
+                                      </option>
+                                      <option value="campaign_manager">
+                                        Campaign Manager
+                                      </option>
+                                      <option value="analyst">Analyst</option>
+                                      <option value="viewer">Viewer</option>
+                                    </SelectInput>
+                                    <Button
+                                      variant="danger"
+                                      size="sm"
+                                      onClick={() =>
+                                        setPendingRevokeMemberId(
+                                          isConfirmingRevoke ? null : mem.id
+                                        )
+                                      }
+                                    >
+                                      Remove
+                                    </Button>
+                                  </div>
+                                ) : caps.protectedLabel ? (
+                                  <span
+                                    className={orgStyles.memberProtectedNote}
+                                  >
+                                    <Lock className="w-3.5 h-3.5" />
+                                    <span>{caps.protectedLabel}</span>
+                                  </span>
+                                ) : null}
+                              </div>
 
-                {hasOrganizationPermission(
-                  activeMembership.role,
-                  'submit_org_verification'
-                ) && (
-                  <form
-                    onSubmit={handleAddVerificationDoc}
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2"
-                  >
-                    <TextInput
-                      value={docForm.fileName}
-                      onChange={(e) =>
-                        setDocForm((p) => ({ ...p, fileName: e.target.value }))
-                      }
-                      placeholder="Document File Name (.pdf/.png)"
-                    />
-                    <SelectInput
-                      value={docForm.documentCategory}
-                      onChange={(e) =>
-                        setDocForm((p) => ({
-                          ...p,
-                          documentCategory: e.target
-                            .value as OrganizationVerificationDocument['documentCategory'],
-                        }))
-                      }
-                    >
-                      <option value="Authorization Letter">
-                        Authorization Letter
-                      </option>
-                      <option value="Registration Certificate">
-                        Registration Certificate
-                      </option>
-                      <option value="Institutional Affiliation">
-                        Institutional Affiliation
-                      </option>
-                      <option value="Official Circular">
-                        Official Circular
-                      </option>
-                    </SelectInput>
-                    <TextInput
-                      value={docForm.referenceCodeOrSummary}
-                      onChange={(e) =>
-                        setDocForm((p) => ({
-                          ...p,
-                          referenceCodeOrSummary: e.target.value,
-                        }))
-                      }
-                      placeholder="Document ID / Circular Reference"
-                    />
-                    <div className="sm:col-span-3 flex justify-end">
-                      <Button type="submit" variant="secondary" size="sm">
-                        Record Verification Document Reference
-                      </Button>
-                    </div>
-                  </form>
-                )}
-
-                {orgDocs.length > 0 && (
-                  <div className="space-y-2 pt-2">
-                    {orgDocs.map((d) => (
-                      <div
-                        key={d.id}
-                        className="support-soft-panel p-3 text-xs flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <span>
-                          <strong>{d.fileName}</strong> ({d.documentCategory}) ·{' '}
-                          {d.referenceCodeOrSummary}
-                        </span>
-                        <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
-                          Private · Uploaded {d.uploadedAt}
-                        </span>
+                              {/* Isolated Destructive Confirmation for Member Removal */}
+                              {caps.canMutateTarget && isConfirmingRevoke && (
+                                <div
+                                  role="alert"
+                                  className={orgStyles.inlineConfirmBar}
+                                >
+                                  <span>
+                                    Remove{' '}
+                                    <strong>{mem.displayName}</strong> (
+                                    {mem.email}) from{' '}
+                                    {activeOrganization.displayName}? Their
+                                    personal EligibleIQ account remains intact,
+                                    but workspace access ends immediately.
+                                  </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      onClick={() =>
+                                        setPendingRevokeMemberId(null)
+                                      }
+                                    >
+                                      Cancel
+                                    </Button>
+                                    <Button
+                                      variant="danger"
+                                      size="sm"
+                                      onClick={async () => {
+                                        await handleMemberRoleUpdate(
+                                          mem.id,
+                                          'revoke'
+                                        );
+                                        setPendingRevokeMemberId(null);
+                                      }}
+                                    >
+                                      Confirm Removal
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                    </motion.section>
+                  )}
 
-              {/* Submit / Respond to Verification Request */}
-              {hasOrganizationPermission(
-                activeMembership.role,
-                'submit_org_verification'
-              ) && (
-                <form
-                  onSubmit={handleSubmitVerificationResponse}
-                  className="support-surface p-6 space-y-4"
-                >
-                  <h2 className="font-display font-bold text-base">
-                    Submit / Update Verification Response for EligibleIQ
-                    Moderators
-                  </h2>
-                  <FormField label="Proof of Authority Summary" required>
-                    {(fp) => (
-                      <TextareaInput
-                        {...fp}
-                        rows={2}
-                        value={verifAuthorityText}
-                        onChange={(e) => setVerifAuthorityText(e.target.value)}
-                      />
-                    )}
-                  </FormField>
-                  <FormField
-                    label="Clarification / Additional Verification Notes"
-                    required
-                  >
-                    {(fp) => (
-                      <TextareaInput
-                        {...fp}
-                        rows={2}
-                        value={verifResponseText}
-                        onChange={(e) => setVerifResponseText(e.target.value)}
-                        placeholder="Provide any requested clarification or official reference links..."
-                      />
-                    )}
-                  </FormField>
-                  <div className="flex justify-end">
-                    <Button type="submit" variant="primary" size="sm">
-                      Submit Verification Update
-                    </Button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* ===============================================================
-              TAB 9: ORGANIZATION NOTIFICATIONS & ACTIVITY (PHASE 11)
-             =============================================================== */}
-          {activeTab === 'activity' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h1 className="font-display font-bold text-xl tabular-nums">
-                    Organization Notifications ({orgNotifications.length})
-                  </h1>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      const next = notifications.map((n) =>
-                        n.organizationId === activeOrganization.id
-                          ? { ...n, read: true }
-                          : n
-                      );
-                      setNotifications(next);
-                    }}
-                  >
-                    Mark All Read
-                  </Button>
-                </div>
-                <div className="space-y-2.5">
-                  {orgNotifications.map((n) => (
-                    <div
-                      key={n.id}
-                      className="support-soft-panel p-4 flex items-center justify-between gap-4 text-xs"
+                  {/* SECTION 2: INVITATIONS */}
+                  {activeSettingsSection === 'invitations' && canViewTeam && (
+                    <motion.section
+                      key="settings-invitations"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="space-y-5"
                     >
-                      <div className="space-y-1 min-w-0">
-                        <div className="font-semibold">
-                          {n.title}{' '}
-                          {!n.read && (
-                            <span className="text-[var(--sw-accent)]">
-                              (Unread)
-                            </span>
+                      {canInviteMembers && assignableRoles.length > 0 && (
+                        <form
+                          onSubmit={(e) =>
+                            handleSendTeamInvite(e, safeInviteRole)
+                          }
+                          className={orgStyles.settingsPanel}
+                        >
+                          <div className={orgStyles.settingsSectionHead}>
+                            <div>
+                              <h2 className={orgStyles.settingsSectionTitle}>
+                                Invite Team Member
+                              </h2>
+                              <p className={orgStyles.settingsSectionSub}>
+                                Invitations appear inside the portal when the
+                                invited user signs in with their verified email.
+                                No external email is sent automatically.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className={orgStyles.inviteComposerGrid}>
+                            <FormField label="Work Email Address" required>
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  type="email"
+                                  value={inviteEmail}
+                                  onChange={(e) =>
+                                    setInviteEmail(e.target.value)
+                                  }
+                                  placeholder="colleague@organization.org"
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label="Assigned Role" required>
+                              {(fp) => (
+                                <SelectInput
+                                  {...fp}
+                                  value={safeInviteRole}
+                                  onChange={(e) =>
+                                    setInviteRole(
+                                      e.target.value as OrganizationMemberRole
+                                    )
+                                  }
+                                >
+                                  {assignableRoles.map((roleKey) => (
+                                    <option key={roleKey} value={roleKey}>
+                                      {ORGANIZATION_ROLE_LABELS[roleKey]}
+                                    </option>
+                                  ))}
+                                </SelectInput>
+                              )}
+                            </FormField>
+
+                            <Button type="submit" variant="primary" size="sm">
+                              Send Invitation
+                            </Button>
+                          </div>
+
+                          <div className={orgStyles.inviteRoleHint}>
+                            <strong className="text-[var(--sw-ink)]">
+                              {ORGANIZATION_ROLE_LABELS[safeInviteRole]}:{' '}
+                            </strong>
+                            {ORGANIZATION_ROLE_DESCRIPTIONS[safeInviteRole]}
+                          </div>
+                        </form>
+                      )}
+
+                      <div className={orgStyles.settingsPanel}>
+                        <div className={orgStyles.settingsSectionHead}>
+                          <div>
+                            <h2 className={orgStyles.settingsSectionTitle}>
+                              Team Invitations ({orgInvitations.length})
+                            </h2>
+                            <p className={orgStyles.settingsSectionSub}>
+                              Pending, accepted, and revoked invitations scoped
+                              to {activeOrganization.displayName}.
+                            </p>
+                          </div>
+                        </div>
+
+                        {orgInvitations.length === 0 ? (
+                          <p
+                            role="status"
+                            className="text-sm text-[var(--sw-muted)] m-0"
+                          >
+                            No invitations recorded yet.
+                          </p>
+                        ) : (
+                          <div className={orgStyles.memberCardList}>
+                            {orgInvitations.map((inv) => {
+                              const canRevokeInvite =
+                                inv.status === 'pending' &&
+                                canInviteMembers &&
+                                (actorIsOwner ||
+                                  (inv.assignedRole !== 'organization_owner' &&
+                                    inv.assignedRole !== 'organization_admin'));
+                              const isConfirmingInviteRevoke =
+                                pendingRevokeInviteId === inv.id;
+
+                              return (
+                                <article
+                                  key={inv.id}
+                                  className={orgStyles.memberCard}
+                                >
+                                  <div className={orgStyles.memberCardRow}>
+                                    <div className="min-w-0">
+                                      <div className={orgStyles.memberNameLine}>
+                                        <span>{inv.invitedEmail}</span>
+                                        <span className="text-xs font-semibold text-[var(--sw-accent)]">
+                                          {
+                                            ORGANIZATION_ROLE_LABELS[
+                                              inv.assignedRole
+                                            ]
+                                          }
+                                        </span>
+                                      </div>
+                                      <div className={orgStyles.memberMetaLine}>
+                                        <span>Status: {inv.status}</span>
+                                        <span aria-hidden="true"> · </span>
+                                        <span>Expires {inv.expiresAt}</span>
+                                      </div>
+                                    </div>
+
+                                    {canRevokeInvite && (
+                                      <Button
+                                        variant="danger"
+                                        size="sm"
+                                        onClick={() =>
+                                          setPendingRevokeInviteId(
+                                            isConfirmingInviteRevoke
+                                              ? null
+                                              : inv.id
+                                          )
+                                        }
+                                      >
+                                        Revoke
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  {canRevokeInvite &&
+                                    isConfirmingInviteRevoke && (
+                                      <div
+                                        role="alert"
+                                        className={orgStyles.inlineConfirmBar}
+                                      >
+                                        <span>
+                                          Revoke the pending{' '}
+                                          <strong>
+                                            {
+                                              ORGANIZATION_ROLE_LABELS[
+                                                inv.assignedRole
+                                              ]
+                                            }
+                                          </strong>{' '}
+                                          invitation for{' '}
+                                          <strong>{inv.invitedEmail}</strong>?
+                                        </span>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            onClick={() =>
+                                              setPendingRevokeInviteId(null)
+                                            }
+                                          >
+                                            Cancel
+                                          </Button>
+                                          <Button
+                                            variant="danger"
+                                            size="sm"
+                                            onClick={async () => {
+                                              await handleRevokeInvitation(inv);
+                                              setPendingRevokeInviteId(null);
+                                            }}
+                                          >
+                                            Confirm Revoke
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    )}
+                                </article>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </motion.section>
+                  )}
+
+                  {/* SECTION 3: AUTHORITATIVE ROLES & PERMISSIONS MATRIX */}
+                  {activeSettingsSection === 'roles' && (
+                    <motion.section
+                      key="settings-roles"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className={orgStyles.settingsPanel}
+                    >
+                      <div className={orgStyles.settingsSectionHead}>
+                        <div>
+                          <h2 className={orgStyles.settingsSectionTitle}>
+                            Roles &amp; Permissions Matrix
+                          </h2>
+                          <p className={orgStyles.settingsSectionSub}>
+                            Derived directly from server-enforced RBAC rules.
+                            Organization roles never grant EligibleIQ platform
+                            administrator access or bypass opportunity and
+                            campaign moderation.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className={orgStyles.roleCardsGrid}>
+                        {ORGANIZATION_ROLES_ORDERED.map((roleKey) => {
+                          const summary = getRoleCapabilitySummary(roleKey);
+                          const isCurrent = activeMembership.role === roleKey;
+                          return (
+                            <article
+                              key={roleKey}
+                              className={`${orgStyles.roleSummaryCard} ${
+                                isCurrent
+                                  ? orgStyles.roleSummaryCardCurrent
+                                  : ''
+                              }`}
+                            >
+                              <div className={orgStyles.roleSummaryTop}>
+                                <span className={orgStyles.roleSummaryTitle}>
+                                  {summary.label}
+                                  {isCurrent ? ' (Your Role)' : ''}
+                                </span>
+                                <span className={orgStyles.roleSummaryCount}>
+                                  {summary.grantedCount}/
+                                  {summary.totalPermissions}
+                                </span>
+                              </div>
+                              <p className={orgStyles.roleSummaryDesc}>
+                                {summary.description}
+                              </p>
+                            </article>
+                          );
+                        })}
+                      </div>
+
+                      <div className={orgStyles.settingsMatrixWrap}>
+                        <table
+                          className={orgStyles.settingsMatrixTable}
+                          aria-label="Organization role permissions matrix"
+                        >
+                          <thead>
+                            <tr>
+                              <th scope="col">Capability</th>
+                              {ORGANIZATION_ROLES_ORDERED.map((roleKey) => (
+                                <th
+                                  key={roleKey}
+                                  scope="col"
+                                  className={
+                                    activeMembership.role === roleKey
+                                      ? orgStyles.settingsMatrixColCurrent
+                                      : ''
+                                  }
+                                >
+                                  {ORGANIZATION_ROLE_SHORT_LABELS[roleKey]}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {permissionMatrix.map((group) => (
+                              <React.Fragment key={group.id}>
+                                <tr className={orgStyles.settingsMatrixGroupRow}>
+                                  <td
+                                    colSpan={
+                                      ORGANIZATION_ROLES_ORDERED.length + 1
+                                    }
+                                  >
+                                    {group.title}
+                                  </td>
+                                </tr>
+                                {group.rows.map((row) => (
+                                  <tr key={row.permission}>
+                                    <td>
+                                      <span
+                                        className={
+                                          orgStyles.settingsMatrixPermTitle
+                                        }
+                                      >
+                                        {row.label}
+                                      </span>
+                                      <span
+                                        className={
+                                          orgStyles.settingsMatrixPermNote
+                                        }
+                                      >
+                                        {row.scopeNote}
+                                      </span>
+                                    </td>
+                                    {ORGANIZATION_ROLES_ORDERED.map(
+                                      (roleKey) => {
+                                        const allowed =
+                                          row.grantedByRole[roleKey];
+                                        return (
+                                          <td
+                                            key={roleKey}
+                                            className={
+                                              activeMembership.role === roleKey
+                                                ? orgStyles.settingsMatrixColCurrent
+                                                : ''
+                                            }
+                                          >
+                                            {allowed ? (
+                                              <span
+                                                className={
+                                                  orgStyles.matrixAllowIcon
+                                                }
+                                                aria-label={`${ORGANIZATION_ROLE_LABELS[roleKey]}: allowed`}
+                                                title="Allowed"
+                                              >
+                                                <Check className="w-3.5 h-3.5" />
+                                              </span>
+                                            ) : (
+                                              <span
+                                                className={
+                                                  orgStyles.matrixDenyMark
+                                                }
+                                                aria-label={`${ORGANIZATION_ROLE_LABELS[roleKey]}: not allowed`}
+                                                title="Not allowed"
+                                              >
+                                                —
+                                              </span>
+                                            )}
+                                          </td>
+                                        );
+                                      }
+                                    )}
+                                  </tr>
+                                ))}
+                              </React.Fragment>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </motion.section>
+                  )}
+
+                  {/* SECTION 4: VERIFICATION TIMELINE, EVIDENCE GUIDANCE & PRIVATE VAULT */}
+                  {activeSettingsSection === 'verification' && (
+                    <motion.section
+                      key="settings-verification"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="space-y-5"
+                    >
+                      {/* Verification Status & Visual Timeline */}
+                      <div className={orgStyles.settingsPanel}>
+                        <div className={orgStyles.settingsSectionHead}>
+                          <div className="space-y-1">
+                            <div className="text-xs font-semibold text-[var(--sw-accent)]">
+                              Verification Status:{' '}
+                              {activeOrganization.verificationStatus}
+                            </div>
+                            <h2 className={orgStyles.settingsSectionTitle}>
+                              {verifInfo.headline}
+                            </h2>
+                            <p className={orgStyles.settingsSectionSub}>
+                              {verifInfo.description}
+                            </p>
+                          </div>
+                          <OrgVerificationSealArtwork className="w-16 h-16 shrink-0" />
+                        </div>
+
+                        {activeOrganization.verificationDecisionReason && (
+                          <div className={orgStyles.campaignFeedbackNote}>
+                            <strong>Moderator Decision Note: </strong>
+                            {activeOrganization.verificationDecisionReason}
+                          </div>
+                        )}
+
+                        <div
+                          className={orgStyles.verifTimelineGrid}
+                          aria-label="Verification status timeline"
+                        >
+                          {verificationTimeline.map((stage) => {
+                            const stageClass =
+                              stage.state === 'completed'
+                                ? orgStyles.verifStageCompleted
+                                : stage.state === 'current'
+                                  ? orgStyles.verifStageCurrent
+                                  : stage.state === 'attention'
+                                    ? orgStyles.verifStageAttention
+                                    : '';
+                            return (
+                              <article
+                                key={stage.id}
+                                className={`${orgStyles.verifStageCard} ${stageClass}`}
+                              >
+                                <span className={orgStyles.verifStageKicker}>
+                                  {stage.stepNumber}.{' '}
+                                  {stage.state === 'completed'
+                                    ? 'Completed'
+                                    : stage.state === 'current'
+                                      ? 'Current Stage'
+                                      : stage.state === 'attention'
+                                        ? 'Attention Needed'
+                                        : 'Pending'}
+                                </span>
+                                <h3 className={orgStyles.verifStageTitle}>
+                                  {stage.title}
+                                </h3>
+                                <p className={orgStyles.verifStageDetail}>
+                                  {stage.detail}
+                                </p>
+                                {stage.recordedTimestamp && (
+                                  <span className={orgStyles.verifStageTime}>
+                                    {stage.recordedTimestamp}
+                                  </span>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+
+                        {/* Organization-Type Verification Evidence Guidance */}
+                        <div className="space-y-3 pt-2">
+                          <h3 className="font-display font-bold text-sm text-[var(--sw-ink)] m-0">
+                            Evidence Requirements for{' '}
+                            {activeOrganization.organizationType}
+                          </h3>
+                          <div className={orgStyles.evidenceSpecGrid}>
+                            <div className={orgStyles.evidenceSpecItem}>
+                              <span className={orgStyles.evidenceSpecLabel}>
+                                Registration Identifier
+                              </span>
+                              <span className={orgStyles.evidenceSpecValue}>
+                                {verificationSpec.registrationLabel} (
+                                {verificationSpec.registrationRequired
+                                  ? 'Required'
+                                  : 'Optional'}
+                                )
+                              </span>
+                            </div>
+                            <div className={orgStyles.evidenceSpecItem}>
+                              <span className={orgStyles.evidenceSpecLabel}>
+                                Official Domain
+                              </span>
+                              <span className={orgStyles.evidenceSpecValue}>
+                                {verificationSpec.expectedDomainHint}
+                              </span>
+                            </div>
+                            <div className={orgStyles.evidenceSpecItem}>
+                              <span className={orgStyles.evidenceSpecLabel}>
+                                Proof of Authority
+                              </span>
+                              <span className={orgStyles.evidenceSpecValue}>
+                                {verificationSpec.authorityProofLabel}
+                              </span>
+                            </div>
+                            <div className={orgStyles.evidenceSpecItem}>
+                              <span className={orgStyles.evidenceSpecLabel}>
+                                Supporting Evidence
+                              </span>
+                              <span className={orgStyles.evidenceSpecValue}>
+                                {verificationSpec.supportingDocHint}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Submit / Respond to Verification Request */}
+                      {canSubmitVerification && (
+                        <form
+                          onSubmit={handleSubmitVerificationResponse}
+                          className={orgStyles.settingsPanel}
+                        >
+                          <div className={orgStyles.settingsSectionHead}>
+                            <div>
+                              <h2 className={orgStyles.settingsSectionTitle}>
+                                Submit or Update Verification Response
+                              </h2>
+                              <p className={orgStyles.settingsSectionSub}>
+                                Send authority details or clarification directly
+                                to EligibleIQ moderators. Organizations cannot
+                                self-verify.
+                              </p>
+                            </div>
+                          </div>
+
+                          <FormField
+                            label="Proof of Authority Summary"
+                            required
+                          >
+                            {(fp) => (
+                              <TextareaInput
+                                {...fp}
+                                rows={2}
+                                value={verifAuthorityText}
+                                onChange={(e) =>
+                                  setVerifAuthorityText(e.target.value)
+                                }
+                                placeholder="Summarize your representative authorization or official registry reference"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Clarification / Additional Verification Notes"
+                            required
+                          >
+                            {(fp) => (
+                              <TextareaInput
+                                {...fp}
+                                rows={2}
+                                value={verifResponseText}
+                                onChange={(e) =>
+                                  setVerifResponseText(e.target.value)
+                                }
+                                placeholder="Provide requested clarification or official reference links..."
+                              />
+                            )}
+                          </FormField>
+
+                          <div className="flex justify-end">
+                            <Button type="submit" variant="primary" size="sm">
+                              Submit Verification Update
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* Progressive Disclosure: Private Verification Document Vault */}
+                      <details className={orgStyles.settingsDisclosure}>
+                        <summary className={orgStyles.settingsDisclosureSummary}>
+                          <span>
+                            Private Verification Document Vault (
+                            {orgDocs.length} recorded)
+                          </span>
+                          <ChevronDown className="w-4 h-4 text-[var(--sw-muted)]" />
+                        </summary>
+                        <div className={orgStyles.settingsDisclosureBody}>
+                          <div className="text-xs text-[var(--sw-muted)] space-y-1">
+                            <strong className="text-[var(--sw-ink)] block">
+                              {storageCapability.storageModeLabel}
+                            </strong>
+                            <p className="m-0">
+                              {storageCapability.honestDisclosure}
+                            </p>
+                          </div>
+
+                          {canSubmitVerification && (
+                            <form
+                              onSubmit={handleAddVerificationDoc}
+                              className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                            >
+                              <TextInput
+                                value={docForm.fileName}
+                                onChange={(e) =>
+                                  setDocForm((p) => ({
+                                    ...p,
+                                    fileName: e.target.value,
+                                  }))
+                                }
+                                placeholder="e.g. Authorization_Letter.pdf"
+                              />
+                              <SelectInput
+                                value={docForm.documentCategory}
+                                onChange={(e) =>
+                                  setDocForm((p) => ({
+                                    ...p,
+                                    documentCategory: e.target
+                                      .value as OrganizationVerificationDocument['documentCategory'],
+                                  }))
+                                }
+                              >
+                                <option value="Authorization Letter">
+                                  Authorization Letter
+                                </option>
+                                <option value="Registration Certificate">
+                                  Registration Certificate
+                                </option>
+                                <option value="Institutional Affiliation">
+                                  Institutional Affiliation
+                                </option>
+                                <option value="Official Circular">
+                                  Official Circular
+                                </option>
+                              </SelectInput>
+                              <TextInput
+                                value={docForm.referenceCodeOrSummary}
+                                onChange={(e) =>
+                                  setDocForm((p) => ({
+                                    ...p,
+                                    referenceCodeOrSummary: e.target.value,
+                                  }))
+                                }
+                                placeholder="Document ID / Circular Reference"
+                              />
+                              <div className="sm:col-span-3 flex justify-end">
+                                <Button
+                                  type="submit"
+                                  variant="secondary"
+                                  size="sm"
+                                >
+                                  Record Verification Document Reference
+                                </Button>
+                              </div>
+                            </form>
+                          )}
+
+                          {orgDocs.length > 0 ? (
+                            <div className="space-y-2">
+                              {orgDocs.map((d) => (
+                                <div
+                                  key={d.id}
+                                  className="support-soft-panel p-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <span>
+                                    <strong>{d.fileName}</strong> (
+                                    {d.documentCategory}) ·{' '}
+                                    {d.referenceCodeOrSummary}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
+                                    Private · Recorded {d.uploadedAt}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-[var(--sw-muted)] m-0">
+                              No private document metadata records are stored
+                              for this organization yet.
+                            </p>
                           )}
                         </div>
-                        <p className="text-[var(--sw-muted)]">
-                          {n.message}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab(n.deepLinkTab)}
-                        className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 cursor-pointer whitespace-nowrap"
-                      >
-                        Open →
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                      </details>
+                    </motion.section>
+                  )}
 
-              <div className="support-surface p-6 space-y-4">
-                <h2 className="font-display font-bold text-base tabular-nums">
-                  Organization Activity History ({orgActivities.length})
-                </h2>
-                <div className="space-y-2">
-                  {orgActivities.map((act) => (
-                    <div
-                      key={act.id}
-                      className="support-soft-panel p-3.5 text-xs space-y-1"
+                  {/* SECTION 5: PUBLIC IDENTITY */}
+                  {activeSettingsSection === 'identity' && (
+                    <motion.section
+                      key="settings-identity"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className={orgStyles.settingsPanel}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold">{act.title}</span>
-                        <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
-                          {act.timestamp}
-                        </span>
+                      <div className={orgStyles.settingsSectionHead}>
+                        <div>
+                          <h2 className={orgStyles.settingsSectionTitle}>
+                            Public Identity &amp; Trust Signals
+                          </h2>
+                          <p className={orgStyles.settingsSectionSub}>
+                            Students see only public organization identity,
+                            verified status when approved, and published
+                            opportunities or campaigns. Private registration
+                            identifiers and representative emails stay private.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setShowPublicProfilePreview(true)}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Preview Public Profile</span>
+                          </Button>
+                          {canEditProfile && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => setActiveTab('profile')}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit Public Profile</span>
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-[var(--sw-muted)]">
-                        {act.details} · Actor: {act.actorEmail}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
 
-          {/* ===============================================================
-              TAB 10: ORGANIZATION SETTINGS (PHASE 5.1 & 13.5)
-             =============================================================== */}
-          {activeTab === 'settings' && (
-            <div className="support-surface p-6 space-y-4">
-              <h1 className="font-display font-bold text-xl">
-                Organization settings
-              </h1>
-              <div className={orgStyles.managementGrid}>{[{label:'Team access',tab:'team' as const,allowed:hasOrganizationPermission(activeMembership.role,'view_team_members'),detail:'Manage invitations and assigned roles.'},{label:'Verification',tab:'verification' as const,allowed:true,detail:'Review your organization status and evidence.'},{label:'Public identity',tab:'profile' as const,allowed:true,detail:'Manage your organization profile.'}].filter(item=>item.allowed).map(item=><button type="button" key={item.tab} onClick={()=>setActiveTab(item.tab)}><strong>{item.label} ↗</strong><span>{item.detail}</span></button>)}</div>
-              <div className="space-y-3 text-xs text-[var(--sw-muted)]">
-                <p>
-                  <strong className="text-[var(--sw-ink)]">
-                    Canonical Organization ID:{' '}
-                  </strong>
-                  <code className="font-mono">{activeOrganization.id}</code>
-                </p>
-                <p>
-                  <strong className="text-[var(--sw-ink)]">
-                    Multi-Tenant Isolation Guarantee:{' '}
-                  </strong>
-                  All submissions, verification metadata, campaigns, and team
-                  memberships are isolated to{' '}
-                  <code className="font-mono">{activeOrganization.id}</code>.
-                </p>
-                <p>
-                  <strong className="text-[var(--sw-ink)]">
-                    Account Deletion &amp; Ownership Continuity Policy:{' '}
-                  </strong>
-                  Organization records survive individual member account
-                  deletion when other owners remain. If you are the sole
-                  Organization Owner, you must assign another Organization Owner
-                  in the Team Members tab before deleting your personal
-                  EligibleIQ account.
-                </p>
-              </div>
-            </div>
-          )}
+                      <div className={orgStyles.settingsFactGrid}>
+                        <div className={orgStyles.settingsFactBox}>
+                          <span className={orgStyles.settingsFactLabel}>
+                            Display Name
+                          </span>
+                          <span className={orgStyles.settingsFactValue}>
+                            {activeOrganization.displayName}
+                          </span>
+                        </div>
+                        <div className={orgStyles.settingsFactBox}>
+                          <span className={orgStyles.settingsFactLabel}>
+                            Public Profile Path
+                          </span>
+                          <span className="font-mono text-xs font-semibold text-[var(--sw-ink)]">
+                            /organizations/{activeOrganization.slug}
+                          </span>
+                        </div>
+                        <div className={orgStyles.settingsFactBox}>
+                          <span className={orgStyles.settingsFactLabel}>
+                            Official Website
+                          </span>
+                          <span className={orgStyles.settingsFactValue}>
+                            {activeOrganization.officialWebsite ||
+                              'Not recorded'}
+                          </span>
+                        </div>
+                        <div className={orgStyles.settingsFactBox}>
+                          <span className={orgStyles.settingsFactLabel}>
+                            Verified Badge Visibility
+                          </span>
+                          <span className={orgStyles.settingsFactValue}>
+                            {isVerifiedPublicly
+                              ? 'Shown (Verified Organization)'
+                              : `Hidden (${activeOrganization.verificationStatus})`}
+                          </span>
+                        </div>
+                        <div className={orgStyles.settingsFactBox}>
+                          <span className={orgStyles.settingsFactLabel}>
+                            Public Contact Information
+                          </span>
+                          <span className={orgStyles.settingsFactValue}>
+                            {activeOrganization.publicContactInfo ||
+                              'Not specified'}
+                          </span>
+                        </div>
+                        <div className={orgStyles.settingsFactBox}>
+                          <span className={orgStyles.settingsFactLabel}>
+                            Live Public Footprint
+                          </span>
+                          <span className={orgStyles.settingsFactValue}>
+                            {publishedOppsCount} published{' '}
+                            {publishedOppsCount === 1
+                              ? 'opportunity'
+                              : 'opportunities'}{' '}
+                            · {publishedCampaignsCount} approved{' '}
+                            {publishedCampaignsCount === 1
+                              ? 'campaign'
+                              : 'campaigns'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--sw-border)] text-xs text-[var(--sw-muted)]">
+                        <span>
+                          Updating legal name or official domain automatically
+                          returns verification status to{' '}
+                          <strong className="text-[var(--sw-ink)]">
+                            Pending Verification
+                          </strong>{' '}
+                          for moderator review.
+                        </span>
+                        {isVerifiedPublicly && (
+                          <Link
+                            href={`/organizations/${activeOrganization.slug}`}
+                            className="inline-flex items-center gap-1 font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap"
+                          >
+                            <span>Open Live Profile</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </Link>
+                        )}
+                      </div>
+                    </motion.section>
+                  )}
+
+                  {/* SECTION 6: ACTIVITY HISTORY & NOTIFICATIONS */}
+                  {activeSettingsSection === 'activity' && (
+                    <motion.section
+                      key="settings-activity"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="space-y-5"
+                    >
+                      <div className={orgStyles.settingsPanel}>
+                        <div className={orgStyles.settingsSectionHead}>
+                          <div>
+                            <h2 className={orgStyles.settingsSectionTitle}>
+                              Organization Notifications (
+                              {orgNotifications.length})
+                            </h2>
+                            <p className={orgStyles.settingsSectionSub}>
+                              Review moderation updates, team changes, and
+                              verification alerts scoped to this workspace.
+                            </p>
+                          </div>
+                          {orgNotifications.length > 0 && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                const next = notifications.map((n) =>
+                                  n.organizationId === activeOrganization.id
+                                    ? { ...n, read: true }
+                                    : n
+                                );
+                                setNotifications(next);
+                              }}
+                            >
+                              Mark All Read
+                            </Button>
+                          )}
+                        </div>
+
+                        {orgNotifications.length === 0 ? (
+                          <p
+                            role="status"
+                            className="text-sm text-[var(--sw-muted)] m-0"
+                          >
+                            No organization notifications recorded yet.
+                          </p>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {orgNotifications.map((n) => (
+                              <div
+                                key={n.id}
+                                className="support-soft-panel p-4 flex items-center justify-between gap-4 text-xs"
+                              >
+                                <div className="space-y-1 min-w-0">
+                                  <div className="font-semibold text-[var(--sw-ink)]">
+                                    {n.title}{' '}
+                                    {!n.read && (
+                                      <span className="text-[var(--sw-accent)]">
+                                        (Unread)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[var(--sw-muted)] m-0">
+                                    {n.message}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab(n.deepLinkTab)}
+                                  className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 cursor-pointer whitespace-nowrap"
+                                >
+                                  Open →
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={orgStyles.settingsPanel}>
+                        <div className={orgStyles.settingsSectionHead}>
+                          <div>
+                            <h2 className={orgStyles.settingsSectionTitle}>
+                              Activity History ({filteredActivities.length})
+                            </h2>
+                            <p className={orgStyles.settingsSectionSub}>
+                              Tenant-isolated audit trail of genuine workspace
+                              events.
+                            </p>
+                          </div>
+                          <div className={orgStyles.campaignSearchWrap}>
+                            <Search className={orgStyles.campaignSearchIcon} />
+                            <input
+                              type="search"
+                              value={activityQuery}
+                              onChange={(e) => setActivityQuery(e.target.value)}
+                              placeholder="Filter activity by action or actor..."
+                              aria-label="Filter organization activity history"
+                              className={orgStyles.campaignSearchInput}
+                            />
+                          </div>
+                        </div>
+
+                        {filteredActivities.length === 0 ? (
+                          <p
+                            role="status"
+                            className="text-sm text-[var(--sw-muted)] m-0"
+                          >
+                            {orgActivities.length === 0
+                              ? 'No activity events recorded yet.'
+                              : 'No activity events match your search.'}
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {filteredActivities.map((act) => (
+                              <div
+                                key={act.id}
+                                className="support-soft-panel p-3.5 text-xs space-y-1"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-semibold text-[var(--sw-ink)]">
+                                    {act.title}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
+                                    {act.timestamp}
+                                  </span>
+                                </div>
+                                <div className="text-[var(--sw-muted)]">
+                                  {act.details} · Actor: {act.actorEmail}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </motion.section>
+                  )}
+
+                  {/* SECTION 7: ORGANIZATION OWNERSHIP & CONTINUITY SAFEGUARDS */}
+                  {activeSettingsSection === 'ownership' &&
+                    canManageOrgSettings && (
+                      <motion.section
+                        key="settings-ownership"
+                        initial={
+                          prefersReducedMotion ? false : { opacity: 0, y: 8 }
+                        }
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="space-y-5"
+                      >
+                        <div className={orgStyles.settingsPanel}>
+                          <div className={orgStyles.settingsSectionHead}>
+                            <div>
+                              <h2 className={orgStyles.settingsSectionTitle}>
+                                Organization Ownership &amp; Continuity
+                              </h2>
+                              <p className={orgStyles.settingsSectionSub}>
+                                Maintain at least two Organization Owners to
+                                prevent lockout if a primary representative
+                                changes roles or deletes their personal account.
+                              </p>
+                            </div>
+                            {actorIsOwner && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  handleSelectSettingsSection('team')
+                                }
+                              >
+                                <Users className="w-3.5 h-3.5" />
+                                <span>Manage Owners in Team</span>
+                              </Button>
+                            )}
+                          </div>
+
+                          <div className={orgStyles.settingsFactGrid}>
+                            <div className={orgStyles.settingsFactBox}>
+                              <span className={orgStyles.settingsFactLabel}>
+                                Active Organization Owners
+                              </span>
+                              <span className={orgStyles.settingsFactValue}>
+                                {activeOwnersCount}{' '}
+                                {activeOwnersCount <= 1
+                                  ? '— Last Owner Protected'
+                                  : '— Continuity Redundancy Active'}
+                              </span>
+                            </div>
+                            <div className={orgStyles.settingsFactBox}>
+                              <span className={orgStyles.settingsFactLabel}>
+                                Personal Account Deletion Check
+                              </span>
+                              <span className={orgStyles.settingsFactValue}>
+                                {deletionAssessment.canProceedWithDeletion
+                                  ? 'No ownership blocker on your account'
+                                  : 'Blocked until a co-owner is assigned'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <h3 className="font-display font-bold text-xs text-[var(--sw-muted)] uppercase tracking-wider m-0">
+                              Current Organization Owners
+                            </h3>
+                            <div className={orgStyles.memberCardList}>
+                              {activeOwners.map((owner) => (
+                                <div
+                                  key={owner.id}
+                                  className={orgStyles.memberCard}
+                                >
+                                  <div className={orgStyles.memberCardRow}>
+                                    <div className={orgStyles.memberIdentity}>
+                                      <div
+                                        className={orgStyles.memberAvatar}
+                                        aria-hidden="true"
+                                      >
+                                        {getMemberInitials(
+                                          owner.displayName,
+                                          owner.email
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div
+                                          className={orgStyles.memberNameLine}
+                                        >
+                                          <span>{owner.displayName}</span>
+                                          {owner.uid === user.uid && (
+                                            <span className="font-mono text-xs text-[var(--sw-accent)]">
+                                              (You)
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div
+                                          className={orgStyles.memberMetaLine}
+                                        >
+                                          {owner.email} · Joined {owner.joinedAt}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    {activeOwnersCount <= 1 && (
+                                      <span
+                                        className={orgStyles.memberProtectedNote}
+                                      >
+                                        <Lock className="w-3.5 h-3.5" />
+                                        <span>Last Owner Protected</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Progressive Disclosure: Advanced Tenant & Isolation Architecture */}
+                          <details className={orgStyles.settingsDisclosure}>
+                            <summary
+                              className={orgStyles.settingsDisclosureSummary}
+                            >
+                              <span>
+                                Advanced Tenant Isolation &amp; Canonical
+                                Identifiers
+                              </span>
+                              <ChevronDown className="w-4 h-4 text-[var(--sw-muted)]" />
+                            </summary>
+                            <div className={orgStyles.settingsDisclosureBody}>
+                              <div className="space-y-2.5 text-xs text-[var(--sw-muted)]">
+                                <p className="m-0">
+                                  <strong className="text-[var(--sw-ink)]">
+                                    Canonical Organization ID:{' '}
+                                  </strong>
+                                  <code className="font-mono">
+                                    {activeOrganization.id}
+                                  </code>
+                                </p>
+                                <p className="m-0">
+                                  <strong className="text-[var(--sw-ink)]">
+                                    Multi-Tenant Isolation Guarantee:{' '}
+                                  </strong>
+                                  All submissions, verification metadata,
+                                  campaigns, notifications, and team memberships
+                                  are strictly isolated to{' '}
+                                  <code className="font-mono">
+                                    {activeOrganization.id}
+                                  </code>{' '}
+                                  and verified server-side on every request.
+                                </p>
+                                <p className="m-0">
+                                  <strong className="text-[var(--sw-ink)]">
+                                    Private Verification Boundary:{' '}
+                                  </strong>
+                                  {storageCapability.storageModeLabel} —
+                                  verification evidence is never exposed on
+                                  public organization or campaign routes.
+                                </p>
+                              </div>
+                            </div>
+                          </details>
+                        </div>
+
+                        {/* Clearly Isolated Security-Sensitive & Destructive Safeguards Zone */}
+                        <div className={orgStyles.settingsDangerZone}>
+                          <h3 className={orgStyles.settingsDangerTitle}>
+                            <ShieldAlert className="w-4 h-4 shrink-0" />
+                            <span>
+                              Security-Sensitive &amp; Account Deletion
+                              Safeguards
+                            </span>
+                          </h3>
+                          <p className={orgStyles.settingsDangerBody}>
+                            Organization records are institutional assets and
+                            never disappear when an individual team member
+                            leaves. Server-side safeguards prevent accidental
+                            lockout or orphaned workspaces.
+                          </p>
+
+                          <div className={orgStyles.settingsDangerRuleList}>
+                            <div className={orgStyles.settingsDangerRuleItem}>
+                              <span
+                                className={orgStyles.settingsDangerRuleTitle}
+                              >
+                                Last-Owner Protection
+                              </span>
+                              <p className={orgStyles.settingsDangerRuleText}>
+                                The final active Organization Owner cannot be
+                                demoted or removed. Promote another active
+                                member or invite a co-owner first.
+                              </p>
+                            </div>
+                            <div className={orgStyles.settingsDangerRuleItem}>
+                              <span
+                                className={orgStyles.settingsDangerRuleTitle}
+                              >
+                                Personal Account Deletion Safeguard
+                              </span>
+                              <p className={orgStyles.settingsDangerRuleText}>
+                                {deletionAssessment.blockingOrganizations
+                                  .length > 0
+                                  ? deletionAssessment
+                                      .blockingOrganizations[0].reason
+                                  : 'If you delete your personal EligibleIQ account, only your personal membership is revoked while this organization and its published history remain intact.'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </motion.section>
+                    )}
+                </div>
+              );
+            })()}
         </main>
       </div>
 
-      {/* Public Profile Preview Modal (Phase 7.3) */}
+      {/* Public Profile Preview Modal (D05.06 — strictly sanitized student-facing view) */}
       <AccessibleModal
         isOpen={showPublicProfilePreview}
         onClose={() => setShowPublicProfilePreview(false)}
         title="Public Organization Profile Preview (Student-Facing)"
       >
-        <div className="space-y-4 text-xs">
-          <div className="support-soft-panel p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-display font-bold text-base">
-                {activeOrganization.displayName}
+        {(() => {
+          const modalPreview = buildSanitizedLiveProfilePreview({
+            organization: activeOrganization,
+            draft: profileDraft,
+            orgSubmissions,
+            orgCampaigns,
+          });
+          return (
+            <div className={orgStyles.publicPreviewWrap}>
+              <div className={orgStyles.profilePreviewFrame}>
+                <div className={orgStyles.profilePreviewMiniBanner}>
+                  <OrgProfileBannerArtwork
+                    organizationType={modalPreview.organizationType}
+                    isVerified={modalPreview.isVerifiedBadgeVisible}
+                  />
+                </div>
+                <div className={orgStyles.profilePreviewBody}>
+                  <OrgLogoEmblem
+                    displayName={modalPreview.displayName}
+                    logoUrl={modalPreview.logoUrl}
+                    initials={getOrganizationInitials(modalPreview.displayName)}
+                    className={orgStyles.profilePreviewLogo}
+                  />
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className={orgStyles.profilePreviewName}>
+                        {modalPreview.displayName}
+                      </span>
+                      {modalPreview.isVerifiedBadgeVisible ? (
+                        <span className={orgStyles.verifiedCrest}>
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Verified Organization</span>
+                        </span>
+                      ) : modalPreview.willTriggerReverification ? (
+                        <span className={orgStyles.reverifyCrest}>
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Re-verification Required on Save</span>
+                        </span>
+                      ) : (
+                        <span className={orgStyles.unverifiedCrest}>
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Verified Badge Hidden (
+                            {activeOrganization.verificationStatus})
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    <div className={orgStyles.profilePreviewMeta}>
+                      {[
+                        modalPreview.organizationType,
+                        modalPreview.industryDomain,
+                        modalPreview.publicLocation,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
+
+                  <p className={orgStyles.profilePreviewDesc}>
+                    {modalPreview.description ||
+                      'No public description entered yet.'}
+                  </p>
+
+                  <div className={orgStyles.profilePreviewFacts}>
+                    <div className={orgStyles.profilePreviewFactLine}>
+                      <span className={orgStyles.profilePreviewFactKey}>
+                        Official Website
+                      </span>
+                      <span className={orgStyles.profilePreviewFactVal}>
+                        {modalPreview.websiteHost || 'Not provided'}
+                      </span>
+                    </div>
+                    <div className={orgStyles.profilePreviewFactLine}>
+                      <span className={orgStyles.profilePreviewFactKey}>
+                        Public Contact
+                      </span>
+                      <span className={orgStyles.profilePreviewFactVal}>
+                        {modalPreview.publicContactInfo || 'Not provided'}
+                      </span>
+                    </div>
+                    <div className={orgStyles.profilePreviewFactLine}>
+                      <span className={orgStyles.profilePreviewFactKey}>
+                        Visible Listings &amp; Campaigns
+                      </span>
+                      <span className={orgStyles.profilePreviewFactVal}>
+                        {modalPreview.publishedOpportunities.length} published
+                        opportunities · {modalPreview.publishedCampaigns.length}{' '}
+                        approved campaigns
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={orgStyles.publicPreviewPrivacy}>
+                    <strong className="text-[var(--sw-ink)]">
+                      Private / Verification-Only Fields Hidden:{' '}
+                    </strong>
+                    Registration identifiers, representative work email &amp;
+                    phone, verification documents, internal reviewer notes, and
+                    unpublished draft/pending listings.
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {activeOrganization.verificationStatus === 'Verified' &&
+                  activeOrganization.organizationStatus === 'Verified' && (
+                    <Link
+                      href={`/organizations/${encodeURIComponent(activeOrganization.slug)}`}
+                      className={orgStyles.manageLiveLink}
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      Open Live Profile
+                    </Link>
+                  )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setShowPublicProfilePreview(false)}
+                >
+                  Close Preview
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
+      </AccessibleModal>
+
+      {/* Public Listing Preview Modal (D05.05 — strictly sanitized student-facing view) */}
+      <AccessibleModal
+        isOpen={Boolean(previewingSubmission && publicListingPreview)}
+        onClose={() => setPreviewingSubmission(null)}
+        title="Public Opportunity Listing Preview (Student-Facing)"
+      >
+        {previewingSubmission && publicListingPreview && (
+          <div
+            className={orgStyles.publicPreviewWrap}
+            data-testid="d05-public-listing-preview-modal"
+          >
+            <div className={orgStyles.publicPreviewBanner}>
+              <span>{publicListingPreview.publicationBadge}</span>
+              <span>
+                {publicListingPreview.organizationVerified
+                  ? 'Verified partner badge shown'
+                  : `Partner badge hidden (${activeOrganization.verificationStatus})`}
               </span>
-              {activeOrganization.verificationStatus === 'Verified' && activeOrganization.organizationStatus === 'Verified' ? (
-                <span className="support-status-ok px-2 py-0.5 rounded-lg font-semibold">
-                  ✓ Verified Partner Badge Visible
-                </span>
-              ) : (
-                <span className="support-status-warn px-2 py-0.5 rounded-lg font-semibold">
-                  Verified Badge Hidden (Status:{' '}
-                  {activeOrganization.verificationStatus})
-                </span>
+            </div>
+
+            <div className={orgStyles.publicPreviewCard}>
+              <div className="flex items-start gap-3">
+                <div className={orgStyles.manageCategoryArt}>
+                  <OrgOpportunityCategoryArtwork
+                    category={publicListingPreview.category}
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="text-xs font-semibold text-[var(--sw-muted)]">
+                    {publicListingPreview.organizationName} ·{' '}
+                    {publicListingPreview.category}
+                    {publicListingPreview.classification
+                      ? ` · ${publicListingPreview.classification}`
+                      : ''}
+                  </div>
+                  <h3 className="font-display font-bold text-lg text-[var(--sw-ink)] leading-snug">
+                    {publicListingPreview.title || 'Untitled opportunity'}
+                  </h3>
+                </div>
+              </div>
+
+              {publicListingPreview.summary && (
+                <p className="text-sm text-[var(--sw-ink)] leading-relaxed m-0">
+                  {publicListingPreview.summary}
+                </p>
               )}
+
+              <div className={orgStyles.publicPreviewGrid}>
+                <div className={orgStyles.publicPreviewFact}>
+                  <span className={orgStyles.publicPreviewFactLabel}>
+                    Deadline
+                  </span>
+                  <span className={orgStyles.publicPreviewFactValue}>
+                    {publicListingPreview.deadline || 'Not provided'}
+                    {publicListingPreview.deadlineType
+                      ? ` (${publicListingPreview.deadlineType})`
+                      : ''}
+                  </span>
+                </div>
+
+                <div className={orgStyles.publicPreviewFact}>
+                  <span className={orgStyles.publicPreviewFactLabel}>
+                    Work Mode &amp; Location
+                  </span>
+                  <span className={orgStyles.publicPreviewFactValue}>
+                    {[
+                      publicListingPreview.workMode,
+                      publicListingPreview.location,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Not provided'}
+                  </span>
+                </div>
+
+                {publicListingPreview.compensation && (
+                  <div className={orgStyles.publicPreviewFact}>
+                    <span className={orgStyles.publicPreviewFactLabel}>
+                      Compensation
+                    </span>
+                    <span className={orgStyles.publicPreviewFactValue}>
+                      {publicListingPreview.compensation}
+                      {publicListingPreview.compensationType
+                        ? ` · ${publicListingPreview.compensationType}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+
+                {publicListingPreview.applicationFee && (
+                  <div className={orgStyles.publicPreviewFact}>
+                    <span className={orgStyles.publicPreviewFactLabel}>
+                      Application Fee
+                    </span>
+                    <span className={orgStyles.publicPreviewFactValue}>
+                      {publicListingPreview.applicationFee}
+                    </span>
+                  </div>
+                )}
+
+                {publicListingPreview.assessmentDate && (
+                  <div className={orgStyles.publicPreviewFact}>
+                    <span className={orgStyles.publicPreviewFactLabel}>
+                      Assessment Date
+                    </span>
+                    <span className={orgStyles.publicPreviewFactValue}>
+                      {publicListingPreview.assessmentDate}
+                    </span>
+                  </div>
+                )}
+
+                {publicListingPreview.duration && (
+                  <div className={orgStyles.publicPreviewFact}>
+                    <span className={orgStyles.publicPreviewFactLabel}>
+                      Duration
+                    </span>
+                    <span className={orgStyles.publicPreviewFactValue}>
+                      {publicListingPreview.duration}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {(publicListingPreview.eligibleStages.length > 0 ||
+                publicListingPreview.eligibleDegrees.length > 0 ||
+                publicListingPreview.eligibleBatches.length > 0 ||
+                publicListingPreview.requiredExam) && (
+                <div className="space-y-1 text-sm text-[var(--sw-muted)]">
+                  <strong className="text-[var(--sw-ink)] block">
+                    Student Eligibility Summary
+                  </strong>
+                  {publicListingPreview.eligibleStages.length > 0 && (
+                    <div>
+                      Stages: {publicListingPreview.eligibleStages.join(', ')}
+                    </div>
+                  )}
+                  {publicListingPreview.eligibleDegrees.length > 0 && (
+                    <div>
+                      Degrees: {publicListingPreview.eligibleDegrees.join(', ')}
+                    </div>
+                  )}
+                  {publicListingPreview.eligibleBatches.length > 0 && (
+                    <div>
+                      Graduation years:{' '}
+                      {publicListingPreview.eligibleBatches.join(', ')}
+                    </div>
+                  )}
+                  {publicListingPreview.requiredExam && (
+                    <div>Required exam: {publicListingPreview.requiredExam}</div>
+                  )}
+                </div>
+              )}
+
+              {publicListingPreview.selectionProcess && (
+                <div className="space-y-1 text-sm text-[var(--sw-muted)]">
+                  <strong className="text-[var(--sw-ink)] block">
+                    Selection Process
+                  </strong>
+                  <p className="m-0">{publicListingPreview.selectionProcess}</p>
+                </div>
+              )}
+
+              <div className={orgStyles.publicPreviewPrivacy}>
+                <strong className="text-[var(--sw-ink)]">
+                  Moderation &amp; Privacy Safeguard:{' '}
+                </strong>
+                Private reviewer notes, moderator feedback, rejection reasons,
+                organization change responses, and internal clarification
+                contacts are stripped from student-facing views.
+              </div>
             </div>
-            <p className="text-[var(--sw-muted)]">
-              {activeOrganization.description}
-            </p>
-            <div className="text-[var(--sw-ink)]">
-              <strong>Public Fields Shown:</strong> Display Name, Type (
-              {activeOrganization.organizationType}), Official Website (
-              {activeOrganization.officialWebsite}), City/State (
-              {activeOrganization.city}, {activeOrganization.stateRegion}),
-              Public Contact ({activeOrganization.publicContactInfo}), and
-              Published Opportunities.
-            </div>
-            <div className="text-[var(--sw-muted)] pt-1 border-t border-[var(--sw-border)]">
-              <strong className="text-[var(--sw-ink)]">
-                Private / Verification-Only Fields Hidden:
-              </strong>{' '}
-              Registration identifiers, representative work email,
-              Verification Documents, and Unpublished Draft/Pending Listings.
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {previewingSubmission.workflowState === 'published' && (
+                <Link
+                  href={`/opportunities/${encodeURIComponent(previewingSubmission.id)}`}
+                  className={orgStyles.manageLiveLink}
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Open Live Listing
+                </Link>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPreviewingSubmission(null)}
+              >
+                Close Preview
+              </Button>
             </div>
           </div>
-          <div className="flex justify-end">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowPublicProfilePreview(false)}
-            >
-              Close Preview
-            </Button>
-          </div>
-        </div>
+        )}
       </AccessibleModal>
     </div>
   );
