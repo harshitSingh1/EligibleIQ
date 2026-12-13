@@ -209,7 +209,6 @@ export function SegmentedDistributionChart({
 
   const barWidth = 600;
   const barHeight = 22;
-  let runningX = 0;
 
   const activeSeg = segments.find((s) => s.key === activeKey) || segments[0];
   const activePct = (activeSeg.value / total) * 100;
@@ -268,11 +267,10 @@ export function SegmentedDistributionChart({
           rx={11}
           className={styles.chartTrack}
         />
-        {segments.map((seg) => {
+        {segments.map((seg, index) => {
           if (seg.value <= 0) return null;
           const width = (seg.value / total) * barWidth;
-          const x = runningX;
-          runningX += width;
+          const x = segments.slice(0, index).reduce((sum, previous) => sum + Math.max(0, previous.value), 0) / total * barWidth;
           const isDimmed = activeKey !== null && activeKey !== seg.key;
 
           return (
