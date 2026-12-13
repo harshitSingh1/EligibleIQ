@@ -433,6 +433,22 @@ export async function saveIngestionCheckpointInFirestore(
   return sanitized;
 }
 
+export async function listIngestionCheckpointsFromFirestore(options: {
+  db?: Firestore | null;
+  limit?: number;
+} = {}): Promise<DurableIngestionCheckpoint[]> {
+  const db = getDbOrThrow(options.db);
+  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 250));
+  const snapshot = await db
+    .collection(FIRESTORE_INGESTION_CHECKPOINTS_COLLECTION)
+    .limit(limit)
+    .get();
+  return snapshot.docs.map((d) => {
+    const data = d.data() as Partial<DurableIngestionCheckpoint>;
+    return { ...data, sourceId: data.sourceId || d.id } as DurableIngestionCheckpoint;
+  });
+}
+
 // =============================================================================
 // Ingestion Runs & Diagnostics (`/ingestionRuns/{runId}`)
 // =============================================================================
@@ -458,7 +474,13 @@ export async function listIngestionRunsFromFirestore(options: {
     .collection(FIRESTORE_INGESTION_RUNS_COLLECTION)
     .limit(limit)
     .get();
-  return snapshot.docs.map((d) => d.data() as DurableIngestionRunRecord);
+  return snapshot.docs
+    .map((d) => d.data() as DurableIngestionRunRecord)
+    .sort((a, b) => {
+      const aMs = Date.parse(a.completedAt || a.startedAt || '') || 0;
+      const bMs = Date.parse(b.completedAt || b.startedAt || '') || 0;
+      return bMs - aMs;
+    });
 }
 
 // =============================================================================
@@ -529,6 +551,11 @@ export async function listStagingItemsFromFirestore(options: {
       if (options.sourceId && item.sourceId !== options.sourceId) return false;
       if (options.status && item.status !== options.status) return false;
       return true;
+    })
+    .sort((a, b) => {
+      const aMs = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+      const bMs = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+      return bMs - aMs;
     });
 }
 

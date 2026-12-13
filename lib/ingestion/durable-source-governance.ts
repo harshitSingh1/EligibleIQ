@@ -1,0 +1,965 @@
+/**
+ * Authoritative Firestore Source Governance Operations (D06.03)
+ *
+ * Replaces process-local in-memory source mutations and browser-local source registries
+ * with durable Firestore `/sources/{sourceId}` persistence and `/adminAuditLogs` records.
+ *
+ * Security & Governance Invariants:
+ * - Never auto-activates newly registered sources.
+ * - Never approves a source based solely on HTTP 200 reachability.
+ * - Re-validates SSRF allowlists, permitted domains/paths, permission basis, and robots.txt.
+ * - Requires re-verification whenever an Active/Degraded source changes its domain,
+ *   endpoint URL, or acquisition method.
+ */
+
+import { randomUUID } from 'node:crypto';
+import type { Firestore } from 'firebase-admin/firestore';
+import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import { cleanText } from '@/lib/ingestion/normalization';
+import {
+  detectDuplicateSourceRegistration,
+  detectSuspiciousSourceRedirect,
+  normalizeSourceDomainAndUrl,
+  validateApprovedSourceForFetch,
+  validateSourceVerificationRequirements,
+  type SourceAcquisitionMethod,
+  type SourceHealthState,
+  type SourceLifecycleState,
+  type SourcePermissionStatus,
+  type SourceRegistryRecord,
+  type SourceTaxonomyCategorySlug,
+  type SourceVerificationStatus,
+} from '@/lib/ingestion/source-registry';
+import {
+  validateSafeIngestionUrl,
+} from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
+import type {
+  ConnectorType,
+  SourceConnectorConfig,
+} from '@/lib/ingestion/connectors/connector-registry';
+import {
+  DurableIngestionStoreError,
+  getSourceFromFirestore,
+  listSourcesFromFirestore,
+  upsertSourceInFirestore,
+  type DurableSourceDocument,
+} from '@/lib/ingestion/durable-firestore-store';
+import type { OpportunityCategory } from '@/lib/opportunities-data';
+
+export interface DurableGovernanceActor {
+  uid: string;
+  email: string;
+  adminRole: string;
+}
+
+export interface RegisterDurableSourceInput {
+  name: string;
+  sourceCategory: SourceTaxonomyCategorySlug;
+  ingestionMethod: SourceAcquisitionMethod;
+  officialWebsiteUrl: string;
+  sourceEndpointUrl: string;
+  ownerOrganizationId?: string | null;
+  allowedDomains?: string[];
+  allowedPaths?: string[];
+  countryOrRegionScope?: 'Pan-India' | 'Regional (India)' | 'Global (Open to India)';
+  opportunityCategoriesSupported: OpportunityCategory[];
+  educationLevelsSupported?: string[];
+  permissionStatus: SourcePermissionStatus;
+  permissionBasis: string;
+  robotsTxtStatus?: SourceRegistryRecord['robotsTxtStatus'];
+  termsNotes?: string;
+  attributionRequirement?: string;
+  evidenceUrls?: string[];
+  pollingIntervalMinutes?: number;
+  rateLimitPerMinute?: number;
+  timeoutMs?: number;
+  maxRecordsPerRun?: number;
+  submitForVerificationImmediately?: boolean;
+  connectorConfig?: Partial<SourceConnectorConfig>;
+}
+
+export interface UpdateDurableSourceInput {
+  sourceId: string;
+  name?: string;
+  sourceCategory?: SourceTaxonomyCategorySlug;
+  ingestionMethod?: SourceAcquisitionMethod;
+  officialWebsiteUrl?: string;
+  sourceEndpointUrl?: string;
+  ownerOrganizationId?: string | null;
+  allowedDomains?: string[];
+  allowedPaths?: string[];
+  countryOrRegionScope?: 'Pan-India' | 'Regional (India)' | 'Global (Open to India)';
+  opportunityCategoriesSupported?: OpportunityCategory[];
+  educationLevelsSupported?: string[];
+  permissionStatus?: SourcePermissionStatus;
+  permissionBasis?: string;
+  robotsTxtStatus?: SourceRegistryRecord['robotsTxtStatus'];
+  termsNotes?: string;
+  attributionRequirement?: string;
+  evidenceUrls?: string[];
+  pollingIntervalMinutes?: number;
+  rateLimitPerMinute?: number;
+  timeoutMs?: number;
+  maxRecordsPerRun?: number;
+  connectorConfig?: Partial<SourceConnectorConfig>;
+  reason?: string;
+}
+
+export interface VerifyAndActivateDurableSourceInput {
+  sourceId: string;
+  verificationNotes: string;
+  robotsTxtStatus?: SourceRegistryRecord['robotsTxtStatus'];
+  evidenceUrls?: string[];
+  termsNotes?: string;
+}
+
+export interface TransitionDurableSourceLifecycleInput {
+  sourceId: string;
+  targetState: SourceLifecycleState;
+  reason: string;
+}
+
+function getDbOrThrow(dbOverride?: Firestore | null): Firestore {
+  const db = dbOverride === undefined ? getFirebaseAdminFirestore() : dbOverride;
+  if (!db) {
+    throw new DurableIngestionStoreError(
+      'EXTERNAL_PROVIDER_UNCONFIGURED',
+      'Authoritative Firestore source storage is unavailable.',
+      503
+    );
+  }
+  return db;
+}
+
+export function defaultConnectorTypeForMethod(
+  method: SourceAcquisitionMethod
+): ConnectorType {
+  switch (method) {
+    case 'official_api':
+    case 'authorized_partner_feed':
+      return 'official_api';
+    case 'rss_atom_feed':
+      return 'rss_atom_feed';
+    case 'permitted_public_web_crawler':
+      return 'permitted_web_crawler';
+    case 'manual_submission':
+    case 'organization_portal_submission':
+    case 'admin_created':
+    default:
+      return 'manual_and_org_submission';
+  }
+}
+
+function sanitizeDomains(
+  domains: string[] | undefined,
+  requiredDomains: string[]
+): string[] {
+  const normalized = [
+    ...requiredDomains,
+    ...(domains || []),
+  ]
+    .map((d) =>
+      String(d || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, '')
+        .replace(/^www\./, '')
+    )
+    .filter((d) => d.length >= 3 && d.includes('.') && !/\s/.test(d));
+  return Array.from(new Set(normalized));
+}
+
+function sanitizeAllowedPaths(paths: string[] | undefined): string[] | undefined {
+  if (!paths || paths.length === 0) return undefined;
+  const cleaned = paths
+    .map((p) => String(p || '').trim())
+    .filter(Boolean)
+    .map((p) => (p.startsWith('/') ? p : `/${p}`));
+  return cleaned.length > 0 ? Array.from(new Set(cleaned)) : undefined;
+}
+
+function validateEvidenceUrls(urls: string[] | undefined): {
+  validUrls: string[];
+  errors: string[];
+} {
+  const validUrls: string[] = [];
+  const errors: string[] = [];
+  for (const raw of urls || []) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        errors.push(`Evidence URL "${trimmed}" must use http or https.`);
+      } else {
+        validUrls.push(parsed.toString());
+      }
+    } catch {
+      errors.push(`Evidence URL "${trimmed}" is not a valid URL.`);
+    }
+  }
+  return { validUrls: Array.from(new Set(validUrls)), errors };
+}
+
+function validateOperationalBounds(params: {
+  pollingIntervalMinutes: number;
+  rateLimitPerMinute: number;
+  timeoutMs: number;
+  maxRecordsPerRun: number;
+}): string[] {
+  const errors: string[] = [];
+  if (
+    !Number.isFinite(params.pollingIntervalMinutes) ||
+    params.pollingIntervalMinutes < 5 ||
+    params.pollingIntervalMinutes > 43_200
+  ) {
+    errors.push('Polling interval must be between 5 and 43200 minutes.');
+  }
+  if (
+    !Number.isFinite(params.rateLimitPerMinute) ||
+    params.rateLimitPerMinute < 1 ||
+    params.rateLimitPerMinute > 120
+  ) {
+    errors.push('Rate limit must be between 1 and 120 requests per minute.');
+  }
+  if (
+    !Number.isFinite(params.timeoutMs) ||
+    params.timeoutMs < 500 ||
+    params.timeoutMs > 30_000
+  ) {
+    errors.push('Request timeout must be between 500 and 30000 ms.');
+  }
+  if (
+    !Number.isFinite(params.maxRecordsPerRun) ||
+    params.maxRecordsPerRun < 1 ||
+    params.maxRecordsPerRun > 500
+  ) {
+    errors.push('Maximum records per run must be between 1 and 500.');
+  }
+  return errors;
+}
+
+function buildConnectorConfigForSource(params: {
+  sourceId: string;
+  ingestionMethod: SourceAcquisitionMethod;
+  endpointUrl: string;
+  existing?: SourceConnectorConfig;
+  override?: Partial<SourceConnectorConfig>;
+}): SourceConnectorConfig {
+  const connectorType =
+    params.override?.connectorType ||
+    params.existing?.connectorType ||
+    defaultConnectorTypeForMethod(params.ingestionMethod);
+
+  const authMode = params.override?.authMode || params.existing?.authMode || 'none';
+  const secretEnvVarName =
+    authMode === 'none'
+      ? undefined
+      : cleanText(
+          params.override?.secretEnvVarName ??
+            params.existing?.secretEnvVarName ??
+            ''
+        ) || undefined;
+
+  return {
+    sourceId: params.sourceId,
+    connectorType,
+    endpointUrl: cleanText(params.override?.endpointUrl || params.endpointUrl),
+    httpMethod: params.override?.httpMethod || params.existing?.httpMethod || 'GET',
+    authMode,
+    ...(secretEnvVarName ? { secretEnvVarName } : {}),
+    paginationConfig:
+      params.override?.paginationConfig ??
+      params.existing?.paginationConfig ??
+      (connectorType === 'official_api'
+        ? { type: 'cursor', maxPagesPerRun: 3, pageSize: 25 }
+        : { type: 'none', maxPagesPerRun: 1 }),
+    fieldMapping: params.override?.fieldMapping ?? params.existing?.fieldMapping,
+    crawlPolicy:
+      params.override?.crawlPolicy ??
+      params.existing?.crawlPolicy ?? {
+        respectRobotsTxt: true,
+        maxDepth: 1,
+        maxResponseBytes: connectorType === 'permitted_web_crawler' ? 512 * 1024 : 2 * 1024 * 1024,
+        staticHtmlOnly: true,
+      },
+    geminiExtractionEnabled:
+      params.override?.geminiExtractionEnabled ??
+      params.existing?.geminiExtractionEnabled ??
+      false,
+    isEnabled: params.override?.isEnabled ?? params.existing?.isEnabled ?? true,
+  };
+}
+
+async function recordSourceAuditLog(params: {
+  db: Firestore;
+  actor: DurableGovernanceActor;
+  action: string;
+  sourceId: string;
+  sourceLabel: string;
+  previousState?: string;
+  newState: string;
+  reason: string;
+  timestamp: string;
+}): Promise<string> {
+  const auditEventId = `aud-${randomUUID()}`;
+  await params.db.collection('adminAuditLogs').doc(auditEventId).set({
+    id: auditEventId,
+    actorUid: params.actor.uid,
+    actorEmail: params.actor.email,
+    actorRole: params.actor.adminRole,
+    action: params.action,
+    targetEntityType: 'source',
+    targetEntityId: params.sourceId,
+    targetLabel: params.sourceLabel,
+    previousState: params.previousState ?? null,
+    newState: params.newState,
+    reason: params.reason,
+    timestamp: params.timestamp,
+  });
+  return auditEventId;
+}
+
+export async function registerDurableSourceServer(
+  actor: DurableGovernanceActor,
+  input: RegisterDurableSourceInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<{ source: DurableSourceDocument; auditEventId: string }> {
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const errors: string[] = [];
+
+  const cleanedName = cleanText(input.name);
+  if (cleanedName.length < 3) {
+    errors.push('Source name must be at least 3 characters.');
+  }
+
+  const webNorm = normalizeSourceDomainAndUrl(input.officialWebsiteUrl);
+  const endNorm = normalizeSourceDomainAndUrl(input.sourceEndpointUrl);
+  if (!webNorm.isValid) {
+    errors.push(webNorm.error || 'Invalid official website URL.');
+  }
+  if (!endNorm.isValid) {
+    errors.push(endNorm.error || 'Invalid source endpoint URL.');
+  }
+
+  if (
+    !Array.isArray(input.opportunityCategoriesSupported) ||
+    input.opportunityCategoriesSupported.length === 0
+  ) {
+    errors.push('Select at least one supported opportunity category.');
+  }
+
+  const pollingIntervalMinutes = Math.round(Number(input.pollingIntervalMinutes ?? 720));
+  const rateLimitPerMinute = Math.round(Number(input.rateLimitPerMinute ?? 10));
+  const timeoutMs = Math.round(Number(input.timeoutMs ?? 8000));
+  const maxRecordsPerRun = Math.round(Number(input.maxRecordsPerRun ?? 100));
+
+  errors.push(
+    ...validateOperationalBounds({
+      pollingIntervalMinutes,
+      rateLimitPerMinute,
+      timeoutMs,
+      maxRecordsPerRun,
+    })
+  );
+
+  const evidenceCheck = validateEvidenceUrls(input.evidenceUrls);
+  errors.push(...evidenceCheck.errors);
+
+  const allowedDomains = sanitizeDomains(input.allowedDomains, [
+    webNorm.canonicalDomain,
+    endNorm.canonicalDomain,
+  ]);
+  const allowedPaths = sanitizeAllowedPaths(input.allowedPaths);
+
+  if (endNorm.isValid) {
+    const ssrfCheck = validateSafeIngestionUrl(endNorm.canonicalUrl, {
+      allowedDomains,
+      allowedPaths,
+    });
+    if (!ssrfCheck.safe) {
+      errors.push(`Source endpoint failed SSRF/allowlist validation: ${ssrfCheck.blockedReason}`);
+    }
+  }
+
+  const redirectCheck = detectSuspiciousSourceRedirect({
+    officialWebsiteUrl: input.officialWebsiteUrl,
+    sourceEndpointUrl: input.sourceEndpointUrl,
+    allowedDomains,
+  });
+  if (redirectCheck.suspicious) {
+    errors.push(...redirectCheck.reasons);
+  }
+
+  const existingSources = await listSourcesFromFirestore({ db, limit: 250 });
+  const dupCheck = detectDuplicateSourceRegistration(
+    {
+      name: cleanedName,
+      officialWebsiteUrl: input.officialWebsiteUrl,
+      sourceEndpointUrl: input.sourceEndpointUrl,
+    },
+    existingSources
+  );
+  if (dupCheck.isDuplicate) {
+    errors.push(
+      `Duplicate source detected: ${dupCheck.conflictingSources
+        .map((c) => `${c.sourceName} (${c.reason})`)
+        .join('; ')}`
+    );
+  }
+
+  if (errors.length > 0) {
+    throw new DurableIngestionStoreError('VALIDATION_ERROR', errors.join(' '), 400);
+  }
+
+  const slug = cleanedName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  const id = `src-${slug}-${Date.now().toString(36)}`;
+
+  const submitForVerification = Boolean(input.submitForVerificationImmediately);
+  const initialLifecycle: SourceLifecycleState = submitForVerification
+    ? 'Pending Verification'
+    : 'Draft';
+
+  const connectorConfig = buildConnectorConfigForSource({
+    sourceId: id,
+    ingestionMethod: input.ingestionMethod,
+    endpointUrl: endNorm.canonicalUrl,
+    override: input.connectorConfig,
+  });
+
+  const record: DurableSourceDocument = {
+    id,
+    name: cleanedName,
+    slug,
+    sourceType: input.sourceCategory,
+    sourceCategory: input.sourceCategory,
+    ingestionMethod: input.ingestionMethod,
+    ownerOrganizationId: input.ownerOrganizationId || null,
+    officialWebsiteUrl: webNorm.canonicalUrl,
+    sourceEndpointUrl: endNorm.canonicalUrl,
+    canonicalDomain: webNorm.canonicalDomain,
+    allowedDomains,
+    ...(allowedPaths ? { allowedPaths } : {}),
+    countryOrRegionScope: input.countryOrRegionScope || 'Pan-India',
+    opportunityCategoriesSupported: input.opportunityCategoriesSupported,
+    educationLevelsSupported:
+      input.educationLevelsSupported && input.educationLevelsSupported.length > 0
+        ? input.educationLevelsSupported
+        : ['Undergraduate', 'Postgraduate', 'Recent Graduate'],
+    permissionStatus: input.permissionStatus,
+    permissionBasis: cleanText(input.permissionBasis),
+    robotsTxtStatus: input.robotsTxtStatus || 'unverified',
+    termsNotes: cleanText(input.termsNotes || ''),
+    attributionRequirement:
+      cleanText(input.attributionRequirement || '') ||
+      `Cite ${cleanedName} (${webNorm.canonicalDomain}) and link to official portal.`,
+    evidenceUrls: evidenceCheck.validUrls,
+    verificationStatus: submitForVerification ? 'pending_verification' : 'unverified',
+    lifecycleState: initialLifecycle,
+    healthStatus: 'never_checked',
+    freshnessStatus: 'unchecked',
+    pollingIntervalMinutes,
+    rateLimitPerMinute,
+    timeoutMs,
+    maxRecordsPerRun,
+    lastSyncAt: null,
+    lastSuccessAt: null,
+    lastErrorAt: null,
+    lastErrorSummary: null,
+    consecutiveFailures: 0,
+    createdBy: actor.email,
+    verifiedBy: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    connectorConfig,
+  };
+
+  const saved = await upsertSourceInFirestore(record, { db });
+  const auditEventId = await recordSourceAuditLog({
+    db,
+    actor,
+    action: 'durable_source_registered',
+    sourceId: saved.id,
+    sourceLabel: `${saved.name} (${saved.canonicalDomain})`,
+    newState: saved.lifecycleState,
+    reason: `Registered official source in ${saved.lifecycleState} state via ${saved.ingestionMethod}.`,
+    timestamp: nowIso,
+  });
+
+  return { source: saved, auditEventId };
+}
+
+export async function updateDurableSourceServer(
+  actor: DurableGovernanceActor,
+  input: UpdateDurableSourceInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<{
+  source: DurableSourceDocument;
+  reverificationTriggered: boolean;
+  auditEventId: string;
+}> {
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const existing = await getSourceFromFirestore(input.sourceId, { db });
+  if (!existing) {
+    throw new DurableIngestionStoreError(
+      'NOT_FOUND',
+      `Source "${input.sourceId}" was not found in Firestore.`,
+      404
+    );
+  }
+
+  const errors: string[] = [];
+  const nextName = input.name !== undefined ? cleanText(input.name) : existing.name;
+  if (nextName.length < 3) {
+    errors.push('Source name must be at least 3 characters.');
+  }
+
+  const nextOfficialWebsite =
+    input.officialWebsiteUrl !== undefined
+      ? input.officialWebsiteUrl
+      : existing.officialWebsiteUrl;
+  const nextEndpointUrl =
+    input.sourceEndpointUrl !== undefined
+      ? input.sourceEndpointUrl
+      : existing.sourceEndpointUrl;
+
+  const webNorm = normalizeSourceDomainAndUrl(nextOfficialWebsite);
+  const endNorm = normalizeSourceDomainAndUrl(nextEndpointUrl);
+  if (!webNorm.isValid) {
+    errors.push(webNorm.error || 'Invalid official website URL.');
+  }
+  if (!endNorm.isValid) {
+    errors.push(endNorm.error || 'Invalid source endpoint URL.');
+  }
+
+  const nextPolling = Math.round(
+    Number(input.pollingIntervalMinutes ?? existing.pollingIntervalMinutes)
+  );
+  const nextRateLimit = Math.round(
+    Number(input.rateLimitPerMinute ?? existing.rateLimitPerMinute)
+  );
+  const nextTimeout = Math.round(Number(input.timeoutMs ?? existing.timeoutMs));
+  const nextMaxRecords = Math.round(
+    Number(input.maxRecordsPerRun ?? existing.maxRecordsPerRun)
+  );
+
+  errors.push(
+    ...validateOperationalBounds({
+      pollingIntervalMinutes: nextPolling,
+      rateLimitPerMinute: nextRateLimit,
+      timeoutMs: nextTimeout,
+      maxRecordsPerRun: nextMaxRecords,
+    })
+  );
+
+  const evidenceCheck =
+    input.evidenceUrls !== undefined
+      ? validateEvidenceUrls(input.evidenceUrls)
+      : { validUrls: existing.evidenceUrls || [], errors: [] };
+  errors.push(...evidenceCheck.errors);
+
+  const nextAllowedDomains = sanitizeDomains(
+    input.allowedDomains !== undefined ? input.allowedDomains : existing.allowedDomains,
+    [webNorm.canonicalDomain, endNorm.canonicalDomain]
+  );
+  const nextAllowedPaths =
+    input.allowedPaths !== undefined
+      ? sanitizeAllowedPaths(input.allowedPaths)
+      : existing.allowedPaths;
+
+  const nextMethod = input.ingestionMethod ?? existing.ingestionMethod;
+  const nextPermissionStatus = input.permissionStatus ?? existing.permissionStatus;
+  const nextPermissionBasis =
+    input.permissionBasis !== undefined
+      ? cleanText(input.permissionBasis)
+      : existing.permissionBasis;
+  const nextRobotsTxtStatus = input.robotsTxtStatus ?? existing.robotsTxtStatus;
+
+  const nextConnectorConfig = buildConnectorConfigForSource({
+    sourceId: existing.id,
+    ingestionMethod: nextMethod,
+    endpointUrl: endNorm.canonicalUrl,
+    existing: existing.connectorConfig,
+    override: input.connectorConfig,
+  });
+
+  if (endNorm.isValid) {
+    const ssrfCheck = validateSafeIngestionUrl(nextConnectorConfig.endpointUrl, {
+      allowedDomains: nextAllowedDomains,
+      allowedPaths: nextAllowedPaths,
+    });
+    if (!ssrfCheck.safe) {
+      errors.push(`Endpoint failed SSRF/allowlist validation: ${ssrfCheck.blockedReason}`);
+    }
+  }
+
+  const redirectCheck = detectSuspiciousSourceRedirect({
+    officialWebsiteUrl: nextOfficialWebsite,
+    sourceEndpointUrl: nextEndpointUrl,
+    allowedDomains: nextAllowedDomains,
+  });
+  if (redirectCheck.suspicious) {
+    errors.push(...redirectCheck.reasons);
+  }
+
+  const siblingSources = (await listSourcesFromFirestore({ db, limit: 250 })).filter(
+    (s) => s.id !== existing.id
+  );
+  const dupCheck = detectDuplicateSourceRegistration(
+    {
+      name: nextName,
+      officialWebsiteUrl: nextOfficialWebsite,
+      sourceEndpointUrl: nextEndpointUrl,
+    },
+    siblingSources
+  );
+  if (dupCheck.isDuplicate) {
+    errors.push(
+      `Updated source conflicts with existing source: ${dupCheck.conflictingSources
+        .map((c) => `${c.sourceName} (${c.reason})`)
+        .join('; ')}`
+    );
+  }
+
+  if (errors.length > 0) {
+    throw new DurableIngestionStoreError('VALIDATION_ERROR', errors.join(' '), 400);
+  }
+
+  // Re-verification gate: changing canonical domain, endpoint URL, ingestion method,
+  // or weakening permission status on an already verified/active source requires fresh review.
+  const identityOrMethodChanged =
+    webNorm.canonicalDomain !== existing.canonicalDomain ||
+    endNorm.canonicalUrl !== existing.sourceEndpointUrl ||
+    nextMethod !== existing.ingestionMethod ||
+    nextPermissionStatus === 'prohibited_or_unverified' ||
+    nextRobotsTxtStatus === 'disallowed';
+
+  const wasVerifiedOrActive =
+    existing.verificationStatus === 'verified' ||
+    existing.lifecycleState === 'Active' ||
+    existing.lifecycleState === 'Degraded';
+
+  const reverificationTriggered = wasVerifiedOrActive && identityOrMethodChanged;
+
+  const nextVerificationStatus: SourceVerificationStatus = reverificationTriggered
+    ? 'pending_verification'
+    : existing.verificationStatus;
+  const nextLifecycleState: SourceLifecycleState = reverificationTriggered
+    ? 'Pending Verification'
+    : existing.lifecycleState;
+
+  const candidate: DurableSourceDocument = {
+    ...existing,
+    name: nextName,
+    sourceCategory: input.sourceCategory ?? existing.sourceCategory,
+    sourceType: input.sourceCategory ?? existing.sourceType,
+    ingestionMethod: nextMethod,
+    ownerOrganizationId:
+      input.ownerOrganizationId !== undefined
+        ? input.ownerOrganizationId
+        : existing.ownerOrganizationId,
+    officialWebsiteUrl: webNorm.canonicalUrl,
+    sourceEndpointUrl: endNorm.canonicalUrl,
+    canonicalDomain: webNorm.canonicalDomain,
+    allowedDomains: nextAllowedDomains,
+    ...(nextAllowedPaths ? { allowedPaths: nextAllowedPaths } : {}),
+    countryOrRegionScope: input.countryOrRegionScope ?? existing.countryOrRegionScope,
+    opportunityCategoriesSupported:
+      input.opportunityCategoriesSupported && input.opportunityCategoriesSupported.length > 0
+        ? input.opportunityCategoriesSupported
+        : existing.opportunityCategoriesSupported,
+    educationLevelsSupported:
+      input.educationLevelsSupported && input.educationLevelsSupported.length > 0
+        ? input.educationLevelsSupported
+        : existing.educationLevelsSupported,
+    permissionStatus: nextPermissionStatus,
+    permissionBasis: nextPermissionBasis,
+    robotsTxtStatus: nextRobotsTxtStatus,
+    termsNotes:
+      input.termsNotes !== undefined ? cleanText(input.termsNotes) : existing.termsNotes,
+    attributionRequirement:
+      input.attributionRequirement !== undefined
+        ? cleanText(input.attributionRequirement)
+        : existing.attributionRequirement,
+    evidenceUrls: evidenceCheck.validUrls,
+    pollingIntervalMinutes: nextPolling,
+    rateLimitPerMinute: nextRateLimit,
+    timeoutMs: nextTimeout,
+    maxRecordsPerRun: nextMaxRecords,
+    verificationStatus: nextVerificationStatus,
+    lifecycleState: nextLifecycleState,
+    verifiedBy: reverificationTriggered ? null : existing.verifiedBy,
+    connectorConfig: nextConnectorConfig,
+    updatedAt: nowIso,
+  };
+
+  if (!nextAllowedPaths && 'allowedPaths' in candidate) {
+    delete candidate.allowedPaths;
+  }
+
+  // If still Active, verify it still satisfies all fetch governance checks
+  if (candidate.lifecycleState === 'Active') {
+    const reqCheck = validateSourceVerificationRequirements(candidate);
+    if (!reqCheck.canVerifyAndActivate) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `Active source update violates verification requirements: ${reqCheck.blockingErrors.join(' ')}`,
+        400
+      );
+    }
+    const fetchCheck = validateApprovedSourceForFetch(
+      candidate,
+      candidate.sourceEndpointUrl,
+      { allowDegraded: false }
+    );
+    if (!fetchCheck.allowed) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `Active source update violates fetch governance: ${fetchCheck.reasons.join(' ')}`,
+        400
+      );
+    }
+  }
+
+  const saved = await upsertSourceInFirestore(candidate, { db });
+  const auditEventId = await recordSourceAuditLog({
+    db,
+    actor,
+    action: reverificationTriggered
+      ? 'durable_source_updated_reverification_required'
+      : 'durable_source_updated',
+    sourceId: saved.id,
+    sourceLabel: `${saved.name} (${saved.canonicalDomain})`,
+    previousState: `${existing.lifecycleState} (${existing.pollingIntervalMinutes}m / ${existing.rateLimitPerMinute}rpm)`,
+    newState: `${saved.lifecycleState} (${saved.pollingIntervalMinutes}m / ${saved.rateLimitPerMinute}rpm)`,
+    reason:
+      cleanText(input.reason || '') ||
+      (reverificationTriggered
+        ? 'Updated endpoint, domain, method, or permissions; moved to Pending Verification for re-approval.'
+        : 'Updated source configuration and operational parameters.'),
+    timestamp: nowIso,
+  });
+
+  return { source: saved, reverificationTriggered, auditEventId };
+}
+
+export async function verifyAndActivateDurableSourceServer(
+  actor: DurableGovernanceActor,
+  input: VerifyAndActivateDurableSourceInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<{ source: DurableSourceDocument; auditEventId: string }> {
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const existing = await getSourceFromFirestore(input.sourceId, { db });
+  if (!existing) {
+    throw new DurableIngestionStoreError(
+      'NOT_FOUND',
+      `Source "${input.sourceId}" was not found in Firestore.`,
+      404
+    );
+  }
+
+  const verificationNotes = cleanText(input.verificationNotes);
+  if (verificationNotes.length < 10) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      'Explicit human verification notes (at least 10 characters) are required to approve and activate a source.',
+      400
+    );
+  }
+
+  const evidenceCheck =
+    input.evidenceUrls !== undefined
+      ? validateEvidenceUrls(input.evidenceUrls)
+      : { validUrls: existing.evidenceUrls || [], errors: [] };
+  if (evidenceCheck.errors.length > 0) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      evidenceCheck.errors.join(' '),
+      400
+    );
+  }
+
+  const candidate: DurableSourceDocument = {
+    ...existing,
+    robotsTxtStatus: input.robotsTxtStatus ?? existing.robotsTxtStatus,
+    evidenceUrls: evidenceCheck.validUrls,
+    termsNotes:
+      input.termsNotes !== undefined ? cleanText(input.termsNotes) : existing.termsNotes,
+  };
+
+  const reqCheck = validateSourceVerificationRequirements(candidate);
+  if (!reqCheck.canVerifyAndActivate) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      reqCheck.blockingErrors.join(' '),
+      400
+    );
+  }
+
+  const activated: DurableSourceDocument = {
+    ...candidate,
+    verificationStatus: 'verified',
+    lifecycleState: 'Active',
+    // Truthful health: never fabricate healthy before a real sync succeeds
+    healthStatus: existing.lastSuccessAt
+      ? existing.consecutiveFailures > 0
+        ? 'degraded'
+        : 'healthy'
+      : 'never_checked',
+    verifiedBy: actor.email,
+    termsNotes: candidate.termsNotes
+      ? `${candidate.termsNotes} | Verified (${nowIso.slice(0, 10)}): ${verificationNotes}`
+      : `Verified (${nowIso.slice(0, 10)}): ${verificationNotes}`,
+    connectorConfig: buildConnectorConfigForSource({
+      sourceId: existing.id,
+      ingestionMethod: candidate.ingestionMethod,
+      endpointUrl: candidate.sourceEndpointUrl,
+      existing: candidate.connectorConfig,
+    }),
+    updatedAt: nowIso,
+  };
+
+  const fetchCheck = validateApprovedSourceForFetch(
+    activated,
+    activated.sourceEndpointUrl,
+    { allowDegraded: false }
+  );
+  if (!fetchCheck.allowed) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      fetchCheck.reasons.join(' '),
+      400
+    );
+  }
+
+  const saved = await upsertSourceInFirestore(activated, { db });
+  const auditEventId = await recordSourceAuditLog({
+    db,
+    actor,
+    action: 'durable_source_verified_and_activated',
+    sourceId: saved.id,
+    sourceLabel: `${saved.name} (${saved.canonicalDomain})`,
+    previousState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+    newState: 'Active / verified',
+    reason: verificationNotes,
+    timestamp: nowIso,
+  });
+
+  return { source: saved, auditEventId };
+}
+
+export async function transitionDurableSourceLifecycleServer(
+  actor: DurableGovernanceActor,
+  input: TransitionDurableSourceLifecycleInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<{ source: DurableSourceDocument; auditEventId: string }> {
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const existing = await getSourceFromFirestore(input.sourceId, { db });
+  if (!existing) {
+    throw new DurableIngestionStoreError(
+      'NOT_FOUND',
+      `Source "${input.sourceId}" was not found in Firestore.`,
+      404
+    );
+  }
+
+  const reason = cleanText(input.reason);
+  if (
+    (input.targetState === 'Paused' ||
+      input.targetState === 'Disabled' ||
+      input.targetState === 'Rejected' ||
+      input.targetState === 'Degraded') &&
+    reason.length < 5
+  ) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `Moving a source to "${input.targetState}" requires a reason of at least 5 characters.`,
+      400
+    );
+  }
+
+  if (input.targetState === 'Active') {
+    if (existing.verificationStatus !== 'verified') {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `Cannot activate unverified source "${existing.name}". Complete explicit verification first.`,
+        400
+      );
+    }
+    const reqCheck = validateSourceVerificationRequirements(existing);
+    if (!reqCheck.canVerifyAndActivate) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        reqCheck.blockingErrors.join(' '),
+        400
+      );
+    }
+    const fetchCheck = validateApprovedSourceForFetch(
+      { ...existing, lifecycleState: 'Active' },
+      existing.sourceEndpointUrl,
+      { allowDegraded: false }
+    );
+    if (!fetchCheck.allowed) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        fetchCheck.reasons.join(' '),
+        400
+      );
+    }
+  }
+
+  const nextVerificationStatus: SourceVerificationStatus =
+    input.targetState === 'Rejected'
+      ? 'rejected'
+      : input.targetState === 'Pending Verification'
+        ? 'pending_verification'
+        : existing.verificationStatus;
+
+  const nextHealthStatus: SourceHealthState =
+    input.targetState === 'Paused' || input.targetState === 'Disabled'
+      ? 'paused'
+      : input.targetState === 'Degraded'
+        ? 'degraded'
+        : input.targetState === 'Active'
+          ? existing.lastSuccessAt
+            ? existing.consecutiveFailures > 0
+              ? 'degraded'
+              : 'healthy'
+            : 'never_checked'
+          : existing.healthStatus;
+
+  const updated: DurableSourceDocument = {
+    ...existing,
+    lifecycleState: input.targetState,
+    verificationStatus: nextVerificationStatus,
+    healthStatus: nextHealthStatus,
+    updatedAt: nowIso,
+  };
+
+  const saved = await upsertSourceInFirestore(updated, { db });
+  const auditEventId = await recordSourceAuditLog({
+    db,
+    actor,
+    action: `durable_source_lifecycle_${input.targetState.toLowerCase().replace(/\s+/g, '_')}`,
+    sourceId: saved.id,
+    sourceLabel: `${saved.name} (${saved.canonicalDomain})`,
+    previousState: existing.lifecycleState,
+    newState: saved.lifecycleState,
+    reason: reason || `Transitioned source to ${saved.lifecycleState}.`,
+    timestamp: nowIso,
+  });
+
+  return { source: saved, auditEventId };
+}

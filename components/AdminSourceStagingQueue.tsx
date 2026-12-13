@@ -1,0 +1,679 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CopyCheck,
+  ExternalLink,
+  FileSearch,
+  GitCompareArrows,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+import type {
+  DurableIngestionStagingItem,
+  DurableRawRecordDocument,
+  DurableStagingStatus,
+} from '@/lib/ingestion/durable-firestore-store';
+import type { OpportunityRecord } from '@/lib/opportunities-data';
+import {
+  analyzeStagingMissingInformation,
+  formatOperationalTimestamp,
+} from '@/lib/admin/source-studio';
+import styles from './AdminD06SourceStudio.module.css';
+
+interface AdminSourceStagingQueueProps {
+  stagingItems: DurableIngestionStagingItem[];
+  rawRecordsByIdentity: Record<string, DurableRawRecordDocument>;
+  canModerate: boolean;
+  canPublish: boolean;
+  busyStagingId: string | null;
+  onResolveStagingItem: (payload: {
+    stagingId: string;
+    decision: 'approve_and_publish' | 'reject';
+    reason: string;
+    verificationStatus?: OpportunityRecord['verificationStatus'];
+    verificationMethod?: string;
+    verificationNotes?: string;
+    fieldOverrides?: {
+      title?: string;
+      organization?: string;
+      summary?: string;
+      deadline?: string;
+      compensation?: string;
+      officialUrl?: string;
+      applicationUrl?: string;
+      location?: string;
+    };
+  }) => Promise<void>;
+}
+
+interface ReviewDraftState {
+  title: string;
+  organization: string;
+  deadline: string;
+  compensation: string;
+  officialUrl: string;
+  applicationUrl: string;
+  location: string;
+  summary: string;
+  verificationStatus: 'officially_verified' | 'verified_third_party';
+  verificationMethod: string;
+  verificationNotes: string;
+  decisionReason: string;
+}
+
+function buildInitialDraft(item: DurableIngestionStagingItem): ReviewDraftState {
+  const opp = item.proposedOpportunity;
+  return {
+    title: opp.title || '',
+    organization: opp.organization || '',
+    deadline: opp.deadline || '',
+    compensation: opp.compensation || '',
+    officialUrl: opp.officialUrl || '',
+    applicationUrl: opp.applicationUrl || opp.officialUrl || '',
+    location: opp.location || '',
+    summary: opp.summary || '',
+    verificationStatus: 'officially_verified',
+    verificationMethod: `Verified against ${item.sourceName} official source record`,
+    verificationNotes: '',
+    decisionReason: '',
+  };
+}
+
+export default function AdminSourceStagingQueue({
+  stagingItems,
+  rawRecordsByIdentity,
+  canModerate,
+  canPublish,
+  busyStagingId,
+  onResolveStagingItem,
+}: AdminSourceStagingQueueProps) {
+  const [statusFilter, setStatusFilter] = useState<'all' | DurableStagingStatus>('pending_review');
+  const [proposalFilter, setProposalFilter] = useState<
+    'all' | 'new_discovery' | 'material_change_proposal'
+  >('all');
+  const [search, setSearch] = useState('');
+  const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
+  const [draftsById, setDraftsById] = useState<Record<string, ReviewDraftState>>({});
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return stagingItems.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (proposalFilter !== 'all' && item.proposalKind !== proposalFilter) return false;
+      if (q) {
+        const hay = [
+          item.proposedOpportunity.title,
+          item.proposedOpportunity.organization,
+          item.sourceName,
+          item.canonicalUrl,
+          item.id,
+          item.targetOpportunityId || '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [stagingItems, statusFilter, proposalFilter, search]);
+
+  const openReviewDrawer = (item: DurableIngestionStagingItem) => {
+    setLocalError(null);
+    if (expandedReviewId === item.id) {
+      setExpandedReviewId(null);
+      return;
+    }
+    setDraftsById((prev) => ({
+      ...prev,
+      [item.id]: prev[item.id] || buildInitialDraft(item),
+    }));
+    setExpandedReviewId(item.id);
+  };
+
+  const updateDraft = (
+    stagingId: string,
+    patch: Partial<ReviewDraftState>,
+    item: DurableIngestionStagingItem
+  ) => {
+    setDraftsById((prev) => ({
+      ...prev,
+      [stagingId]: {
+        ...(prev[stagingId] || buildInitialDraft(item)),
+        ...patch,
+      },
+    }));
+  };
+
+  const handleApproveAndPublish = async (item: DurableIngestionStagingItem) => {
+    setLocalError(null);
+    const draft = draftsById[item.id] || buildInitialDraft(item);
+    if (!draft.verificationNotes.trim() || draft.verificationNotes.trim().length < 8) {
+      setLocalError(
+        'Enter verification notes (at least 8 characters) confirming source evidence before publishing.'
+      );
+      return;
+    }
+    await onResolveStagingItem({
+      stagingId: item.id,
+      decision: 'approve_and_publish',
+      reason:
+        draft.decisionReason.trim() ||
+        `Approved and published staged record from ${item.sourceName}.`,
+      verificationStatus: draft.verificationStatus,
+      verificationMethod: draft.verificationMethod.trim(),
+      verificationNotes: draft.verificationNotes.trim(),
+      fieldOverrides: {
+        title: draft.title.trim() || undefined,
+        organization: draft.organization.trim() || undefined,
+        deadline: draft.deadline.trim() || undefined,
+        compensation: draft.compensation.trim() || undefined,
+        officialUrl: draft.officialUrl.trim() || undefined,
+        applicationUrl: draft.applicationUrl.trim() || undefined,
+        location: draft.location.trim() || undefined,
+        summary: draft.summary.trim() || undefined,
+      },
+    });
+    setExpandedReviewId(null);
+  };
+
+  const handleReject = async (item: DurableIngestionStagingItem) => {
+    setLocalError(null);
+    const draft = draftsById[item.id] || buildInitialDraft(item);
+    if (draft.decisionReason.trim().length < 5) {
+      setLocalError('Provide a rejection reason of at least 5 characters.');
+      return;
+    }
+    await onResolveStagingItem({
+      stagingId: item.id,
+      decision: 'reject',
+      reason: draft.decisionReason.trim(),
+    });
+    setExpandedReviewId(null);
+  };
+
+  return (
+    <div className={styles.stagingList}>
+      <div className={styles.filterBar}>
+        <input
+          type="search"
+          className={styles.inputField}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search staged title, organization, source, or URL..."
+          aria-label="Search staged ingestion records"
+        />
+        <select
+          className={styles.selectField}
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'all' | DurableStagingStatus)}
+          aria-label="Filter staging status"
+        >
+          <option value="pending_review">Pending review</option>
+          <option value="approved_published">Approved and published</option>
+          <option value="rejected">Rejected</option>
+          <option value="all">All staging states</option>
+        </select>
+        <select
+          className={styles.selectField}
+          value={proposalFilter}
+          onChange={(e) =>
+            setProposalFilter(
+              e.target.value as 'all' | 'new_discovery' | 'material_change_proposal'
+            )
+          }
+          aria-label="Filter proposal kind"
+        >
+          <option value="all">All proposals</option>
+          <option value="new_discovery">New discoveries</option>
+          <option value="material_change_proposal">Material change proposals</option>
+        </select>
+        <div className={styles.metaCell}>
+          <span className={styles.metaLabel}>Publication policy</span>
+          <span className={styles.metaValue}>Mandatory moderator approval</span>
+        </div>
+        <div className={styles.metaCell}>
+          <span className={styles.metaLabel}>Matching items</span>
+          <span className={styles.metaValue}>{filteredItems.length}</span>
+        </div>
+      </div>
+
+      {localError && (
+        <div className={`${styles.noticeBanner} ${styles.noticeError}`} role="alert">
+          <span>{localError}</span>
+          <button
+            type="button"
+            className={`${styles.btnGhost} ${styles.btnSmall}`}
+            onClick={() => setLocalError(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {filteredItems.length === 0 ? (
+        <div className={styles.emptyState}>
+          <FileSearch className="w-7 h-7 opacity-70" />
+          <h3 className={styles.emptyTitle}>No staged ingestion records match this filter</h3>
+          <p className={styles.emptyBody}>
+            Ingested records from approved sources land in private Firestore staging and wait
+            here for human review. Automated connectors never publish directly to the student
+            catalogue.
+          </p>
+        </div>
+      ) : (
+        filteredItems.map((item) => {
+          const raw = rawRecordsByIdentity[item.ingestionIdentityId];
+          const analysis = analyzeStagingMissingInformation(item);
+          const isReviewOpen = expandedReviewId === item.id;
+          const draft = draftsById[item.id] || buildInitialDraft(item);
+          const isBusy = busyStagingId === item.id;
+
+          return (
+            <article key={item.id} className={styles.stagingCard}>
+              <div className={styles.stagingHeader}>
+                <div className={styles.sourceCardTitleBlock}>
+                  <div className={styles.actionRow}>
+                    <span
+                      className={`${styles.statusTag} ${
+                        item.status === 'pending_review'
+                          ? styles.statusPending
+                          : item.status === 'approved_published'
+                            ? styles.statusActive
+                            : styles.statusError
+                      }`}
+                    >
+                      {item.status === 'pending_review' && <FileSearch className="w-3.5 h-3.5" />}
+                      {item.status === 'approved_published' && (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      )}
+                      {item.status === 'rejected' && <XCircle className="w-3.5 h-3.5" />}
+                      {item.status.replace(/_/g, ' ')}
+                    </span>
+                    <span
+                      className={`${styles.statusTag} ${
+                        item.proposalKind === 'material_change_proposal'
+                          ? styles.statusAttention
+                          : styles.statusMuted
+                      }`}
+                    >
+                      <GitCompareArrows className="w-3.5 h-3.5" />
+                      {item.proposalKind === 'material_change_proposal'
+                        ? 'Material change'
+                        : 'New discovery'}
+                    </span>
+                    {analysis.hasDuplicateSignal && (
+                      <span className={`${styles.statusTag} ${styles.statusAttention}`}>
+                        <CopyCheck className="w-3.5 h-3.5" />
+                        Duplicate signal ({item.validation.duplicateSimilarityScore}%)
+                      </span>
+                    )}
+                    {analysis.hasBlockingIssues && (
+                      <span className={`${styles.statusTag} ${styles.statusError}`}>
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        Blocking issues
+                      </span>
+                    )}
+                  </div>
+                  <h3 className={styles.sourceName}>{item.proposedOpportunity.title}</h3>
+                  <div className={styles.sectionSubtext}>
+                    {item.proposedOpportunity.organization} · Source: {item.sourceName} (
+                    {item.connectorType.replace(/_/g, ' ')}) · Captured{' '}
+                    {formatOperationalTimestamp(item.updatedAt || item.createdAt)}
+                  </div>
+                </div>
+
+                {item.status === 'pending_review' && (canModerate || canPublish) && (
+                  <button
+                    type="button"
+                    className={isReviewOpen ? styles.btnSecondary : styles.btnPrimary}
+                    onClick={() => openReviewDrawer(item)}
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {isReviewOpen ? 'Close Review' : 'Review & Decide'}
+                  </button>
+                )}
+              </div>
+
+              <div className={styles.evidenceGrid}>
+                <div className={styles.evidenceBox}>
+                  <h4 className={styles.sectionHeading}>Extracted Opportunity Evidence</h4>
+                  <div className={styles.formGridTwo}>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Category</span>
+                      <span className={styles.metaValue}>{item.proposedOpportunity.category}</span>
+                    </div>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Deadline</span>
+                      <span className={styles.metaValue}>
+                        {item.proposedOpportunity.deadline || 'Missing'} (
+                        {item.proposedOpportunity.deadlineType})
+                      </span>
+                    </div>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Location &amp; mode</span>
+                      <span className={styles.metaValue}>
+                        {item.proposedOpportunity.location || 'Not extracted'} (
+                        {item.proposedOpportunity.workMode})
+                      </span>
+                    </div>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Compensation</span>
+                      <span className={styles.metaValue}>
+                        {item.proposedOpportunity.compensation || 'Not extracted'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={styles.metaCell}>
+                    <span className={styles.metaLabel}>Official link</span>
+                    <a
+                      href={item.proposedOpportunity.officialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.sourceDomain}
+                    >
+                      {item.proposedOpportunity.officialUrl}{' '}
+                      <ExternalLink className="w-3 h-3 inline" />
+                    </a>
+                  </div>
+                  {raw ? (
+                    <div className={styles.fieldGroup}>
+                      <span className={styles.metaLabel}>
+                        Raw capture snippet (observed {raw.observationCount}x, hash{' '}
+                        {raw.contentHashSha256.slice(0, 12)})
+                      </span>
+                      <pre className={styles.rawExcerpt}>
+                        {raw.minimalSnippetText || raw.rawDescription || 'No raw text snippet stored.'}
+                      </pre>
+                    </div>
+                  ) : (
+                    <p className={styles.fieldHint}>
+                      Content hash: {item.contentHashSha256.slice(0, 16)} · First discovered{' '}
+                      {formatOperationalTimestamp(item.provenance.firstDiscoveredAt)}
+                    </p>
+                  )}
+                </div>
+
+                <div className={styles.evidenceBox}>
+                  <h4 className={styles.sectionHeading}>
+                    Validation, Quality &amp; Duplicate Signals
+                  </h4>
+                  <div className={styles.formGridTwo}>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Quality score</span>
+                      <span className={styles.metaValue}>
+                        {item.qualityReport.overallScore}/100 ({item.qualityReport.qualityTier})
+                      </span>
+                    </div>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Duplicate match</span>
+                      <span className={styles.metaValue}>
+                        {item.validation.duplicateMatchType === 'none'
+                          ? 'No existing match'
+                          : `${item.validation.duplicateMatchType.replace(/_/g, ' ')} (${item.validation.duplicateSimilarityScore}%)`}
+                      </span>
+                    </div>
+                  </div>
+                  {item.validation.matchedOpportunityId && (
+                    <p className={styles.fieldHint}>
+                      Matched catalogue ID: <strong>{item.validation.matchedOpportunityId}</strong>
+                    </p>
+                  )}
+                  {analysis.missingFields.length > 0 && (
+                    <div className={styles.backoffCallout}>
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        Missing fields needing curator check: {analysis.missingFields.join(', ')}.
+                      </span>
+                    </div>
+                  )}
+                  {item.qualityReport.blockingIssues.length > 0 && (
+                    <div className={styles.errorCallout}>
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>Blocking: {item.qualityReport.blockingIssues.join(' ')}</span>
+                    </div>
+                  )}
+                  {(item.validation.issues.length > 0 ||
+                    item.qualityReport.warningIssues.length > 0) && (
+                    <ul className={styles.checklistList}>
+                      {[...item.validation.issues, ...item.qualityReport.warningIssues]
+                        .slice(0, 5)
+                        .map((msg, idx) => (
+                          <li key={idx} className={styles.checklistItem}>
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>{msg}</span>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              {item.materialChanges.length > 0 && (
+                <div className={styles.evidenceBox}>
+                  <h4 className={styles.sectionHeading}>
+                    <GitCompareArrows className="w-4 h-4" />
+                    Detected Material Changes Against Published Record ({item.targetOpportunityId})
+                  </h4>
+                  <div className={styles.diffTable}>
+                    {item.materialChanges.map((chg, idx) => (
+                      <div key={`${chg.field}-${idx}`} className={styles.diffRow}>
+                        <strong>
+                          {chg.field} ({chg.severity})
+                        </strong>
+                        <span className={styles.diffPrev}>{chg.previousValue || 'Empty'}</span>
+                        <span className={styles.diffNext}>{chg.proposedValue || 'Empty'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {item.status !== 'pending_review' && (
+                <div className={styles.inspectorSection}>
+                  <div className={styles.sectionSubtext}>
+                    Reviewed by <strong>{item.reviewedByEmail || 'Moderator'}</strong> on{' '}
+                    {formatOperationalTimestamp(item.reviewedAt)}. Reason:{' '}
+                    {item.reviewDecisionReason || 'No reason recorded.'}
+                    {item.publishedOpportunityId && (
+                      <>
+                        {' '}
+                        · Published ID: <strong>{item.publishedOpportunityId}</strong>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {isReviewOpen && item.status === 'pending_review' && (
+                <div className={styles.reviewPanel}>
+                  <h4 className={styles.sectionHeading}>
+                    Moderator Verification &amp; Publication Decision
+                  </h4>
+                  <p className={styles.sectionSubtext}>
+                    Inspect extracted values against the official source link. Correct any fields
+                    below before approving to publish into the authoritative catalogue, or reject
+                    with an audit reason.
+                  </p>
+
+                  <div className={styles.formGridTwo}>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Title</span>
+                      <input
+                        type="text"
+                        className={styles.inputField}
+                        value={draft.title}
+                        onChange={(e) => updateDraft(item.id, { title: e.target.value }, item)}
+                      />
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Organization</span>
+                      <input
+                        type="text"
+                        className={styles.inputField}
+                        value={draft.organization}
+                        onChange={(e) =>
+                          updateDraft(item.id, { organization: e.target.value }, item)
+                        }
+                      />
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Deadline (YYYY-MM-DD or Rolling)</span>
+                      <input
+                        type="text"
+                        className={styles.inputField}
+                        value={draft.deadline}
+                        onChange={(e) => updateDraft(item.id, { deadline: e.target.value }, item)}
+                      />
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Compensation</span>
+                      <input
+                        type="text"
+                        className={styles.inputField}
+                        value={draft.compensation}
+                        onChange={(e) =>
+                          updateDraft(item.id, { compensation: e.target.value }, item)
+                        }
+                      />
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Official detail URL</span>
+                      <input
+                        type="url"
+                        className={styles.inputField}
+                        value={draft.officialUrl}
+                        onChange={(e) =>
+                          updateDraft(item.id, { officialUrl: e.target.value }, item)
+                        }
+                      />
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Application URL</span>
+                      <input
+                        type="url"
+                        className={styles.inputField}
+                        value={draft.applicationUrl}
+                        onChange={(e) =>
+                          updateDraft(item.id, { applicationUrl: e.target.value }, item)
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  <label className={styles.fieldGroup}>
+                    <span className={styles.fieldLabel}>Summary</span>
+                    <textarea
+                      className={styles.textareaField}
+                      value={draft.summary}
+                      onChange={(e) => updateDraft(item.id, { summary: e.target.value }, item)}
+                    />
+                  </label>
+
+                  <div className={styles.formGridTwo}>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Verification status</span>
+                      <select
+                        className={styles.selectField}
+                        value={draft.verificationStatus}
+                        onChange={(e) =>
+                          updateDraft(
+                            item.id,
+                            {
+                              verificationStatus: e.target.value as
+                                | 'officially_verified'
+                                | 'verified_third_party',
+                            },
+                            item
+                          )
+                        }
+                      >
+                        <option value="officially_verified">Officially verified</option>
+                        <option value="verified_third_party">Verified third party</option>
+                      </select>
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Verification method</span>
+                      <input
+                        type="text"
+                        className={styles.inputField}
+                        value={draft.verificationMethod}
+                        onChange={(e) =>
+                          updateDraft(item.id, { verificationMethod: e.target.value }, item)
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  <div className={styles.formGridTwo}>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>
+                        Verification evidence notes (required to publish)
+                      </span>
+                      <textarea
+                        className={styles.textareaField}
+                        value={draft.verificationNotes}
+                        onChange={(e) =>
+                          updateDraft(item.id, { verificationNotes: e.target.value }, item)
+                        }
+                        placeholder="Confirm what was verified on the official portal (dates, eligibility, official link)."
+                      />
+                    </label>
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>
+                        Audit note / rejection reason (required to reject)
+                      </span>
+                      <textarea
+                        className={styles.textareaField}
+                        value={draft.decisionReason}
+                        onChange={(e) =>
+                          updateDraft(item.id, { decisionReason: e.target.value }, item)
+                        }
+                        placeholder="Explain approval context or why this staged item is rejected."
+                      />
+                    </label>
+                  </div>
+
+                  <div className={styles.actionRow}>
+                    {canPublish && (
+                      <button
+                        type="button"
+                        className={styles.btnCobalt}
+                        disabled={isBusy}
+                        onClick={() => void handleApproveAndPublish(item)}
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        {isBusy ? 'Publishing...' : 'Approve & Publish to Catalogue'}
+                      </button>
+                    )}
+                    {canModerate && (
+                      <button
+                        type="button"
+                        className={styles.btnDanger}
+                        disabled={isBusy}
+                        onClick={() => void handleReject(item)}
+                      >
+                        <XCircle className="w-4 h-4" />
+                        {isBusy ? 'Rejecting...' : 'Reject Staged Record'}
+                      </button>
+                    )}
+                    {!canPublish && (
+                      <span className={styles.fieldHint}>
+                        Publishing requires Admin or Super Admin permission; moderators can reject
+                        invalid staged items.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })
+      )}
+    </div>
+  );
+}

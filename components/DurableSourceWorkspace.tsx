@@ -1,60 +1,1916 @@
 'use client';
-import {useState,useEffect,useRef} from 'react';
-import type {SourceRegistryRecord} from '@/lib/ingestion/source-registry';
-import type {DurableIngestionRunRecord} from '@/lib/ingestion/durable-firestore-store';
 
-type Props={canManage:boolean;getToken:()=>Promise<string>};
-export default function DurableSourceWorkspace({canManage,getToken}:Props){
- const tokenRef=useRef(getToken);
- useEffect(()=>{tokenRef.current=getToken;},[getToken]);
- const [sources,setSources]=useState<SourceRegistryRecord[]>([]);
- const [runs,setRuns]=useState<DurableIngestionRunRecord[]>([]);
- const [error,setError]=useState('');
- const [busy,setBusy]=useState(true);
- const [query,setQuery]=useState('');
- const [state,setState]=useState('all');
- const [refresh,setRefresh]=useState(0);
- const [running,setRunning]=useState<string|null>(null);
- const [notice,setNotice]=useState('');
- useEffect(()=>{
-  const controller=new AbortController();
-  let alive=true;
-  async function load(){
-   setBusy(true);setError('');
-   try{
-    const token=await tokenRef.current();
-    const headers={Authorization:'Bearer '+token};
-    const responses=await Promise.all(['/api/v1/admin/sources?mode=durable','/api/v1/admin/ingestion?mode=durable'].map(url=>fetch(url,{headers,cache:'no-store',signal:controller.signal})));
-    const [a,b]=await Promise.all(responses.map(r=>r.json()));
-    if(!responses.every(r=>r.ok)||!a.success||!b.success||!Array.isArray(a.data?.sources)||!Array.isArray(b.data?.runs))throw Error('Authoritative source or ingestion storage unavailable.');
-    if(alive){setSources(a.data.sources);setRuns(b.data.runs);}
-   }catch{if(alive){setError('Unable to load authoritative records. No simulated data is shown.');setSources([]);setRuns([]);}}
-   finally{if(alive)setBusy(false);}
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  FileSearch,
+  History,
+  PauseCircle,
+  Play,
+  PlusCircle,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  XCircle,
+} from 'lucide-react';
+import type {
+  DurableIngestionCheckpoint,
+  DurableIngestionRunRecord,
+  DurableIngestionStagingItem,
+  DurableRawRecordDocument,
+  DurableSourceDocument,
+} from '@/lib/ingestion/durable-firestore-store';
+import type {
+  SourceAcquisitionMethod,
+  SourceLifecycleState,
+  SourcePermissionStatus,
+  SourceRegistryRecord,
+  SourceTaxonomyCategorySlug,
+} from '@/lib/ingestion/source-registry';
+import type { ConnectorType } from '@/lib/ingestion/connectors/connector-registry';
+import type { OpportunityRecord } from '@/lib/opportunities-data';
+import {
+  ACQUISITION_METHOD_OPTIONS,
+  LIFECYCLE_STATE_OPTIONS,
+  PERMISSION_STATUS_OPTIONS,
+  ROBOTS_STATUS_OPTIONS,
+  SOURCE_CATEGORY_OPTIONS,
+  computeDurableSourceOperationsSummary,
+  filterAndSortDurableSources,
+  formatOperationalTimestamp,
+  formatPollingCadence,
+  getAcquisitionMethodLabel,
+  getPermissionStatusLabel,
+  getRobotsStatusLabel,
+  getSourceCategoryLabel,
+  indexCheckpointsBySourceId,
+  indexRawRecordsByIdentity,
+  isMethodAutomated,
+  isSourceAttentionRequired,
+  parseListInput,
+  type SourceHealthFilter,
+  type SourceSortKey,
+  type SourceStudioTab,
+} from '@/lib/admin/source-studio';
+import {
+  SourceMethodArtwork,
+  SourcePipelineTopologyArtwork,
+} from './AdminD06Artwork';
+import AdminSourceRegistrationForm, {
+  type RegisterSourceFormPayload,
+} from './AdminSourceRegistrationForm';
+import AdminSourceStagingQueue from './AdminSourceStagingQueue';
+import styles from './AdminD06SourceStudio.module.css';
+
+interface DurableSourceWorkspaceProps {
+  canManage: boolean;
+  canModerate?: boolean;
+  canPublish?: boolean;
+  initialTab?: SourceStudioTab;
+  initialHealthFilter?: SourceHealthFilter;
+  getToken: () => Promise<string>;
+}
+
+interface SourceEditFormState {
+  name: string;
+  sourceCategory: SourceTaxonomyCategorySlug;
+  ingestionMethod: SourceAcquisitionMethod;
+  officialWebsiteUrl: string;
+  sourceEndpointUrl: string;
+  allowedDomainsText: string;
+  allowedPathsText: string;
+  permissionStatus: SourcePermissionStatus;
+  permissionBasis: string;
+  robotsTxtStatus: SourceRegistryRecord['robotsTxtStatus'];
+  evidenceUrlsText: string;
+  termsNotes: string;
+  attributionRequirement: string;
+  pollingIntervalMinutes: number;
+  rateLimitPerMinute: number;
+  timeoutMs: number;
+  maxRecordsPerRun: number;
+  connectorType: ConnectorType;
+  authMode: 'none' | 'api_key_header' | 'bearer_token_env' | 'oauth_partner';
+  secretEnvVarName: string;
+  maxResponseBytesKb: number;
+  geminiExtractionEnabled: boolean;
+  connectorEnabled: boolean;
+}
+
+function buildEditState(source: DurableSourceDocument): SourceEditFormState {
+  const cc = source.connectorConfig;
+  const fallbackConnector: ConnectorType =
+    ACQUISITION_METHOD_OPTIONS.find((item) => item.value === source.ingestionMethod)
+      ?.connectorType || 'manual_and_org_submission';
+
+  return {
+    name: source.name,
+    sourceCategory: source.sourceCategory,
+    ingestionMethod: source.ingestionMethod,
+    officialWebsiteUrl: source.officialWebsiteUrl,
+    sourceEndpointUrl: source.sourceEndpointUrl,
+    allowedDomainsText: (source.allowedDomains || []).join(', '),
+    allowedPathsText: (source.allowedPaths || []).join(', '),
+    permissionStatus: source.permissionStatus,
+    permissionBasis: source.permissionBasis || '',
+    robotsTxtStatus: source.robotsTxtStatus,
+    evidenceUrlsText: (source.evidenceUrls || []).join('\n'),
+    termsNotes: source.termsNotes || '',
+    attributionRequirement: source.attributionRequirement || '',
+    pollingIntervalMinutes: source.pollingIntervalMinutes,
+    rateLimitPerMinute: source.rateLimitPerMinute,
+    timeoutMs: source.timeoutMs,
+    maxRecordsPerRun: source.maxRecordsPerRun,
+    connectorType: cc?.connectorType || fallbackConnector,
+    authMode: cc?.authMode || 'none',
+    secretEnvVarName: cc?.secretEnvVarName || '',
+    maxResponseBytesKb: Math.round((cc?.crawlPolicy?.maxResponseBytes ?? 512 * 1024) / 1024),
+    geminiExtractionEnabled: Boolean(cc?.geminiExtractionEnabled),
+    connectorEnabled: cc?.isEnabled ?? true,
+  };
+}
+
+function renderLifecycleBadge(state: SourceLifecycleState) {
+  switch (state) {
+    case 'Active':
+      return (
+        <span className={`${styles.statusTag} ${styles.statusActive}`}>
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Active
+        </span>
+      );
+    case 'Pending Verification':
+      return (
+        <span className={`${styles.statusTag} ${styles.statusPending}`}>
+          <Clock className="w-3.5 h-3.5" />
+          Pending Verification
+        </span>
+      );
+    case 'Degraded':
+      return (
+        <span className={`${styles.statusTag} ${styles.statusAttention}`}>
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Degraded
+        </span>
+      );
+    case 'Rejected':
+      return (
+        <span className={`${styles.statusTag} ${styles.statusError}`}>
+          <XCircle className="w-3.5 h-3.5" />
+          Rejected
+        </span>
+      );
+    case 'Paused':
+      return (
+        <span className={`${styles.statusTag} ${styles.statusMuted}`}>
+          <PauseCircle className="w-3.5 h-3.5" />
+          Paused
+        </span>
+      );
+    case 'Disabled':
+      return (
+        <span className={`${styles.statusTag} ${styles.statusError}`}>
+          <ShieldAlert className="w-3.5 h-3.5" />
+          Disabled
+        </span>
+      );
+    default:
+      return (
+        <span className={`${styles.statusTag} ${styles.statusMuted}`}>
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          Draft
+        </span>
+      );
   }
-  void load();return()=>{alive=false;controller.abort();};
- },[refresh]);
- async function run(id:string){
-  if(!canManage||running)return;
-  setRunning(id);setNotice('');
-  try{
-   const token=await tokenRef.current();
-   const response=await fetch('/api/v1/admin/ingestion',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'run_durable_ingestion_batch',sourceIds:[id],maxSourcesPerBatch:1})});
-   const result=await response.json();
-   if(!response.ok||!result.success||!result.data?.run)throw Error('Ingestion request failed or was unavailable.');
-   const run=result.data.run as DurableIngestionRunRecord;
-   setNotice('Recorded run: '+run.sourcesSucceeded+' succeeded, '+run.sourcesFailed+' failed, '+run.sourcesSkipped+' skipped. New records require moderation.');
-   setRefresh(n=>n+1);
-  }catch{setNotice('Unable to complete the ingestion request. Check server status before retrying.');}
-  finally{setRunning(null);}
- }
- const visible=sources.filter(s=>(state==='all'||s.lifecycleState===state)&&[s.name,s.canonicalDomain,s.ingestionMethod].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
- return <section className="space-y-5" aria-label="Authoritative source management"><header className="support-page-heading"><h1 className="font-display font-bold text-3xl">Source operations</h1><p className="text-sm text-[var(--sw-muted)]">Approved sources, recorded permission and real ingestion outcomes.</p></header>
- <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={busy||!!running} onClick={()=>setRefresh(n=>n+1)} className="support-surface rounded-xl px-4 py-3 font-semibold">Refresh records</button><span className="text-sm text-[var(--sw-muted)]">Authoritative Firestore registry · latest 200 sources and 50 runs</span></div>
- {notice&&<p role="status" className="support-soft-panel p-4">{notice}</p>}
- {busy?<p role="status">Loading authoritative records…</p>:error?<p role="alert" className="support-status-err p-4 rounded-xl">{error}</p>:<>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="grid gap-2">Search sources<input type="search" value={query} onChange={e=>setQuery(e.target.value)} className="support-surface rounded-xl p-3"/></label><label className="grid gap-2">Lifecycle<select value={state} onChange={e=>setState(e.target.value)} className="support-surface rounded-xl p-3"><option value="all">All states</option>{Array.from(new Set(sources.map(s=>s.lifecycleState))).map(s=><option key={s}>{s}</option>)}</select></label></div>
- {visible.length===0?<p role="status">No authoritative sources match this view.</p>:<div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{visible.map(s=><article key={s.id} className="support-surface p-5 space-y-3 min-w-0 break-words"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-display font-bold text-lg">{s.name}</h2><span>{s.lifecycleState}</span></div><p className="text-sm text-[var(--sw-muted)]">{s.canonicalDomain} · {s.ingestionMethod}</p><dl className="grid grid-cols-2 gap-3 text-sm">{[['Permission',s.permissionStatus],['Robots',s.robotsTxtStatus],['Health',s.healthStatus],['Freshness',s.freshnessStatus],['Polling',s.pollingIntervalMinutes+' min'],['Rate limit',s.rateLimitPerMinute+'/min'],['Last success',s.lastSuccessAt||'Never'],['Failures',String(s.consecutiveFailures)]].map(([k,v])=><div key={k}><dt className="text-[var(--sw-muted)]">{k}</dt><dd>{v}</dd></div>)}</dl>{s.lastErrorSummary&&<p className="text-sm">{s.lastErrorSummary}</p>}{canManage&&s.lifecycleState==='Active'&&<button type="button" disabled={!!running} onClick={()=>void run(s.id)} className="rounded-xl bg-[var(--sw-action)] text-white px-4 py-3 font-semibold">{running===s.id?'Running…':'Run approved ingestion'}</button>}</article>)}</div>}
- <h2 className="font-display font-bold text-xl">Recent ingestion runs</h2>{runs.length===0?<p>No recorded runs.</p>:<div className="space-y-2">{runs.map(r=><article key={r.id} className="support-surface p-4"><strong>{r.completedAt||r.startedAt}</strong><p className="text-sm">{r.sourcesSucceeded} succeeded · {r.sourcesFailed} failed · {r.sourcesSkipped} skipped · {r.totalStagedNew} new staged records</p></article>)}</div>}
- </>}
- </section>;
+}
+
+export default function DurableSourceWorkspace({
+  canManage,
+  canModerate = false,
+  canPublish = false,
+  initialTab = 'registry',
+  initialHealthFilter = 'all',
+  getToken,
+}: DurableSourceWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<SourceStudioTab>(initialTab);
+  const [sources, setSources] = useState<DurableSourceDocument[]>([]);
+  const [checkpoints, setCheckpoints] = useState<DurableIngestionCheckpoint[]>([]);
+  const [runs, setRuns] = useState<DurableIngestionRunRecord[]>([]);
+  const [rawRecords, setRawRecords] = useState<DurableRawRecordDocument[]>([]);
+  const [stagingItems, setStagingItems] = useState<DurableIngestionStagingItem[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    tone: 'success' | 'error' | 'warning';
+    text: string;
+  } | null>(null);
+
+  // Registry filters
+  const [search, setSearch] = useState('');
+  const [lifecycleFilter, setLifecycleFilter] = useState<'all' | SourceLifecycleState>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | SourceTaxonomyCategorySlug>('all');
+  const [methodFilter, setMethodFilter] = useState<'all' | SourceAcquisitionMethod>('all');
+  const [healthFilter, setHealthFilter] = useState<SourceHealthFilter>(initialHealthFilter);
+  const [sortBy, setSortBy] = useState<SourceSortKey>('attention_first');
+
+  // Selected source inspector state
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<SourceEditFormState | null>(null);
+  const [verificationNotes, setVerificationNotes] = useState('');
+  const [verifyRobotsStatus, setVerifyRobotsStatus] =
+    useState<SourceRegistryRecord['robotsTxtStatus']>('unverified');
+  const [lifecycleReason, setLifecycleReason] = useState('');
+  const [urlCheckResult, setUrlCheckResult] = useState<{
+    sourceId: string;
+    summary: string;
+    status: string;
+    httpStatus: number | null;
+    checkedAt: string;
+  } | null>(null);
+
+  // Busy flags
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [busyStagingId, setBusyStagingId] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const token = await getToken();
+      const [srcRes, ingRes] = await Promise.all([
+        fetch('/api/v1/admin/sources?mode=durable', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/v1/admin/ingestion?mode=durable', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+      ]);
+
+      const srcJson = await srcRes.json();
+      const ingJson = await ingRes.json();
+
+      if (!srcRes.ok || !srcJson.ok) {
+        throw new Error(srcJson.error?.message || 'Failed to load authoritative sources.');
+      }
+      if (!ingRes.ok || !ingJson.ok) {
+        throw new Error(ingJson.error?.message || 'Failed to load durable ingestion records.');
+      }
+
+      const loadedSources: DurableSourceDocument[] = Array.isArray(srcJson.data?.sources)
+        ? srcJson.data.sources
+        : [];
+      const loadedCheckpoints: DurableIngestionCheckpoint[] = Array.isArray(
+        srcJson.data?.checkpoints
+      )
+        ? srcJson.data.checkpoints
+        : Array.isArray(ingJson.data?.checkpoints)
+          ? ingJson.data.checkpoints
+          : [];
+
+      setSources(loadedSources);
+      setCheckpoints(loadedCheckpoints);
+      setRuns(Array.isArray(ingJson.data?.runs) ? ingJson.data.runs : []);
+      setRawRecords(Array.isArray(ingJson.data?.rawRecords) ? ingJson.data.rawRecords : []);
+      setStagingItems(Array.isArray(ingJson.data?.stagingItems) ? ingJson.data.stagingItems : []);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Could not reach the authoritative Firestore source registry.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [getToken]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const checkpointsBySourceId = useMemo(
+    () => indexCheckpointsBySourceId(checkpoints),
+    [checkpoints]
+  );
+
+  const rawRecordsByIdentity = useMemo(
+    () => indexRawRecordsByIdentity(rawRecords),
+    [rawRecords]
+  );
+
+  const summary = useMemo(
+    () =>
+      computeDurableSourceOperationsSummary({
+        sources,
+        checkpointsBySourceId,
+        stagingItems,
+        runs,
+      }),
+    [sources, checkpointsBySourceId, stagingItems, runs]
+  );
+
+  const filteredSources = useMemo(
+    () =>
+      filterAndSortDurableSources({
+        sources,
+        checkpointsBySourceId,
+        search,
+        lifecycleFilter,
+        categoryFilter,
+        methodFilter,
+        healthFilter,
+        sortBy,
+      }),
+    [
+      sources,
+      checkpointsBySourceId,
+      search,
+      lifecycleFilter,
+      categoryFilter,
+      methodFilter,
+      healthFilter,
+      sortBy,
+    ]
+  );
+
+  const selectedSource = useMemo(() => {
+    if (!selectedSourceId) return filteredSources[0] || null;
+    return (
+      sources.find((s) => s.id === selectedSourceId) ||
+      filteredSources[0] ||
+      null
+    );
+  }, [selectedSourceId, sources, filteredSources]);
+
+  const selectedSourceKey = selectedSource?.id || '';
+  const selectedSourceUpdatedAt = selectedSource?.updatedAt || '';
+
+  useEffect(() => {
+    if (!selectedSource) {
+      setEditForm(null);
+      return;
+    }
+    setEditForm(buildEditState(selectedSource));
+    setVerifyRobotsStatus(selectedSource.robotsTxtStatus);
+    setVerificationNotes('');
+    setLifecycleReason('');
+  }, [selectedSourceKey, selectedSourceUpdatedAt]);
+
+  const handleRegisterSource = async (
+    payload: RegisterSourceFormPayload
+  ): Promise<boolean> => {
+    setBusyAction('register');
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/sources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'register_source',
+          mode: 'durable',
+          persistToFirestore: true,
+          ...payload,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'Source registration failed.');
+      }
+      const created: DurableSourceDocument | undefined = json.data?.source;
+      setNotice({
+        tone: 'success',
+        text: `Registered "${created?.name || payload.name}" in Firestore (${created?.lifecycleState || 'Draft'}). Complete explicit verification before activation.`,
+      });
+      await loadAll();
+      if (created?.id) {
+        setSelectedSourceId(created.id);
+      }
+      setActiveTab('registry');
+      return true;
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Failed to register official source.',
+      });
+      return false;
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveSourceConfig = async () => {
+    if (!selectedSource || !editForm) return;
+    setBusyAction('save_config');
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/sources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'update_durable_source',
+          mode: 'durable',
+          sourceId: selectedSource.id,
+          name: editForm.name.trim(),
+          sourceCategory: editForm.sourceCategory,
+          ingestionMethod: editForm.ingestionMethod,
+          officialWebsiteUrl: editForm.officialWebsiteUrl.trim(),
+          sourceEndpointUrl: editForm.sourceEndpointUrl.trim(),
+          allowedDomains: parseListInput(editForm.allowedDomainsText),
+          allowedPaths: parseListInput(editForm.allowedPathsText),
+          permissionStatus: editForm.permissionStatus,
+          permissionBasis: editForm.permissionBasis.trim(),
+          robotsTxtStatus: editForm.robotsTxtStatus,
+          evidenceUrls: parseListInput(editForm.evidenceUrlsText),
+          termsNotes: editForm.termsNotes.trim(),
+          attributionRequirement: editForm.attributionRequirement.trim(),
+          pollingIntervalMinutes: Number(editForm.pollingIntervalMinutes),
+          rateLimitPerMinute: Number(editForm.rateLimitPerMinute),
+          timeoutMs: Number(editForm.timeoutMs),
+          maxRecordsPerRun: Number(editForm.maxRecordsPerRun),
+          connectorConfig: {
+            sourceId: selectedSource.id,
+            connectorType: editForm.connectorType,
+            endpointUrl: editForm.sourceEndpointUrl.trim(),
+            httpMethod: selectedSource.connectorConfig?.httpMethod || 'GET',
+            authMode: editForm.authMode,
+            ...(editForm.authMode !== 'none' && editForm.secretEnvVarName.trim()
+              ? { secretEnvVarName: editForm.secretEnvVarName.trim() }
+              : {}),
+            paginationConfig: selectedSource.connectorConfig?.paginationConfig || {
+              type: editForm.connectorType === 'official_api' ? 'cursor' : 'none',
+              maxPagesPerRun: editForm.connectorType === 'official_api' ? 3 : 1,
+            },
+            crawlPolicy: {
+              respectRobotsTxt: true,
+              maxDepth: 1,
+              maxResponseBytes:
+                Math.max(64, Math.min(4096, Number(editForm.maxResponseBytesKb) || 512)) * 1024,
+              staticHtmlOnly: true,
+            },
+            geminiExtractionEnabled: editForm.geminiExtractionEnabled,
+            isEnabled: editForm.connectorEnabled,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'Failed to save source configuration.');
+      }
+      setNotice({
+        tone: json.data?.reverificationTriggered ? 'warning' : 'success',
+        text: json.data?.reverificationTriggered
+          ? `Saved changes to "${selectedSource.name}". Because the domain, endpoint, acquisition method, or permission policy changed, this source moved to Pending Verification for re-approval.`
+          : `Saved operational configuration for "${selectedSource.name}" in Firestore.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update source configuration.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleVerifyAndActivate = async () => {
+    if (!selectedSource) return;
+    if (verificationNotes.trim().length < 10) {
+      setNotice({
+        tone: 'error',
+        text: 'Enter verification notes (at least 10 characters) documenting permission and domain verification before activating.',
+      });
+      return;
+    }
+    setBusyAction('verify_activate');
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/sources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'verify_and_activate_source',
+          mode: 'durable',
+          persistToFirestore: true,
+          sourceId: selectedSource.id,
+          verificationNotes: verificationNotes.trim(),
+          robotsTxtStatus: verifyRobotsStatus,
+          evidenceUrls: editForm ? parseListInput(editForm.evidenceUrlsText) : undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'Source verification failed.');
+      }
+      setNotice({
+        tone: 'success',
+        text: `Verified and activated "${selectedSource.name}". All records fetched from this source will still route to private staging for moderator review.`,
+      });
+      setVerificationNotes('');
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Failed to verify and activate source.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleLifecycleTransition = async (targetState: SourceLifecycleState) => {
+    if (!selectedSource) return;
+    const requiresReason =
+      targetState === 'Paused' ||
+      targetState === 'Disabled' ||
+      targetState === 'Rejected' ||
+      targetState === 'Degraded';
+
+    if (requiresReason && lifecycleReason.trim().length < 5) {
+      setNotice({
+        tone: 'error',
+        text: `Provide an audit reason (at least 5 characters) before transitioning to ${targetState}.`,
+      });
+      return;
+    }
+
+    setBusyAction(`lifecycle_${targetState}`);
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/sources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'transition_source_lifecycle',
+          mode: 'durable',
+          persistToFirestore: true,
+          sourceId: selectedSource.id,
+          targetState,
+          reason: lifecycleReason.trim() || `Transitioned to ${targetState}`,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'Lifecycle update failed.');
+      }
+      setNotice({
+        tone: 'success',
+        text: `Updated "${selectedSource.name}" lifecycle state to ${targetState}.`,
+      });
+      setLifecycleReason('');
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Lifecycle transition failed.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleTriggerDurableRun = async (sourceIds?: string[]) => {
+    setBusyAction(sourceIds ? `run_${sourceIds[0]}` : 'run_batch');
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/ingestion', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'run_durable_ingestion_batch',
+          ...(sourceIds && sourceIds.length > 0 ? { sourceIds } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'Governed ingestion batch failed.');
+      }
+      const run: DurableIngestionRunRecord | undefined = json.data?.run;
+      setNotice({
+        tone: (run?.sourcesFailed || 0) > 0 ? 'warning' : 'success',
+        text: run
+          ? `Recorded run ${run.id}: evaluated ${run.sourcesEvaluated}, succeeded ${run.sourcesSucceeded}, skipped ${run.sourcesSkipped}, failed ${run.sourcesFailed}, staged ${run.totalStagedNew} new and ${run.totalStagedMaterialChanges} material changes.`
+          : 'Completed governed ingestion run.',
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Ingestion run failed.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSsrfEndpointCheck = async (source: DurableSourceDocument) => {
+    setBusyAction(`check_${source.id}`);
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/ingestion', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'verify_opportunity_url',
+          sourceId: source.id,
+          url: source.sourceEndpointUrl,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'SSRF-safe endpoint verification failed.');
+      }
+      const lv = json.data?.linkVerification;
+      setUrlCheckResult({
+        sourceId: source.id,
+        status: String(lv?.status || 'checked'),
+        httpStatus: typeof lv?.httpStatusCode === 'number' ? lv.httpStatusCode : null,
+        summary:
+          lv?.notes ||
+          lv?.failureReason ||
+          `Completed DNS-pinned check (${lv?.status || 'checked'}). HTTP responses never auto-approve sources.`,
+        checkedAt: lv?.checkedAt || new Date().toISOString(),
+      });
+      setNotice({
+        tone: lv?.status === 'verified_reachable' ? 'success' : 'warning',
+        text: `${source.name}: ${lv?.status || 'checked'}${lv?.httpStatusCode ? ` (HTTP ${lv.httpStatusCode})` : ''}. Reachability checks never auto-approve or auto-publish records.`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Could not run SSRF-safe check against this source endpoint.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResolveStagingItem = async (payload: {
+    stagingId: string;
+    decision: 'approve_and_publish' | 'reject';
+    reason: string;
+    verificationStatus?: OpportunityRecord['verificationStatus'];
+    verificationMethod?: string;
+    verificationNotes?: string;
+    fieldOverrides?: {
+      title?: string;
+      organization?: string;
+      summary?: string;
+      deadline?: string;
+      compensation?: string;
+      officialUrl?: string;
+      applicationUrl?: string;
+      location?: string;
+    };
+  }) => {
+    setBusyStagingId(payload.stagingId);
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/ingestion', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'review_durable_staging_item',
+          ...payload,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || 'Failed to resolve staging record.');
+      }
+      setNotice({
+        tone: 'success',
+        text:
+          payload.decision === 'approve_and_publish'
+            ? `Published approved record "${json.data?.publishedOpportunity?.title || payload.stagingId}" to the student catalogue (audit ${json.data?.auditEventId || 'recorded'}).`
+            : `Rejected staged item ${payload.stagingId} and recorded the audit reason.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Staging review action failed.',
+      });
+    } finally {
+      setBusyStagingId(null);
+    }
+  };
+
+  const selectedCheckpoint = selectedSource
+    ? checkpointsBySourceId[selectedSource.id]
+    : undefined;
+
+  return (
+    <div className={styles.studioShell}>
+      {/* Hero & Governed Pipeline Diagram */}
+      <section className={styles.heroCard}>
+        <div className={styles.heroCopy}>
+          <span className={styles.eyebrow}>
+            <Server className="w-3.5 h-3.5" />
+            Authoritative Firestore Source Operations
+          </span>
+          <h1 className={styles.heroTitle}>Source Management &amp; Governed Ingestion</h1>
+          <p className={styles.heroLead}>
+            Register official APIs, RSS/Atom feeds, permitted public crawlers, and manually
+            verified portals in one durable registry. Every automated fetch is DNS-pinned against
+            SSRF, obeys robots.txt and rate caps, and stages discoveries for human approval.
+          </p>
+          <div className={styles.heroActions}>
+            {canManage && (
+              <button
+                type="button"
+                className={styles.btnPrimary}
+                onClick={() => setActiveTab('register')}
+              >
+                <PlusCircle className="w-4 h-4" />
+                Register Official Source
+              </button>
+            )}
+            {canManage && (
+              <button
+                type="button"
+                className={styles.btnCobalt}
+                disabled={busyAction !== null || summary.activeSources === 0}
+                onClick={() => void handleTriggerDurableRun()}
+              >
+                <Play className="w-4 h-4" />
+                {busyAction === 'run_batch' ? 'Running Approved Batch...' : 'Run Approved Batch'}
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              disabled={loading}
+              onClick={() => void loadAll()}
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh Registry
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.heroDiagramWrap}>
+          <SourcePipelineTopologyArtwork className={styles.heroDiagramSvg} />
+          <span className={styles.diagramCaption}>
+            Approved Source -&gt; SSRF &amp; Robots Guard -&gt; Private Staging -&gt; Moderator
+            Approval
+          </span>
+        </div>
+      </section>
+
+      {/* Truthful Operational Health Strip */}
+      <section className={styles.healthStrip} aria-label="Authoritative source operational health">
+        <button
+          type="button"
+          className={`${styles.healthTile} ${styles.healthTileButton}`}
+          onClick={() => {
+            setActiveTab('registry');
+            setHealthFilter('active');
+          }}
+        >
+          <span className={`${styles.healthLabel} ${styles.healthAccentCobalt}`}>
+            <CheckCircle2 className="w-4 h-4" />
+            Active Sources
+          </span>
+          <span className={styles.healthValue}>{loading ? '...' : summary.activeSources}</span>
+          <span className={styles.healthSub}>
+            {summary.totalSources} total registered in Firestore
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.healthTile} ${styles.healthTileButton}`}
+          onClick={() => {
+            setActiveTab('registry');
+            setHealthFilter('attention');
+          }}
+        >
+          <span className={`${styles.healthLabel} ${styles.healthAccentCoral}`}>
+            <AlertTriangle className="w-4 h-4" />
+            Needs Attention
+          </span>
+          <span className={styles.healthValue}>{loading ? '...' : summary.attentionSources}</span>
+          <span className={styles.healthSub}>
+            {summary.pendingVerificationSources} awaiting verification
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.healthTile} ${styles.healthTileButton}`}
+          onClick={() => setActiveTab('staging')}
+        >
+          <span className={`${styles.healthLabel} ${styles.healthAccentViolet}`}>
+            <FileSearch className="w-4 h-4" />
+            Staging Review Queue
+          </span>
+          <span className={styles.healthValue}>
+            {loading ? '...' : summary.pendingStagingItems}
+          </span>
+          <span className={styles.healthSub}>
+            {summary.materialChangeProposals} material change proposal
+            {summary.materialChangeProposals === 1 ? '' : 's'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.healthTile} ${styles.healthTileButton}`}
+          onClick={() => setActiveTab('runs')}
+        >
+          <span className={`${styles.healthLabel} ${styles.healthAccentAmber}`}>
+            <Activity className="w-4 h-4" />
+            Recorded Runs
+          </span>
+          <span className={styles.healthValue}>{loading ? '...' : summary.recordedRuns}</span>
+          <span className={styles.healthSub}>
+            {summary.runsWithErrors} run{summary.runsWithErrors === 1 ? '' : 's'} with errors
+          </span>
+        </button>
+      </section>
+
+      {/* Studio Tabs */}
+      <nav className={styles.tabBar} aria-label="Source management studio workspaces">
+        <button
+          type="button"
+          className={`${styles.tabButton} ${activeTab === 'registry' ? styles.tabButtonActive : ''}`}
+          onClick={() => setActiveTab('registry')}
+        >
+          <Server className="w-4 h-4" />
+          Source Registry &amp; Governance
+          <span className={styles.tabCount}>{sources.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.tabButton} ${activeTab === 'register' ? styles.tabButtonActive : ''}`}
+          onClick={() => setActiveTab('register')}
+        >
+          <PlusCircle className="w-4 h-4" />
+          Register Official Source
+        </button>
+        <button
+          type="button"
+          className={`${styles.tabButton} ${activeTab === 'staging' ? styles.tabButtonActive : ''}`}
+          onClick={() => setActiveTab('staging')}
+        >
+          <FileSearch className="w-4 h-4" />
+          Ingestion Staging Queue
+          <span
+            className={`${styles.tabCount} ${
+              summary.pendingStagingItems > 0 ? styles.tabCountCoral : ''
+            }`}
+          >
+            {summary.pendingStagingItems}
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.tabButton} ${activeTab === 'runs' ? styles.tabButtonActive : ''}`}
+          onClick={() => setActiveTab('runs')}
+        >
+          <History className="w-4 h-4" />
+          Recorded Runs
+          <span className={styles.tabCount}>{runs.length}</span>
+        </button>
+      </nav>
+
+      {/* Authoritative Load / Action Banners */}
+      {loadError && (
+        <div className={`${styles.noticeBanner} ${styles.noticeError}`} role="alert">
+          <div>
+            <strong>Authoritative source registry unavailable:</strong> {loadError}
+          </div>
+          <button
+            type="button"
+            className={`${styles.btnSecondary} ${styles.btnSmall}`}
+            onClick={() => void loadAll()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <div
+          className={`${styles.noticeBanner} ${
+            notice.tone === 'error'
+              ? styles.noticeError
+              : notice.tone === 'warning'
+                ? styles.noticeWarning
+                : styles.noticeSuccess
+          }`}
+          role="status"
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            className={`${styles.btnGhost} ${styles.btnSmall}`}
+            onClick={() => setNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: SOURCE REGISTRY & GOVERNANCE INSPECTOR */}
+      {activeTab === 'registry' && (
+        <>
+          <div className={styles.filterBar}>
+            <input
+              type="search"
+              className={styles.inputField}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search source name, domain, endpoint, or error..."
+              aria-label="Search registered sources"
+            />
+            <select
+              className={styles.selectField}
+              value={healthFilter}
+              onChange={(e) => setHealthFilter(e.target.value as SourceHealthFilter)}
+              aria-label="Filter by operational focus"
+            >
+              <option value="all">All operational states</option>
+              <option value="active">Active sources</option>
+              <option value="pending_verification">Draft &amp; pending verification</option>
+              <option value="attention">Needs attention (stale/degraded/errors)</option>
+              <option value="paused_or_disabled">Paused, disabled, or rejected</option>
+            </select>
+            <select
+              className={styles.selectField}
+              value={lifecycleFilter}
+              onChange={(e) =>
+                setLifecycleFilter(e.target.value as 'all' | SourceLifecycleState)
+              }
+              aria-label="Filter by lifecycle state"
+            >
+              <option value="all">All lifecycle states</option>
+              {LIFECYCLE_STATE_OPTIONS.map((state) => (
+                <option key={state} value={state}>
+                  {state}
+                </option>
+              ))}
+            </select>
+            <select
+              className={styles.selectField}
+              value={categoryFilter}
+              onChange={(e) =>
+                setCategoryFilter(e.target.value as 'all' | SourceTaxonomyCategorySlug)
+              }
+              aria-label="Filter by source category"
+            >
+              <option value="all">All categories</option>
+              {SOURCE_CATEGORY_OPTIONS.map((cat) => (
+                <option key={cat.slug} value={cat.slug}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className={styles.selectField}
+              value={methodFilter}
+              onChange={(e) =>
+                setMethodFilter(e.target.value as 'all' | SourceAcquisitionMethod)
+              }
+              aria-label="Filter by acquisition method"
+            >
+              <option value="all">All acquisition methods</option>
+              {ACQUISITION_METHOD_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={styles.actionRow}>
+            <span className={styles.fieldHint}>
+              Showing {filteredSources.length} of {sources.length} Firestore sources
+            </span>
+            <select
+              className={`${styles.selectField} ${styles.sortSelect}`}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SourceSortKey)}
+              aria-label="Sort registered sources"
+            >
+              <option value="attention_first">Sort: Attention &amp; verification first</option>
+              <option value="updated_desc">Sort: Recently updated</option>
+              <option value="last_sync_desc">Sort: Last successful sync</option>
+              <option value="name_asc">Sort: Name (A to Z)</option>
+            </select>
+          </div>
+
+          {loading ? (
+            <div className={styles.emptyState}>
+              <RefreshCw className="w-6 h-6 animate-spin opacity-70" />
+              <p className={styles.emptyBody}>Loading authoritative Firestore sources...</p>
+            </div>
+          ) : filteredSources.length === 0 ? (
+            <div className={styles.emptyState}>
+              <Server className="w-7 h-7 opacity-70" />
+              <h3 className={styles.emptyTitle}>
+                {sources.length === 0
+                  ? 'No official sources registered in Firestore yet'
+                  : 'No registered sources match the current filters'}
+              </h3>
+              <p className={styles.emptyBody}>
+                {sources.length === 0
+                  ? 'Register an official API, RSS/Atom feed, permitted public crawler, or manually verified source to begin governed ingestion.'
+                  : 'Adjust or clear your search and status filters to view registered sources.'}
+              </p>
+              {sources.length === 0 && canManage && (
+                <button
+                  type="button"
+                  className={styles.btnPrimary}
+                  onClick={() => setActiveTab('register')}
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  Register First Official Source
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className={styles.registrySplit}>
+              {/* Left column: Compact Source Cards */}
+              <div className={styles.sourceList}>
+                {filteredSources.map((src) => {
+                  const cp = checkpointsBySourceId[src.id];
+                  const isSelected = selectedSource?.id === src.id;
+                  const needsAttention = isSourceAttentionRequired(src, cp, Date.now());
+                  const failures = Math.max(
+                    Number(src.consecutiveFailures) || 0,
+                    Number(cp?.consecutiveFailures) || 0
+                  );
+                  const lastError = src.lastErrorSummary || cp?.lastErrorSummary;
+                  const backoffActive = Boolean(
+                    cp?.retryAfterIso && Date.parse(cp.retryAfterIso) > Date.now()
+                  );
+
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      className={`${styles.sourceCard} ${
+                        isSelected ? styles.sourceCardSelected : ''
+                      }`}
+                      onClick={() => setSelectedSourceId(src.id)}
+                    >
+                      <div className={styles.sourceCardTop}>
+                        <SourceMethodArtwork
+                          method={src.ingestionMethod}
+                          className={styles.methodArtwork}
+                        />
+                        <div className={styles.sourceCardTitleBlock}>
+                          <div className={styles.sourceCardTitleRow}>
+                            <h3 className={styles.sourceName}>{src.name}</h3>
+                            {renderLifecycleBadge(src.lifecycleState)}
+                          </div>
+                          <span className={styles.sourceDomain}>{src.canonicalDomain}</span>
+                          <span className={styles.fieldHint}>
+                            {getSourceCategoryLabel(src.sourceCategory)} ·{' '}
+                            {getAcquisitionMethodLabel(src.ingestionMethod)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={styles.sourceMetaGrid}>
+                        <div className={styles.metaCell}>
+                          <span className={styles.metaLabel}>Last success</span>
+                          <span className={styles.metaValue}>
+                            {formatOperationalTimestamp(src.lastSuccessAt || cp?.lastSuccessAt)}
+                          </span>
+                        </div>
+                        <div className={styles.metaCell}>
+                          <span className={styles.metaLabel}>Cadence &amp; cap</span>
+                          <span className={styles.metaValue}>
+                            {formatPollingCadence(src.pollingIntervalMinutes)} · {src.rateLimitPerMinute}
+                            /min
+                          </span>
+                        </div>
+                        <div className={styles.metaCell}>
+                          <span className={styles.metaLabel}>Health &amp; robots</span>
+                          <span className={styles.metaValue}>
+                            {needsAttention ? 'Attention' : src.healthStatus.replace(/_/g, ' ')} ·{' '}
+                            {src.robotsTxtStatus === 'not_applicable_api_or_feed'
+                              ? 'N/A'
+                              : src.robotsTxtStatus}
+                          </span>
+                        </div>
+                      </div>
+
+                      {lastError && (
+                        <div className={styles.errorCallout}>
+                          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>
+                            {failures > 0 ? `${failures} consecutive failure(s): ` : ''}
+                            {lastError}
+                          </span>
+                        </div>
+                      )}
+
+                      {backoffActive && cp?.retryAfterIso && (
+                        <div className={styles.backoffCallout}>
+                          <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>
+                            Retry backoff active until{' '}
+                            {formatOperationalTimestamp(cp.retryAfterIso)}
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right column: Authoritative Governance & Connector Inspector */}
+              {selectedSource && editForm && (
+                <aside className={styles.inspectorPanel} aria-label="Selected source inspector">
+                  <div className={styles.inspectorHeader}>
+                    <div className={styles.sourceCardTitleBlock}>
+                      <div className={styles.actionRow}>
+                        {renderLifecycleBadge(selectedSource.lifecycleState)}
+                        <span className={`${styles.statusTag} ${styles.statusMuted}`}>
+                          {selectedSource.verificationStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <h2 className={styles.sourceName}>{selectedSource.name}</h2>
+                      <a
+                        href={selectedSource.sourceEndpointUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.sourceDomain}
+                      >
+                        {selectedSource.sourceEndpointUrl}{' '}
+                        <ExternalLink className="w-3 h-3 inline" />
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Quick Operational Actions */}
+                  <div className={styles.inspectorSection}>
+                    <h3 className={styles.sectionHeading}>
+                      <Activity className="w-4 h-4" />
+                      Source Telemetry &amp; Safe Operations
+                    </h3>
+                    <div className={styles.formGridTwo}>
+                      <div className={styles.metaCell}>
+                        <span className={styles.metaLabel}>Last sync attempt</span>
+                        <span className={styles.metaValue}>
+                          {formatOperationalTimestamp(selectedSource.lastSyncAt)}
+                        </span>
+                      </div>
+                      <div className={styles.metaCell}>
+                        <span className={styles.metaLabel}>Last successful sync</span>
+                        <span className={styles.metaValue}>
+                          {formatOperationalTimestamp(
+                            selectedSource.lastSuccessAt || selectedCheckpoint?.lastSuccessAt
+                          )}
+                        </span>
+                      </div>
+                      <div className={styles.metaCell}>
+                        <span className={styles.metaLabel}>Verified by</span>
+                        <span className={styles.metaValue}>
+                          {selectedSource.verifiedBy || 'Not verified yet'}
+                        </span>
+                      </div>
+                      <div className={styles.metaCell}>
+                        <span className={styles.metaLabel}>Checkpoint ETag / failures</span>
+                        <span className={styles.metaValue}>
+                          {selectedCheckpoint?.lastEtag ? 'ETag stored' : 'No ETag'} ·{' '}
+                          {selectedCheckpoint?.consecutiveFailures ??
+                            selectedSource.consecutiveFailures}{' '}
+                          failures
+                        </span>
+                      </div>
+                    </div>
+
+                    {urlCheckResult && urlCheckResult.sourceId === selectedSource.id && (
+                      <div className={styles.backoffCallout}>
+                        <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>
+                          DNS-pinned check ({formatOperationalTimestamp(urlCheckResult.checkedAt)}):{' '}
+                          <strong>{urlCheckResult.status}</strong>
+                          {urlCheckResult.httpStatus ? ` (HTTP ${urlCheckResult.httpStatus})` : ''}{' '}
+                          - {urlCheckResult.summary}
+                        </span>
+                      </div>
+                    )}
+
+                    {canManage && (
+                      <div className={styles.actionRow}>
+                        {selectedSource.lifecycleState === 'Active' &&
+                          isMethodAutomated(selectedSource.ingestionMethod) && (
+                            <button
+                              type="button"
+                              className={`${styles.btnCobalt} ${styles.btnSmall}`}
+                              disabled={busyAction !== null}
+                              onClick={() => void handleTriggerDurableRun([selectedSource.id])}
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              {busyAction === `run_${selectedSource.id}`
+                                ? 'Running...'
+                                : 'Run This Source'}
+                            </button>
+                          )}
+                        {selectedSource.lifecycleState === 'Active' && (
+                          <button
+                            type="button"
+                            className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                            disabled={busyAction !== null}
+                            onClick={() => void handleSsrfEndpointCheck(selectedSource)}
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            {busyAction === `check_${selectedSource.id}`
+                              ? 'Checking...'
+                              : 'SSRF-Safe Check'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Explicit Human Verification & Activation Panel */}
+                  {canManage && selectedSource.verificationStatus !== 'verified' && (
+                    <div className={styles.inspectorSection}>
+                      <h3 className={styles.sectionHeading}>
+                        <ShieldCheck className="w-4 h-4" />
+                        Verify &amp; Activate Source
+                      </h3>
+                      <p className={styles.sectionSubtext}>
+                        Confirm legal permission, official ownership, and robots.txt compliance.
+                        HTTP 200 reachability alone never approves a source.
+                      </p>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Verified robots.txt status</span>
+                        <select
+                          className={styles.selectField}
+                          value={verifyRobotsStatus}
+                          onChange={(e) =>
+                            setVerifyRobotsStatus(
+                              e.target.value as SourceRegistryRecord['robotsTxtStatus']
+                            )
+                          }
+                        >
+                          {ROBOTS_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>
+                          Human verification notes (min 10 characters) *
+                        </span>
+                        <textarea
+                          className={styles.textareaField}
+                          value={verificationNotes}
+                          onChange={(e) => setVerificationNotes(e.target.value)}
+                          placeholder="Record domain ownership verification, permission evidence reviewed, and robots.txt inspection date."
+                        />
+                      </label>
+                      <div className={styles.actionRow}>
+                        <button
+                          type="button"
+                          className={styles.btnCobalt}
+                          disabled={busyAction !== null}
+                          onClick={() => void handleVerifyAndActivate()}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          {busyAction === 'verify_activate'
+                            ? 'Verifying...'
+                            : 'Verify & Activate Source'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Lifecycle Controls */}
+                  {canManage && (
+                    <div className={styles.inspectorSection}>
+                      <h3 className={styles.sectionHeading}>Lifecycle Controls</h3>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>
+                          Audit reason (required to pause, degrade, disable, or reject)
+                        </span>
+                        <input
+                          type="text"
+                          className={styles.inputField}
+                          value={lifecycleReason}
+                          onChange={(e) => setLifecycleReason(e.target.value)}
+                          placeholder="Document reason for lifecycle change..."
+                        />
+                      </label>
+                      <div className={styles.actionRow}>
+                        {selectedSource.lifecycleState === 'Draft' && (
+                          <button
+                            type="button"
+                            className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              void handleLifecycleTransition('Pending Verification')
+                            }
+                          >
+                            Submit for Verification
+                          </button>
+                        )}
+                        {(selectedSource.lifecycleState === 'Paused' ||
+                          selectedSource.lifecycleState === 'Degraded') &&
+                          selectedSource.verificationStatus === 'verified' && (
+                            <button
+                              type="button"
+                              className={`${styles.btnCobalt} ${styles.btnSmall}`}
+                              disabled={busyAction !== null}
+                              onClick={() => void handleLifecycleTransition('Active')}
+                            >
+                              Resume Active
+                            </button>
+                          )}
+                        {selectedSource.lifecycleState === 'Active' && (
+                          <button
+                            type="button"
+                            className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                            disabled={busyAction !== null}
+                            onClick={() => void handleLifecycleTransition('Paused')}
+                          >
+                            Pause Source
+                          </button>
+                        )}
+                        {selectedSource.lifecycleState !== 'Disabled' && (
+                          <button
+                            type="button"
+                            className={`${styles.btnDanger} ${styles.btnSmall}`}
+                            disabled={busyAction !== null}
+                            onClick={() => void handleLifecycleTransition('Disabled')}
+                          >
+                            Disable
+                          </button>
+                        )}
+                        {selectedSource.lifecycleState !== 'Rejected' && (
+                          <button
+                            type="button"
+                            className={`${styles.btnDanger} ${styles.btnSmall}`}
+                            disabled={busyAction !== null}
+                            onClick={() => void handleLifecycleTransition('Rejected')}
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Editable Configuration, Allowlists & Operational Parameters */}
+                  <div className={styles.inspectorSection}>
+                    <h3 className={styles.sectionHeading}>
+                      <SlidersHorizontal className="w-4 h-4" />
+                      Configuration, Allowlists &amp; Operational Caps
+                    </h3>
+                    <p className={styles.sectionSubtext}>
+                      Permission basis: {getPermissionStatusLabel(selectedSource.permissionStatus)}{' '}
+                      · robots.txt: {getRobotsStatusLabel(selectedSource.robotsTxtStatus)}.
+                      Changing domain, endpoint, method, or permissions on an Active source
+                      automatically requires re-verification.
+                    </p>
+
+                    <div className={styles.formGridTwo}>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Source name</span>
+                        <input
+                          type="text"
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.name}
+                          onChange={(e) =>
+                            setEditForm((p) => (p ? { ...p, name: e.target.value } : p))
+                          }
+                        />
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Acquisition method</span>
+                        <select
+                          className={styles.selectField}
+                          disabled={!canManage}
+                          value={editForm.ingestionMethod}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? {
+                                    ...p,
+                                    ingestionMethod: e.target.value as SourceAcquisitionMethod,
+                                  }
+                                : p
+                            )
+                          }
+                        >
+                          {ACQUISITION_METHOD_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Official website URL</span>
+                        <input
+                          type="url"
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.officialWebsiteUrl}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, officialWebsiteUrl: e.target.value } : p
+                            )
+                          }
+                        />
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Source endpoint URL</span>
+                        <input
+                          type="url"
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.sourceEndpointUrl}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, sourceEndpointUrl: e.target.value } : p
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className={styles.formGridTwo}>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Polling interval (min)</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={43200}
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.pollingIntervalMinutes}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? {
+                                    ...p,
+                                    pollingIntervalMinutes: Number(e.target.value) || 5,
+                                  }
+                                : p
+                            )
+                          }
+                        />
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Rate limit (req/min)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={120}
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.rateLimitPerMinute}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? { ...p, rateLimitPerMinute: Number(e.target.value) || 1 }
+                                : p
+                            )
+                          }
+                        />
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Timeout (ms)</span>
+                        <input
+                          type="number"
+                          min={500}
+                          max={30000}
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.timeoutMs}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, timeoutMs: Number(e.target.value) || 500 } : p
+                            )
+                          }
+                        />
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Max records / run</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={500}
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.maxRecordsPerRun}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, maxRecordsPerRun: Number(e.target.value) || 1 } : p
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className={styles.formGridTwo}>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Permitted domains</span>
+                        <input
+                          type="text"
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.allowedDomainsText}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, allowedDomainsText: e.target.value } : p
+                            )
+                          }
+                        />
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Permitted path prefixes</span>
+                        <input
+                          type="text"
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.allowedPathsText}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, allowedPathsText: e.target.value } : p
+                            )
+                          }
+                          placeholder="/opportunities/, /feeds/"
+                        />
+                      </label>
+                    </div>
+
+                    <div className={styles.formGridTwo}>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Permission status</span>
+                        <select
+                          className={styles.selectField}
+                          disabled={!canManage}
+                          value={editForm.permissionStatus}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? {
+                                    ...p,
+                                    permissionStatus: e.target
+                                      .value as SourcePermissionStatus,
+                                  }
+                                : p
+                            )
+                          }
+                        >
+                          {PERMISSION_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>robots.txt status</span>
+                        <select
+                          className={styles.selectField}
+                          disabled={!canManage}
+                          value={editForm.robotsTxtStatus}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? {
+                                    ...p,
+                                    robotsTxtStatus: e.target
+                                      .value as SourceRegistryRecord['robotsTxtStatus'],
+                                  }
+                                : p
+                            )
+                          }
+                        >
+                          {ROBOTS_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Permission basis</span>
+                      <textarea
+                        className={styles.textareaField}
+                        disabled={!canManage}
+                        value={editForm.permissionBasis}
+                        onChange={(e) =>
+                          setEditForm((p) =>
+                            p ? { ...p, permissionBasis: e.target.value } : p
+                          )
+                        }
+                      />
+                    </label>
+
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Evidence URLs (one per line)</span>
+                      <textarea
+                        className={styles.textareaField}
+                        disabled={!canManage}
+                        value={editForm.evidenceUrlsText}
+                        onChange={(e) =>
+                          setEditForm((p) =>
+                            p ? { ...p, evidenceUrlsText: e.target.value } : p
+                          )
+                        }
+                      />
+                    </label>
+
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Terms &amp; verification notes</span>
+                      <textarea
+                        className={styles.textareaField}
+                        disabled={!canManage}
+                        value={editForm.termsNotes}
+                        onChange={(e) =>
+                          setEditForm((p) => (p ? { ...p, termsNotes: e.target.value } : p))
+                        }
+                      />
+                    </label>
+
+                    <div className={styles.formGridTwo}>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Connector auth mode</span>
+                        <select
+                          className={styles.selectField}
+                          disabled={!canManage}
+                          value={editForm.authMode}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? {
+                                    ...p,
+                                    authMode: e.target.value as
+                                      | 'none'
+                                      | 'api_key_header'
+                                      | 'bearer_token_env'
+                                      | 'oauth_partner',
+                                  }
+                                : p
+                            )
+                          }
+                        >
+                          <option value="none">None</option>
+                          <option value="api_key_header">API key header (env var)</option>
+                          <option value="bearer_token_env">Bearer token (env var)</option>
+                          <option value="oauth_partner">OAuth partner (env var)</option>
+                        </select>
+                      </label>
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Max response cap (KB)</span>
+                        <input
+                          type="number"
+                          min={64}
+                          max={4096}
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.maxResponseBytesKb}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p
+                                ? {
+                                    ...p,
+                                    maxResponseBytesKb: Number(e.target.value) || 512,
+                                  }
+                                : p
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    {editForm.authMode !== 'none' && (
+                      <label className={styles.fieldGroup}>
+                        <span className={styles.fieldLabel}>Secret env var name</span>
+                        <input
+                          type="text"
+                          className={styles.inputField}
+                          disabled={!canManage}
+                          value={editForm.secretEnvVarName}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, secretEnvVarName: e.target.value } : p
+                            )
+                          }
+                        />
+                      </label>
+                    )}
+
+                    <div className={styles.actionRow}>
+                      <label className={styles.checkboxItem}>
+                        <input
+                          type="checkbox"
+                          disabled={!canManage}
+                          checked={editForm.connectorEnabled}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, connectorEnabled: e.target.checked } : p
+                            )
+                          }
+                        />
+                        <span>Connector enabled</span>
+                      </label>
+                      <label className={styles.checkboxItem}>
+                        <input
+                          type="checkbox"
+                          disabled={!canManage}
+                          checked={editForm.geminiExtractionEnabled}
+                          onChange={(e) =>
+                            setEditForm((p) =>
+                              p ? { ...p, geminiExtractionEnabled: e.target.checked } : p
+                            )
+                          }
+                        />
+                        <span>Structured AI extraction</span>
+                      </label>
+                    </div>
+
+                    {canManage && (
+                      <div className={styles.actionRow}>
+                        <button
+                          type="button"
+                          className={styles.btnPrimary}
+                          disabled={busyAction !== null}
+                          onClick={() => void handleSaveSourceConfig()}
+                        >
+                          {busyAction === 'save_config'
+                            ? 'Saving Configuration...'
+                            : 'Save Configuration to Firestore'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </aside>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* TAB 2: GUIDED OFFICIAL SOURCE REGISTRATION */}
+      {activeTab === 'register' && (
+        <AdminSourceRegistrationForm
+          canManage={canManage}
+          submitting={busyAction === 'register'}
+          onRegister={handleRegisterSource}
+        />
+      )}
+
+      {/* TAB 3: GENUINE INGESTION STAGING QUEUE */}
+      {activeTab === 'staging' && (
+        <AdminSourceStagingQueue
+          stagingItems={stagingItems}
+          rawRecordsByIdentity={rawRecordsByIdentity}
+          canModerate={canModerate || canManage}
+          canPublish={canPublish || canManage}
+          busyStagingId={busyStagingId}
+          onResolveStagingItem={handleResolveStagingItem}
+        />
+      )}
+
+      {/* TAB 4: RECORDED DURABLE INGESTION RUNS */}
+      {activeTab === 'runs' && (
+        <div className={styles.runsList}>
+          {runs.length === 0 ? (
+            <div className={styles.emptyState}>
+              <History className="w-7 h-7 opacity-70" />
+              <h3 className={styles.emptyTitle}>No ingestion runs recorded in Firestore yet</h3>
+              <p className={styles.emptyBody}>
+                Once an approved automated source executes via the scheduled worker or an admin
+                batch run, truthful per-source outcomes, error codes, and staged record counts
+                appear here.
+              </p>
+            </div>
+          ) : (
+            runs.map((run) => (
+              <article key={run.id} className={styles.runCard}>
+                <div className={styles.runHeader}>
+                  <div className={styles.sourceCardTitleBlock}>
+                    <h3 className={styles.sourceName}>Run {run.id}</h3>
+                    <span className={styles.fieldHint}>
+                      Trigger: {run.triggerType.replace(/_/g, ' ')} by {run.triggeredBy} · Started{' '}
+                      {formatOperationalTimestamp(run.startedAt)} · Completed{' '}
+                      {formatOperationalTimestamp(run.completedAt)}
+                    </span>
+                  </div>
+                  <div className={styles.actionRow}>
+                    <span className={`${styles.statusTag} ${styles.statusActive}`}>
+                      {run.sourcesSucceeded} succeeded
+                    </span>
+                    {run.sourcesSkipped > 0 && (
+                      <span className={`${styles.statusTag} ${styles.statusMuted}`}>
+                        {run.sourcesSkipped} skipped
+                      </span>
+                    )}
+                    {run.sourcesFailed > 0 && (
+                      <span className={`${styles.statusTag} ${styles.statusError}`}>
+                        {run.sourcesFailed} failed
+                      </span>
+                    )}
+                    <span className={`${styles.statusTag} ${styles.statusPending}`}>
+                      +{run.totalStagedNew} new / {run.totalStagedMaterialChanges} changes
+                    </span>
+                  </div>
+                </div>
+
+                {Array.isArray(run.sourceOutcomes) && run.sourceOutcomes.length > 0 && (
+                  <div className={styles.outcomeList}>
+                    {run.sourceOutcomes.map((out) => (
+                      <div key={`${run.id}-${out.sourceId}`} className={styles.outcomeRow}>
+                        <div className={styles.outcomeTop}>
+                          <strong>
+                            {out.sourceName} ({out.sourceId})
+                          </strong>
+                          <span
+                            className={`${styles.statusTag} ${
+                              out.status === 'succeeded' || out.status === 'not_modified'
+                                ? styles.statusActive
+                                : out.status === 'failed'
+                                  ? styles.statusError
+                                  : styles.statusAttention
+                            }`}
+                          >
+                            {out.status.replace(/_/g, ' ')} · {out.durationMs}ms
+                          </span>
+                        </div>
+                        <div className={styles.fieldHint}>
+                          Fetched {out.fetchedCount} · Raw {out.capturedRawCount} · Staged new{' '}
+                          {out.stagedNewCount} · Material changes {out.stagedMaterialChangeCount} ·
+                          Unchanged {out.skippedUnchangedCount} · Rejected malformed{' '}
+                          {out.rejectedMalformedCount}
+                        </div>
+                        {out.errorMessage && (
+                          <div className={styles.errorCallout}>
+                            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>
+                              {out.errorCode ? `[${out.errorCode}] ` : ''}
+                              {out.errorMessage}
+                              {out.retryAfterIso
+                                ? ` (Retry after ${formatOperationalTimestamp(out.retryAfterIso)})`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -80,6 +80,8 @@ export const PUBLIC_CATALOGUE_ALLOWLIST_FIELDS = [
   'openingDate',
   'assessmentDate',
   'applicationFee',
+  'applicationInstructions',
+  'importantDates',
   'firstDiscoveredAt',
   'lastContentChangeAt',
   'lastVerifiedAt',
@@ -304,6 +306,16 @@ export function readCatalogueRecord(
       return null;
     }
   }
+  if (raw.applicationInstructions !== undefined && raw.applicationInstructions !== '') {
+    if (!isSafeMetadataText(raw.applicationInstructions, 1500)) {
+      return null;
+    }
+  }
+  if (raw.importantDates !== undefined && raw.importantDates !== '') {
+    if (!isSafeMetadataText(raw.importantDates, 800)) {
+      return null;
+    }
+  }
 
   const normalizedStatus: OpportunityRecord['status'] =
     rawStatus === 'draft' ? 'pending_review' : (rawStatus as OpportunityRecord['status']);
@@ -318,6 +330,15 @@ export function readCatalogueRecord(
     typeof raw.applicationFee === 'string' && isSafeMetadataText(raw.applicationFee, 160)
       ? raw.applicationFee.trim()
       : undefined;
+  const cleanApplicationInstructions =
+    typeof raw.applicationInstructions === 'string' &&
+    isSafeMetadataText(raw.applicationInstructions, 1500)
+      ? raw.applicationInstructions.trim()
+      : undefined;
+  const cleanImportantDates =
+    typeof raw.importantDates === 'string' && isSafeMetadataText(raw.importantDates, 800)
+      ? raw.importantDates.trim()
+      : undefined;
 
   return {
     ...raw,
@@ -326,6 +347,10 @@ export function readCatalogueRecord(
     ...(normalizedLifecycle !== undefined ? { lifecycleState: normalizedLifecycle } : {}),
     ...(cleanAssessmentDate ? { assessmentDate: cleanAssessmentDate } : {}),
     ...(cleanApplicationFee ? { applicationFee: cleanApplicationFee } : {}),
+    ...(cleanApplicationInstructions
+      ? { applicationInstructions: cleanApplicationInstructions }
+      : {}),
+    ...(cleanImportantDates ? { importantDates: cleanImportantDates } : {}),
     createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '',
   } as unknown as OpportunityRecord;
 }

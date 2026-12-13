@@ -198,6 +198,13 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
   openingDate?: string;
   assessmentDate?: string;
   applicationFee?: string;
+  applicationInstructions?: string;
+  importantDates?: string;
+  eligibleBranches?: string[];
+  minCgpa?: number;
+  minPercentage?: number;
+  noActiveBacklogsRequired?: boolean;
+  ambiguousEligibilityNote?: string;
 } {
   if (input.isDemoData === true) {
     throw new CatalogueServiceError(
@@ -337,6 +344,72 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
       400
     );
   }
+  const applicationInstructions = cleanOptionalText(
+    input.applicationInstructions,
+    'applicationInstructions',
+    1500
+  );
+  if (
+    applicationInstructions !== undefined &&
+    !isSafeMetadataText(applicationInstructions, 1500)
+  ) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'applicationInstructions contains unsupported or unsafe characters.',
+      400
+    );
+  }
+  const importantDates = cleanOptionalText(input.importantDates, 'importantDates', 800);
+  if (importantDates !== undefined && !isSafeMetadataText(importantDates, 800)) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'importantDates contains unsupported or unsafe characters.',
+      400
+    );
+  }
+  const eligibleBranches = cleanStringList(
+    input.eligibleBranches,
+    'eligibleBranches',
+    15,
+    60,
+    false
+  );
+  let minCgpa: number | undefined;
+  if (input.minCgpa !== undefined && input.minCgpa !== null && input.minCgpa !== '') {
+    if (typeof input.minCgpa !== 'number' || !Number.isFinite(input.minCgpa) || input.minCgpa < 0 || input.minCgpa > 10) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        'minCgpa must be a number between 0 and 10.',
+        400
+      );
+    }
+    minCgpa = Number(input.minCgpa.toFixed(2));
+  }
+  let minPercentage: number | undefined;
+  if (input.minPercentage !== undefined && input.minPercentage !== null && input.minPercentage !== '') {
+    if (
+      typeof input.minPercentage !== 'number' ||
+      !Number.isFinite(input.minPercentage) ||
+      input.minPercentage < 0 ||
+      input.minPercentage > 100
+    ) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        'minPercentage must be a number between 0 and 100.',
+        400
+      );
+    }
+    minPercentage = Number(input.minPercentage.toFixed(2));
+  }
+  const noActiveBacklogsRequired =
+    typeof input.noActiveBacklogsRequired === 'boolean'
+      ? input.noActiveBacklogsRequired
+      : undefined;
+  const ambiguousEligibilityNote = cleanOptionalText(
+    input.ambiguousEligibilityNote,
+    'ambiguousEligibilityNote',
+    400
+  );
 
   return {
     title,
@@ -366,6 +439,13 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
     ...(openingDate ? { openingDate } : {}),
     ...(assessmentDate ? { assessmentDate } : {}),
     ...(applicationFee ? { applicationFee } : {}),
+    ...(applicationInstructions ? { applicationInstructions } : {}),
+    ...(importantDates ? { importantDates } : {}),
+    ...(eligibleBranches.length > 0 ? { eligibleBranches } : {}),
+    ...(minCgpa !== undefined ? { minCgpa } : {}),
+    ...(minPercentage !== undefined ? { minPercentage } : {}),
+    ...(noActiveBacklogsRequired !== undefined ? { noActiveBacklogsRequired } : {}),
+    ...(ambiguousEligibilityNote ? { ambiguousEligibilityNote } : {}),
   };
 }
 
@@ -507,6 +587,7 @@ export interface AdminUpsertOpportunityInput extends Record<string, unknown> {
   verificationStatus?: OpportunityRecord['verificationStatus'];
   verificationMethod?: string;
   verificationNotes?: string;
+  supportingEvidence?: string;
   primarySourceId?: string;
   reason?: string;
   preventSelfApproval?: boolean;
@@ -556,6 +637,11 @@ export async function upsertAdminOpportunityServer(
   }
 
   const verificationNotes = cleanOptionalText(input.verificationNotes, 'verificationNotes', 1000);
+  const supportingEvidence = cleanOptionalText(
+    input.supportingEvidence,
+    'supportingEvidence',
+    1200
+  );
   const verificationMethod = cleanOptionalText(
     input.verificationMethod,
     'verificationMethod',
@@ -577,10 +663,10 @@ export async function upsertAdminOpportunityServer(
         400
       );
     }
-    if (!verificationMethod && !verificationNotes) {
+    if (!verificationMethod && !verificationNotes && !supportingEvidence) {
       throw new CatalogueServiceError(
         'VALIDATION_ERROR',
-        'Publishing requires explicit verification evidence (verificationMethod or verificationNotes).',
+        'Publishing requires explicit verification evidence (verificationMethod, supportingEvidence, or verificationNotes).',
         400
       );
     }
@@ -674,6 +760,7 @@ export async function upsertAdminOpportunityServer(
           : {}),
       ...(verificationMethod ? { verificationMethod } : {}),
       ...(verificationNotes ? { verificationNotes } : {}),
+      ...(supportingEvidence ? { supportingEvidence } : {}),
       ...(primarySourceId ? { primarySourceId } : {}),
       createdBy:
         typeof existingData?.createdBy === 'string' && existingData.createdBy
@@ -877,6 +964,7 @@ export async function moderateOpportunityServer(
 
     const effectiveMethod = verificationMethod ?? existingRecord.verificationMethod;
     const effectiveNotes = verificationNotes ?? existingRecord.verificationNotes;
+    const effectiveSupportingEvidence = existingRecord.supportingEvidence;
 
     if (input.targetStatus === 'published') {
       if (
@@ -890,10 +978,10 @@ export async function moderateOpportunityServer(
           400
         );
       }
-      if (!effectiveMethod && !effectiveNotes) {
+      if (!effectiveMethod && !effectiveNotes && !effectiveSupportingEvidence) {
         throw new CatalogueServiceError(
           'VALIDATION_ERROR',
-          'Publishing requires recorded verification evidence (verificationMethod or verificationNotes).',
+          'Publishing requires recorded verification evidence (verificationMethod, supportingEvidence, or verificationNotes).',
           400
         );
       }

@@ -608,12 +608,13 @@ export class OfficialApiConnector implements SourceConnector {
 
     return {
       notModified: false,
-      statusCode: 200,
-      rawBodyOrItems: [],
-      nextCheckpoint: { updatedAt: new Date().toISOString() },
+      statusCode: 0,
+      rawBodyOrItems: null,
+      nextCheckpoint: {},
       rateLimitRemaining: null,
-      errorClassification: null,
-      errorMessage: null,
+      errorClassification: 'validation_error',
+      errorMessage:
+        'No secure external transport configured for Official API connector; refusing to fabricate a successful response.',
     };
   }
 
@@ -828,12 +829,13 @@ export class RssAtomFeedConnector implements SourceConnector {
     if (!effectivePayload) {
       return {
         notModified: false,
-        statusCode: 200,
-        rawBodyOrItems: '',
-        nextCheckpoint: { updatedAt: new Date().toISOString() },
+        statusCode: 0,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
         rateLimitRemaining: null,
-        errorClassification: null,
-        errorMessage: null,
+        errorClassification: 'validation_error',
+        errorMessage:
+          'No secure external transport configured for RSS/Atom connector; refusing to fabricate a successful response.',
       };
     }
 
@@ -1018,7 +1020,7 @@ export class RssAtomFeedConnector implements SourceConnector {
           title: rawTitle,
           link: rawLink,
         },
-        minimalSnippetText: `${rawTitle} (${pubDate || 'Feed entry'}) — ${rawDesc}`.slice(0, 280),
+        minimalSnippetText: `${rawTitle} (${pubDate || 'Feed entry'}) - ${rawDesc}`.slice(0, 280),
         fetchedAt: nowIso,
       });
     }
@@ -1191,7 +1193,20 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
       }
     }
 
-    const statusCode = effectivePayload?.statusCode ?? 200;
+    if (!effectivePayload) {
+      return {
+        notModified: false,
+        statusCode: 0,
+        rawBodyOrItems: null,
+        nextCheckpoint: {},
+        rateLimitRemaining: null,
+        errorClassification: 'validation_error',
+        errorMessage:
+          'No secure external transport configured for permitted web crawler; refusing to fabricate a successful response.',
+      };
+    }
+
+    const statusCode = effectivePayload.statusCode ?? 200;
     if (statusCode === 401 || statusCode === 403) {
       return {
         notModified: false,
@@ -1499,7 +1514,7 @@ export class ManualAndOrgSubmissionConnector implements SourceConnector {
           submittedByUid: item.submittedByUid,
           organizationId: item.organizationId || null,
         },
-        minimalSnippetText: `${item.title} (${item.organization}) — Submitted via ${item.submittedByRole}`.slice(
+        minimalSnippetText: `${item.title} (${item.organization}) - Submitted via ${item.submittedByRole}`.slice(
           0,
           280
         ),

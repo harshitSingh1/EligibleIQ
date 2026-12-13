@@ -102,7 +102,59 @@ import {
   saveIngestionCheckpointInFirestore,
   saveIngestionRunInFirestore,
   updateStagingItemReviewStatusInFirestore,
+  upsertSourceInFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
+
+async function syncDurableSourceOutcomeInFirestore(params: {
+  db: Firestore;
+  source: DurableSourceDocument;
+  succeeded: boolean;
+  consecutiveFailures: number;
+  errorSummary: string | null;
+  syncedAtIso: string;
+}): Promise<void> {
+  const { db, source, succeeded, consecutiveFailures, errorSummary, syncedAtIso } = params;
+  const degradeThreshold = 3;
+  try {
+    if (succeeded) {
+      await upsertSourceInFirestore(
+        {
+          ...source,
+          lastSyncAt: syncedAtIso,
+          lastSuccessAt: syncedAtIso,
+          lastErrorSummary: null,
+          consecutiveFailures: 0,
+          healthStatus: 'healthy',
+          freshnessStatus: 'fresh',
+          lifecycleState:
+            source.lifecycleState === 'Degraded' ? 'Active' : source.lifecycleState,
+          updatedAt: syncedAtIso,
+        },
+        { db }
+      );
+      return;
+    }
+
+    const shouldDegrade =
+      consecutiveFailures >= degradeThreshold && source.lifecycleState === 'Active';
+    await upsertSourceInFirestore(
+      {
+        ...source,
+        lastSyncAt: syncedAtIso,
+        lastErrorAt: syncedAtIso,
+        lastErrorSummary: errorSummary || 'Connector fetch or runtime error',
+        consecutiveFailures,
+        healthStatus: consecutiveFailures >= degradeThreshold ? 'failing' : 'degraded',
+        freshnessStatus: 'stale',
+        lifecycleState: shouldDegrade ? 'Degraded' : source.lifecycleState,
+        updatedAt: syncedAtIso,
+      },
+      { db }
+    );
+  } catch {
+    // Best-effort source telemetry update; must not abort sibling sources
+  }
+}
 
 const HARD_MAX_SOURCES_PER_BATCH = 25;
 const HARD_MAX_RECORDS_PER_SOURCE = 100;
@@ -796,6 +848,14 @@ export async function runDurableIngestionBatch(
           },
           { db }
         );
+        await syncDurableSourceOutcomeInFirestore({
+          db,
+          source,
+          succeeded: false,
+          consecutiveFailures: nextFailures,
+          errorSummary: batch.errorMessage || 'Connector fetch failed',
+          syncedAtIso: startedAt,
+        });
 
         sourcesFailed += 1;
         sourceOutcomes.push({
@@ -840,6 +900,14 @@ export async function runDurableIngestionBatch(
           },
           { db }
         );
+        await syncDurableSourceOutcomeInFirestore({
+          db,
+          source,
+          succeeded: true,
+          consecutiveFailures: 0,
+          errorSummary: null,
+          syncedAtIso: startedAt,
+        });
 
         sourcesSucceeded += 1;
         sourceOutcomes.push({
@@ -1271,6 +1339,14 @@ export async function runDurableIngestionBatch(
         updatedAt: startedAt,
       };
       await saveIngestionCheckpointInFirestore(nextCheckpoint, { db });
+      await syncDurableSourceOutcomeInFirestore({
+        db,
+        source,
+        succeeded: true,
+        consecutiveFailures: 0,
+        errorSummary: null,
+        syncedAtIso: startedAt,
+      });
 
       sourcesSucceeded += 1;
       totalStagedNew += stagedNewCount;
@@ -1324,6 +1400,14 @@ export async function runDurableIngestionBatch(
       } catch {
         // Best-effort failure checkpoint update; do not mask original error or abort sibling sources
       }
+      await syncDurableSourceOutcomeInFirestore({
+        db,
+        source,
+        succeeded: false,
+        consecutiveFailures: nextFailures,
+        errorSummary: errorMessage,
+        syncedAtIso: startedAt,
+      });
 
       sourcesFailed += 1;
       sourceOutcomes.push({
