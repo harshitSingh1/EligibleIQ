@@ -25,7 +25,7 @@ import {
   type SupportCategory,
   type SupportEmailDispatchOutcome,
   type SupportTicketStatus,
-} from '@/lib/support/support-tickets';
+} from '@/lib/support/support-ticket-types';
 
 interface AdminSupportInboxWorkspaceProps {
   actor: AdminActorIdentity;
