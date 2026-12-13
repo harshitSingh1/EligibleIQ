@@ -412,7 +412,7 @@ export async function buildRedactedInfrastructureStatus(
   options: { db?: Firestore | null; storageAvailable?: boolean } = {}
 ): Promise<RedactedInfrastructureStatus> {
   const report = loadBackendEnvConfig();
-  const env = typeof process !== 'undefined' ? process.env : {};
+  const env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {};
   const geminiConfigured = isNonPlaceholderSecret(env.GEMINI_API_KEY);
 
   const { firebase, storage, email, webPush, workers, supabase } = report.config;
