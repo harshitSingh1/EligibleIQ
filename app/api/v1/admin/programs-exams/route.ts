@@ -96,6 +96,9 @@ export async function GET(req: NextRequest) {
       { requestId }
     );
   } catch (err) {
+    if (err instanceof ProgramExamStoreError && err.code === 'EXTERNAL_PROVIDER_UNCONFIGURED') {
+      return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', err.message, { requestId });
+    }
     return jsonError(
       'INTERNAL_SERVER_ERROR',
       err instanceof Error
@@ -299,6 +302,9 @@ export async function POST(req: NextRequest) {
     return jsonError('VALIDATION_ERROR', `Unsupported action "${action}".`, { requestId });
   } catch (err) {
     if (err instanceof ProgramExamStoreError) {
+      if (err.code === 'EXTERNAL_PROVIDER_UNCONFIGURED') {
+        return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', err.message, { requestId });
+      }
       return jsonError(
         err.code === 'FORBIDDEN'
           ? 'FORBIDDEN'
