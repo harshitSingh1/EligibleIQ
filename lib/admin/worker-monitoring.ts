@@ -386,7 +386,7 @@ export function buildSourceFreshnessRows(
   return sources
     .map((source) => {
       const cp = checkpointBySource.get(source.id);
-      const lastSuccessAt = cp?.lastSuccessAt || source.lastSuccessfulSyncAt || null;
+      const lastSuccessAt = cp?.lastSuccessAt || source.lastSuccessAt || null;
       const lastSuccessMs = lastSuccessAt ? Date.parse(lastSuccessAt) : Number.NaN;
       const minutesSinceLastSuccess = Number.isNaN(lastSuccessMs)
         ? null
@@ -407,8 +407,8 @@ export function buildSourceFreshnessRows(
       // Stale threshold: 1.5x configured polling interval (minimum 60 min grace)
       const staleThresholdMinutes = Math.max(60, Math.round(pollingIntervalMinutes * 1.5));
       const isStale =
-        source.lifecycleState === 'active' &&
-        (source.freshnessStatus === 'stale' ||
+        (source.lifecycleState === 'Active' || source.lifecycleState === 'Degraded') &&
+        (source.freshnessStatus === 'stale' || source.freshnessStatus === 'expired_check' ||
           (minutesSinceLastSuccess !== null &&
             minutesSinceLastSuccess > staleThresholdMinutes));
 
@@ -419,23 +419,25 @@ export function buildSourceFreshnessRows(
       let freshnessDetail = 'Within configured polling cadence.';
 
       if (
-        source.lifecycleState === 'paused' ||
-        source.lifecycleState === 'quarantined' ||
-        source.lifecycleState === 'disabled'
+        source.lifecycleState === 'Paused' ||
+        source.lifecycleState === 'Disabled' ||
+        source.lifecycleState === 'Rejected' ||
+        source.lifecycleState === 'Draft' ||
+        source.lifecycleState === 'Pending Verification'
       ) {
         freshnessClassification = 'paused_or_quarantined';
         freshnessDetail = `Source lifecycle is ${source.lifecycleState.replace(/_/g, ' ')}.`;
       } else if (isBackoffActive) {
         freshnessClassification = 'in_backoff';
         freshnessDetail = `Backoff active until ${formatIsoTimestamp(retryAfterIso)} after ${consecutiveFailures} failure${consecutiveFailures === 1 ? '' : 's'}.`;
-      } else if (consecutiveFailures > 0 || source.freshnessStatus === 'failing') {
+      } else if (consecutiveFailures > 0 || source.healthStatus === 'failing' || source.healthStatus === 'degraded' || source.lifecycleState === 'Degraded') {
         freshnessClassification = 'failing';
         freshnessDetail =
           lastErrorSummary ||
           `${consecutiveFailures} consecutive ingestion failure${consecutiveFailures === 1 ? '' : 's'} recorded.`;
-      } else if (!lastSuccessAt) {
+      } else if (!lastSuccessAt || Number.isNaN(lastSuccessMs)) {
         freshnessClassification = 'never_synced';
-        freshnessDetail = 'No successful synchronization recorded yet.';
+        freshnessDetail = 'No valid successful synchronization timestamp recorded yet.';
       } else if (isStale) {
         freshnessClassification = 'stale';
         freshnessDetail =
