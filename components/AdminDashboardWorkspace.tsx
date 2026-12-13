@@ -1735,6 +1735,15 @@ export function AdminDashboardWorkspace({
     [auditLogs, auditActorQuery, auditActionFilter, auditEntityFilter]
   );
 
+  // Capture the clock outside render and refresh it while the workspace is open.
+  const [cmsReferenceTime, setCmsReferenceTime] = useState<number | null>(null);
+  useEffect(() => {
+    const refreshClock = () => setCmsReferenceTime(Date.now());
+    refreshClock();
+    const timer = window.setInterval(refreshClock, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // Filtered CMS Opportunities
   const filteredCmsOpportunities = useMemo(() => {
     const q = cmsSearchQuery.trim().toLowerCase();
@@ -1749,8 +1758,8 @@ export function AdminDashboardWorkspace({
         } else if (cmsStatusFilter === 'closing_soon') {
           if (lc !== 'published') return false;
           const dlMs = new Date(`${o.deadline}T23:59:59+05:30`).getTime();
-          const nowMs = Date.now();
-          const days = (dlMs - nowMs) / (1000 * 60 * 60 * 24);
+          if (cmsReferenceTime === null) return false;
+          const days = (dlMs - cmsReferenceTime) / (1000 * 60 * 60 * 24);
           if (Number.isNaN(days) || days < 0 || days > 7) return false;
         } else if (cmsStatusFilter !== 'all' && lc !== cmsStatusFilter) {
           return false;
@@ -1776,7 +1785,7 @@ export function AdminDashboardWorkspace({
       return (a.deadline || '').localeCompare(b.deadline || '');
     });
     return list;
-  }, [opportunities, cmsSearchQuery, cmsStatusFilter, cmsCategoryFilter, cmsSortBy]);
+  }, [opportunities, cmsSearchQuery, cmsStatusFilter, cmsCategoryFilter, cmsSortBy, cmsReferenceTime]);
 
   const CMS_PAGE_SIZE = 8;
   const paginatedCmsOpps = useMemo(() => {
