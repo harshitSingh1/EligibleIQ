@@ -453,15 +453,14 @@ export default function DurableSourceWorkspace({
               ? { secretEnvVarName: editForm.secretEnvVarName.trim() }
               : {}),
             paginationConfig: selectedSource.connectorConfig?.paginationConfig || {
-              type: editForm.connectorType === 'official_api' ? 'cursor' : 'none',
-              maxPagesPerRun: editForm.connectorType === 'official_api' ? 3 : 1,
+              mode: editForm.connectorType === 'official_api' ? 'cursor' : 'none',
+              maxPages: editForm.connectorType === 'official_api' ? 3 : 1,
             },
             crawlPolicy: {
-              respectRobotsTxt: true,
+              requireRobotsTxt: true,
               maxDepth: 1,
               maxResponseBytes:
                 Math.max(64, Math.min(4096, Number(editForm.maxResponseBytesKb) || 512)) * 1024,
-              staticHtmlOnly: true,
             },
             geminiExtractionEnabled: editForm.geminiExtractionEnabled,
             isEnabled: editForm.connectorEnabled,
