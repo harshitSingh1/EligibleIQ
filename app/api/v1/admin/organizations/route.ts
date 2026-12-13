@@ -107,6 +107,17 @@ function clampPageSize(raw: string | null): number {
   return Math.min(parsed, MAX_PAGE_SIZE);
 }
 
+// Derive the display hostname from the recorded website, not an invented domain field.
+function getRecordedWebsiteHostname(website: unknown): string {
+  if (typeof website !== 'string' || !website.trim()) return '';
+  try {
+    const url = new URL(website.trim());
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname.toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
 function projectOrgBase(
   id: string,
   raw: Partial<OrganizationAccount>,
@@ -121,7 +132,7 @@ function projectOrgBase(
     organizationStatus: typeof raw.organizationStatus === 'string' ? raw.organizationStatus : 'Draft',
     verificationStatus: typeof raw.verificationStatus === 'string' ? raw.verificationStatus : 'Not Submitted',
     officialWebsite: typeof raw.officialWebsite === 'string' ? raw.officialWebsite : '',
-    officialDomain: typeof raw.officialDomain === 'string' ? raw.officialDomain : '',
+    officialDomain: getRecordedWebsiteHostname(raw.officialWebsite),
     city: typeof raw.city === 'string' ? raw.city : '',
     stateRegion: typeof raw.stateRegion === 'string' ? raw.stateRegion : '',
     country: typeof raw.country === 'string' ? raw.country : '',
@@ -129,10 +140,10 @@ function projectOrgBase(
     description: typeof raw.description === 'string' ? raw.description : '',
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
-    verifiedAt: typeof raw.verifiedAt === 'string' ? raw.verifiedAt : null,
+    verifiedAt: typeof raw.verificationDate === 'string' ? raw.verificationDate : null,
     representativeSummary: {
       name: typeof raw.representativeName === 'string' ? raw.representativeName : '',
-      roleTitle: typeof raw.representativeRoleTitle === 'string' ? raw.representativeRoleTitle : '',
+      roleTitle: typeof raw.representativeDesignation === 'string' ? raw.representativeDesignation : '',
       hasAuthorityProofSummary: Boolean(
         typeof raw.authorityProofSummary === 'string' && raw.authorityProofSummary.trim().length > 0
       ),
@@ -329,7 +340,7 @@ export async function GET(req: NextRequest) {
               title: String(sub.title || d.id),
               category: String(sub.category || ''),
               workflowState: st,
-              updatedAt: String(sub.updatedAt || sub.createdAt || ''),
+              updatedAt: String(sub.updatedAt || sub.submittedAt || ''),
             });
           }
         }
@@ -435,7 +446,7 @@ export async function GET(req: NextRequest) {
         data.displayName,
         data.legalName,
         data.slug,
-        data.officialDomain,
+        getRecordedWebsiteHostname(data.officialWebsite),
         data.officialWebsite,
         data.organizationType,
         data.city,
