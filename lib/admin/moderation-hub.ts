@@ -635,10 +635,20 @@ export function buildOpportunityEvidenceAudit(params: {
     linkedRawRecord,
   } = params;
 
+  // Use recorded eligibility fields, not an unsupported free-text summary.
+  const eligibilitySummary = [
+    opportunity.eligibleStages?.length ? 'Stages: ' + opportunity.eligibleStages.join(', ') : '',
+    opportunity.eligibleDegrees?.length ? 'Degrees: ' + opportunity.eligibleDegrees.join(', ') : '',
+    opportunity.eligibleBranches?.length ? 'Branches: ' + opportunity.eligibleBranches.join(', ') : '',
+    opportunity.eligibleBatches?.length ? 'Graduation batches: ' + opportunity.eligibleBatches.join(', ') : '',
+    opportunity.requiredExam && opportunity.requiredExam !== 'None' ? 'Required exam: ' + opportunity.requiredExam : '',
+    opportunity.ambiguousEligibilityNote?.trim() || '',
+  ].filter(Boolean).join('; ');
+
   const missingFields: string[] = [];
   if (!opportunity.officialUrl?.trim()) missingFields.push('Official source URL');
   if (!opportunity.applicationUrl?.trim()) missingFields.push('Direct application URL');
-  if (!opportunity.eligibilitySummary?.trim()) missingFields.push('Eligibility summary');
+  if (!eligibilitySummary?.trim()) missingFields.push('Recorded eligibility criteria');
   if (!opportunity.eligibleDegrees?.length) missingFields.push('Eligible degrees');
   if (!opportunity.compensation?.trim()) missingFields.push('Compensation / stipend details');
   if (!opportunity.applicationFee?.trim()) missingFields.push('Application fee disclosure');
@@ -678,13 +688,13 @@ export function buildOpportunityEvidenceAudit(params: {
       id: 'eligibility',
       title: 'Eligibility & Qualifications',
       status:
-        opportunity.eligibilitySummary && opportunity.eligibleDegrees?.length
+        eligibilitySummary && opportunity.eligibleDegrees?.length
           ? 'verified_data'
           : 'missing',
       facts: [
         {
           label: 'Summary',
-          value: opportunity.eligibilitySummary || 'Not provided',
+          value: eligibilitySummary || 'Not provided',
         },
         {
           label: 'Academic Stages',
@@ -699,7 +709,7 @@ export function buildOpportunityEvidenceAudit(params: {
           value:
             opportunity.eligibleBatches?.length > 0
               ? opportunity.eligibleBatches.join(', ')
-              : 'Not restricted / unspecified',
+              : 'Not specified',
         },
         {
           label: 'Required Exam',
@@ -707,7 +717,7 @@ export function buildOpportunityEvidenceAudit(params: {
         },
       ],
       warningNote:
-        !opportunity.eligibilitySummary
+        !eligibilitySummary
           ? 'Confirm eligibility rules on the official notice before approving.'
           : undefined,
     },
