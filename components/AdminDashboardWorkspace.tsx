@@ -56,14 +56,15 @@ import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
 import AuthenticationModal from './AuthenticationModal';
 import DurableSourceWorkspace from './DurableSourceWorkspace';
-import AdminProgramDirectory from './AdminProgramDirectory';
-import AdminWorkerMonitoring from './AdminWorkerMonitoring';
+import AdminProgramExamWorkspace from './AdminProgramExamWorkspace';
+import AdminIngestionMonitoringWorkspace from './AdminIngestionMonitoringWorkspace';
 import { AdminOverviewConsole } from './AdminOverviewConsole';
 import { AdminOpportunityManager } from './AdminOpportunityManager';
 import { AdminOpportunityEditorStudio } from './AdminOpportunityEditorStudio';
 import {
   type AdminOverviewPayload,
   type AdminPriorityNavigationTarget,
+  type AdminOverviewSectionId,
   isDurableSourceFailing,
   isDurableSourceStale,
 } from '@/lib/admin/admin-overview';
@@ -149,22 +150,7 @@ import {
   TextInput,
 } from '@/components/ui/design-system';
 
-export type AdminSectionId =
-  | 'programs'
-  | 'workers'
-  | 'overview'
-  | 'opportunities'
-  | 'create_opportunity'
-  | 'sources'
-  | 'moderation'
-  | 'org_verification'
-  | 'org_campaigns'
-  | 'categories'
-  | 'analytics'
-  | 'monetization'
-  | 'users'
-  | 'audit_log'
-  | 'settings';
+export type AdminSectionId = AdminOverviewSectionId;
 
 const ADMIN_STORAGE_KEYS = {
   OPPORTUNITIES: 'maukaloop_v2_opportunities',
@@ -2169,8 +2155,8 @@ export function AdminDashboardWorkspace({
           ? orgCampaigns.filter((c) => c.status === 'Pending Review').length
           : undefined,
     },
-    {id:'programs',label:'Programs & Exams',icon:<Tags className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_opportunities_cms')},
-    {id:'workers',label:'Worker Monitoring',icon:<RefreshCw className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_admin_dashboard')},
+    {id:'programs_exams',label:'Programs & Exams',icon:<Tags className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_opportunities_cms')},
+    {id:'ingestion_monitoring',label:'Ingestion & Workers',icon:<RefreshCw className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_admin_dashboard')},
     {
       id: 'categories',
       label: 'Categories & Orgs',
@@ -2856,8 +2842,18 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 6: CATEGORIES, ORGANIZATIONS & TAGS
              ================================================================= */}
-          {activeSection==='programs'&&hasAdminPermission(actor.role,'view_opportunities_cms')&&<AdminProgramDirectory opportunities={opportunities} onManage={()=>setActiveSection('opportunities')}/>}
-          {activeSection==='workers'&&hasAdminPermission(actor.role,'view_admin_dashboard')&&<AdminWorkerMonitoring key={actor.uid} getToken={async()=>{if(!user||user.uid!==actor.uid)throw Error('Admin session unavailable');return user.getIdToken(false);}}/>}
+          {(activeSection === 'programs_exams' || activeSection === 'programs') && hasAdminPermission(actor.role, 'view_opportunities_cms') && (
+            <AdminProgramExamWorkspace key={actor.uid} getToken={async () => {
+              if (!user || user.uid !== actor.uid) throw Error('Admin session unavailable');
+              return user.getIdToken(false);
+            }} canEdit={hasAdminPermission(actor.role, 'manage_taxonomy') || hasAdminPermission(actor.role, 'edit_opportunity')} canPublish={hasAdminPermission(actor.role, 'publish_opportunity')} canArchive={hasAdminPermission(actor.role, 'archive_expire_opportunity')} onRefreshParentOverview={() => setOverviewRefreshCounter(c => c + 1)} />
+          )}
+          {(activeSection === 'ingestion_monitoring' || activeSection === 'workers') && hasAdminPermission(actor.role, 'view_admin_dashboard') && (
+            <AdminIngestionMonitoringWorkspace key={actor.uid} canManageSources={hasAdminPermission(actor.role, 'manage_sources')} getToken={async () => {
+              if (!user || user.uid !== actor.uid) throw Error('Admin session unavailable');
+              return user.getIdToken(false);
+            }} onOpenSources={() => setActiveSection('sources')} onOpenModeration={() => setActiveSection('moderation')} onRefreshParentOverview={() => setOverviewRefreshCounter(c => c + 1)} />
+          )}
           {activeSection === 'categories' && (
             <div className="space-y-6">
               <div className="support-surface p-6">
