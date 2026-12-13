@@ -56,6 +56,8 @@ import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
 import AuthenticationModal from './AuthenticationModal';
 import DurableSourceWorkspace from './DurableSourceWorkspace';
+import AdminProgramDirectory from './AdminProgramDirectory';
+import AdminWorkerMonitoring from './AdminWorkerMonitoring';
 import { AdminOverviewConsole } from './AdminOverviewConsole';
 import { AdminOpportunityManager } from './AdminOpportunityManager';
 import { AdminOpportunityEditorStudio } from './AdminOpportunityEditorStudio';
@@ -148,6 +150,8 @@ import {
 } from '@/components/ui/design-system';
 
 export type AdminSectionId =
+  | 'programs'
+  | 'workers'
   | 'overview'
   | 'opportunities'
   | 'create_opportunity'
@@ -2171,6 +2175,8 @@ export function AdminDashboardWorkspace({
           ? orgCampaigns.filter((c) => c.status === 'Pending Review').length
           : undefined,
     },
+    {id:'programs',label:'Programs & Exams',icon:<Tags className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_opportunities_cms')},
+    {id:'workers',label:'Worker Monitoring',icon:<RefreshCw className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_admin_dashboard')},
     {
       id: 'categories',
       label: 'Categories & Orgs',
@@ -2591,34 +2597,10 @@ export function AdminDashboardWorkspace({
                             </a>
                           </p>
                         </div>
-                        {hasAdminPermission(
-                          actor.role,
-                          'approve_reject_opportunity'
-                        ) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const allPass: ModerationChecklistState = {
-                                organizationIdentifiable: 'pass',
-                                officialSourceCredible: 'pass',
-                                officialUrlWorks: 'pass',
-                                opportunityCurrentlyOpen: 'pass',
-                                deadlineSupportedBySource: 'pass',
-                                eligibilityClear: 'pass',
-                                descriptionAccurate: 'pass',
-                                compensationSupported: 'pass',
-                                noDuplicateListing: 'pass',
-                                noImportantFieldsMissing: 'pass',
-                              };
-                              setChecklistState(allPass);
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-[var(--sw-soft)] border border-[var(--sw-border)] text-[11px] font-semibold text-[var(--sw-accent)] cursor-pointer whitespace-nowrap"
-                          >
-                            Mark All Verified (Pass)
-                          </button>
-                        )}
+
                       </div>
 
+                      <section className="support-soft-panel p-4 space-y-2 text-sm break-words" aria-label="Recorded source evidence"><h3 className="font-bold">Recorded source evidence</h3><dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">{[['Source',activeModerationOpp.sourceName],['Verification',activeModerationOpp.verificationStatus],['Last verified',activeModerationOpp.lastVerifiedAt],['Method',activeModerationOpp.verificationMethod],['Deadline',activeModerationOpp.deadline],['Compensation',activeModerationOpp.compensation]].map(([label,value])=><div key={label}><dt className="text-[var(--sw-muted)]">{label}</dt><dd>{value||'Not recorded'}</dd></div>)}</dl>{activeModerationOpp.verificationNotes&&<p>{activeModerationOpp.verificationNotes}</p>}<p>Review each criterion independently against the official evidence before recording a decision.</p></section>
                       {/* 10-Point Checklist */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between text-xs">
@@ -2880,6 +2862,8 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 6: CATEGORIES, ORGANIZATIONS & TAGS
              ================================================================= */}
+          {activeSection==='programs'&&hasAdminPermission(actor.role,'view_opportunities_cms')&&<AdminProgramDirectory opportunities={opportunities} onManage={()=>setActiveSection('opportunities')}/>}
+          {activeSection==='workers'&&hasAdminPermission(actor.role,'view_admin_dashboard')&&<AdminWorkerMonitoring key={actor.uid} getToken={async()=>{if(!user||user.uid!==actor.uid)throw Error('Admin session unavailable');return user.getIdToken(false);}}/>}
           {activeSection === 'categories' && (
             <div className="space-y-6">
               <div className="support-surface p-6">

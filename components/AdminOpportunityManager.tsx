@@ -617,13 +617,16 @@ export function AdminOpportunityManager({
                         <strong className={styles.metaStrong}>
                           {review.decision.replace(/_/g, ' ')}
                         </strong>{' '}
-                        by {review.reviewerName} ({review.reviewerRole})
-                        {review.feedbackReason && (
-                          <div className={styles.metaLine}>{review.feedbackReason}</div>
+                        by {review.reviewerEmail || review.reviewerUid || 'Reviewer not recorded'} ({review.reviewerRole})
+                        {review.actionReason && (
+                          <div className={styles.metaLine}>{review.actionReason}</div>
+                        )}
+                        {review.reviewNotes && (
+                          <div className={styles.metaLine}>{review.reviewNotes}</div>
                         )}
                       </div>
                       <span className={styles.listingId}>
-                        {formatReadableTimestamp(review.reviewedAt)}
+                        {formatReadableTimestamp(review.createdAt)}
                       </span>
                     </div>
                   ))}

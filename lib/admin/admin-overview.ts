@@ -31,6 +31,8 @@ import type {
 } from '@/lib/ingestion/durable-firestore-store';
 
 export type AdminOverviewSectionId =
+  | 'programs'
+  | 'workers'
   | 'overview'
   | 'opportunities'
   | 'create_opportunity'

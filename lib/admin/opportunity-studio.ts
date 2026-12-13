@@ -435,7 +435,7 @@ export function buildOpportunityReviewHistory(params: {
 
   const moderationReviews = reviews
     .filter((rev) => rev.opportunityId === opportunityId)
-    .sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt));
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return {
     auditEvents,

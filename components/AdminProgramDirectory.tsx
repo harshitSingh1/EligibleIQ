@@ -1,0 +1,13 @@
+'use client';
+import {useState,useEffect,useMemo} from 'react';
+import {PROGRAMS,selectProgramCycles} from '@/lib/discovery/program-directory';
+import type {OpportunityRecord} from '@/lib/opportunities-data';
+export default function AdminProgramDirectory({opportunities,onManage}:{opportunities:OpportunityRecord[];onManage:()=>void}){
+ const [query,setQuery]=useState('');
+ const [reference,setReference]=useState<string|null>(null);
+ useEffect(()=>{const tick=()=>setReference(new Date().toISOString());tick();const id=window.setInterval(tick,60000);return()=>window.clearInterval(id);},[]);
+ const programs=useMemo(()=>PROGRAMS.filter(p=>[p.name,p.organization,p.categoryLabel,...p.aliases].join(' ').toLowerCase().includes(query.trim().toLowerCase())),[query]);
+ return <section className="space-y-5"><header className="support-page-heading"><h1 className="font-display font-bold text-3xl">Programs &amp; qualifications</h1><p className="text-sm text-[var(--sw-muted)]">Editorial program directory and verified open cycles in the loaded catalogue. Directory definitions are read-only here.</p></header><label className="grid gap-2">Find a program<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Program, organization or alias" className="support-surface p-3 rounded-xl"/></label><button type="button" onClick={onManage} className="support-surface p-3 rounded-xl font-semibold">Manage opportunity cycle records ↗</button>
+ <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">{programs.map(p=>{const cycles=reference?selectProgramCycles(p,opportunities,new Date(reference)):[];return <article key={p.slug} className="support-surface p-5 space-y-3 min-w-0 break-words"><small className="text-[var(--sw-muted)]">{p.organization} · {p.categoryLabel}</small><h2 className="font-display font-bold text-xl">{p.name}</h2><p>{p.formatNote}</p><a href={p.url} target="_blank" rel="noopener noreferrer" className="text-[var(--sw-accent)] underline">Official program source ↗</a><details><summary>Recognized names and preparation</summary><p>{p.aliases.join(', ')}</p><ul className="list-disc pl-5">{p.preparation.map(t=><li key={t}>{t}</li>)}</ul></details><h3 className="font-semibold">Verified open cycles</h3>{!reference?<p>Calculating current cycles…</p>:cycles.length===0?<p>No matching open cycle in the loaded records.</p>:cycles.map(c=><div key={c.id} className="support-soft-panel p-3"><strong>{c.title}</strong><p>Deadline: {c.deadline||'Not specified'}</p></div>)}</article>})}</div>{programs.length===0&&<p>No directory definitions match this search.</p>}
+ </section>;
+}

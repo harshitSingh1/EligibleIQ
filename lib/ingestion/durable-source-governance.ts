@@ -263,6 +263,7 @@ function buildConnectorConfigForSource(params: {
         ) || undefined;
 
   return {
+    id: params.existing?.id || params.override?.id || `connector-${params.sourceId}`,
     sourceId: params.sourceId,
     connectorType,
     endpointUrl: cleanText(params.override?.endpointUrl || params.endpointUrl),
@@ -273,16 +274,15 @@ function buildConnectorConfigForSource(params: {
       params.override?.paginationConfig ??
       params.existing?.paginationConfig ??
       (connectorType === 'official_api'
-        ? { type: 'cursor', maxPagesPerRun: 3, pageSize: 25 }
-        : { type: 'none', maxPagesPerRun: 1 }),
+        ? { mode: 'cursor', maxPages: 3 }
+        : { mode: 'none', maxPages: 1 }),
     fieldMapping: params.override?.fieldMapping ?? params.existing?.fieldMapping,
     crawlPolicy:
       params.override?.crawlPolicy ??
       params.existing?.crawlPolicy ?? {
-        respectRobotsTxt: true,
+        requireRobotsTxt: true,
         maxDepth: 1,
         maxResponseBytes: connectorType === 'permitted_web_crawler' ? 512 * 1024 : 2 * 1024 * 1024,
-        staticHtmlOnly: true,
       },
     geminiExtractionEnabled:
       params.override?.geminiExtractionEnabled ??

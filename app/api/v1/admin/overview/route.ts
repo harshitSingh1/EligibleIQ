@@ -103,7 +103,9 @@ function normalizeAuditEventDoc(
     targetEntityType: (typeof data.targetEntityType === 'string'
       ? data.targetEntityType
       : 'system') as AdminAuditEvent['targetEntityType'],
-    targetId: typeof data.targetId === 'string' ? data.targetId : id,
+    targetEntityId:
+      typeof data.targetEntityId === 'string' ? data.targetEntityId :
+      typeof data.targetId === 'string' ? data.targetId : id,
     targetLabel:
       typeof data.targetLabel === 'string'
         ? data.targetLabel
@@ -111,10 +113,8 @@ function normalizeAuditEventDoc(
           ? data.summary
           : id,
     reason: typeof data.reason === 'string' ? data.reason : undefined,
-    metadata:
-      data.metadata && typeof data.metadata === 'object'
-        ? (data.metadata as Record<string, string | number | boolean>)
-        : undefined,
+    previousState: typeof data.previousState === 'string' ? data.previousState : undefined,
+    newState: typeof data.newState === 'string' ? data.newState : undefined,
   };
 }
 

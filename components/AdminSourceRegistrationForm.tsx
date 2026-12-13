@@ -53,18 +53,16 @@ export interface RegisterSourceFormPayload {
     connectorType: ConnectorType;
     endpointUrl: string;
     httpMethod: 'GET' | 'POST';
-    authMode: 'none' | 'api_key_header' | 'bearer_token_env' | 'oauth_partner';
+    authMode: 'none' | 'api_key_header_env_ref' | 'bearer_env_ref' | 'hmac_partner_env_ref';
     secretEnvVarName?: string;
     paginationConfig: {
-      type: 'none' | 'cursor' | 'page_number' | 'link_header';
-      maxPagesPerRun: number;
-      pageSize?: number;
+      mode: 'none' | 'cursor' | 'page_number';
+      maxPages: number;
     };
     crawlPolicy: {
-      respectRobotsTxt: boolean;
+      requireRobotsTxt: boolean;
       maxDepth: number;
       maxResponseBytes: number;
-      staticHtmlOnly: boolean;
     };
     geminiExtractionEnabled: boolean;
     isEnabled: boolean;
@@ -105,10 +103,10 @@ export default function AdminSourceRegistrationForm({
   const [categories, setCategories] = useState<OpportunityCategory[]>(['Internships']);
 
   const [permissionStatus, setPermissionStatus] =
-    useState<SourcePermissionStatus>('documented_public_api');
+    useState<SourcePermissionStatus>('explicit_api_terms');
   const [permissionBasis, setPermissionBasis] = useState('');
   const [robotsTxtStatus, setRobotsTxtStatus] =
-    useState<SourceRegistryRecord['robotsTxtStatus']>('not_applicable_api_or_feed');
+    useState<SourceRegistryRecord['robotsTxtStatus']>('not_applicable');
   const [evidenceUrlsText, setEvidenceUrlsText] = useState('');
   const [termsNotes, setTermsNotes] = useState('');
   const [attributionRequirement, setAttributionRequirement] = useState('');
@@ -119,11 +117,11 @@ export default function AdminSourceRegistrationForm({
   const [maxRecordsPerRun, setMaxRecordsPerRun] = useState(50);
 
   const [authMode, setAuthMode] = useState<
-    'none' | 'api_key_header' | 'bearer_token_env' | 'oauth_partner'
+    'none' | 'api_key_header_env_ref' | 'bearer_env_ref' | 'hmac_partner_env_ref'
   >('none');
   const [secretEnvVarName, setSecretEnvVarName] = useState('');
   const [paginationType, setPaginationType] = useState<
-    'none' | 'cursor' | 'page_number' | 'link_header'
+    'none' | 'cursor' | 'page_number'
   >('cursor');
   const [maxPagesPerRun, setMaxPagesPerRun] = useState(2);
   const [maxResponseBytesKb, setMaxResponseBytesKb] = useState(512);
@@ -136,22 +134,22 @@ export default function AdminSourceRegistrationForm({
     if (nextMethod === 'official_api' || nextMethod === 'authorized_partner_feed') {
       setPermissionStatus(
         nextMethod === 'authorized_partner_feed'
-          ? 'explicit_written_permission'
-          : 'documented_public_api'
+          ? 'partner_agreement'
+          : 'explicit_api_terms'
       );
-      setRobotsTxtStatus('not_applicable_api_or_feed');
+      setRobotsTxtStatus('not_applicable');
       setPaginationType('cursor');
     } else if (nextMethod === 'rss_atom_feed') {
-      setPermissionStatus('public_feed_permitted');
-      setRobotsTxtStatus('not_applicable_api_or_feed');
+      setPermissionStatus('public_rss_feed');
+      setRobotsTxtStatus('not_applicable');
       setPaginationType('none');
     } else if (nextMethod === 'permitted_public_web_crawler') {
       setPermissionStatus('robots_txt_permitted');
       setRobotsTxtStatus('unverified');
       setPaginationType('none');
     } else {
-      setPermissionStatus('explicit_written_permission');
-      setRobotsTxtStatus('not_applicable_api_or_feed');
+      setPermissionStatus(nextMethod === 'organization_portal_submission' ? 'organization_self_submitted' : 'prohibited_or_unverified');
+      setRobotsTxtStatus('not_applicable');
       setPaginationType('none');
     }
   };
@@ -218,15 +216,13 @@ export default function AdminSourceRegistrationForm({
           ? { secretEnvVarName: secretEnvVarName.trim() }
           : {}),
         paginationConfig: {
-          type: paginationType,
-          maxPagesPerRun: Math.max(1, Math.min(10, maxPagesPerRun)),
-          pageSize: Math.min(100, maxRecordsPerRun),
+          mode: paginationType,
+          maxPages: Math.max(1, Math.min(10, maxPagesPerRun)),
         },
         crawlPolicy: {
-          respectRobotsTxt: true,
+          requireRobotsTxt: true,
           maxDepth: 1,
           maxResponseBytes: Math.max(64, Math.min(4096, maxResponseBytesKb)) * 1024,
-          staticHtmlOnly: true,
         },
         geminiExtractionEnabled,
         isEnabled: true,
@@ -416,16 +412,16 @@ export default function AdminSourceRegistrationForm({
                 setAuthMode(
                   e.target.value as
                     | 'none'
-                    | 'api_key_header'
-                    | 'bearer_token_env'
-                    | 'oauth_partner'
+                    | 'api_key_header_env_ref'
+                    | 'bearer_env_ref'
+                    | 'hmac_partner_env_ref'
                 )
               }
             >
               <option value="none">None (public endpoint)</option>
-              <option value="api_key_header">API key header (server env var)</option>
-              <option value="bearer_token_env">Bearer token (server env var)</option>
-              <option value="oauth_partner">OAuth partner credential (server env var)</option>
+              <option value="api_key_header_env_ref">API key header (server env var)</option>
+              <option value="bearer_env_ref">Bearer token (server env var)</option>
+              <option value="hmac_partner_env_ref">HMAC partner credential (server env var)</option>
             </select>
           </label>
         </div>
@@ -452,14 +448,13 @@ export default function AdminSourceRegistrationForm({
                 value={paginationType}
                 onChange={(e) =>
                   setPaginationType(
-                    e.target.value as 'none' | 'cursor' | 'page_number' | 'link_header'
+                    e.target.value as 'none' | 'cursor' | 'page_number'
                   )
                 }
               >
                 <option value="none">Single page</option>
                 <option value="cursor">Cursor</option>
                 <option value="page_number">Page number</option>
-                <option value="link_header">Link header</option>
               </select>
             </label>
             <label className={styles.fieldGroup}>
@@ -724,7 +719,7 @@ export default function AdminSourceRegistrationForm({
           <li className={styles.checklistItem}>
             <SlidersHorizontal className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              Automated public crawling requires <code>robotsTxtStatus = allowed</code> and
+              Automated public crawling requires <code>robotsTxtStatus = permitted</code> and
               static HTML only. Login-gated or paywalled sites are always refused.
             </span>
           </li>
