@@ -57,7 +57,9 @@ export type AdminPermission =
   | 'view_users_and_roles'
   | 'manage_admin_roles'
   | 'manage_admin_settings'
-  | 'view_audit_log';
+  | 'view_audit_log'
+  | 'view_support_tickets'
+  | 'manage_support_tickets';
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'sharshitsingh007@gmail.com';
 
@@ -101,6 +103,8 @@ export const ROLE_PERMISSIONS_MAP: Record<AdminRole, AdminPermission[]> = {
     'manage_admin_roles',
     'manage_admin_settings',
     'view_audit_log',
+    'view_support_tickets',
+    'manage_support_tickets',
   ],
   admin: [
     'view_admin_dashboard',
@@ -119,6 +123,8 @@ export const ROLE_PERMISSIONS_MAP: Record<AdminRole, AdminPermission[]> = {
     'view_analytics',
     'view_users_and_roles',
     'view_audit_log',
+    'view_support_tickets',
+    'manage_support_tickets',
   ],
   moderator: [
     'view_admin_dashboard',
@@ -131,12 +137,15 @@ export const ROLE_PERMISSIONS_MAP: Record<AdminRole, AdminPermission[]> = {
     'verify_source_url',
     'view_analytics',
     'view_audit_log',
+    'view_support_tickets',
+    'manage_support_tickets',
   ],
   viewer: [
     'view_admin_dashboard',
     'view_opportunities_cms',
     'view_analytics',
     'view_audit_log',
+    'view_support_tickets',
   ],
   none: [],
 };
@@ -1966,7 +1975,11 @@ export type AdminAuditActionType =
   | 'exam_updated'
   | 'exam_published'
   | 'exam_archived'
-  | 'platform_settings_updated';
+  | 'platform_settings_updated'
+  | 'support_ticket_status_updated'
+  | 'support_ticket_replied'
+  | 'support_ticket_note_added'
+  | 'support_ticket_updated';
 
 export interface AdminAuditEvent {
   id: string;
@@ -1984,7 +1997,8 @@ export interface AdminAuditEvent {
     | 'flag'
     | 'program'
     | 'exam'
-    | 'platform_settings';
+    | 'platform_settings'
+    | 'support_ticket';
   targetEntityId: string;
   targetLabel: string;
   previousState?: string;

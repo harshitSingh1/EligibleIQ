@@ -47,7 +47,8 @@ export type AdminOverviewSectionId =
   | 'monetization'
   | 'users'
   | 'audit_log'
-  | 'settings';
+  | 'settings'
+  | 'support';
 
 export type AdminOverviewDomainStatus = 'available' | 'unavailable';
 

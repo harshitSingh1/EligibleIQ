@@ -646,6 +646,40 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "version", "previousVersion", "changedKeys", "reason", "actorUid", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Server-persisted help center support ticket visible only to its verified requester or authorized administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "referenceCode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["Account access", "Technical issue", "Privacy request", "Organization support", "General question", "Feedback"] },
+        "subject": { "type": "string", "maxLength": 160 },
+        "opportunityId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Open", "In Review", "Awaiting Response", "Resolved", "Closed"] },
+        "requesterType": { "type": "string", "enum": ["authenticated", "guest"] },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referenceCode", "category", "subject", "status", "requesterType", "createdAt", "updatedAt"]
+    },
+    "SupportTicketAdminNote": {
+      "title": "SupportTicketAdminNote",
+      "description": "Private staff-only internal notes attached to support tickets, isolated from requester views.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorEmail": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "authorUid", "body", "createdAt"]
     }
   },
   "firestore": {
@@ -712,6 +746,14 @@
     "/platformSettingsRevisions/{revisionId}": {
       "schema": { "$ref": "#/entities/PlatformSettingsRevision" },
       "description": "Immutable platform settings revision history snapshots (admin-read-only, server-write-only)."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Durable Help Center support requests (verified requester read / admin read / server-write-only)."
+    },
+    "/supportTicketAdminNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/SupportTicketAdminNote" },
+      "description": "Private staff-only internal support notes isolated from students/guests (admin-read-only, server-write-only)."
     }
   }
 }

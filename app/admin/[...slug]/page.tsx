@@ -42,6 +42,8 @@ function mapSlugToSection(slug?: string[]): AdminSectionId {
       return 'users';
     case 'settings':
       return 'settings';
+    case 'support':
+      return 'support';
     case 'audit-log':
     case 'audit_log':
       return 'audit_log';

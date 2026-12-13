@@ -36,6 +36,7 @@ import {
   DollarSign,
   Check,
   Tag,
+  Inbox,
 } from 'lucide-react';
 import {
   STUDENT_PLANS,
@@ -61,6 +62,7 @@ import AdminIngestionMonitoringWorkspace from './AdminIngestionMonitoringWorkspa
 import { AdminPeopleOrgsWorkspace } from './AdminPeopleOrgsWorkspace';
 import AdminAnalyticsAuditWorkspace from './AdminAnalyticsAuditWorkspace';
 import AdminSettingsWorkspace from './AdminSettingsWorkspace';
+import AdminSupportInboxWorkspace from './AdminSupportInboxWorkspace';
 import { AdminOverviewConsole } from './AdminOverviewConsole';
 import { AdminOpportunityManager } from './AdminOpportunityManager';
 import { AdminOpportunityEditorStudio } from './AdminOpportunityEditorStudio';
@@ -2133,6 +2135,12 @@ export function AdminDashboardWorkspace({
       icon: <Settings className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'manage_admin_settings'),
     },
+    {
+      id: 'support',
+      label: 'Support Inbox',
+      icon: <Inbox className="w-4 h-4" />,
+      visible: hasAdminPermission(actor.role, 'view_support_tickets'),
+    },
   ];
   const visibleNavItems = NAV_ITEMS.filter((item) => item.visible);
   const visibleSectionIds = visibleNavItems.map((item) => item.id);
@@ -3752,6 +3760,19 @@ export function AdminDashboardWorkspace({
               }}
               onOpenAuditLog={() => {
                 setActiveSection('audit_log');
+              }}
+            />
+          )}
+
+          {activeSection === 'support' && (
+            <AdminSupportInboxWorkspace
+              key={`${actor.uid}-support`}
+              actor={actor}
+              getToken={async () => {
+                if (!user || user.uid !== actor.uid) {
+                  throw new Error('Admin session unavailable');
+                }
+                return user.getIdToken(false);
               }}
             />
           )}

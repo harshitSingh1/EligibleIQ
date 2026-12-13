@@ -489,5 +489,24 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update, delete: if false;
     }
+
+    // 30. /supportTickets/{ticketId} (Help & Support Tickets — Verified Owner Read / Admin Read / Server-Write-Only)
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (
+        isAdmin() ||
+        (isSignedIn() && isVerifiedUser() && resource.data.requesterUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && isVerifiedUser() && resource.data.requesterUid == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 31. /supportTicketAdminNotes/{noteId} (Private Staff Notes on Support Tickets — Admin-Read-Only, Server-Write-Only)
+    match /supportTicketAdminNotes/{noteId} {
+      allow get: if isAdmin() && isValidId(noteId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
   }
 }

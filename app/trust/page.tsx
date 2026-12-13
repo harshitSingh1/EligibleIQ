@@ -1,4 +1,160 @@
 import Link from 'next/link';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import PublicInformationPage from '@/components/PublicInformationPage';
-export const metadata = { title: "Trust & verification | EligibleIQ", description: "Understand what a source, verification status and deadline actually tell you before you apply." };
-export default function Page() { return <PublicInformationPage path="/trust" kicker="Trust & verification" title="Evidence first." accent="Always." intro="Understand what a source, verification status and deadline actually tell you before you apply."><section><h2>Where opportunities come from</h2><p>Sources may include official organizer notices, authorized partner feeds, permitted public sources and submissions. Automated discovery does not by itself establish authenticity or authorize publication.</p></section><section><h2>What verification means</h2><ul><li>Officially verified: recorded checks against official evidence.</li><li>Verified third party: recorded checks against a trusted third-party source, distinct from official verification.</li><li>Needs review or unverified: evidence is incomplete; this is not an endorsement.</li></ul><p>A working link alone does not prove authenticity. Verification reflects recorded evidence at the time of review, not a guarantee of future accuracy.</p></section><section><h2>Dates and recurring programs</h2><p>Official dates, rolling applications, historical estimates and closure notices have different meanings. A recurring program can be listed for preparation even without a confirmed open cycle. Never treat a historical window as a confirmed future deadline.</p></section><section><h2>Before applying</h2><p>Read the official notice, check eligibility, fees and deadlines, and confirm the organizer&apos;s identity. Never share passwords or OTPs or pay an unofficial intermediary. Use the report action on an opportunity detail page if information looks wrong or suspicious.</p><p><Link href="/help">Get help</Link></p></section></PublicInformationPage>; }
+import { TrustHeroArtwork } from '@/components/TrustArtwork';
+import TrustTransparencyCenter, {
+  type PublicSanitizedExample,
+  type PublicTrustIndicators,
+} from '@/components/TrustTransparencyCenter';
+import {
+  hasRecordedVerificationEvidence,
+  isValidIsoTimestamp,
+} from '@/lib/catalogue/records';
+import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import { getVerificationStatusLabel } from '@/lib/admin/opportunity-studio';
+import type { OpportunityRecord } from '@/lib/opportunities-data';
+import styles from '@/components/TrustTransparencyCenter.module.css';
+
+export const dynamic = 'force-dynamic';
+
+export const metadata = {
+  title: 'Trust & verification | EligibleIQ',
+  description:
+    'Inspect how EligibleIQ discovers, checks, moderates, and monitors student opportunities, what verification statuses establish, and how to verify notices independently.',
+};
+
+function formatTimestampUtc(iso: string): string {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  return new Date(parsed).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+}
+
+function buildEligibilitySummary(record: OpportunityRecord): string {
+  const parts: string[] = [];
+  if (record.eligibleStages.length > 0) {
+    parts.push(`Stages: ${record.eligibleStages.slice(0, 3).join(', ')}`);
+  }
+  if (record.eligibleDegrees.length > 0) {
+    parts.push(`Degrees: ${record.eligibleDegrees.slice(0, 3).join(', ')}`);
+  }
+  if (record.eligibleBatches.length > 0) {
+    parts.push(`Batches: ${record.eligibleBatches.slice(0, 4).join(', ')}`);
+  }
+  if (record.ambiguousEligibilityNote) {
+    parts.push(`Note: ${record.ambiguousEligibilityNote}`);
+  }
+  return parts.length > 0
+    ? parts.join('. ')
+    : 'Review structured stage, degree, batch, and official organizer criteria before applying.';
+}
+
+function extractSafeHostname(urlValue: string): string {
+  try {
+    return new URL(urlValue).hostname;
+  } catch {
+    return 'official-source';
+  }
+}
+
+export default async function Page() {
+  let publicIndicators: PublicTrustIndicators | null = null;
+  let sanitizedExample: PublicSanitizedExample | null = null;
+
+  try {
+    const records = await loadPublishedOpportunityCatalogue();
+    if (records.length > 0) {
+      const nowDate = new Date();
+      const nowMs = nowDate.getTime();
+      const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+
+      publicIndicators = {
+        computedAtIso: nowDate.toISOString(),
+        computedAtLabel: formatTimestampUtc(nowDate.toISOString()),
+        livePublishedCount: records.length,
+        officiallyVerifiedCount: records.filter(
+          (r) => r.verificationStatus === 'officially_verified'
+        ).length,
+        verifiedThirdPartyCount: records.filter(
+          (r) => r.verificationStatus === 'verified_third_party'
+        ).length,
+        verifiedWithin30DaysCount: records.filter((r) => {
+          if (!isValidIsoTimestamp(r.lastVerifiedAt)) return false;
+          const verifiedMs = Date.parse(r.lastVerifiedAt as string);
+          return verifiedMs <= nowMs && nowMs - verifiedMs <= thirtyDaysMs;
+        }).length,
+        announcedOrExtendedDeadlineCount: records.filter(
+          (r) =>
+            r.deadlineType === 'Officially announced' ||
+            r.deadlineType === 'Extended'
+        ).length,
+        rollingDeadlineCount: records.filter(
+          (r) => r.deadlineType === 'Rolling applications'
+        ).length,
+      };
+
+      const verifiedCandidates = records.filter((r) =>
+        hasRecordedVerificationEvidence(r)
+      );
+      const preferred =
+        verifiedCandidates.find(
+          (r) => r.verificationStatus === 'officially_verified'
+        ) ?? verifiedCandidates[0];
+
+      if (preferred) {
+        sanitizedExample = {
+          id: preferred.id,
+          slug: preferred.slug,
+          title: preferred.title,
+          organization: preferred.organization,
+          sourceName: preferred.sourceName,
+          sourceType: preferred.sourceType,
+          verificationStatusLabel: getVerificationStatusLabel(
+            preferred.verificationStatus
+          ),
+          lastVerifiedLabel: preferred.lastVerifiedAt
+            ? formatTimestampUtc(preferred.lastVerifiedAt)
+            : preferred.lastChecked,
+          deadline: preferred.deadline,
+          deadlineType: preferred.deadlineType,
+          compensation: preferred.compensation,
+          applicationFee: preferred.applicationFee,
+          assessmentDate: preferred.assessmentDate,
+          eligibilitySummary: buildEligibilitySummary(preferred),
+          officialDomain: extractSafeHostname(preferred.officialUrl),
+        };
+      }
+    }
+  } catch {
+    publicIndicators = null;
+    sanitizedExample = null;
+  }
+
+  return (
+    <PublicInformationPage
+      path="/trust"
+      kicker="Trust & verification"
+      title="Evidence first."
+      accent="Always."
+      intro="Understand how EligibleIQ discovers, inspects, verifies, and monitors opportunities, what each verification status actually establishes, and what to double-check before applying."
+      openCanvas
+      heroVisual={<TrustHeroArtwork />}
+      heroActions={
+        <>
+          <Link href="/?tab=discover" className={styles.primaryBtn}>
+            Explore verified catalogue
+            <ArrowUpRight size={18} aria-hidden="true" />
+          </Link>
+          <a href="#verification-statuses" className={styles.secondaryBtn}>
+            <ShieldCheck size={17} aria-hidden="true" />
+            Read status guide
+          </a>
+        </>
+      }
+    >
+      <TrustTransparencyCenter
+        publicIndicators={publicIndicators}
+        sanitizedExample={sanitizedExample}
+      />
+    </PublicInformationPage>
+  );
+}

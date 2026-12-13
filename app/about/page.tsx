@@ -1,4 +1,40 @@
 import Link from 'next/link';
+import { ArrowUpRight, Building2 } from 'lucide-react';
 import PublicInformationPage from '@/components/PublicInformationPage';
-export const metadata = { title: "About EligibleIQ | EligibleIQ", description: "Opportunity discovery should start long before the final semester. EligibleIQ brings career, learning and funding opportunities into one student-first discovery experience." };
-export default function Page() { return <PublicInformationPage path="/about" kicker="About EligibleIQ" title="The world beyond" accent="placements." intro="Opportunity discovery should start long before the final semester. EligibleIQ brings career, learning and funding opportunities into one student-first discovery experience."><section><h2>Discover earlier, decide better</h2><p>Students often find opportunities after deadlines or assume they are not eligible. EligibleIQ is designed to reduce that discovery gap, from the first year of college to early career.</p></section><section><h2>More than job listings</h2><p>Explore internships, graduate jobs, scholarships, fellowships, research, apprenticeships, open source, hackathons, developer programs and exam-linked career routes.</p><p><Link href="/programs">Explore recurring programs</Link> or <Link href="/career-pathways">find career pathways</Link>.</p></section><section><h2>Eligibility before applications</h2><p>Use the Eligibility Passport to compare your self-reported profile with recorded requirements. Matches are guidance, not a selection guarantee. The official organizer makes the final decision.</p><p><Link href="/eligibility-explorer">Explore eligibility</Link></p></section><section><h2>Built around trust</h2><p>We distinguish recorded verification evidence from missing or estimated information. <Link href="/trust">Learn how verification works.</Link></p><p><Link href="/organizations">For organizations</Link></p></section></PublicInformationPage>; }
+import { AboutJourneyHeroArtwork } from '@/components/AboutArtwork';
+import AboutEligibleIQExperience from '@/components/AboutEligibleIQExperience';
+import styles from '@/components/AboutEligibleIQExperience.module.css';
+
+export const metadata = {
+  title: 'About EligibleIQ | EligibleIQ',
+  description:
+    'The world beyond placements. Discover earlier, understand eligibility, prepare intelligently and apply on time across verified student opportunities.',
+};
+
+export default function Page() {
+  return (
+    <PublicInformationPage
+      path="/about"
+      kicker="About EligibleIQ"
+      title="The world beyond"
+      accent="placements."
+      intro="Your career doesn't start in your final year. Neither should your opportunities. EligibleIQ closes the opportunity discovery gap so students can discover earlier, understand eligibility, prepare intelligently and apply on time."
+      openCanvas
+      heroVisual={<AboutJourneyHeroArtwork />}
+      heroActions={
+        <>
+          <Link href="/?tab=discover" className={styles.primaryBtn}>
+            Explore opportunities
+            <ArrowUpRight size={18} aria-hidden="true" />
+          </Link>
+          <Link href="/organizations" className={styles.secondaryBtn}>
+            <Building2 size={17} aria-hidden="true" />
+            For organizations
+          </Link>
+        </>
+      }
+    >
+      <AboutEligibleIQExperience />
+    </PublicInformationPage>
+  );
+}
