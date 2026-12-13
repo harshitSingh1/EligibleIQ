@@ -96,7 +96,7 @@ interface SourceEditFormState {
   timeoutMs: number;
   maxRecordsPerRun: number;
   connectorType: ConnectorType;
-  authMode: 'none' | 'api_key_header' | 'bearer_token_env' | 'oauth_partner';
+  authMode: 'none' | 'api_key_header_env_ref' | 'bearer_env_ref' | 'hmac_partner_env_ref';
   secretEnvVarName: string;
   maxResponseBytesKb: number;
   geminiExtractionEnabled: boolean;
@@ -1131,7 +1131,7 @@ export default function DurableSourceWorkspace({
                           <span className={styles.metaLabel}>Health &amp; robots</span>
                           <span className={styles.metaValue}>
                             {needsAttention ? 'Attention' : src.healthStatus.replace(/_/g, ' ')} ·{' '}
-                            {src.robotsTxtStatus === 'not_applicable_api_or_feed'
+                            {src.robotsTxtStatus === 'not_applicable'
                               ? 'N/A'
                               : src.robotsTxtStatus}
                           </span>
@@ -1693,18 +1693,18 @@ export default function DurableSourceWorkspace({
                                     ...p,
                                     authMode: e.target.value as
                                       | 'none'
-                                      | 'api_key_header'
-                                      | 'bearer_token_env'
-                                      | 'oauth_partner',
+                                      | 'api_key_header_env_ref'
+                                      | 'bearer_env_ref'
+                                      | 'hmac_partner_env_ref',
                                   }
                                 : p
                             )
                           }
                         >
                           <option value="none">None</option>
-                          <option value="api_key_header">API key header (env var)</option>
-                          <option value="bearer_token_env">Bearer token (env var)</option>
-                          <option value="oauth_partner">OAuth partner (env var)</option>
+                          <option value="api_key_header_env_ref">API key header (env var)</option>
+                          <option value="bearer_env_ref">Bearer token (env var)</option>
+                          <option value="hmac_partner_env_ref">HMAC partner (env var)</option>
                         </select>
                       </label>
                       <label className={styles.fieldGroup}>
