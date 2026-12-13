@@ -133,6 +133,11 @@ export interface DurableWorkerItemIdempotencyDocument {
   completedAtMs: number | null;
 }
 
+export type WorkerDeadLetterRecoveryStatus =
+  | 'open'
+  | 'requeued_for_next_window'
+  | 'acknowledged';
+
 export interface DurableWorkerDeadLetterDocument {
   deadLetterId: string;
   jobName: ScheduledWorkerJobName;
@@ -147,6 +152,22 @@ export interface DurableWorkerDeadLetterDocument {
   lastLeaseToken: string;
   recordedAtMs: number;
   recordedAtIso: string;
+  recoveryStatus?: WorkerDeadLetterRecoveryStatus;
+  recoveryReason?: string | null;
+  recoveredByUid?: string | null;
+  recoveredByEmail?: string | null;
+  recoveredAtIso?: string | null;
+  recoveryAuditEventId?: string | null;
+}
+
+export interface DurableWorkerActiveLeaseDocument {
+  job: ScheduledWorkerJobName;
+  windowKey: string;
+  token: string;
+  expiresAtMs: number;
+  acquiredAtMs?: number;
+  renewedAtMs?: number;
+  kind: 'lease';
 }
 
 export interface DurableWorkerCheckpointDocument {
@@ -903,4 +924,165 @@ export async function listDurableWorkerCheckpointsFromFirestore(options: {
   const limit = Math.max(1, Math.min(options.limit ?? 50, 100));
   const snap = await db.collection(WORKER_CHECKPOINTS_COLLECTION).limit(limit).get();
   return snap.docs.map((d) => d.data() as DurableWorkerCheckpointDocument);
+}
+
+export async function listActiveWorkerLeasesFromFirestore(options: {
+  db?: Firestore | null;
+  nowMs?: number;
+  limit?: number;
+} = {}): Promise<DurableWorkerActiveLeaseDocument[]> {
+  const db = getDbOrThrow(options.db);
+  const nowMs = options.nowMs ?? Date.now();
+  const limit = Math.max(1, Math.min(options.limit ?? 50, 100));
+  const snap = await db.collection(WORKER_RUNS_COLLECTION).limit(limit).get();
+  return snap.docs
+    .map((d) => d.data() as Partial<DurableWorkerActiveLeaseDocument>)
+    .filter(
+      (doc): doc is DurableWorkerActiveLeaseDocument =>
+        Boolean(
+          doc &&
+            doc.kind === 'lease' &&
+            typeof doc.expiresAtMs === 'number' &&
+            doc.expiresAtMs > nowMs
+        )
+    );
+}
+
+export async function listDurableWorkerItemIdempotencyFromFirestore(options: {
+  db?: Firestore | null;
+  jobName?: ScheduledWorkerJobName;
+  limit?: number;
+} = {}): Promise<DurableWorkerItemIdempotencyDocument[]> {
+  const db = getDbOrThrow(options.db);
+  const limit = Math.max(1, Math.min(options.limit ?? 80, 150));
+  const snap = await db.collection(WORKER_ITEM_IDEMPOTENCY_COLLECTION).limit(limit).get();
+  return snap.docs
+    .map((d) => d.data() as DurableWorkerItemIdempotencyDocument)
+    .filter((doc) => !options.jobName || doc.jobName === options.jobName);
+}
+
+const NON_REQUEUEABLE_FAILURE_CATEGORIES: ReadonlySet<WorkerFailureCategory> = new Set([
+  'validation_error',
+  'permission_denied',
+  'permanent_4xx',
+]);
+
+export function isDeadLetterEligibleForSafeRequeue(
+  dlq: Pick<DurableWorkerDeadLetterDocument, 'failureCategory' | 'recoveryStatus'>
+): boolean {
+  if (dlq.recoveryStatus === 'acknowledged' || dlq.recoveryStatus === 'requeued_for_next_window') {
+    return false;
+  }
+  return !NON_REQUEUEABLE_FAILURE_CATEGORIES.has(dlq.failureCategory);
+}
+
+/**
+ * Authorized, audited dead-letter recovery action.
+ * Never bypasses worker leases, never triggers unrestricted force-runs, and never
+ * auto-publishes opportunities. Requeuing clears only the single item's idempotency
+ * terminal block (to `retry_pending`) when no active lease holds that job and the
+ * failure category is transiently recoverable.
+ */
+export async function recoverDurableWorkerDeadLetterInFirestore(params: {
+  db?: Firestore | null;
+  deadLetterId: string;
+  action: 'acknowledge' | 'requeue_for_next_window';
+  reason: string;
+  actorUid: string;
+  actorEmail: string;
+  auditEventId?: string;
+  nowMs?: number;
+}): Promise<DurableWorkerDeadLetterDocument> {
+  const db = getDbOrThrow(params.db);
+  const deadLetterId = (params.deadLetterId || '').trim();
+  const reason = (params.reason || '').trim();
+  if (!deadLetterId || !/^[A-Za-z0-9_-]{4,128}$/.test(deadLetterId)) {
+    throw new DurableWorkerStorageError('VALIDATION_ERROR', 'Valid deadLetterId is required.', 400);
+  }
+  if (reason.length < 5) {
+    throw new DurableWorkerStorageError(
+      'VALIDATION_ERROR',
+      'Provide a clear operational recovery reason (at least 5 characters).',
+      400
+    );
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const dlqRef = db.collection(WORKER_DEAD_LETTERS_COLLECTION).doc(deadLetterId);
+
+  return db.runTransaction(async (tx) => {
+    const dlqSnap = await tx.get(dlqRef);
+    if (!dlqSnap.exists) {
+      throw new DurableWorkerStorageError(
+        'NOT_FOUND',
+        `Dead-letter record "${deadLetterId}" was not found.`,
+        404
+      );
+    }
+
+    const existing = dlqSnap.data() as DurableWorkerDeadLetterDocument;
+
+    if (params.action === 'requeue_for_next_window') {
+      if (!isDeadLetterEligibleForSafeRequeue(existing)) {
+        throw new DurableWorkerStorageError(
+          'VALIDATION_ERROR',
+          `Dead-letter item "${deadLetterId}" (${existing.failureCategory}) cannot be safely requeued without fixing the underlying validation, permission, or 4xx source issue first.`,
+          400
+        );
+      }
+
+      // Preserve active lease safety: refuse to mutate item idempotency while job lease is active
+      const activeLeaseRef = db.collection(WORKER_RUNS_COLLECTION).doc(`lease_${existing.jobName}`);
+      const leaseSnap = await tx.get(activeLeaseRef);
+      const leaseData = leaseSnap.data() as { expiresAtMs?: number } | undefined;
+      if (leaseData && typeof leaseData.expiresAtMs === 'number' && leaseData.expiresAtMs > nowMs) {
+        throw new DurableWorkerStorageError(
+          'CONFLICT',
+          `Worker "${existing.jobName}" currently holds an active lease. Wait until the active window finishes before requeuing.`,
+          409
+        );
+      }
+
+      const itemDocId = computeItemIdempotencyDocId(
+        existing.jobName,
+        existing.windowKey,
+        existing.failedItemId
+      );
+      const itemRef = db.collection(WORKER_ITEM_IDEMPOTENCY_COLLECTION).doc(itemDocId);
+      const itemSnap = await tx.get(itemRef);
+      if (itemSnap.exists) {
+        tx.set(
+          itemRef,
+          {
+            status: 'retry_pending',
+            retryEligible: true,
+            nextRetryAtMs: nowMs,
+            detail: `Requeued by ${params.actorEmail} for next bounded window: ${reason}`.slice(
+              0,
+              500
+            ),
+            updatedAtMs: nowMs,
+          },
+          { merge: true }
+        );
+      }
+    }
+
+    const updated: DurableWorkerDeadLetterDocument = stripUndefined({
+      ...existing,
+      recoveryStatus:
+        params.action === 'requeue_for_next_window'
+          ? 'requeued_for_next_window'
+          : 'acknowledged',
+      recoveryReason: reason.slice(0, 500),
+      recoveredByUid: params.actorUid,
+      recoveredByEmail: params.actorEmail,
+      recoveredAtIso: nowIso,
+      recoveryAuditEventId: params.auditEventId || null,
+    });
+
+    tx.set(dlqRef, updated, { merge: true });
+    return updated;
+  });
 }

@@ -124,6 +124,43 @@ export function examMatches(
   );
 }
 
+/**
+ * Matches verified opportunities either by explicit `requiredExam` or by an
+ * admin-verified explicit exam-to-opportunity mapping. Never equates TCS iON NQT
+ * with direct TCS recruitment and never implies guaranteed selection.
+ */
+export function examMatchesWithDefinitions(
+  record: OpportunityRecord,
+  exams: readonly string[],
+  examDefinitions?: ReadonlyArray<{
+    officialName: string;
+    aliases?: readonly string[];
+    explicitMappings?: ReadonlyArray<{ opportunityIds: readonly string[] }>;
+  }>
+): boolean {
+  if (examMatches(record, exams)) return true;
+  if (!examDefinitions || examDefinitions.length === 0 || exams.length === 0) {
+    return false;
+  }
+
+  const studentKeys = new Set(exams.map((e) => examNameKey(e)).filter(Boolean));
+  for (const def of examDefinitions) {
+    const defKeys = [
+      examNameKey(def.officialName),
+      ...(def.aliases || []).map((a) => examNameKey(a)),
+    ].filter(Boolean);
+    const holdsExam = defKeys.some((k) => studentKeys.has(k));
+    if (!holdsExam) continue;
+
+    for (const mapping of def.explicitMappings || []) {
+      if (mapping.opportunityIds.includes(record.id)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function explorerResults(
   records: OpportunityRecord[],
   profile: StudentProfile,

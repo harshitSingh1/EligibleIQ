@@ -1957,7 +1957,15 @@ export type AdminAuditActionType =
   | 'role_assigned'
   | 'role_revoked'
   | 'flag_resolved'
-  | 'flag_dismissed';
+  | 'flag_dismissed'
+  | 'program_created'
+  | 'program_updated'
+  | 'program_published'
+  | 'program_archived'
+  | 'exam_created'
+  | 'exam_updated'
+  | 'exam_published'
+  | 'exam_archived';
 
 export interface AdminAuditEvent {
   id: string;
@@ -1972,7 +1980,9 @@ export interface AdminAuditEvent {
     | 'organization'
     | 'tag'
     | 'role'
-    | 'flag';
+    | 'flag'
+    | 'program'
+    | 'exam';
   targetEntityId: string;
   targetLabel: string;
   previousState?: string;

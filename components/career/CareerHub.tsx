@@ -38,6 +38,7 @@ import {
   type HubDegree,
 } from '@/lib/discovery/career-hubs';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
+import type { PublicExamDefinition } from '@/lib/programs-exams/types';
 import styles from './CareerHub.module.css';
 
 const FRESHER_SEQUENCE = [
@@ -67,10 +68,12 @@ export default function CareerHub({
   hub,
   openings,
   unavailable,
+  examDefinitions = [],
 }: {
   hub: CareerHubId;
   openings: OpportunityRecord[];
   unavailable: boolean;
+  examDefinitions?: PublicExamDefinition[];
 }) {
   const config = CAREER_HUBS[hub];
   const tabsRef = useRef<HTMLElement | null>(null);
@@ -410,6 +413,77 @@ export default function CareerHub({
                   );
                 })}
               </div>
+
+              {examDefinitions.length > 0 && (
+                <div className="mt-6 pt-6 border-t border-[var(--ch-line)]">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+                    <div>
+                      <h3 className="text-base font-bold">
+                        Authoritative examination definitions &amp; explicit pathway mappings
+                      </h3>
+                      <p className="text-xs opacity-75 mt-1">
+                        Official exam structures, validity windows, and explicitly mapped career routes.
+                        Qualifying in an examination never guarantees selection.
+                      </p>
+                    </div>
+                    <Link href="/?tab=passport&section=skills" className={styles.secondary}>
+                      Update Exam Passport
+                      <ArrowUpRight size={15} aria-hidden="true" />
+                    </Link>
+                  </div>
+
+                  <div className={styles.pathwayGrid}>
+                    {examDefinitions.slice(0, 6).map((def) => {
+                      const mappedCount = def.explicitMappings.reduce(
+                        (sum, m) => sum + m.opportunityIds.length,
+                        0
+                      );
+                      return (
+                        <div key={def.id} className={styles.pathwayCard}>
+                          <div>
+                            <div className={styles.trackTop}>
+                              <span className={styles.indexTag}>{def.conductingBody}</span>
+                              <span className={styles.cuePill}>{def.badge}</span>
+                            </div>
+                            <h4 className="mt-3 font-bold text-sm">{def.officialName}</h4>
+                            <p className="mt-1.5 text-xs opacity-80">{def.subtitle}</p>
+                            <div className="mt-3 space-y-1 text-xs opacity-80">
+                              <p>
+                                <strong>Accepted scores:</strong> {def.acceptedScores}
+                              </p>
+                              <p>
+                                <strong>Validity:</strong> {def.validityPeriod}
+                              </p>
+                              {def.papers.length > 0 && (
+                                <p>
+                                  <strong>Papers:</strong> {def.papers.slice(0, 6).join(', ')}
+                                </p>
+                              )}
+                              {def.explicitMappings.length > 0 && (
+                                <p>
+                                  <strong>Explicit mappings:</strong> {def.explicitMappings.length}{' '}
+                                  pathway(s)
+                                  {mappedCount > 0 ? ` · ${mappedCount} linked opportunity ID(s)` : ''}
+                                </p>
+                              )}
+                            </div>
+                            <p className="mt-2.5 text-[11px] opacity-70">{def.disclaimer}</p>
+                          </div>
+                          <a
+                            href={def.officialWebsiteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.trackFooter}
+                          >
+                            <span>Official exam portal</span>
+                            <ExternalLink size={14} aria-hidden="true" />
+                          </a>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         )}

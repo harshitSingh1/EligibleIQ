@@ -406,3 +406,32 @@ export function mergeExamQualifications(
 
   return Array.from(byKey.values()).slice(0, EXAM_PASSPORT_MAX_RECORDS);
 }
+
+/**
+ * Merges published authoritative examination definitions into the Exam Passport preset list
+ * while preserving canonical presets and keeping TCS iON NQT separate from direct TCS NQT.
+ */
+export function mergeExamPresetsWithDefinitions(
+  additionalPresets?: readonly ExamPresetMeta[] | null
+): ExamPresetMeta[] {
+  const byKey = new Map<string, ExamPresetMeta>();
+  for (const preset of EXAM_PASSPORT_PRESETS) {
+    byKey.set(examKey(preset.exam), preset);
+  }
+  for (const extra of additionalPresets || []) {
+    if (!extra || !extra.exam || !extra.exam.trim()) continue;
+    byKey.set(examKey(extra.exam), extra);
+  }
+  return Array.from(byKey.values());
+}
+
+export function resolveExamPresetMeta(
+  examName: string,
+  presets: readonly ExamPresetMeta[] = EXAM_PASSPORT_PRESETS
+): ExamPresetMeta {
+  const key = examKey(examName);
+  const matched = presets.find((p) => examKey(p.exam) === key);
+  if (matched) return matched;
+  return getExamPresetMeta(examName);
+}
+

@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import PathwayExplorer from '@/components/career/PathwayExplorer';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import {
+  loadPublishedExamDefinitionsServer,
+  loadPublishedProgramsDirectoryServer,
+} from '@/lib/programs-exams/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +15,19 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const records = await loadPublishedOpportunityCatalogue({
-    strictVerifiedOnly: true,
-  }).catch(() => null);
-  return <PathwayExplorer records={records || []} unavailable={records === null} />;
+  const [records, examDefinitions, programs] = await Promise.all([
+    loadPublishedOpportunityCatalogue({
+      strictVerifiedOnly: true,
+    }).catch(() => null),
+    loadPublishedExamDefinitionsServer().catch(() => []),
+    loadPublishedProgramsDirectoryServer().catch(() => []),
+  ]);
+  return (
+    <PathwayExplorer
+      records={records || []}
+      unavailable={records === null}
+      examDefinitions={examDefinitions}
+      programs={programs}
+    />
+  );
 }

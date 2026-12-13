@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import CareerHub from '@/components/career/CareerHub';
 import { CAREER_HUBS, selectCareerHubOpenings, type CareerHubId } from '@/lib/discovery/career-hubs';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import { loadPublishedExamDefinitionsServer } from '@/lib/programs-exams/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,16 @@ export async function generateMetadata({ params }: { params: Promise<{ hub: stri
 export default async function CareerHubPage({ params }: { params: Promise<{ hub: string }> }) {
   const { hub } = await params;
   if (!isHub(hub)) notFound();
-  const catalogue = await loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(() => null);
-  return <CareerHub hub={hub} openings={catalogue ? selectCareerHubOpenings(catalogue, hub) : []} unavailable={catalogue === null} />;
+  const [catalogue, examDefinitions] = await Promise.all([
+    loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(() => null),
+    loadPublishedExamDefinitionsServer().catch(() => []),
+  ]);
+  return (
+    <CareerHub
+      hub={hub}
+      openings={catalogue ? selectCareerHubOpenings(catalogue, hub) : []}
+      unavailable={catalogue === null}
+      examDefinitions={examDefinitions}
+    />
+  );
 }

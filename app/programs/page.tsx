@@ -4,8 +4,9 @@ import BrandLogo from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
 import ProgramsDirectoryClient from '@/components/career/ProgramsDirectoryClient';
-import { PROGRAMS, selectProgramCycles } from '@/lib/discovery/program-directory';
+import { selectProgramCycles } from '@/lib/discovery/program-directory';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import { loadPublishedProgramsDirectoryServer } from '@/lib/programs-exams/server';
 import styles from '@/components/career/Directory.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -17,15 +18,16 @@ export const metadata = {
 };
 
 export default async function ProgramsPage() {
-  const records = await loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(
-    () => null
-  );
+  const [programs, records] = await Promise.all([
+    loadPublishedProgramsDirectoryServer(),
+    loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(() => null),
+  ]);
 
   const openCycleCounts: Record<string, number> = {};
-  if (records) {
-    for (const program of PROGRAMS) {
-      openCycleCounts[program.slug] = selectProgramCycles(program, records).length;
-    }
+  for (const program of programs) {
+    const catalogueCount = records ? selectProgramCycles(program, records).length : 0;
+    const explicitCount = program.explicitCycles?.length || 0;
+    openCycleCounts[program.slug] = catalogueCount + explicitCount;
   }
 
   return (
@@ -101,7 +103,7 @@ export default async function ProgramsPage() {
         </section>
 
         <ProgramsDirectoryClient
-          programs={PROGRAMS}
+          programs={programs}
           openCycleCounts={openCycleCounts}
           catalogueUnavailable={records === null}
         />

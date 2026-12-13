@@ -717,4 +717,535 @@ export function SourceMethodArtwork({
   );
 }
 
+/**
+ * Dimensional architecture illustration for D06.04 Program & Exam Management Studio:
+ * Recurring Program Cycles -> Examination Definitions -> Mapped Career Pathways.
+ */
+export function ProgramExamStudioHeroArtwork({ className }: ArtworkProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `pe-hero-bg-${uid}`;
+  const violetId = `pe-hero-v-${uid}`;
+  const cobaltId = `pe-hero-c-${uid}`;
+  const coralId = `pe-hero-r-${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 360 176"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="8" y1="8" x2="352" y2="168" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#643CFF" stopOpacity="0.14" />
+          <stop offset="55%" stopColor="#2E5BFF" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#E13E68" stopOpacity="0.11" />
+        </linearGradient>
+        <linearGradient id={violetId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#7C5CFF" />
+          <stop offset="100%" stopColor="#5630EB" />
+        </linearGradient>
+        <linearGradient id={cobaltId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#5277FF" />
+          <stop offset="100%" stopColor="#2A4CE0" />
+        </linearGradient>
+        <linearGradient id={coralId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FF7196" />
+          <stop offset="100%" stopColor="#E13E68" />
+        </linearGradient>
+      </defs>
+
+      <rect x="6" y="6" width="348" height="164" rx="22" fill={`url(#${bgId})`} />
+
+      {/* Explicit connecting arcs */}
+      <path
+        d="M112 88C136 88 134 62 152 62"
+        stroke="#643CFF"
+        strokeOpacity="0.4"
+        strokeWidth="2"
+        strokeDasharray="4 4"
+      />
+      <path
+        d="M226 62C246 62 246 92 264 92"
+        stroke="#2E5BFF"
+        strokeOpacity="0.42"
+        strokeWidth="2"
+        strokeDasharray="4 4"
+      />
+      <path
+        d="M112 108C170 132 214 132 264 110"
+        stroke="#E13E68"
+        strokeOpacity="0.34"
+        strokeWidth="1.8"
+      />
+
+      {/* Node 1: Recurring Program & Explicit Cycles */}
+      <rect x="22" y="34" width="94" height="108" rx="16" fill="#FFFFFF" fillOpacity="0.95" stroke="#643CFF" strokeOpacity="0.26" />
+      <rect x="34" y="46" width="44" height="28" rx="8" fill={`url(#${violetId})`} />
+      <rect x="42" y="55" width="28" height="4" rx="2" fill="#FFFFFF" fillOpacity="0.92" />
+      <rect x="42" y="62" width="18" height="3.5" rx="1.75" fill="#FFFFFF" fillOpacity="0.58" />
+      <rect x="34" y="84" width="70" height="6" rx="3" fill="#2A2247" fillOpacity="0.72" />
+      <rect x="34" y="96" width="54" height="5" rx="2.5" fill="#643CFF" fillOpacity="0.38" />
+      <rect x="34" y="110" width="32" height="18" rx="6" fill="#F3EEFF" stroke="#643CFF" strokeOpacity="0.22" />
+      <rect x="70" y="110" width="34" height="18" rx="6" fill="#F3EEFF" stroke="#2E5BFF" strokeOpacity="0.24" />
+
+      {/* Node 2: Examination Definition & Papers */}
+      <rect x="148" y="24" width="84" height="92" rx="16" fill="#FFFFFF" fillOpacity="0.96" stroke="#2E5BFF" strokeOpacity="0.28" />
+      <circle cx="190" cy="52" r="16" fill={`url(#${cobaltId})`} />
+      <path d="M183 52L188 57L198 46" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="162" y="76" width="56" height="5.5" rx="2.75" fill="#2A2247" fillOpacity="0.72" />
+      <rect x="168" y="87" width="44" height="4.5" rx="2.25" fill="#2E5BFF" fillOpacity="0.4" />
+      <rect x="164" y="98" width="52" height="8" rx="4" fill="#EEF3FF" />
+
+      {/* Node 3: Mapped Opportunities & Passport */}
+      <rect x="260" y="54" width="78" height="92" rx="16" fill={`url(#${coralId})`} />
+      <rect x="272" y="68" width="36" height="5.5" rx="2.75" fill="#FFFFFF" fillOpacity="0.94" />
+      <rect x="272" y="79" width="54" height="4.5" rx="2.25" fill="#FFFFFF" fillOpacity="0.58" />
+      <rect x="272" y="89" width="44" height="4.5" rx="2.25" fill="#FFFFFF" fillOpacity="0.44" />
+      <rect x="272" y="106" width="54" height="24" rx="8" fill="#FFFFFF" fillOpacity="0.2" />
+      <circle cx="284" cy="118" r="4" fill="#FFFFFF" fillOpacity="0.88" />
+      <rect x="293" y="115.5" width="24" height="5" rx="2.5" fill="#FFFFFF" fillOpacity="0.76" />
+    </svg>
+  );
+}
+
+/**
+ * Dimensional glyph for recurring programs and examination categories in D06.04 library cards.
+ */
+export function ProgramExamEntityArtwork({
+  kind,
+  className,
+}: ArtworkProps & { kind: 'program' | 'nqt' | 'gate' | 'research' | 'entrance' }) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `pe-ent-bg-${uid}`;
+  const fgId = `pe-ent-fg-${uid}`;
+
+  const palette =
+    kind === 'program'
+      ? { bg1: '#F3EEFF', bg2: '#E4DAFF', fg1: '#7C5CFF', fg2: '#5630EB' }
+      : kind === 'gate'
+        ? { bg1: '#ECF2FF', bg2: '#D9E5FF', fg1: '#4F74FF', fg2: '#2A4CE0' }
+        : kind === 'nqt'
+          ? { bg1: '#FFF0F5', bg2: '#FFDCE7', fg1: '#FF7196', fg2: '#E13E68' }
+          : kind === 'research'
+            ? { bg1: '#F5EEFF', bg2: '#E7DAFF', fg1: '#8D5CFF', fg2: '#5B2CE0' }
+            : { bg1: '#EEF2FF', bg2: '#DFE7FF', fg1: '#5E68FF', fg2: '#3B42D8' };
+
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={palette.bg1} />
+          <stop offset="100%" stopColor={palette.bg2} />
+        </linearGradient>
+        <linearGradient id={fgId} x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={palette.fg1} />
+          <stop offset="100%" stopColor={palette.fg2} />
+        </linearGradient>
+      </defs>
+
+      <rect
+        x="2"
+        y="2"
+        width="44"
+        height="44"
+        rx="13"
+        fill={`url(#${bgId})`}
+        stroke={palette.fg1}
+        strokeOpacity="0.24"
+      />
+
+      {kind === 'program' && (
+        <>
+          <rect x="13" y="14" width="22" height="20" rx="5" stroke={`url(#${fgId})`} strokeWidth="2.2" />
+          <path d="M13 20H35" stroke={`url(#${fgId})`} strokeWidth="2" />
+          <path d="M19 11V16M29 11V16" stroke={`url(#${fgId})`} strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="20" cy="27" r="2.2" fill={`url(#${fgId})`} />
+          <rect x="25" y="25.5" width="6" height="3" rx="1.5" fill={`url(#${fgId})`} />
+        </>
+      )}
+
+      {kind === 'gate' && (
+        <>
+          <path d="M24 12L35 18V30L24 36L13 30V18L24 12Z" stroke={`url(#${fgId})`} strokeWidth="2.2" strokeLinejoin="round" />
+          <circle cx="24" cy="24" r="4.5" fill={`url(#${fgId})`} />
+        </>
+      )}
+
+      {kind === 'nqt' && (
+        <>
+          <rect x="13" y="13" width="22" height="22" rx="6" stroke={`url(#${fgId})`} strokeWidth="2.2" />
+          <path d="M18 24L22 28L30 19" stroke={`url(#${fgId})`} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+
+      {kind === 'research' && (
+        <>
+          <circle cx="24" cy="24" r="9.5" stroke={`url(#${fgId})`} strokeWidth="2.2" />
+          <circle cx="24" cy="24" r="3.5" fill={`url(#${fgId})`} />
+          <path d="M24 11V14.5M24 33.5V37M11 24H14.5M33.5 24H37" stroke={`url(#${fgId})`} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
+
+      {kind === 'entrance' && (
+        <>
+          <path d="M14 29L24 14L34 29H14Z" stroke={`url(#${fgId})`} strokeWidth="2.2" strokeLinejoin="round" />
+          <circle cx="24" cy="24.5" r="2.4" fill={`url(#${fgId})`} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * Dimensional editorial artwork for D06.05 Moderation & Verification Hub:
+ * Side-by-side Evidence Ledger + Sanitized Student Preview -> Verified Seal.
+ */
+export function ModerationHubHeroArtwork({ className }: ArtworkProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `mod-hero-bg-${uid}`;
+  const violetId = `mod-hero-v-${uid}`;
+  const cobaltId = `mod-hero-c-${uid}`;
+  const coralId = `mod-hero-r-${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 360 172"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="8" y1="8" x2="352" y2="164" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#643CFF" stopOpacity="0.14" />
+          <stop offset="55%" stopColor="#2E5BFF" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#E13E68" stopOpacity="0.11" />
+        </linearGradient>
+        <linearGradient id={violetId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#7C5CFF" />
+          <stop offset="100%" stopColor="#5630EB" />
+        </linearGradient>
+        <linearGradient id={cobaltId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#4F74FF" />
+          <stop offset="100%" stopColor="#2A4CE0" />
+        </linearGradient>
+        <linearGradient id={coralId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FF7196" />
+          <stop offset="100%" stopColor="#E13E68" />
+        </linearGradient>
+      </defs>
+
+      <rect x="6" y="6" width="348" height="160" rx="22" fill={`url(#${bgId})`} />
+
+      {/* Left sheet: Source Evidence & Audit Checkpoints */}
+      <rect x="24" y="28" width="136" height="116" rx="16" fill="#FFFFFF" fillOpacity="0.96" stroke="#643CFF" strokeOpacity="0.26" />
+      <rect x="38" y="42" width="66" height="7" rx="3.5" fill={`url(#${violetId})`} />
+      <rect x="38" y="57" width="106" height="5" rx="2.5" fill="#2A2247" fillOpacity="0.52" />
+      <rect x="38" y="68" width="88" height="5" rx="2.5" fill="#2A2247" fillOpacity="0.32" />
+
+      <rect x="38" y="84" width="108" height="20" rx="7" fill="#F4F0FF" stroke="#643CFF" strokeOpacity="0.18" />
+      <circle cx="50" cy="94" r="4.5" fill={`url(#${cobaltId})`} />
+      <rect x="61" y="91.5" width="70" height="5" rx="2.5" fill="#2A2247" fillOpacity="0.62" />
+
+      <rect x="38" y="110" width="108" height="20" rx="7" fill="#FFF3F6" stroke="#E13E68" strokeOpacity="0.2" />
+      <circle cx="50" cy="120" r="4.5" fill={`url(#${coralId})`} />
+      <rect x="61" y="117.5" width="60" height="5" rx="2.5" fill="#2A2247" fillOpacity="0.62" />
+
+      {/* Center bridge */}
+      <path d="M164 86H196" stroke="#643CFF" strokeOpacity="0.45" strokeWidth="2" strokeDasharray="4 4" />
+      <circle cx="180" cy="86" r="15" fill={`url(#${cobaltId})`} />
+      <path d="M174 86L178.5 90.5L187 81.5" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+
+      {/* Right sheet: Sanitized Student Preview */}
+      <rect x="200" y="28" width="136" height="116" rx="16" fill={`url(#${violetId})`} />
+      <rect x="214" y="42" width="52" height="6" rx="3" fill="#FFFFFF" fillOpacity="0.92" />
+      <rect x="214" y="55" width="102" height="5" rx="2.5" fill="#FFFFFF" fillOpacity="0.56" />
+      <rect x="214" y="66" width="84" height="5" rx="2.5" fill="#FFFFFF" fillOpacity="0.42" />
+      <rect x="214" y="84" width="108" height="44" rx="10" fill="#FFFFFF" fillOpacity="0.16" />
+      <rect x="224" y="96" width="58" height="5.5" rx="2.75" fill="#FFFFFF" fillOpacity="0.9" />
+      <rect x="224" y="108" width="84" height="4.5" rx="2.25" fill="#FFFFFF" fillOpacity="0.55" />
+    </svg>
+  );
+}
+
+/**
+ * Dimensional 44x44 queue emblem for the 5 unified moderation streams.
+ */
+export function ModerationQueueTypeArtwork({
+  kind,
+  className,
+}: ArtworkProps & {
+  kind: 'opportunity' | 'staging' | 'organization' | 'campaign' | 'report';
+}) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `mod-q-bg-${uid}`;
+  const fgId = `mod-q-fg-${uid}`;
+
+  const palette =
+    kind === 'opportunity'
+      ? { bg1: '#F3EEFF', bg2: '#E4DAFF', fg1: '#7C5CFF', fg2: '#5630EB' }
+      : kind === 'staging'
+        ? { bg1: '#ECF2FF', bg2: '#D8E5FF', fg1: '#4F74FF', fg2: '#2A4CE0' }
+        : kind === 'organization'
+          ? { bg1: '#F5EEFF', bg2: '#E6DAFF', fg1: '#643CFF', fg2: '#3D27B8' }
+          : kind === 'campaign'
+            ? { bg1: '#EEF2FF', bg2: '#DCE5FF', fg1: '#5378FF', fg2: '#314CE0' }
+            : { bg1: '#FFF0F5', bg2: '#FFDCE7', fg1: '#FF7196', fg2: '#E13E68' };
+
+  return (
+    <svg
+      viewBox="0 0 44 44"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={palette.bg1} />
+          <stop offset="100%" stopColor={palette.bg2} />
+        </linearGradient>
+        <linearGradient id={fgId} x1="8" y1="8" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={palette.fg1} />
+          <stop offset="100%" stopColor={palette.fg2} />
+        </linearGradient>
+      </defs>
+
+      <rect
+        x="2"
+        y="2"
+        width="40"
+        height="40"
+        rx="12"
+        fill={`url(#${bgId})`}
+        stroke={palette.fg1}
+        strokeOpacity="0.24"
+      />
+
+      {kind === 'opportunity' && (
+        <>
+          <rect x="12" y="13" width="20" height="18" rx="4" stroke={`url(#${fgId})`} strokeWidth="2.1" />
+          <path d="M17 19H27M17 24H23" stroke={`url(#${fgId})`} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
+
+      {kind === 'staging' && (
+        <>
+          <circle cx="15" cy="22" r="3.5" stroke={`url(#${fgId})`} strokeWidth="2.1" />
+          <circle cx="29" cy="22" r="3.5" fill={`url(#${fgId})`} />
+          <path d="M19 22H25" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" />
+        </>
+      )}
+
+      {kind === 'organization' && (
+        <>
+          <path d="M22 11L32 15.5V22.5C32 27.8 27.6 31.8 22 33.5C16.4 31.8 12 27.8 12 22.5V15.5L22 11Z" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinejoin="round" />
+          <path d="M18.5 22L21 24.5L26 19.5" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+
+      {kind === 'campaign' && (
+        <>
+          <rect x="12" y="14" width="20" height="17" rx="4" stroke={`url(#${fgId})`} strokeWidth="2.1" />
+          <path d="M12 20H32M17 11V15M27 11V15" stroke={`url(#${fgId})`} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
+
+      {kind === 'report' && (
+        <>
+          <path d="M22 12L32 30H12L22 12Z" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinejoin="round" />
+          <path d="M22 19V23.5" stroke={`url(#${fgId})`} strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="22" cy="27" r="1.4" fill={`url(#${fgId})`} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * Dimensional telemetry illustration for D06.06 Ingestion & Worker Monitoring:
+ * Scheduled Windows -> Lease & Idempotency Guard -> Dead-Letter & Material Diff Ledger.
+ */
+export function WorkerMonitoringHeroArtwork({ className }: ArtworkProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `wm-hero-bg-${uid}`;
+  const violetId = `wm-hero-v-${uid}`;
+  const cobaltId = `wm-hero-c-${uid}`;
+  const coralId = `wm-hero-r-${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 372 172"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="8" y1="8" x2="364" y2="164" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#643CFF" stopOpacity="0.14" />
+          <stop offset="52%" stopColor="#2E5BFF" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#E13E68" stopOpacity="0.12" />
+        </linearGradient>
+        <linearGradient id={violetId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#7C5CFF" />
+          <stop offset="100%" stopColor="#5630EB" />
+        </linearGradient>
+        <linearGradient id={cobaltId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#5277FF" />
+          <stop offset="100%" stopColor="#2A4CE0" />
+        </linearGradient>
+        <linearGradient id={coralId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FF7196" />
+          <stop offset="100%" stopColor="#E13E68" />
+        </linearGradient>
+      </defs>
+
+      <rect x="6" y="6" width="360" height="160" rx="22" fill={`url(#${bgId})`} />
+
+      {/* Connecting telemetry rails */}
+      <path d="M126 62H164" stroke="#643CFF" strokeOpacity="0.42" strokeWidth="2" strokeDasharray="4 4" />
+      <path d="M126 112H164" stroke="#2E5BFF" strokeOpacity="0.42" strokeWidth="2" strokeDasharray="4 4" />
+      <path d="M236 86H268" stroke="#E13E68" strokeOpacity="0.42" strokeWidth="2" strokeDasharray="4 4" />
+
+      {/* Left Column: Ingestion & Worker Execution Streams */}
+      <rect x="22" y="28" width="104" height="52" rx="13" fill="#FFFFFF" fillOpacity="0.96" stroke="#643CFF" strokeOpacity="0.26" />
+      <rect x="33" y="40" width="26" height="26" rx="8" fill={`url(#${violetId})`} />
+      <path d="M40 53L44 49L48 55L53 47" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="67" y="44" width="46" height="5.5" rx="2.75" fill="#2A2247" fillOpacity="0.72" />
+      <rect x="67" y="55" width="34" height="4.5" rx="2.25" fill="#643CFF" fillOpacity="0.45" />
+
+      <rect x="22" y="92" width="104" height="52" rx="13" fill="#FFFFFF" fillOpacity="0.96" stroke="#2E5BFF" strokeOpacity="0.26" />
+      <rect x="33" y="104" width="26" height="26" rx="8" fill={`url(#${cobaltId})`} />
+      <circle cx="46" cy="117" r="6" stroke="#FFFFFF" strokeWidth="1.9" />
+      <path d="M46 114V117.5L48.5 119" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="67" y="108" width="44" height="5.5" rx="2.75" fill="#2A2247" fillOpacity="0.72" />
+      <rect x="67" y="119" width="36" height="4.5" rx="2.25" fill="#2E5BFF" fillOpacity="0.45" />
+
+      {/* Center Hub: Lease, Checkpoint & Idempotency Guard */}
+      <rect x="160" y="34" width="78" height="104" rx="16" fill={`url(#${violetId})`} />
+      <circle cx="199" cy="66" r="16" fill="#FFFFFF" fillOpacity="0.18" stroke="#FFFFFF" strokeWidth="1.9" />
+      <path d="M193 66.5L197 70.5L205.5 62" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="174" y="94" width="50" height="5.5" rx="2.75" fill="#FFFFFF" fillOpacity="0.92" />
+      <rect x="180" y="106" width="38" height="4.5" rx="2.25" fill="#FFFFFF" fillOpacity="0.56" />
+      <rect x="176" y="118" width="46" height="8" rx="4" fill="#FFFFFF" fillOpacity="0.22" />
+
+      {/* Right Column: Dead-Letter Isolation & Material Diffs */}
+      <rect x="266" y="28" width="84" height="52" rx="13" fill={`url(#${coralId})`} />
+      <rect x="278" y="42" width="44" height="5.5" rx="2.75" fill="#FFFFFF" fillOpacity="0.92" />
+      <rect x="278" y="53" width="58" height="4.5" rx="2.25" fill="#FFFFFF" fillOpacity="0.56" />
+      <rect x="278" y="64" width="34" height="5" rx="2.5" fill="#FFFFFF" fillOpacity="0.34" />
+
+      <rect x="266" y="92" width="84" height="52" rx="13" fill="#FFFFFF" fillOpacity="0.96" stroke="#643CFF" strokeOpacity="0.26" />
+      <rect x="278" y="105" width="40" height="5.5" rx="2.75" fill="#643CFF" fillOpacity="0.72" />
+      <rect x="278" y="116" width="58" height="4.5" rx="2.25" fill="#2E5BFF" fillOpacity="0.45" />
+      <rect x="278" y="126" width="46" height="4.5" rx="2.25" fill="#E13E68" fillOpacity="0.52" />
+    </svg>
+  );
+}
+
+/**
+ * Dimensional 40x40 domain emblem for D06.06 monitoring tabs and empty states.
+ */
+export function MonitoringDomainArtwork({
+  kind,
+  className,
+}: ArtworkProps & {
+  kind: 'ingestion' | 'workers' | 'dead_letter' | 'freshness' | 'duplicates' | 'material_changes';
+}) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `wm-dom-bg-${uid}`;
+  const fgId = `wm-dom-fg-${uid}`;
+
+  const palette =
+    kind === 'ingestion'
+      ? { bg1: '#F3EEFF', bg2: '#E4DAFF', fg1: '#7C5CFF', fg2: '#5630EB' }
+      : kind === 'workers'
+        ? { bg1: '#ECF2FF', bg2: '#D8E5FF', fg1: '#4F74FF', fg2: '#2A4CE0' }
+        : kind === 'dead_letter'
+          ? { bg1: '#FFF0F5', bg2: '#FFDCE7', fg1: '#FF7196', fg2: '#E13E68' }
+          : kind === 'freshness'
+            ? { bg1: '#EEF2FF', bg2: '#DCE5FF', fg1: '#5277FF', fg2: '#3B42D8' }
+            : kind === 'duplicates'
+              ? { bg1: '#F5EEFF', bg2: '#E6DAFF', fg1: '#643CFF', fg2: '#2E5BFF' }
+              : { bg1: '#FFF2F6', bg2: '#EFE8FF', fg1: '#E13E68', fg2: '#643CFF' };
+
+  return (
+    <svg
+      viewBox="0 0 40 40"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={palette.bg1} />
+          <stop offset="100%" stopColor={palette.bg2} />
+        </linearGradient>
+        <linearGradient id={fgId} x1="8" y1="8" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={palette.fg1} />
+          <stop offset="100%" stopColor={palette.fg2} />
+        </linearGradient>
+      </defs>
+
+      <rect
+        x="2"
+        y="2"
+        width="36"
+        height="36"
+        rx="11"
+        fill={`url(#${bgId})`}
+        stroke={palette.fg1}
+        strokeOpacity="0.24"
+      />
+
+      {kind === 'ingestion' && (
+        <path d="M10 22H14.5L17.5 14L22.5 26L25.5 19H30" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+      {kind === 'workers' && (
+        <>
+          <circle cx="20" cy="20" r="8" stroke={`url(#${fgId})`} strokeWidth="2.1" />
+          <path d="M20 15.5V20L23 22" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" />
+        </>
+      )}
+      {kind === 'dead_letter' && (
+        <>
+          <path d="M20 11L29 27H11L20 11Z" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinejoin="round" />
+          <path d="M20 17.5V21.5" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" />
+          <circle cx="20" cy="24.5" r="1.2" fill={`url(#${fgId})`} />
+        </>
+      )}
+      {kind === 'freshness' && (
+        <>
+          <path d="M28 19A8 8 0 1 1 25.2 12.9" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" />
+          <path d="M26 10.5V14.5H22" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+      {kind === 'duplicates' && (
+        <>
+          <rect x="11" y="14" width="12" height="14" rx="3" stroke={`url(#${fgId})`} strokeWidth="2" />
+          <rect x="17" y="11" width="12" height="14" rx="3" fill="#FFFFFF" fillOpacity="0.65" stroke={`url(#${fgId})`} strokeWidth="2" />
+        </>
+      )}
+      {kind === 'material_changes' && (
+        <>
+          <path d="M12 15H24M12 20H28M12 25H21" stroke={`url(#${fgId})`} strokeWidth="2.1" strokeLinecap="round" />
+          <circle cx="27" cy="25" r="3" fill={`url(#${fgId})`} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+
+
 

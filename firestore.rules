@@ -443,5 +443,37 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update, delete: if false;
     }
+
+    // 26. /recurringPrograms/{programId} (Authoritative Recurring Programs & Application Cycles — Admin Read / Verified Public Read / Server-Write-Only)
+    match /recurringPrograms/{programId} {
+      allow get: if isValidId(programId) && (
+        isAdmin() ||
+        (resource.data.lifecycleStatus == 'published' &&
+          (resource.data.verificationStatus == 'officially_verified' ||
+            resource.data.verificationStatus == 'verified_third_party'))
+      );
+      allow list: if isAdmin() || (
+        resource.data.lifecycleStatus == 'published' &&
+        (resource.data.verificationStatus == 'officially_verified' ||
+          resource.data.verificationStatus == 'verified_third_party')
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 27. /examDefinitions/{examId} (Authoritative Examination Definitions & Explicit Mappings — Admin Read / Verified Public Read / Server-Write-Only)
+    match /examDefinitions/{examId} {
+      allow get: if isValidId(examId) && (
+        isAdmin() ||
+        (resource.data.lifecycleStatus == 'published' &&
+          (resource.data.verificationStatus == 'officially_verified' ||
+            resource.data.verificationStatus == 'verified_third_party'))
+      );
+      allow list: if isAdmin() || (
+        resource.data.lifecycleStatus == 'published' &&
+        (resource.data.verificationStatus == 'officially_verified' ||
+          resource.data.verificationStatus == 'verified_third_party')
+      );
+      allow create, update, delete: if false;
+    }
   }
 }

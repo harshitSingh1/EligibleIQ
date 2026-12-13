@@ -11,15 +11,15 @@ import BrandLogo from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
 import { CAREER_HUBS } from '@/lib/discovery/career-hubs';
-import type { RecurringProgram } from '@/lib/discovery/program-directory';
+import type { PublicRecurringProgram } from '@/lib/programs-exams/types';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import styles from './Directory.module.css';
 
 interface ProgramDetailViewProps {
-  program: RecurringProgram;
+  program: PublicRecurringProgram;
   cycles: readonly OpportunityRecord[];
   catalogueUnavailable: boolean;
-  relatedPrograms: readonly RecurringProgram[];
+  relatedPrograms: readonly PublicRecurringProgram[];
 }
 
 export default function ProgramDetailView({
@@ -29,6 +29,8 @@ export default function ProgramDetailView({
   relatedPrograms,
 }: ProgramDetailViewProps) {
   const hubInfo = CAREER_HUBS[program.hub];
+  const explicitCycles = program.explicitCycles || [];
+  const totalVerifiedCycles = cycles.length + explicitCycles.length;
 
   return (
     <div className={styles.shell} data-surface="program-detail">
@@ -113,12 +115,12 @@ export default function ProgramDetailView({
               </h2>
             </div>
             <p>
-              Only officially verified catalogue records published on the exact program domain
-              appear below.
+              Only officially verified catalogue records and explicitly recorded cycles published
+              from official portals appear below. Future dates are never inferred.
             </p>
           </div>
 
-          {catalogueUnavailable ? (
+          {catalogueUnavailable && explicitCycles.length === 0 ? (
             <div className={styles.statusBox} role="status">
               <h3>Catalogue temporarily unavailable</h3>
               <p>
@@ -135,7 +137,7 @@ export default function ProgramDetailView({
                 <ExternalLink size={16} aria-hidden="true" />
               </a>
             </div>
-          ) : cycles.length === 0 ? (
+          ) : totalVerifiedCycles === 0 ? (
             <div className={styles.statusBox} role="status">
               <h3>No verified open cycle in our catalogue</h3>
               <p>
@@ -154,6 +156,39 @@ export default function ProgramDetailView({
             </div>
           ) : (
             <div className={styles.gridTwo}>
+              {explicitCycles.map((cycle) => (
+                <a
+                  className={styles.card}
+                  key={cycle.id}
+                  href={cycle.applicationUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <div>
+                    <div className={styles.cardTop}>
+                      <span className={styles.indexTag}>{program.organization}</span>
+                      <span className={styles.cuePill}>Recorded cycle</span>
+                    </div>
+                    <h3>{cycle.cycleLabel}</h3>
+                    <p>{cycle.notes || cycle.evidenceNote}</p>
+                    <div className={styles.metaRow}>
+                      <span>
+                        <CalendarDays size={15} aria-hidden="true" />
+                        Opens: {cycle.openingDate}
+                      </span>
+                      <span>Deadline: {cycle.deadline}</span>
+                      {cycle.assessmentDate && (
+                        <span>Assessment: {cycle.assessmentDate}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className={styles.cardFoot}>
+                    <span>Open official cycle portal</span>
+                    <ExternalLink size={16} aria-hidden="true" />
+                  </div>
+                </a>
+              ))}
+
               {cycles.map((opening) => (
                 <Link
                   className={styles.card}

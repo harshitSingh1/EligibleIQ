@@ -25,6 +25,10 @@ import {
   type PathwayGroupId,
 } from '@/lib/discovery/student-pathways';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
+import type {
+  PublicExamDefinition,
+  PublicRecurringProgram,
+} from '@/lib/programs-exams/types';
 import styles from './StudentTools.module.css';
 
 const GROUP_ICONS: Record<PathwayGroupId, typeof Briefcase> = {
@@ -36,9 +40,13 @@ const GROUP_ICONS: Record<PathwayGroupId, typeof Briefcase> = {
 export default function PathwayExplorer({
   records,
   unavailable,
+  examDefinitions = [],
+  programs = [],
 }: {
   records: OpportunityRecord[];
   unavailable: boolean;
+  examDefinitions?: PublicExamDefinition[];
+  programs?: PublicRecurringProgram[];
 }) {
   const [degree, setDegree] = useState('');
   const [group, setGroup] = useState<'all' | PathwayGroupId>('all');
@@ -362,12 +370,86 @@ export default function PathwayExplorer({
             </div>
           </div>
 
+          {(programs.length > 0 || examDefinitions.length > 0) && (
+            <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {programs.length > 0 && (
+                <div className={styles.controlBoard}>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div>
+                      <span className={styles.sectionKicker}>Recurring Programs</span>
+                      <h3 className="text-base font-bold mt-1">
+                        Prepare ahead for established cycles
+                      </h3>
+                    </div>
+                    <Link href="/programs" className={styles.cardLink}>
+                      All {programs.length} guides
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {programs.slice(0, 4).map((prog) => (
+                      <Link
+                        key={prog.slug}
+                        href={`/programs/${prog.slug}`}
+                        className={styles.hubNode}
+                      >
+                        <div className={styles.hubNodeTop}>
+                          <h4 className={styles.hubNodeTitle}>{prog.name}</h4>
+                          <span className={styles.hubNodeArrow} aria-hidden="true">
+                            <ArrowUpRight size={15} />
+                          </span>
+                        </div>
+                        <p className={styles.hubNodeIntro}>
+                          {prog.organization} · {prog.categoryLabel}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {examDefinitions.length > 0 && (
+                <div className={styles.controlBoard}>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div>
+                      <span className={styles.sectionKicker}>Exam-to-Career Routes</span>
+                      <h3 className="text-base font-bold mt-1">
+                        Authoritative examination definitions
+                      </h3>
+                    </div>
+                    <Link href="/careers/exam-to-career" className={styles.cardLink}>
+                      Open hub
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {examDefinitions.slice(0, 4).map((examDef) => (
+                      <Link
+                        key={examDef.id}
+                        href="/careers/exam-to-career"
+                        className={styles.hubNode}
+                      >
+                        <div className={styles.hubNodeTop}>
+                          <h4 className={styles.hubNodeTitle}>{examDef.shortTitle}</h4>
+                          <span className={styles.hubNodeArrow} aria-hidden="true">
+                            <ArrowUpRight size={15} />
+                          </span>
+                        </div>
+                        <p className={styles.hubNodeIntro}>
+                          {examDef.conductingBody} · {examDef.validityPeriod}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className={styles.noticeBox} role="note">
             <ShieldAlert size={20} className={styles.noticeIcon} aria-hidden="true" />
             <div>
               <strong>Exploration guide, not eligibility confirmation.</strong> Paths show
               possibilities to investigate across all eleven career hubs. Degree counts use
-              exact published labels and may omit equivalent qualifications—always verify
+              exact published labels and may omit equivalent qualifications. Always verify
               detailed criteria in the{' '}
               <Link href="/eligibility-explorer" className={styles.cardLink}>
                 Eligibility Explorer

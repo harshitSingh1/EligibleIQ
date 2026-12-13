@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -18,11 +18,42 @@ import {
   EXAM_PASSPORT_MAX_RECORDS,
   EXAM_PASSPORT_PRESETS,
   examKey,
-  getExamPresetMeta,
+  mergeExamPresetsWithDefinitions,
+  resolveExamPresetMeta,
   syncExamPassportFields,
 } from '@/lib/passport/exam-passport';
-import { examMatches, verifiedExplorerRecords } from '@/lib/discovery/student-pathways';
+import {
+  examMatchesWithDefinitions,
+  verifiedExplorerRecords,
+} from '@/lib/discovery/student-pathways';
+import { toExamPresetMeta, type PublicExamDefinition } from '@/lib/programs-exams/types';
 import styles from './ExamPassport.module.css';
+
+function usePublishedExamDefinitions(): PublicExamDefinition[] {
+  const [definitions, setDefinitions] = useState<PublicExamDefinition[]>([]);
+
+  useEffect(() => {
+    if (typeof fetch !== 'function') return;
+    let active = true;
+    fetch('/api/v1/programs-exams', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (!active) return;
+        const list = payload?.data?.exams;
+        if (Array.isArray(list)) {
+          setDefinitions(list as PublicExamDefinition[]);
+        }
+      })
+      .catch(() => {
+        // Fallback silently to canonical EXAM_PASSPORT_PRESETS
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return definitions;
+}
 
 export interface ExamPassportEditorProps {
   qualifiedExams: string[];
@@ -41,6 +72,15 @@ export function ExamPassportEditor({
   onChange,
 }: ExamPassportEditorProps) {
   const [customExamName, setCustomExamName] = useState('');
+  const publishedDefinitions = usePublishedExamDefinitions();
+
+  const availablePresets = useMemo(
+    () =>
+      publishedDefinitions.length > 0
+        ? mergeExamPresetsWithDefinitions(publishedDefinitions.map(toExamPresetMeta))
+        : EXAM_PASSPORT_PRESETS,
+    [publishedDefinitions]
+  );
 
   const records = useMemo(
     () => syncExamPassportFields({ qualifiedExams, examQualifications }).examQualifications,
@@ -139,7 +179,7 @@ export function ExamPassportEditor({
           Select exams ({records.length}/{EXAM_PASSPORT_MAX_RECORDS})
         </span>
         <div className={styles.presetGrid} role="group" aria-label="Common exam presets">
-          {EXAM_PASSPORT_PRESETS.map((preset) => {
+          {availablePresets.map((preset) => {
             const active = selectedKeys.has(examKey(preset.exam));
             return (
               <button
@@ -210,7 +250,7 @@ export function ExamPassportEditor({
       ) : (
         <div className={styles.cardsGrid}>
           {records.map((rec, index) => {
-            const meta = getExamPresetMeta(rec.exam);
+            const meta = resolveExamPresetMeta(rec.exam, availablePresets);
             const slug = examKey(rec.exam).replace(/\s+/g, '-');
             const examErr = validationErrors[`exam_${index}_exam`];
             const paperErr = validationErrors[`exam_${index}_paper`];
@@ -357,6 +397,7 @@ export function ExamPassportOverview({
   opportunities,
   onManageExams,
 }: ExamPassportOverviewProps) {
+  const publishedDefinitions = usePublishedExamDefinitions();
   const records = useMemo(
     () => syncExamPassportFields({ qualifiedExams, examQualifications }).examQualifications,
     [qualifiedExams, examQualifications]
@@ -366,9 +407,9 @@ export function ExamPassportOverview({
     const names = records.map((r) => r.exam);
     if (names.length === 0) return [];
     return verifiedExplorerRecords(opportunities)
-      .filter((opp) => examMatches(opp, names))
+      .filter((opp) => examMatchesWithDefinitions(opp, names, publishedDefinitions))
       .slice(0, 6);
-  }, [opportunities, records]);
+  }, [opportunities, records, publishedDefinitions]);
 
   return (
     <div className={styles.wrapper} data-testid="exam-passport-overview">

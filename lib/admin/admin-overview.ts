@@ -37,9 +37,11 @@ export type AdminOverviewSectionId =
   | 'opportunities'
   | 'create_opportunity'
   | 'sources'
+  | 'ingestion_monitoring'
   | 'moderation'
   | 'org_verification'
   | 'org_campaigns'
+  | 'programs_exams'
   | 'categories'
   | 'analytics'
   | 'monetization'
@@ -574,9 +576,15 @@ export function buildAdminPriorityQueue(params: {
         : ingestionFailuresCount! > 0
           ? 'critical'
           : 'clear',
-      target: { section: 'sources' },
+      target: {
+        section: canAccess('ingestion_monitoring', 'view_admin_dashboard')
+          ? 'ingestion_monitoring'
+          : 'sources',
+      },
       requiredPermission: 'view_admin_dashboard',
-      canNavigate: canAccess('sources', 'view_admin_dashboard'),
+      canNavigate:
+        canAccess('ingestion_monitoring', 'view_admin_dashboard') ||
+        canAccess('sources', 'view_admin_dashboard'),
       previewItems: [
         ...failingSources.slice(0, 2).map((src) => ({
           id: src.id,

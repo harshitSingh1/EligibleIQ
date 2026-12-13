@@ -1,7 +1,11 @@
 import { notFound } from 'next/navigation';
 import ProgramDetailView from '@/components/career/ProgramDetailView';
-import { PROGRAMS, getProgram, selectProgramCycles } from '@/lib/discovery/program-directory';
+import { selectProgramCycles } from '@/lib/discovery/program-directory';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import {
+  loadPublishedProgramBySlugServer,
+  loadPublishedProgramsDirectoryServer,
+} from '@/lib/programs-exams/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +14,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const program = getProgram((await params).slug);
+  const program = await loadPublishedProgramBySlugServer((await params).slug);
   return program
     ? {
         title: `${program.name} | EligibleIQ`,
@@ -27,14 +31,16 @@ export default async function ProgramPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const program = getProgram((await params).slug);
+  const { slug } = await params;
+  const [allPrograms, records] = await Promise.all([
+    loadPublishedProgramsDirectoryServer(),
+    loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(() => null),
+  ]);
+  const program = allPrograms.find((item) => item.slug === slug.trim().toLowerCase());
   if (!program) notFound();
 
-  const records = await loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(
-    () => null
-  );
   const cycles = records ? selectProgramCycles(program, records) : [];
-  const relatedPrograms = PROGRAMS.filter(
+  const relatedPrograms = allPrograms.filter(
     (item) => item.slug !== program.slug && item.hub === program.hub
   );
 

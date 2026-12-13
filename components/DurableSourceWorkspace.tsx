@@ -75,6 +75,7 @@ interface DurableSourceWorkspaceProps {
   initialTab?: SourceStudioTab;
   initialHealthFilter?: SourceHealthFilter;
   getToken: () => Promise<string>;
+  onOpenMonitoring?: () => void;
 }
 
 interface SourceEditFormState {
@@ -197,6 +198,7 @@ export default function DurableSourceWorkspace({
   initialTab = 'registry',
   initialHealthFilter = 'all',
   getToken,
+  onOpenMonitoring,
 }: DurableSourceWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<SourceStudioTab>(initialTab);
   const [sources, setSources] = useState<DurableSourceDocument[]>([]);
@@ -804,6 +806,16 @@ export default function DurableSourceWorkspace({
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh Registry
             </button>
+            {onOpenMonitoring && (
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={onOpenMonitoring}
+              >
+                <Activity className="w-4 h-4" />
+                Ingestion &amp; Worker Monitor
+              </button>
+            )}
           </div>
         </div>
 

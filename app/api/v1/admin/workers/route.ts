@@ -1,6 +1,10 @@
 import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import {
+  createAdminAuditEvent,
+  type AdminActorIdentity,
+} from '@/lib/admin/admin-engine';
+import {
   evaluateOpportunityFreshness,
   generateRequestId,
   getFirebaseAdminFirestore,
@@ -14,10 +18,13 @@ import {
 import { authorizeScheduler } from '@/lib/backend/workers/durable-worker-lease';
 import {
   DurableWorkerStorageError,
+  listActiveWorkerLeasesFromFirestore,
   listDurableWorkerCheckpointsFromFirestore,
   listDurableWorkerDeadLettersFromFirestore,
+  listDurableWorkerItemIdempotencyFromFirestore,
   listDurableWorkerRunsFromFirestore,
   normalizeWorkerWindowKey,
+  recoverDurableWorkerDeadLetterInFirestore,
   runDurableWorkerJob,
 } from '@/lib/backend/workers/durable-worker-engine';
 import { readCatalogueRecord } from '@/lib/catalogue/records';
@@ -64,10 +71,12 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [runs, deadLetters, checkpoints] = await Promise.all([
-      listDurableWorkerRunsFromFirestore({ jobName, limit: 50 }),
-      listDurableWorkerDeadLettersFromFirestore({ jobName, limit: 50 }),
+    const [runs, deadLetters, checkpoints, activeLeases, itemIdempotency] = await Promise.all([
+      listDurableWorkerRunsFromFirestore({ jobName, limit: 80 }),
+      listDurableWorkerDeadLettersFromFirestore({ jobName, limit: 80 }),
       listDurableWorkerCheckpointsFromFirestore({ limit: 50 }),
+      listActiveWorkerLeasesFromFirestore({ limit: 50 }),
+      listDurableWorkerItemIdempotencyFromFirestore({ jobName, limit: 100 }),
     ]);
 
     return jsonSuccess(
@@ -78,12 +87,17 @@ export async function GET(req: NextRequest) {
         runs,
         deadLetters,
         checkpoints,
+        activeLeases,
+        itemIdempotency,
       },
       { requestId, cacheStatus: 'BYPASS' }
     );
   } catch (err) {
     if (err instanceof DurableWorkerStorageError) {
-      return jsonError(err.code, err.message, { requestId });
+      return jsonError(err.code, err.message, {
+        status: err.statusCode,
+        requestId,
+      });
     }
     return jsonError(
       'INTERNAL_SERVER_ERROR',
@@ -98,14 +112,10 @@ export async function POST(req: NextRequest) {
   const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
   const isAuthorizedBySecret = isAuthorizedSchedulerRequest(req);
 
-  if (!isAuthorizedBySecret) {
-    const permCheck = requireServerAdminPermission(authResult, 'manage_sources');
-    if (!permCheck.allowed) {
-      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
-    }
-  }
-
   const parsed = await parseBoundedJsonBody<{
+    action?: 'run_worker_job' | 'acknowledge_dead_letter' | 'requeue_dead_letter_item';
+    deadLetterId?: string;
+    reason?: string;
     jobName?: string;
     windowKey?: string;
     idempotencyWindowKey?: string;
@@ -116,6 +126,98 @@ export async function POST(req: NextRequest) {
 
   if (!parsed.ok) {
     return jsonError(parsed.code, parsed.message, { requestId });
+  }
+
+  // Authorized, audited dead-letter recovery actions (never force-runs or bypasses leases)
+  if (
+    parsed.data.action === 'acknowledge_dead_letter' ||
+    parsed.data.action === 'requeue_dead_letter_item'
+  ) {
+    const permCheck = requireServerAdminPermission(authResult, 'manage_sources');
+    if (!permCheck.allowed) {
+      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+    }
+
+    const db = getFirebaseAdminFirestore();
+    if (!db) {
+      return jsonError(
+        'EXTERNAL_PROVIDER_UNCONFIGURED',
+        'Authoritative Firestore worker storage is unavailable. Silent in-memory fallback is disabled.',
+        { status: 503, requestId }
+      );
+    }
+
+    const actor: AdminActorIdentity = {
+      uid: permCheck.identity.uid,
+      email: permCheck.identity.email,
+      displayName: permCheck.identity.displayName || permCheck.identity.email,
+      emailVerified: permCheck.identity.emailVerified !== false,
+      role: permCheck.identity.adminRole,
+    };
+
+    const recoveryAction =
+      parsed.data.action === 'requeue_dead_letter_item'
+        ? 'requeue_for_next_window'
+        : 'acknowledge';
+    const reason = String(parsed.data.reason || '').trim();
+    const deadLetterId = String(parsed.data.deadLetterId || '').trim();
+
+    const auditEvent = createAdminAuditEvent({
+      actor,
+      action: 'source_updated',
+      targetEntityType: 'source',
+      targetEntityId: deadLetterId || 'unknown_dlq',
+      targetLabel: `Worker dead-letter ${deadLetterId}`,
+      previousState: 'dead_lettered',
+      newState:
+        recoveryAction === 'requeue_for_next_window'
+          ? 'requeued_for_next_window'
+          : 'acknowledged',
+      reason: reason || 'Dead-letter recovery action recorded.',
+      timestamp: new Date().toISOString(),
+    });
+
+    try {
+      const updated = await recoverDurableWorkerDeadLetterInFirestore({
+        db,
+        deadLetterId,
+        action: recoveryAction,
+        reason,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        auditEventId: auditEvent.id,
+      });
+
+      await db.collection('adminAuditLogs').doc(auditEvent.id).set(auditEvent);
+
+      return jsonSuccess(
+        {
+          storageMode: 'firestore_durable',
+          deadLetter: updated,
+          auditEvent,
+        },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (err instanceof DurableWorkerStorageError) {
+        return jsonError(err.code, err.message, {
+          status: err.statusCode,
+          requestId,
+        });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Dead-letter recovery action could not be persisted.',
+        { requestId }
+      );
+    }
+  }
+
+  if (!isAuthorizedBySecret) {
+    const permCheck = requireServerAdminPermission(authResult, 'manage_sources');
+    if (!permCheck.allowed) {
+      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+    }
   }
 
   const jobName = String(parsed.data.jobName || '') as ScheduledWorkerJobName;
