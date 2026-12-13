@@ -142,7 +142,7 @@ export default function AdminProgramExamWorkspace({
         cache: 'no-store',
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
+      if (!res.ok || !json?.success) {
         setLoadError(
           json?.error?.message || 'Unable to load authoritative programs and examinations.'
         );
@@ -172,7 +172,8 @@ export default function AdminProgramExamWorkspace({
   }, [getToken]);
 
   useEffect(() => {
-    void loadWorkspace();
+    const timer = window.setTimeout(() => { void loadWorkspace(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadWorkspace]);
 
   const callMutation = useCallback(
@@ -190,7 +191,7 @@ export default function AdminProgramExamWorkspace({
         body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
+      if (!res.ok || !json?.success) {
         const err = new Error(
           json?.error?.message || 'Failed to save changes.'
         ) as Error & { details?: Record<string, string> };
