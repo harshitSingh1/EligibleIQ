@@ -12,7 +12,7 @@ import {
   Save,
   X,
 } from 'lucide-react';
-import { ADMIN_ROLE_LABELS, type AdminActor } from '@/lib/admin/admin-engine';
+import { ADMIN_ROLE_LABELS, type AdminActorIdentity } from '@/lib/admin/admin-engine';
 import {
   clonePlatformSettings,
   DEFAULT_PLATFORM_SETTINGS,
@@ -42,7 +42,7 @@ export type AdminSettingsCategory =
   | 'governance';
 
 interface AdminSettingsWorkspaceProps {
-  actor: AdminActor;
+  actor: AdminActorIdentity;
   getToken: () => Promise<string | null>;
   onOpenSources?: () => void;
   onOpenIngestionMonitoring?: () => void;
@@ -131,7 +131,7 @@ export default function AdminSettingsWorkspace({
       });
 
       const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.ok) {
+      if (!res.ok || !body?.success) {
         setLoadError(
           body?.error?.message ||
             'Unable to load authoritative platform configuration.'
@@ -154,7 +154,8 @@ export default function AdminSettingsWorkspace({
   }, []);
 
   useEffect(() => {
-    void fetchSettings(false);
+    const timer = window.setTimeout(() => { void fetchSettings(false); }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchSettings]);
 
   const canEdit = Boolean(serverData?.canEdit);
@@ -250,7 +251,7 @@ export default function AdminSettingsWorkspace({
         return;
       }
 
-      if (!res.ok || !body?.ok) {
+      if (!res.ok || !body?.success) {
         setSaveError(
           body?.error?.message || 'Failed to persist platform settings update.'
         );

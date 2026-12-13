@@ -364,10 +364,12 @@ export function AdminPeopleOrgsWorkspace({
   // Fetch Single Organization Inspector Detail on selection
   useEffect(() => {
     if (activeTab !== 'organizations' || !selectedOrgId) {
-      setOrgInspectorDetail(null);
-      setOrgInspectorError(null);
-      setOrgInspectorLoading(false);
-      return;
+      const timer = window.setTimeout(() => {
+        setOrgInspectorDetail(null);
+        setOrgInspectorError(null);
+        setOrgInspectorLoading(false);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;
@@ -465,14 +467,16 @@ export function AdminPeopleOrgsWorkspace({
   useEffect(() => {
     if (activeTab !== 'history') return;
     if (!canViewAuditHistory) {
-      setHistoryEvents([]);
-      setHistoryAvailability(null);
-      setHistoryFeed({
-        status: 'unavailable',
-        message:
-          'Your current administrative role does not include audit log inspection permissions.',
-      });
-      return;
+      const timer = window.setTimeout(() => {
+        setHistoryEvents([]);
+        setHistoryAvailability(null);
+        setHistoryFeed({
+          status: 'unavailable',
+          message:
+            'Your current administrative role does not include audit log inspection permissions.',
+        });
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;
@@ -786,7 +790,7 @@ export function AdminPeopleOrgsWorkspace({
       label: 'Access & Membership History',
       icon: <History className="w-4 h-4" />,
       countLabel:
-        historyFeed.status === 'available' ? String(historyBoundedTotal) : undefined,
+        canViewAuditHistory && historyFeed.status === 'available' ? String(historyBoundedTotal) : undefined,
     },
   ];
 
@@ -960,7 +964,7 @@ export function AdminPeopleOrgsWorkspace({
                 }}
                 selectedOrgId={selectedOrgId}
                 onSelectOrg={setSelectedOrgId}
-                inspectorDetail={orgInspectorDetail}
+                inspectorDetail={orgInspectorDetail?.organization.id === selectedOrgId ? orgInspectorDetail : null}
                 inspectorLoading={orgInspectorLoading}
                 inspectorError={orgInspectorError}
                 canManageLifecycle={canManageOrgLifecycle}
@@ -984,8 +988,8 @@ export function AdminPeopleOrgsWorkspace({
 
             {activeTab === 'history' && (
               <AccessHistoryPanel
-                feed={historyFeed}
-                events={historyEvents}
+                feed={canViewAuditHistory ? historyFeed : { status: 'unavailable', message: 'Your current role does not include audit log inspection permissions.' }}
+                events={canViewAuditHistory ? historyEvents : []}
                 searchQuery={historySearchDraft}
                 onSearchQueryChange={setHistorySearchDraft}
                 onSubmitSearch={() => {
@@ -1000,7 +1004,7 @@ export function AdminPeopleOrgsWorkspace({
                 pageIndex={historyPageIndex}
                 hasMore={historyHasMore}
                 boundedTotalLoaded={historyBoundedTotal}
-                availability={historyAvailability}
+                availability={canViewAuditHistory ? historyAvailability : null}
                 onPrevPage={() => setHistoryPageIndex((idx) => Math.max(0, idx - 1))}
                 onNextPage={() => {
                   if (historyHasMore) setHistoryPageIndex((idx) => idx + 1);

@@ -3912,6 +3912,13 @@ export default function OpportunityRadarApp({
             </Link>
           </div>
         </div>
+        <nav aria-label="About and support" className="max-w-[1360px] mx-auto mt-6 flex flex-wrap gap-x-5 gap-y-3 text-sm text-[var(--eiq-muted)]">
+          <Link href="/about">About</Link>
+          <Link href="/trust">Trust &amp; verification</Link>
+          <Link href="/help">Help &amp; contact</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms</Link>
+        </nav>
       </footer>
     </div>
   );

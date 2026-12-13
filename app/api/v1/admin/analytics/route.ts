@@ -23,7 +23,7 @@ import {
   listStagingItemsFromFirestore,
   type DurableIngestionRunRecord,
   type DurableSourceDocument,
-  type DurableStagingRecord,
+  type DurableIngestionStagingItem,
 } from '@/lib/ingestion/durable-firestore-store';
 import {
   listDurableWorkerCheckpointsFromFirestore,
@@ -485,21 +485,12 @@ export async function GET(req: NextRequest) {
     : [];
 
   const reportsAvailable = reportsRes.status === 'fulfilled';
-  const reports: IssueReportRecord[] = reportsAvailable
+  const reports: Array<{ status: IssueReportRecord['status']; reason: unknown }> = reportsAvailable
     ? reportsRes.value.docs.map((d) => {
         const data = d.data() || {};
         return {
-          id: d.id,
-          reporterId: typeof data.reporterId === 'string' ? data.reporterId : '',
-          opportunityId: typeof data.opportunityId === 'string' ? data.opportunityId : '',
-          opportunityTitle: typeof data.opportunityTitle === 'string' ? data.opportunityTitle : '',
-          reason: (typeof data.reason === 'string'
-            ? data.reason
-            : 'Other') as IssueReportRecord['reason'],
-          details: typeof data.details === 'string' ? data.details : '',
-          status:
-            data.status === 'resolved' || data.status === 'dismissed' ? data.status : 'open',
-          createdAt: toIsoString(data.createdAt) || undefined,
+          reason: data.reason,
+          status: data.status === 'resolved' || data.status === 'dismissed' ? data.status : 'open',
         };
       })
     : [];
@@ -520,7 +511,7 @@ export async function GET(req: NextRequest) {
       : allIngestionRuns;
 
   const stagingAvailable = stagingItemsRes.status === 'fulfilled';
-  const stagingItems: DurableStagingRecord[] = stagingAvailable ? stagingItemsRes.value : [];
+  const stagingItems: DurableIngestionStagingItem[] = stagingAvailable ? stagingItemsRes.value : [];
 
   // Compute catalogue intelligence strictly from authoritative records
   const health = computeAuthoritativeCatalogueHealth({
@@ -625,22 +616,9 @@ export async function GET(req: NextRequest) {
       })
     : [];
 
-  // Genuine moderation turnaround times from decided submissions with both submittedAt/createdAt and reviewedAt/updatedAt
+  // Submission records do not carry an authoritative review timestamp.
+  // updatedAt can reflect unrelated edits, so do not report it as review turnaround.
   const turnaroundHoursSamples: number[] = [];
-  if (submissionsAvailable) {
-    for (const sub of submissions) {
-      const state = String(sub.workflowState || '');
-      if (state !== 'approved' && state !== 'rejected' && state !== 'needs_changes') continue;
-      const startMs = parseMs(sub.submittedAt || sub.createdAt);
-      const endMs = parseMs(sub.reviewedAt || sub.updatedAt);
-      if (startMs !== null && endMs !== null && endMs >= startMs) {
-        const hrs = Math.round(((endMs - startMs) / 3_600_000) * 10) / 10;
-        if (hrs <= 24 * 365) {
-          turnaroundHoursSamples.push(hrs);
-        }
-      }
-    }
-  }
 
   const pendingOrgSubmissions = submissionsAvailable
     ? submissions.filter(
@@ -654,12 +632,10 @@ export async function GET(req: NextRequest) {
     ? reports.filter((r) => r.status === 'open').length
     : null;
 
-  const ingestionDuplicatesFlagged = ingestionRunsAvailable
-    ? ingestionRunsInWindow.reduce((sum, r) => sum + (Number(r.recordsUnchanged) || 0), 0)
-    : null;
+  const ingestionDuplicatesFlagged = null; // Unchanged records are not proof of duplicates.
   const stagingDuplicateCandidates = stagingAvailable
     ? stagingItems.filter(
-        (s) => Array.isArray(s.duplicateCandidateIds) && s.duplicateCandidateIds.length > 0
+        (s) => s.validation.duplicateMatchType !== 'none'
       ).length
     : null;
   const openDuplicateReports = reportsAvailable
@@ -1008,8 +984,8 @@ export async function GET(req: NextRequest) {
   const workerRunsInWindow =
     cutoffMs !== null
       ? workerRuns.filter((r) => {
-          const ms = parseMs(r.completedAt || r.startedAt);
-          return ms === null || ms >= cutoffMs;
+          const ms = r.finishedAtMs ?? r.lastAttemptStartedAtMs ?? r.startedAtMs;
+          return Number.isFinite(ms) && ms >= cutoffMs && ms <= nowMs;
         })
       : workerRuns;
 
@@ -1026,7 +1002,7 @@ export async function GET(req: NextRequest) {
     (d) => d.retryEligible !== true && d.recoveryStatus !== 'requeued_for_next_window'
   ).length;
   const failedWorkerRuns = workerRunsInWindow.filter(
-    (r) => r.status === 'failed' || r.status === 'partial_failure'
+    (r) => r.status === 'failed' || r.failedCount > 0 || r.deadLetteredCount > 0
   ).length;
 
   let activeSourceCount = 0;
@@ -1080,19 +1056,19 @@ export async function GET(req: NextRequest) {
   }
 
   const totalIngestionDiscovered = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsDiscovered) || 0),
+    (sum, r) => sum + (Number(r.sourceOutcomes.reduce((total, outcome) => total + outcome.fetchedCount, 0)) || 0),
     0
   );
   const totalIngestionStaged = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsStaged) || 0),
+    (sum, r) => sum + (Number((r.totalStagedNew + r.totalStagedMaterialChanges)) || 0),
     0
   );
   const totalIngestionRejected = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsRejected) || 0),
+    (sum, r) => sum + (Number(r.totalRejectedMalformed) || 0),
     0
   );
   const totalIngestionUnchanged = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsUnchanged) || 0),
+    (sum, r) => sum + (Number(r.totalSkippedUnchanged) || 0),
     0
   );
   const ingestionRunsWithFailures = ingestionRunsInWindow.filter(
@@ -1193,9 +1169,9 @@ export async function GET(req: NextRequest) {
             startedAt: r.startedAt,
             sourcesEvaluated: Number(r.sourcesEvaluated) || 0,
             sourcesFailed: Number(r.sourcesFailed) || 0,
-            recordsDiscovered: Number(r.recordsDiscovered) || 0,
-            recordsStaged: Number(r.recordsStaged) || 0,
-            recordsRejected: Number(r.recordsRejected) || 0,
+            recordsDiscovered: Number(r.sourceOutcomes.reduce((total, outcome) => total + outcome.fetchedCount, 0)) || 0,
+            recordsStaged: Number((r.totalStagedNew + r.totalStagedMaterialChanges)) || 0,
+            recordsRejected: Number(r.totalRejectedMalformed) || 0,
           }))
         : [],
     },
