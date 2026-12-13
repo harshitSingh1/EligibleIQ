@@ -433,9 +433,9 @@ export function WorkerExecutionHistoryPanel({
               </div>
               <div className={styles.subSectionGrid}>
                 {activeLeases.map((lease) => (
-                  <div key={lease.jobName} className={styles.subSectionCard}>
+                  <div key={lease.job} className={styles.subSectionCard}>
                     <div className={styles.recordTitleRow}>
-                      <strong>{getWorkerJobLabel(lease.jobName)}</strong>
+                      <strong>{getWorkerJobLabel(lease.job)}</strong>
                       <span className={`${styles.statusTag} ${styles.toneViolet}`}>
                         <Lock className="w-3 h-3" />
                         Lease Active
@@ -443,10 +443,10 @@ export function WorkerExecutionHistoryPanel({
                     </div>
                     <div className={styles.recordMeta}>
                       <span>Window: {lease.windowKey}</span>
-                      <span>Expires: {formatEpochMs(lease.leaseExpiresAtMs)}</span>
+                      <span>Expires: {formatEpochMs(lease.expiresAtMs)}</span>
                     </div>
                     <span className={styles.monoCode}>
-                      Token: {lease.leaseToken.slice(0, 18)}
+                      Token: {lease.token.slice(0, 18)}
                     </span>
                   </div>
                 ))}
@@ -687,7 +687,7 @@ export function DeadLetterQueuePanel({
 
   const activeLeaseByJob = new Map<string, DurableWorkerActiveLeaseDocument>();
   for (const lease of activeLeases) {
-    activeLeaseByJob.set(lease.jobName, lease);
+    activeLeaseByJob.set(lease.job, lease);
   }
 
   return (
@@ -849,7 +849,7 @@ export function DeadLetterQueuePanel({
                           <p className={styles.recoveryHint}>
                             Requeue is paused while an active worker lease holds{' '}
                             <strong>{getWorkerJobLabel(item.jobName)}</strong> (expires{' '}
-                            {formatEpochMs(activeLease.leaseExpiresAtMs)}). Wait for the active
+                            {formatEpochMs(activeLease.expiresAtMs)}). Wait for the active
                             window to finish so lease guarantees remain intact.
                           </p>
                         )}
