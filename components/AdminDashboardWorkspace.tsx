@@ -290,11 +290,7 @@ export function AdminDashboardWorkspace({
     () => buildInitialOrganizations([])
   );
   const [tags, setTags] = useState<AdminTagRecord[]>(INITIAL_ADMIN_TAGS);
-  const [adminSettings, setAdminSettings] = useState({
-    preventSelfApproval: true,
-    defaultFreshnessHours: 48,
-    requireChecklistBeforePublish: true,
-  });
+  const preventSelfApproval = true;
 
   // Multi-Tenant Organization Portal Admin Queues (hydrated from authoritative server endpoint)
   const [orgAccounts, setOrgAccounts] = useState<OrganizationAccount[]>([]);
@@ -529,10 +525,8 @@ export function AdminDashboardWorkspace({
           setTags(JSON.parse(savedTags) as AdminTagRecord[]);
         }
 
-        const savedSettings = localStorage.getItem(ADMIN_STORAGE_KEYS.SETTINGS);
-        if (savedSettings) {
-          setAdminSettings(JSON.parse(savedSettings));
-        }
+        // Legacy browser settings cannot override security policy.
+        localStorage.removeItem(ADMIN_STORAGE_KEYS.SETTINGS);
       } catch {
         // Ignore storage read errors
       }
@@ -886,7 +880,7 @@ export function AdminDashboardWorkspace({
             verificationMethod: changedOpp.verificationMethod,
             verificationNotes: changedOpp.verificationNotes,
             targetStatus,
-            preventSelfApproval: adminSettings.preventSelfApproval,
+            preventSelfApproval: preventSelfApproval,
           }),
           cache: 'no-store',
           credentials: 'same-origin',
@@ -923,7 +917,7 @@ export function AdminDashboardWorkspace({
         };
       }
     },
-    [user, isAdmin, actor.role, overrideRoleForTest, adminSettings.preventSelfApproval]
+    [user, isAdmin, actor.role, overrideRoleForTest, preventSelfApproval]
   );
 
   const transitionOpportunityServer = useCallback(
@@ -1003,7 +997,7 @@ export function AdminDashboardWorkspace({
               targetStatus === 'published' ? opp.verificationStatus : undefined,
             verificationMethod: opp.verificationMethod,
             verificationNotes: opp.verificationNotes,
-            preventSelfApproval: adminSettings.preventSelfApproval,
+            preventSelfApproval: preventSelfApproval,
           }),
           cache: 'no-store',
           credentials: 'same-origin',
@@ -1045,7 +1039,7 @@ export function AdminDashboardWorkspace({
       actor.role,
       actor.uid,
       overrideRoleForTest,
-      adminSettings.preventSelfApproval,
+      preventSelfApproval,
     ]
   );
 
@@ -1242,7 +1236,7 @@ export function AdminDashboardWorkspace({
 
     if (
       targetStatus === 'published' &&
-      adminSettings.preventSelfApproval &&
+      preventSelfApproval &&
       existingOpp &&
       getCanonicalLifecycleStatus(existingOpp) === 'pending_review' &&
       existingOpp.createdBy &&
@@ -1306,7 +1300,7 @@ export function AdminDashboardWorkspace({
       currentStatus,
       nextStatus,
       opportunityCreatedBy: opp.createdBy,
-      preventSelfApproval: adminSettings.preventSelfApproval,
+      preventSelfApproval: preventSelfApproval,
       reason,
     });
 
@@ -1484,7 +1478,7 @@ export function AdminDashboardWorkspace({
       checklist: checklistState,
       actionReason: moderationReason,
       reviewNotes: moderationNotes,
-      preventSelfApproval: adminSettings.preventSelfApproval,
+      preventSelfApproval: preventSelfApproval,
     });
 
     if (!outcome.success || !outcome.updatedOpportunity) {
@@ -2431,7 +2425,7 @@ export function AdminDashboardWorkspace({
                 )
               }
               onClearSelection={() => setSelectedOppIds([])}
-              preventSelfApproval={adminSettings.preventSelfApproval}
+              preventSelfApproval={preventSelfApproval}
               referenceTimeMs={cmsReferenceTime}
               onCreateNew={() => {
                 resetCreateForm();
@@ -2497,7 +2491,7 @@ export function AdminDashboardWorkspace({
                 minPercentageText={cmsMinPercentageText}
                 onMinPercentageTextChange={setCmsMinPercentageText}
                 fieldErrors={cmsFieldErrors}
-                preventSelfApproval={adminSettings.preventSelfApproval}
+                preventSelfApproval={preventSelfApproval}
                 isSaving={cmsIsSaving}
                 onSave={handleSaveOpportunityCms}
                 onBackToCatalogue={() => setActiveSection('opportunities')}
@@ -4299,8 +4293,11 @@ export function AdminDashboardWorkspace({
               {/* Active Role Directory */}
               <div className="support-surface p-5 space-y-3">
                 <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                  Provisioned Administrative Accounts ({roleRecords.length})
+                  Provisioned Administrative Accounts ({roleRecords.length} loaded)
                 </h2>
+                {roleRegistryLoading && <p role="status">Loading administrative roles…</p>}
+                {roleRegistryError && <p role="alert">{roleRegistryError}</p>}
+                {!roleRegistryLoading && !roleRegistryError && roleRecords.length === 0 && <p>No administrative roles returned.</p>}
                 <div className="space-y-2">
                   {roleRecords.map((rec) => (
                     <div
@@ -4355,19 +4352,14 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 9: IMMUTABLE AUDIT LOG
              ================================================================= */}
-          {activeSection === 'audit_log' && (
+          {activeSection === 'audit_log' && hasAdminPermission(actor.role, 'view_audit_log') && (
             <div className="space-y-5">
               <div className="support-surface p-6 space-y-2">
                 <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Immutable Administrative Audit Log
+                  Administrative Audit History
                 </h1>
                 <p className="text-xs text-[var(--sw-muted)]">
-                  Protected by Firestore security rules (
-                  <code className="font-mono text-[var(--sw-accent)]">
-                    allow update, delete: if false;
-                  </code>
-                  ). Every opportunity lifecycle change, moderation review,
-                  source verification, and role assignment is recorded.
+                  Recorded administrative events from the bounded server overview. This is not a complete security-event export.
                 </p>
               </div>
 
@@ -4415,7 +4407,11 @@ export function AdminDashboardWorkspace({
               </div>
 
               <div className="support-surface p-5 space-y-2.5">
-                {filteredAuditLogs.length === 0 ? (
+                {overviewStatus === 'loading' ? (
+                  <p role="status">Loading audit records…</p>
+                ) : overviewPayload?.domains.auditLogs.status !== 'available' ? (
+                  <p role="alert">Authoritative audit history is unavailable.</p>
+                ) : filteredAuditLogs.length === 0 ? (
                   <div className="text-center py-10 text-xs text-[var(--sw-muted)]">
                     No matching audit log events found.
                   </div>
@@ -4469,36 +4465,15 @@ export function AdminDashboardWorkspace({
                     Administrative Governance &amp; Security Configuration
                   </h1>
                   <div className="space-y-3 text-xs">
-                    <label className="support-soft-panel flex items-center justify-between p-4 cursor-pointer">
-                      <div>
-                        <div className="font-semibold text-[var(--sw-ink)]">
-                          Prevent Moderator Self-Approval
-                        </div>
-                        <p className="text-[var(--sw-muted)]">
-                          Prohibits moderators from approving or publishing
-                          opportunities they created themselves.
-                        </p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={adminSettings.preventSelfApproval}
-                        onChange={(e) => {
-                          const next = {
-                            ...adminSettings,
-                            preventSelfApproval: e.target.checked,
-                          };
-                          setAdminSettings(next);
-                          try {
-                            localStorage.setItem(
-                              ADMIN_STORAGE_KEYS.SETTINGS,
-                              JSON.stringify(next)
-                            );
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                      />
-                    </label>
+                    <div className="support-soft-panel p-4 space-y-2">
+                      <div className="font-semibold text-[var(--sw-ink)]">Moderator self-approval protection</div>
+                      <p className="text-[var(--sw-muted)]">Required by workspace policy. This control cannot be disabled in browser settings.</p>
+                      <span className="font-semibold text-[var(--sw-accent)]">Required</span>
+                    </div>
+                    <div className="support-soft-panel p-4 space-y-2">
+                      <div className="font-semibold text-[var(--sw-ink)]">Platform configuration</div>
+                      <p className="text-[var(--sw-muted)]">Provider credentials, worker secrets and deployment configuration are managed server-side. No editable platform-wide configuration is available here yet.</p>
+                    </div>
                   </div>
                 </div>
               ) : (
