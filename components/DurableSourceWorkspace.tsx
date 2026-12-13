@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -239,11 +239,27 @@ export default function DurableSourceWorkspace({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [busyStagingId, setBusyStagingId] = useState<string | null>(null);
 
+  const tokenRef = useRef(getToken);
+  useEffect(() => {
+    tokenRef.current = getToken;
+  }, [getToken]);
+
+  const [referenceNowMs, setReferenceNowMs] = useState(0);
+  useEffect(() => {
+    const tick = () => setReferenceNowMs(Date.now());
+    const initial = window.setTimeout(tick, 0);
+    const interval = window.setInterval(tick, 60_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+    };
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const token = await getToken();
+      const token = await tokenRef.current();
       const [srcRes, ingRes] = await Promise.all([
         fetch('/api/v1/admin/sources?mode=durable', {
           headers: { Authorization: `Bearer ${token}` },
@@ -290,10 +306,11 @@ export default function DurableSourceWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [getToken]);
+  }, []);
 
   useEffect(() => {
-    void loadAll();
+    const timer = window.setTimeout(() => { void loadAll(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadAll]);
 
   const checkpointsBySourceId = useMemo(
@@ -313,8 +330,9 @@ export default function DurableSourceWorkspace({
         checkpointsBySourceId,
         stagingItems,
         runs,
+        referenceNowMs,
       }),
-    [sources, checkpointsBySourceId, stagingItems, runs]
+    [sources, checkpointsBySourceId, stagingItems, runs, referenceNowMs]
   );
 
   const filteredSources = useMemo(
@@ -328,6 +346,7 @@ export default function DurableSourceWorkspace({
         methodFilter,
         healthFilter,
         sortBy,
+        referenceNowMs,
       }),
     [
       sources,
@@ -338,6 +357,7 @@ export default function DurableSourceWorkspace({
       methodFilter,
       healthFilter,
       sortBy,
+      referenceNowMs,
     ]
   );
 
@@ -350,19 +370,19 @@ export default function DurableSourceWorkspace({
     );
   }, [selectedSourceId, sources, filteredSources]);
 
-  const selectedSourceKey = selectedSource?.id || '';
-  const selectedSourceUpdatedAt = selectedSource?.updatedAt || '';
-
-  useEffect(() => {
-    if (!selectedSource) {
-      setEditForm(null);
-      return;
-    }
-    setEditForm(buildEditState(selectedSource));
-    setVerifyRobotsStatus(selectedSource.robotsTxtStatus);
+  // Reset the inspector only when its source or recorded revision changes.
+  const selectedSourceKey = selectedSource
+    ? JSON.stringify([selectedSource.id, selectedSource.updatedAt])
+    : '';
+  const [editSourceKey, setEditSourceKey] = useState('');
+  if (editSourceKey !== selectedSourceKey) {
+    setEditSourceKey(selectedSourceKey);
+    setEditForm(selectedSource ? buildEditState(selectedSource) : null);
+    setVerifyRobotsStatus(selectedSource?.robotsTxtStatus ?? 'unverified');
     setVerificationNotes('');
     setLifecycleReason('');
-  }, [selectedSourceKey, selectedSourceUpdatedAt]);
+    setUrlCheckResult(null);
+  }
 
   const handleRegisterSource = async (
     payload: RegisterSourceFormPayload
@@ -1075,14 +1095,14 @@ export default function DurableSourceWorkspace({
                 {filteredSources.map((src) => {
                   const cp = checkpointsBySourceId[src.id];
                   const isSelected = selectedSource?.id === src.id;
-                  const needsAttention = isSourceAttentionRequired(src, cp, Date.now());
+                  const needsAttention = isSourceAttentionRequired(src, cp, referenceNowMs);
                   const failures = Math.max(
                     Number(src.consecutiveFailures) || 0,
                     Number(cp?.consecutiveFailures) || 0
                   );
                   const lastError = src.lastErrorSummary || cp?.lastErrorSummary;
                   const backoffActive = Boolean(
-                    cp?.retryAfterIso && Date.parse(cp.retryAfterIso) > Date.now()
+                    referenceNowMs > 0 && cp?.retryAfterIso && Date.parse(cp.retryAfterIso) > referenceNowMs
                   );
 
                   return (
