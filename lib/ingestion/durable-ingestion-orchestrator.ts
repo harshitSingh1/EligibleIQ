@@ -104,6 +104,7 @@ import {
   updateStagingItemReviewStatusInFirestore,
   upsertSourceInFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
+import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
 
 async function syncDurableSourceOutcomeInFirestore(params: {
   db: Firestore;
@@ -692,14 +693,24 @@ export async function runDurableIngestionBatch(
   const startedAt = new Date(nowMs).toISOString();
   const runId = `run_${nowMs}_${randomUUID().slice(0, 8)}`;
 
+  const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
+
   const maxSourcesPerBatch = Math.max(
     1,
-    Math.min(options.maxSourcesPerBatch ?? 10, HARD_MAX_SOURCES_PER_BATCH)
+    Math.min(
+      options.maxSourcesPerBatch ?? platformSettings.ingestion.maxSourcesPerBatch,
+      HARD_MAX_SOURCES_PER_BATCH
+    )
   );
   const maxRecordsPerSource = Math.max(
     1,
-    Math.min(options.maxRecordsPerSource ?? 50, HARD_MAX_RECORDS_PER_SOURCE)
+    Math.min(
+      options.maxRecordsPerSource ?? platformSettings.ingestion.maxRecordsPerSource,
+      HARD_MAX_RECORDS_PER_SOURCE
+    )
   );
+  const effectiveEnableGeminiAssist =
+    options.enableGeminiAssist ?? platformSettings.features.aiExtractionAssistEnabled;
 
   // 1. Load candidate sources from authoritative Firestore `/sources`
   let candidateSources: DurableSourceDocument[] = [];
@@ -721,6 +732,7 @@ export async function runDurableIngestionBatch(
     ((url, fetchOpts) =>
       secureExternalFetch(url, {
         ...fetchOpts,
+        timeoutMs: fetchOpts.timeoutMs ?? platformSettings.ingestion.httpProbeTimeoutMs,
         nowMs,
       }));
 
@@ -988,7 +1000,7 @@ export async function runDurableIngestionBatch(
             extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
           },
           enableGeminiAssist: Boolean(
-            options.enableGeminiAssist && connectorConfig.geminiExtractionEnabled
+            effectiveEnableGeminiAssist && connectorConfig.geminiExtractionEnabled
           ),
           referenceDateIso: startedAt,
         });

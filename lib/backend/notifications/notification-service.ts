@@ -9,6 +9,7 @@
 
 import { loadBackendEnvConfig } from '@/lib/backend/config/env';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
 import {
   isTimeWithinQuietHours,
   parseQuietHoursFromProfile,
@@ -368,6 +369,9 @@ export async function enqueueTransactionalNotification(params: {
   const def = TEMPLATE_REGISTRY[params.templateType];
   const rendered = def.render(params.variables);
   const envReport = loadBackendEnvConfig(params.customEnv);
+  const platformCfg = params.customEnv
+    ? null
+    : await getPlatformSettingsForBackend({ db });
 
   const policy = evaluateNotificationPreferenceAndQuietHours({
     templateType: params.templateType,
@@ -375,12 +379,21 @@ export async function enqueueTransactionalNotification(params: {
     currentTimeHhMm: params.currentTimeHhMm,
   });
 
+  const optionalDispatchPaused =
+    platformCfg?.storageAvailable &&
+    !def.isMandatoryAccountOrSecurityAlert &&
+    !platformCfg.settings.communications.optionalEmailDispatchEnabled;
+
   let initialStatus: NotificationOutboxStatus = 'pending';
-  if (policy.suppressForPreference) {
+  if (policy.suppressForPreference || optionalDispatchPaused) {
     initialStatus = 'suppressed_by_preference';
   } else if (policy.deferForQuietHours) {
     initialStatus = 'deferred_quiet_hours';
   }
+
+  const effectiveMaxRetries = platformCfg?.storageAvailable
+    ? platformCfg.settings.communications.notificationMaxRetries
+    : envReport.config.email.maxRetries;
 
   const outboxId = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const record: NotificationOutboxRecord = {
@@ -396,7 +409,7 @@ export async function enqueueTransactionalNotification(params: {
     variables: { ...params.variables },
     status: initialStatus,
     attemptCount: 0,
-    maxRetries: envReport.config.email.maxRetries,
+    maxRetries: effectiveMaxRetries,
     nextAttemptAtIso:
       initialStatus === 'pending' || initialStatus === 'deferred_quiet_hours'
         ? nowIso
@@ -404,8 +417,9 @@ export async function enqueueTransactionalNotification(params: {
     createdAtIso: nowIso,
     updatedAtIso: nowIso,
     deliveryAttempts: [],
-    providerReadinessNote:
-      envReport.config.email.provider === 'unconfigured'
+    providerReadinessNote: optionalDispatchPaused
+      ? 'Optional transactional email dispatch is paused by platform communications settings; authentication and in-app notifications remain active.'
+      : envReport.config.email.provider === 'unconfigured'
         ? 'Optional transactional email provider is not configured. External email dispatch is disabled; in-app notifications remain active.'
         : `Configured with provider "${envReport.config.email.provider}" (delivery unverified).`,
     read: false,
@@ -530,11 +544,14 @@ export async function processNotificationOutboxItem(params: {
     return updated;
   }
 
+  const platformCfg = params.customEnv
+    ? null
+    : await getPlatformSettingsForBackend({ db });
+  const baseBackoffMs = platformCfg?.storageAvailable
+    ? platformCfg.settings.communications.notificationBaseBackoffMs
+    : envReport.config.email.baseBackoffMs;
   const hasRetriesRemaining = attemptNumber < existing.maxRetries;
-  const backoffMs = computeExponentialBackoffMs(
-    attemptNumber,
-    envReport.config.email.baseBackoffMs
-  );
+  const backoffMs = computeExponentialBackoffMs(attemptNumber, baseBackoffMs);
 
   const attempt: NotificationDeliveryAttempt = {
     attemptNumber,

@@ -8,6 +8,7 @@ import {
   evaluateOpportunityFreshness,
   generateRequestId,
   getFirebaseAdminFirestore,
+  getPlatformSettingsForBackend,
   jsonError,
   jsonSuccess,
   parseBoundedJsonBody,
@@ -266,16 +267,26 @@ export async function POST(req: NextRequest) {
       .filter((opp): opp is OpportunityRecord => opp !== null)
       .sort((a, b) => a.id.localeCompare(b.id));
 
+    const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
+
     const runRes = await runDurableWorkerJob({
       db,
       jobName,
       windowKey,
       items: authoritativeOpportunities,
-      batchSizeLimit: parsed.data.batchSizeLimit ?? 25,
+      batchSizeLimit:
+        parsed.data.batchSizeLimit ?? platformSettings.ingestion.workerBatchSizeLimit,
       startCursor: parsed.data.startCursor ?? null,
-      maxItemAttempts: parsed.data.maxItemAttempts ?? 3,
+      maxItemAttempts:
+        parsed.data.maxItemAttempts ?? platformSettings.ingestion.maxWorkerItemAttempts,
+      baseBackoffMs: platformSettings.ingestion.workerRetryBaseBackoffMs,
       processItem: (opp, ctx) => {
-        const evaluated = evaluateOpportunityFreshness({ opportunity: opp });
+        const evaluated = evaluateOpportunityFreshness({
+          opportunity: opp,
+          freshnessDueDays: platformSettings.catalogue.freshnessDueDays,
+          staleThresholdDays: platformSettings.catalogue.staleThresholdDays,
+          closingSoonWindowDays: platformSettings.catalogue.closingSoonWindowDays,
+        });
         return {
           outcome: evaluated.createdModerationTask
             ? 'flagged_for_review'

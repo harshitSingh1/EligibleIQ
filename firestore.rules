@@ -475,5 +475,19 @@ service cloud.firestore {
       );
       allow create, update, delete: if false;
     }
+
+    // 28. /platformSettings/{settingId} (Authoritative Platform Settings — Admin Read / Server-Write-Only)
+    match /platformSettings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 29. /platformSettingsRevisions/{revisionId} (Immutable Settings Revision History — Admin Read / Server-Write-Only)
+    match /platformSettingsRevisions/{revisionId} {
+      allow get: if isAdmin() && isValidId(revisionId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
   }
 }

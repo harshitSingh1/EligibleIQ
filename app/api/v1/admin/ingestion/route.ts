@@ -293,7 +293,7 @@ export async function POST(req: NextRequest) {
         maxSourcesPerBatch: parsed.data.maxSourcesPerBatch,
         maxRecordsPerSource: parsed.data.maxRecordsPerSource,
         ignoreBackoff: Boolean(parsed.data.ignoreBackoff),
-        enableGeminiAssist: Boolean(parsed.data.enableGeminiAssist),
+        enableGeminiAssist: parsed.data.enableGeminiAssist,
       });
 
       if (lease && leaseDb) {

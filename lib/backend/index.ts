@@ -11,3 +11,4 @@ export * from '@/lib/backend/workers/durable-worker-lease';
 export * from '@/lib/backend/workers/durable-worker-engine';
 export * from '@/lib/backend/services/domain-services';
 export * from '@/lib/backend/data/data-dictionary';
+export * from '@/lib/backend/settings/platform-settings-store';

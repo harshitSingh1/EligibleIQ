@@ -3,6 +3,7 @@ import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import {
   generateRequestId,
   getFirebaseAdminFirestore,
+  getPlatformSettingsForBackend,
   jsonError,
   jsonSuccess,
   requireServerAdminPermission,
@@ -319,8 +320,16 @@ export async function GET(req: NextRequest) {
     };
   }
 
+  const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
+
   const payload: AdminOverviewPayload = {
     generatedAt: new Date().toISOString(),
+    policyThresholds: {
+      closingSoonWindowDays: platformSettings.catalogue.closingSoonWindowDays,
+      freshnessDueDays: platformSettings.catalogue.freshnessDueDays,
+      staleThresholdDays: platformSettings.catalogue.staleThresholdDays,
+      moderationSlaHours: platformSettings.catalogue.moderationSlaHours,
+    },
     domains,
     records: {
       opportunities,

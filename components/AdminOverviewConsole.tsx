@@ -112,6 +112,9 @@ export function AdminOverviewConsole({
       availability: overviewPayload.domains.catalogue.status,
       unavailableReason: overviewPayload.domains.catalogue.message,
       referenceTimeMs,
+      closingSoonWindowDays:
+        overviewPayload.policyThresholds?.closingSoonWindowDays,
+      staleThresholdDays: overviewPayload.policyThresholds?.staleThresholdDays,
     });
   }, [overviewPayload, referenceTimeMs]);
 

@@ -1965,7 +1965,8 @@ export type AdminAuditActionType =
   | 'exam_created'
   | 'exam_updated'
   | 'exam_published'
-  | 'exam_archived';
+  | 'exam_archived'
+  | 'platform_settings_updated';
 
 export interface AdminAuditEvent {
   id: string;
@@ -1982,7 +1983,8 @@ export interface AdminAuditEvent {
     | 'role'
     | 'flag'
     | 'program'
-    | 'exam';
+    | 'exam'
+    | 'platform_settings';
   targetEntityId: string;
   targetLabel: string;
   previousState?: string;

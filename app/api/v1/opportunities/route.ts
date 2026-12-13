@@ -13,10 +13,12 @@ import {
   WorkMode,
 } from '@/lib/opportunities-data';
 import { buildUnifiedOpportunityRecommendations } from '@/lib/passport/eligibility-recommendation-engine';
+import { hasAdminPermission } from '@/lib/admin/admin-engine';
 import {
   checkRateLimit,
   generateRequestId,
   getCachedValue,
+  getPlatformSettingsForBackend,
   jsonError,
   jsonSuccess,
   parseBoundedJsonBody,
@@ -194,6 +196,21 @@ export async function POST(req: NextRequest) {
       authResult.errorMessage || 'Authentication is required to submit an opportunity.',
       { requestId }
     );
+  }
+
+  const isStaffSubmitter = hasAdminPermission(
+    authResult.identity.adminRole,
+    'submit_opportunity_for_review'
+  );
+  if (!isStaffSubmitter) {
+    const { settings } = await getPlatformSettingsForBackend();
+    if (!settings.features.organizationSelfSubmissionsEnabled) {
+      return jsonError(
+        'FORBIDDEN',
+        'External organization and partner submissions are currently paused by platform administration.',
+        { status: 403, requestId }
+      );
+    }
   }
 
   const parsed = await parseBoundedJsonBody<Record<string, unknown>>(req, 48 * 1024);

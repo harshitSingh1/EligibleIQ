@@ -44,6 +44,7 @@ import {
   upsertSourceInFirestore,
   type DurableSourceDocument,
 } from '@/lib/ingestion/durable-firestore-store';
+import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
 import type { OpportunityCategory } from '@/lib/opportunities-data';
 
 export interface DurableGovernanceActor {
@@ -351,10 +352,21 @@ export async function registerDurableSourceServer(
     errors.push('Select at least one supported opportunity category.');
   }
 
-  const pollingIntervalMinutes = Math.round(Number(input.pollingIntervalMinutes ?? 720));
+  const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
+
+  const pollingIntervalMinutes = Math.round(
+    Number(
+      input.pollingIntervalMinutes ??
+        platformSettings.ingestion.defaultPollingIntervalMinutes
+    )
+  );
   const rateLimitPerMinute = Math.round(Number(input.rateLimitPerMinute ?? 10));
-  const timeoutMs = Math.round(Number(input.timeoutMs ?? 8000));
-  const maxRecordsPerRun = Math.round(Number(input.maxRecordsPerRun ?? 100));
+  const timeoutMs = Math.round(
+    Number(input.timeoutMs ?? platformSettings.ingestion.httpProbeTimeoutMs)
+  );
+  const maxRecordsPerRun = Math.round(
+    Number(input.maxRecordsPerRun ?? platformSettings.ingestion.maxRecordsPerSource)
+  );
 
   errors.push(
     ...validateOperationalBounds({

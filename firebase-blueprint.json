@@ -612,6 +612,40 @@
         "createdAtIso": { "type": "string", "format": "date-time" }
       },
       "required": ["taskId", "opportunityId", "reason", "severity", "createdAtIso"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Authoritative server-managed platform configuration document with optimistic concurrency version and audit metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["global"] },
+        "version": { "type": "integer" },
+        "settings": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedByRole": { "type": "string", "maxLength": 40 },
+        "lastChangeReason": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "version", "settings", "updatedAt", "updatedByUid"]
+    },
+    "PlatformSettingsRevision": {
+      "title": "PlatformSettingsRevision",
+      "description": "Append-only revision snapshot recording diffs, actor identity, version transitions, and change rationale.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer" },
+        "previousVersion": { "type": "integer" },
+        "changedKeys": { "type": "array" },
+        "diffs": { "type": "array" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "version", "previousVersion", "changedKeys", "reason", "actorUid", "createdAt"]
     }
   },
   "firestore": {
@@ -670,6 +704,14 @@
     "/moderationEscalationTasks/{taskId}": {
       "schema": { "$ref": "#/entities/ModerationEscalationTask" },
       "description": "Private moderation escalation tasks emitted by freshness workers (admin-read-only, server-write-only)."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Authoritative global platform settings document (admin-read-only, server-write-only)."
+    },
+    "/platformSettingsRevisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/PlatformSettingsRevision" },
+      "description": "Immutable platform settings revision history snapshots (admin-read-only, server-write-only)."
     }
   }
 }

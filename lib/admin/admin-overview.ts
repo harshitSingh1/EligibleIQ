@@ -69,6 +69,12 @@ export interface AdminOverviewDomains {
 
 export interface AdminOverviewPayload {
   generatedAt: string;
+  policyThresholds?: {
+    closingSoonWindowDays: number;
+    freshnessDueDays: number;
+    staleThresholdDays: number;
+    moderationSlaHours: number;
+  };
   domains: AdminOverviewDomains;
   records: {
     opportunities: OpportunityRecord[];
@@ -255,6 +261,11 @@ export function buildAdminPriorityQueue(params: {
 }): AdminPriorityActionItem[] {
   const { payload, actorRole, visibleSectionIds } = params;
   const referenceTimeMs = params.referenceTimeMs ?? Date.now();
+  const closingSoonDays = Math.min(
+    30,
+    Math.max(1, payload.policyThresholds?.closingSoonWindowDays ?? 7)
+  );
+  const closingSoonMs = closingSoonDays * ONE_DAY_MS;
   const visibleSet = new Set(visibleSectionIds);
   const { domains, records } = payload;
 
@@ -311,14 +322,14 @@ export function buildAdminPriorityQueue(params: {
   const reportsAvailable = domains.reports.status === 'available';
   const reportsCount = reportsAvailable ? openReports.length : null;
 
-  // 6. Expiring listings (published listings closing within 7 days)
+  // 6. Expiring listings (published listings closing within configured window)
   const expiringPublished = realOpportunities
     .filter((o) => {
       if (getCanonicalLifecycleStatus(o) !== 'published') return false;
       const dlMs = parseDeadlineEndOfDayIstMs(o.deadline);
       if (dlMs === null) return false;
       const diff = dlMs - referenceTimeMs;
-      return diff >= 0 && diff <= SEVEN_DAYS_MS;
+      return diff >= 0 && diff <= closingSoonMs;
     })
     .sort((a, b) => {
       const aMs = parseDeadlineEndOfDayIstMs(a.deadline) ?? Number.MAX_SAFE_INTEGER;
@@ -510,10 +521,10 @@ export function buildAdminPriorityQueue(params: {
       detail: !expiringAvailable
         ? domains.catalogue.message || 'Catalogue deadlines are temporarily unavailable.'
         : expiringCount === 0 && expiredPublished.length === 0
-          ? 'No published listings close within the next 7 days.'
+          ? `No published listings close within the next ${closingSoonDays} days.`
           : expiredPublished.length > 0
-            ? `${expiringCount} closing within 7 days and ${expiredPublished.length} already past deadline.`
-            : `${expiringCount} live ${expiringCount === 1 ? 'listing closes' : 'listings close'} within 7 days and may need extension checks.`,
+            ? `${expiringCount} closing within ${closingSoonDays} days and ${expiredPublished.length} already past deadline.`
+            : `${expiringCount} live ${expiringCount === 1 ? 'listing closes' : 'listings close'} within ${closingSoonDays} days and may need extension checks.`,
       count: expiringCount,
       availability: expiringAvailable ? 'available' : 'unavailable',
       urgency: !expiringAvailable
@@ -612,9 +623,15 @@ export function computeAuthoritativeCatalogueHealth(params: {
   availability: AdminOverviewDomainStatus;
   unavailableReason?: string;
   referenceTimeMs?: number;
+  closingSoonWindowDays?: number;
+  staleThresholdDays?: number;
 }): CatalogueHealthReport {
   const { opportunities, availability, unavailableReason } = params;
   const referenceTimeMs = params.referenceTimeMs ?? Date.now();
+  const closingSoonMs =
+    Math.min(30, Math.max(1, params.closingSoonWindowDays ?? 7)) * ONE_DAY_MS;
+  const staleWindowMs =
+    Math.min(90, Math.max(15, params.staleThresholdDays ?? 30)) * ONE_DAY_MS;
 
   if (availability === 'unavailable') {
     return {
@@ -693,7 +710,7 @@ export function computeAuthoritativeCatalogueHealth(params: {
       const dlMs = parseDeadlineEndOfDayIstMs(opp.deadline);
       if (dlMs !== null) {
         const diff = dlMs - referenceTimeMs;
-        if (diff >= 0 && diff <= SEVEN_DAYS_MS) {
+        if (diff >= 0 && diff <= closingSoonMs) {
           closingWithin7DaysCount += 1;
         }
       }
@@ -710,7 +727,7 @@ export function computeAuthoritativeCatalogueHealth(params: {
     } else {
       const ageMs = Math.max(0, referenceTimeMs - lastCheckedMs);
       if (ageMs <= SEVEN_DAYS_MS) checkedWithin7Days += 1;
-      else if (ageMs <= THIRTY_DAYS_MS) checked8To30Days += 1;
+      else if (ageMs <= staleWindowMs) checked8To30Days += 1;
       else staleOver30Days += 1;
     }
 

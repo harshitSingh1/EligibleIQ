@@ -121,6 +121,7 @@ export function evaluateOpportunityFreshness(params: {
   nowMs?: number;
   freshnessDueDays?: number;
   staleThresholdDays?: number;
+  closingSoonWindowDays?: number;
 }): {
   metadata: OpportunityFreshnessMetadata;
   createdModerationTask: ModerationEscalationTask | null;
@@ -129,6 +130,10 @@ export function evaluateOpportunityFreshness(params: {
   const nowIso = new Date(nowMs).toISOString();
   const dueDays = params.freshnessDueDays ?? DEFAULT_FRESHNESS_DUE_DAYS;
   const staleDays = params.staleThresholdDays ?? DEFAULT_STALE_THRESHOLD_DAYS;
+  const closingSoonDays = Math.min(
+    30,
+    Math.max(1, params.closingSoonWindowDays ?? 7)
+  );
 
   const lastVerifiedAt =
     params.existingFreshness?.lastVerifiedAt ||
@@ -151,7 +156,7 @@ export function evaluateOpportunityFreshness(params: {
     deadlineStatus = 'expired';
   } else if (
     hasValidDeadline &&
-    deadlineMs - nowMs <= 7 * 24 * 60 * 60 * 1000
+    deadlineMs - nowMs <= closingSoonDays * 24 * 60 * 60 * 1000
   ) {
     deadlineStatus = 'closing_soon';
   } else if (

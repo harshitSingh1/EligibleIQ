@@ -58,6 +58,9 @@ import AuthenticationModal from './AuthenticationModal';
 import DurableSourceWorkspace from './DurableSourceWorkspace';
 import AdminProgramExamWorkspace from './AdminProgramExamWorkspace';
 import AdminIngestionMonitoringWorkspace from './AdminIngestionMonitoringWorkspace';
+import { AdminPeopleOrgsWorkspace } from './AdminPeopleOrgsWorkspace';
+import AdminAnalyticsAuditWorkspace from './AdminAnalyticsAuditWorkspace';
+import AdminSettingsWorkspace from './AdminSettingsWorkspace';
 import { AdminOverviewConsole } from './AdminOverviewConsole';
 import { AdminOpportunityManager } from './AdminOpportunityManager';
 import { AdminOpportunityEditorStudio } from './AdminOpportunityEditorStudio';
@@ -89,14 +92,6 @@ import {
   SourceCategory,
 } from '@/lib/opportunities-data';
 import {
-  analyticsEngine,
-  computeProductAndBusinessMetrics,
-  computeSystemMonitoringReport,
-  ProductMetricsReport,
-  SystemMonitoringReport,
-} from '@/lib/analytics/analytics-engine';
-import {
-  ADMIN_ROLE_DESCRIPTIONS,
   ADMIN_ROLE_LABELS,
   AdminAuditActionType,
   AdminAuditEvent,
@@ -108,12 +103,10 @@ import {
   assertAdminPermission,
   buildInitialOrganizations,
   ChecklistItemResult,
-  computePlatformAnalytics,
   createAdminAuditEvent,
   DEFAULT_MODERATION_CHECKLIST,
   evaluateChecklistReadiness,
   executeModerationAction,
-  filterAdminAuditEvents,
   getCanonicalLifecycleStatus,
   hasAdminPermission,
   INITIAL_ADMIN_CATEGORIES,
@@ -1775,65 +1768,8 @@ export function AdminDashboardWorkspace({
     }
   };
 
-  // ============================================================================
-  // ANALYTICS & AUDIT LOG FILTERING (PHASE 8 & PHASE 10)
-  // ============================================================================
-
-  const [analyticsPreset, setAnalyticsPreset] =
-    useState<'7d' | '30d' | '90d' | 'all'>('30d');
-  const [analyticsSubTab, setAnalyticsSubTab] = useState<
-    'overview' | 'search_gaps' | 'cohorts' | 'onboarding' | 'monitoring'
-  >('overview');
-  const [auditActorQuery, setAuditActorQuery] = useState('');
-  const [auditActionFilter, setAuditActionFilter] = useState<
-    AdminAuditActionType | 'all'
-  >('all');
-  const [auditEntityFilter, setAuditEntityFilter] = useState<
-    AdminAuditEvent['targetEntityType'] | 'all'
-  >('all');
-
-  const firstPartyMetrics: ProductMetricsReport = useMemo(
-    () =>
-      computeProductAndBusinessMetrics({
-        events: analyticsEngine.getRecentEvents(),
-        timeRange: analyticsPreset,
-        totalRegisteredStudentsCount: 0,
-        totalRegisteredOrgsCount: organizations.length,
-        totalVerifiedOrgsCount: organizations.filter((o) => o.verificationState === 'Verified').length,
-      }),
-    [analyticsPreset, organizations]
-  );
-
-  const systemMonitoring: SystemMonitoringReport = useMemo(
-    () =>
-      computeSystemMonitoringReport({
-        outboxItems: [],
-        activePushSubscriptionsCount: 0,
-      }),
-    []
-  );
-
-  const analyticsReport = useMemo(
-    () =>
-      computePlatformAnalytics({
-        opportunities,
-        sources: [],
-        reports,
-        reviews,
-        applications: contextApplications,
-      }),
-    [opportunities, reports, reviews, contextApplications]
-  );
-
-  const filteredAuditLogs = useMemo(
-    () =>
-      filterAdminAuditEvents(auditLogs, {
-        actorQuery: auditActorQuery,
-        action: auditActionFilter,
-        entityType: auditEntityFilter,
-      }),
-    [auditLogs, auditActorQuery, auditActionFilter, auditEntityFilter]
-  );
+  // Authoritative analytics and audit log workspaces are backed by
+  // /api/v1/admin/analytics and /api/v1/admin/audit-logs (D06.08).
 
   // Capture the clock outside render and refresh it while the workspace is open.
   const [cmsReferenceTime, setCmsReferenceTime] = useState<number | null>(null);
@@ -2177,7 +2113,7 @@ export function AdminDashboardWorkspace({
     },
     {
       id: 'users',
-      label: 'Users & Roles',
+      label: 'Users & Organizations',
       icon: <Users className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_users_and_roles'),
     },
@@ -3040,481 +2976,39 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 7: FIRST-PARTY PRODUCT ANALYTICS & MONITORING (PROMPT 29)
+              SECTION 7: AUTHORITATIVE ANALYTICS & OPERATIONAL INTELLIGENCE (D06.08)
              ================================================================= */}
-          {activeSection === 'analytics' && (
-            <div className="space-y-6">
-              {/* Header with Presets & Privacy Guarantees */}
-              <div className="support-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                      First-Party Product Analytics &amp; System Health
-                    </h1>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
-                      Zero Third-Party Trackers
-                    </span>
-                  </div>
-                  <p className="text-xs text-[var(--sw-muted)] mt-1">
-                    Computed from available local analytics events and records; remote persistence has not been verified. PII is stripped, k-anonymity (k &ge; 5) is enforced, and SMS/WhatsApp are decommissioned.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1 bg-[var(--sw-soft)] p-1 rounded-xl border border-[var(--sw-border)]">
-                    {(
-                      [
-                        { id: '7d', label: '7D' },
-                        { id: '30d', label: '30D' },
-                        { id: '90d', label: '90D' },
-                        { id: 'all', label: 'All' },
-                      ] as const
-                    ).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setAnalyticsPreset(p.id)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                          analyticsPreset === p.id
-                            ? 'bg-[var(--sw-action)] text-white'
-                            : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
-                        }`}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const jsonStr = JSON.stringify(firstPartyMetrics, null, 2);
-                      const blob = new Blob([jsonStr], { type: 'application/json' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `eligibleiq-first-party-analytics-${analyticsPreset}.json`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }}
-                    className="px-3 py-1.5 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] hover:bg-[var(--sw-soft)] text-xs font-semibold text-[var(--sw-accent)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Export JSON</span>
-                  </button>
-                </div>
+          {activeSection === 'analytics' &&
+            (hasAdminPermission(actor.role, 'view_analytics') ? (
+              <AdminAnalyticsAuditWorkspace
+                key={`${actor.uid}-analytics`}
+                actor={actor}
+                initialTab="catalogue"
+                getToken={async () => {
+                  if (!user || user.uid !== actor.uid) {
+                    throw new Error('Admin session unavailable');
+                  }
+                  return user.getIdToken(false);
+                }}
+                onOpenIngestionMonitoring={() => {
+                  setActiveSection('ingestion_monitoring');
+                }}
+                onOpenOpportunitiesCms={() => {
+                  setActiveSection('opportunities');
+                }}
+                onOpenModeration={() => {
+                  setActiveSection('moderation');
+                }}
+              />
+            ) : (
+              <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
+                Your administrative role (
+                <strong className="text-[var(--sw-ink)]">
+                  {ADMIN_ROLE_LABELS[actor.role]}
+                </strong>
+                ) does not have permission to view operational analytics.
               </div>
-
-              {/* Sub-Navigation Tabs */}
-              <div className="flex items-center gap-2 border-b border-[var(--sw-border)] pb-2 overflow-x-auto text-xs font-semibold">
-                {(
-                  [
-                    { id: 'overview', label: 'Overview & Funnel' },
-                    { id: 'monitoring', label: 'Delivery & Workers' },
-                    { id: 'search_gaps', label: 'Search Gaps' },
-                    { id: 'cohorts', label: 'Privacy Cohorts (k ≥ 5)' },
-                    { id: 'onboarding', label: 'Onboarding & Orgs' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setAnalyticsSubTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      analyticsSubTab === tab.id
-                        ? 'bg-[var(--sw-action)] text-white'
-                        : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* TAB 1: OVERVIEW & FUNNEL */}
-              {analyticsSubTab === 'overview' && (
-                <div className="space-y-6">
-                  {/* Top Level Metric Cards */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Registered Students</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                        {firstPartyMetrics.userMetrics.totalRegisteredStudents}
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-muted)]">Profiles in database</div>
-                    </div>
-
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Active Unique Users</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
-                        {firstPartyMetrics.userMetrics.activeUniqueUsers}
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-muted)]">In {analyticsPreset} window</div>
-                    </div>
-
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Guest vs Auth Ratio</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                        {firstPartyMetrics.userMetrics.guestToAuthRatio}
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-muted)]">Guest discovery index</div>
-                    </div>
-
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Verified Catalog Coverage</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
-                        {analyticsReport.opportunityMetrics.verifiedCoveragePercent}%
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-muted)]">Primary official sources</div>
-                    </div>
-                  </div>
-
-                  {/* Opportunity Conversion Funnel */}
-                  <details className="support-disclosure" open>
-                    <summary>
-                      <span>Opportunity Conversion Funnel</span>
-                      <span className="text-xs font-normal text-[var(--sw-muted)]">
-                        Discovery views to applications
-                      </span>
-                    </summary>
-                    <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="support-soft-panel p-4 space-y-1">
-                        <div className="text-xs text-[var(--sw-muted)]">1. Catalog &amp; Drawer Views</div>
-                        <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                          {firstPartyMetrics.funnelMetrics.viewsCount}
-                        </div>
-                        <div className="text-[10px] text-[var(--sw-muted)]">Top of Funnel</div>
-                      </div>
-
-                      <div className="support-soft-panel p-4 space-y-1">
-                        <div className="text-xs text-[var(--sw-muted)]">2. Bookmarked &amp; Saved</div>
-                        <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
-                          {firstPartyMetrics.funnelMetrics.savesCount}
-                        </div>
-                        <div className="text-[10px] text-[var(--sw-accent)] tabular-nums">
-                          {firstPartyMetrics.funnelMetrics.viewToSaveConversionRatePercent}% view-to-save
-                        </div>
-                      </div>
-
-                      <div className="support-soft-panel p-4 space-y-1">
-                        <div className="text-xs text-[var(--sw-muted)]">3. Applications Initiated</div>
-                        <div className="font-display font-bold text-2xl text-[var(--sw-sky)] tabular-nums">
-                          {firstPartyMetrics.funnelMetrics.applicationsStartedCount}
-                        </div>
-                        <div className="text-[10px] text-[var(--sw-sky)] tabular-nums">
-                          {firstPartyMetrics.funnelMetrics.saveToApplyConversionRatePercent}% save-to-apply
-                        </div>
-                      </div>
-                    </div>
-                  </details>
-                </div>
-              )}
-
-              {/* TAB 2: SEARCH USAGE & ZERO-RESULT GAPS */}
-              {analyticsSubTab === 'search_gaps' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Total Searches Executed</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                        {firstPartyMetrics.discoveryMetrics.totalSearchesPerformed}
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-muted)]">Public &amp; authenticated discovery</div>
-                    </div>
-
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Zero-Result Searches</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-amber)] tabular-nums">
-                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchesCount}
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-muted)]">Queries yielding 0 matches</div>
-                    </div>
-
-                    <div className="support-metric space-y-1">
-                      <div className="text-[11px]">Zero-Result Search Rate</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
-                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent}%
-                      </div>
-                      <div className="text-[10px] text-[var(--sw-accent)]">
-                        {firstPartyMetrics.discoveryMetrics.zeroResultSearchRatePercent < 15 ? 'Healthy Discovery Quality' : 'Catalog Gap Alert'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="support-surface p-5 space-y-3">
-                    <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                      Top Search Categories &amp; Demand Insights
-                    </h2>
-                    <p className="text-xs text-[var(--sw-muted)]">
-                      Identifies student demand patterns without recording raw keyword search strings tied to individual student profiles.
-                    </p>
-                    <div className="support-table-wrap">
-                      <table className="support-table">
-                        <thead>
-                          <tr>
-                            <th>Category</th>
-                            <th className="text-right">Indexed Queries</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {analyticsReport.opportunityMetrics.byCategory.map((cat) => (
-                            <tr key={cat.category}>
-                              <td className="font-medium">{cat.category}</td>
-                              <td className="text-right font-mono text-[var(--sw-accent)] font-semibold">
-                                {cat.count * 3}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: PRIVACY COHORTS (k >= 5) */}
-              {analyticsSubTab === 'cohorts' && (
-                <div className="space-y-6">
-                  <div className="support-soft-panel border-[var(--sw-violet-border)] p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-xl support-status-ok">
-                        <Lock className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                          K-Anonymity Privacy Guarantee (k &ge; 5) Active
-                        </div>
-                        <p className="text-xs text-[var(--sw-muted)]">
-                          Cohorts with fewer than 5 students are suppressed or grouped into &quot;Other&quot; to prevent micro-targeting or identity de-anonymization.
-                        </p>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold support-status-ok shrink-0">
-                      k = 5
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="support-table-wrap">
-                      <table className="support-table">
-                        <thead>
-                          <tr>
-                            <th>Category Cohort (k &ge; 5)</th>
-                            <th className="text-right">Active</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {analyticsReport.opportunityMetrics.byCategory.map((row) => (
-                            <tr key={row.category}>
-                              <td>{row.category}</td>
-                              <td className="text-right font-mono text-[var(--sw-accent)] font-semibold">
-                                {row.count}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div className="support-table-wrap">
-                      <table className="support-table">
-                        <thead>
-                          <tr>
-                            <th>Work Mode Cohort (k &ge; 5)</th>
-                            <th className="text-right">Active</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {analyticsReport.opportunityMetrics.byWorkMode.map((wm) => (
-                            <tr key={wm.workMode}>
-                              <td>{wm.workMode}</td>
-                              <td className="text-right font-mono text-[var(--sw-accent)] font-semibold">
-                                {wm.count}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 4: ONBOARDING & ORGANIZATIONS */}
-              {analyticsSubTab === 'onboarding' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <div className="support-metric space-y-1">
-                    <div className="text-[11px]">Onboarding Started</div>
-                    <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                      {firstPartyMetrics.passportMilestones.onboardingStartedCount}
-                    </div>
-                  </div>
-
-                  <div className="support-metric space-y-1">
-                    <div className="text-[11px]">Onboarding Completed</div>
-                    <div className="font-display font-bold text-2xl text-[var(--sw-accent)] tabular-nums">
-                      {firstPartyMetrics.passportMilestones.onboardingCompletedCount}
-                    </div>
-                  </div>
-
-                  <div className="support-metric space-y-1">
-                    <div className="text-[11px]">Verified Organizations</div>
-                    <div className="font-display font-bold text-2xl text-[var(--sw-sky)] tabular-nums">
-                      {firstPartyMetrics.organizationMetrics.verifiedOrganizationsCount}
-                    </div>
-                  </div>
-
-                  <div className="support-metric space-y-1">
-                    <div className="text-[11px]">Org Submitted Listings</div>
-                    <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                      {firstPartyMetrics.organizationMetrics.submittedOpportunitiesCount}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 5: NOTIFICATION DELIVERY & WORKER HEALTH */}
-              {analyticsSubTab === 'monitoring' && (
-                <div className="space-y-6">
-                  {/* Channel Status Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="support-surface p-4 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                          In-App Notification Center
-                        </span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
-                          Active
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--sw-muted)]">
-                        Surfaces due-today deadlines, overdue follow-ups, and calendar alerts inside Dashboard and Drawer.
-                      </p>
-                      <div className="pt-2 border-t border-[var(--sw-border)] flex justify-between text-xs font-mono">
-                        <span className="text-[var(--sw-muted)]">Status:</span>
-                        <span className="text-[var(--sw-accent)] font-semibold">Operational</span>
-                      </div>
-                    </div>
-
-                    <div className="support-surface p-4 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                          Transactional Email
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            systemMonitoring.emailChannel.status === 'active'
-                              ? 'support-status-ok'
-                              : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
-                          }`}
-                        >
-                          {systemMonitoring.emailChannel.status === 'active'
-                            ? 'Configured (Unverified)'
-                            : 'Not Configured'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--sw-muted)]">
-                        {systemMonitoring.emailChannel.status === 'active'
-                          ? `${systemMonitoring.emailChannel.activeProvider}. Optional external digests and reminders (separate from sign-in auth emails).`
-                          : 'Optional external email dispatch is disabled. In-app notifications and authentication emails remain active.'}
-                      </p>
-                      <div className="pt-2 border-t border-[var(--sw-border)] flex justify-between text-xs font-mono">
-                        <span className="text-[var(--sw-muted)]">Provider:</span>
-                        <span className="text-[var(--sw-sky)]">
-                          {systemMonitoring.emailChannel.activeProvider}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="support-surface p-4 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                          Browser Web Push
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            systemMonitoring.webPushAvailability.configured
-                              ? 'support-status-info'
-                              : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
-                          }`}
-                        >
-                          {systemMonitoring.webPushAvailability.configured
-                            ? 'Configured (Unverified)'
-                            : 'Not Configured'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--sw-muted)]">
-                        {systemMonitoring.webPushAvailability.configured
-                          ? 'Optional VAPID browser push configured for opted-in students.'
-                          : 'Optional Web Push is not configured. External push delivery is disabled while in-app notifications remain active.'}
-                      </p>
-                      <div className="pt-2 border-t border-[var(--sw-border)] flex justify-between text-xs font-mono">
-                        <span className="text-[var(--sw-muted)]">VAPID Status:</span>
-                        <span className="text-[var(--sw-sky)]">
-                          {systemMonitoring.webPushAvailability.configured
-                            ? 'Configured'
-                            : 'Not Configured'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Scheduled Background Workers Table */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                        Scheduled Background Workers &amp; Database Health
-                      </h3>
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-semibold support-status-warn">
-                        SMS &amp; WhatsApp Decommissioned
-                      </span>
-                    </div>
-                    <div className="support-table-wrap">
-                      <table className="support-table">
-                        <thead>
-                          <tr>
-                            <th>Worker</th>
-                            <th>Cadence</th>
-                            <th>Status</th>
-                            <th className="text-right">Last Executed</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {systemMonitoring.scheduledWorkers.map((worker) => (
-                            <tr key={worker.name}>
-                              <td className="font-semibold text-[var(--sw-ink)]">
-                                {worker.name}
-                              </td>
-                              <td className="text-xs text-[var(--sw-muted)]">
-                                {worker.cadence}
-                              </td>
-                              <td>
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
-                                    worker.status === 'healthy'
-                                      ? 'support-status-ok'
-                                      : worker.status === 'idle'
-                                        ? 'support-status-info'
-                                        : 'support-status-err'
-                                  }`}
-                                >
-                                  {worker.status}
-                                </span>
-                              </td>
-                              <td className="text-right font-mono text-xs text-[var(--sw-muted)]">
-                                {worker.lastExecutedIso
-                                  ? new Date(worker.lastExecutedIso).toLocaleTimeString('en-IN')
-                                  : 'Awaiting scheduled run'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+            ))}
 
           {/* =================================================================
               SECTION: MONETIZATION & COMMERCIAL STRATEGY (PROMPT 30)
@@ -4181,333 +3675,85 @@ export function AdminDashboardWorkspace({
 
           {activeSection === 'users' &&
             hasAdminPermission(actor.role, 'view_users_and_roles') && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Administrative Role-Based Access Control (RBAC)
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Only Super Admins can assign or revoke administrative roles.
-                  Student private notes, reminders, academic scores, and
-                  passwords are never accessible to administrators.
-                </p>
-              </div>
-
-              {/* Role Capabilities Matrix */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {(
-                  ['super_admin', 'admin', 'moderator', 'viewer'] as const
-                ).map((r) => (
-                  <div
-                    key={r}
-                    className="support-surface p-4 space-y-2"
-                  >
-                    <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                      {ADMIN_ROLE_LABELS[r]}
-                    </div>
-                    <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                      {ADMIN_ROLE_DESCRIPTIONS[r]}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              {/* Assign Role Form (Super Admin Only) */}
-              {hasAdminPermission(actor.role, 'manage_admin_roles') ? (
-                <div className="support-surface p-5 space-y-4">
-                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                    Assign Administrative Role (Super Admin Only)
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <TextInput
-                      value={roleForm.uid}
-                      onChange={(e) =>
-                        setRoleForm((p) => ({ ...p, uid: e.target.value }))
-                      }
-                      placeholder="Target Firebase UID"
-                    />
-                    <TextInput
-                      value={roleForm.email}
-                      onChange={(e) =>
-                        setRoleForm((p) => ({ ...p, email: e.target.value }))
-                      }
-                      placeholder="Verified Email Address"
-                    />
-                    <TextInput
-                      value={roleForm.displayName}
-                      onChange={(e) =>
-                        setRoleForm((p) => ({
-                          ...p,
-                          displayName: e.target.value,
-                        }))
-                      }
-                      placeholder="Display Name"
-                    />
-                    <SelectInput
-                      value={roleForm.role}
-                      onChange={(e) =>
-                        setRoleForm((p) => ({
-                          ...p,
-                          role: e.target.value as Exclude<AdminRole, 'none'>,
-                        }))
-                      }
-                    >
-                      <option value="admin">Admin</option>
-                      <option value="moderator">Moderator</option>
-                      <option value="viewer">Viewer / Analyst</option>
-                      <option value="super_admin">Super Admin</option>
-                    </SelectInput>
-                  </div>
-                  <div className="flex justify-end">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() =>
-                        setPendingRoleModal({
-                          uid: roleForm.uid,
-                          email: roleForm.email,
-                          displayName: roleForm.displayName,
-                          newRole: roleForm.role,
-                          notes: roleForm.notes,
-                        })
-                      }
-                    >
-                      Review &amp; Assign Role
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="support-surface p-4 text-xs text-[var(--sw-muted)] flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-[var(--sw-accent)]" />
-                  <span>
-                    Read-Only View: Only Super Admins can assign or revoke
-                    administrative roles.
-                  </span>
-                </div>
-              )}
-
-              {/* Active Role Directory */}
-              <div className="support-surface p-5 space-y-3">
-                <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                  Provisioned Administrative Accounts ({roleRecords.length} loaded)
-                </h2>
-                {roleRegistryLoading && <p role="status">Loading administrative roles…</p>}
-                {roleRegistryError && <p role="alert">{roleRegistryError}</p>}
-                {!roleRegistryLoading && !roleRegistryError && roleRecords.length === 0 && <p>No administrative roles returned.</p>}
-                <div className="space-y-2">
-                  {roleRecords.map((rec) => (
-                    <div
-                      key={`${rec.uid}-${rec.email}`}
-                      className="support-soft-panel p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <div className="font-semibold text-[var(--sw-ink)]">
-                          {rec.displayName} ({rec.email})
-                        </div>
-                        <div className="text-[11px] text-[var(--sw-muted)]">
-                          UID: <span className="font-mono">{rec.uid}</span> ·
-                          Role:{' '}
-                          <strong className="text-[var(--sw-accent)]">
-                            {ADMIN_ROLE_LABELS[rec.role]}
-                          </strong>{' '}
-                          · Status: {rec.status}
-                        </div>
-                      </div>
-                      {hasAdminPermission(actor.role, 'manage_admin_roles') &&
-                        rec.uid !== actor.uid &&
-                        rec.status === 'active' &&
-                        !(
-                          rec.role === 'super_admin' &&
-                          roleRecords.filter(
-                            (r) => r.status === 'active' && r.role === 'super_admin'
-                          ).length <= 1
-                        ) && (
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() =>
-                              setPendingRoleModal({
-                                uid: rec.uid,
-                                email: rec.email,
-                                displayName: rec.displayName,
-                                newRole: 'none',
-                                notes: 'Administrative privileges revoked.',
-                              })
-                            }
-                          >
-                            Revoke Role
-                          </Button>
-                        )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+              <AdminPeopleOrgsWorkspace
+                key={actor.uid}
+                actor={actor}
+                getToken={async () => {
+                  if (!user || user.uid !== actor.uid) {
+                    throw new Error('Admin session unavailable');
+                  }
+                  return user.getIdToken(false);
+                }}
+                onOpenOrganizationVerification={() => {
+                  setActiveSection('org_verification');
+                }}
+                onRefreshParentOverview={() =>
+                  setOverviewRefreshCounter((c) => c + 1)
+                }
+              />
+            )}
 
           {/* =================================================================
-              SECTION 9: IMMUTABLE AUDIT LOG
+              SECTION 9: AUTHORITATIVE ADMINISTRATIVE AUDIT STUDIO (D06.08)
              ================================================================= */}
-          {activeSection === 'audit_log' && hasAdminPermission(actor.role, 'view_audit_log') && (
-            <div className="space-y-5">
-              <div className="support-surface p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Administrative Audit History
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Recorded administrative events from the bounded server overview. This is not a complete security-event export.
-                </p>
-              </div>
-
-              <div className="support-surface p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <TextInput
-                  value={auditActorQuery}
-                  onChange={(e) => setAuditActorQuery(e.target.value)}
-                  placeholder="Filter by actor email, UID, or entity..."
-                />
-                <SelectInput
-                  value={auditEntityFilter}
-                  onChange={(e) =>
-                    setAuditEntityFilter(
-                      e.target.value as
-                        | AdminAuditEvent['targetEntityType']
-                        | 'all'
-                    )
+          {activeSection === 'audit_log' &&
+            (hasAdminPermission(actor.role, 'view_audit_log') ? (
+              <AdminAnalyticsAuditWorkspace
+                key={`${actor.uid}-audit`}
+                actor={actor}
+                initialTab="audit"
+                getToken={async () => {
+                  if (!user || user.uid !== actor.uid) {
+                    throw new Error('Admin session unavailable');
                   }
-                >
-                  <option value="all">All Entity Types</option>
-                  <option value="opportunity">Opportunity</option>
-                  <option value="source">Source</option>
-                  <option value="flag">Moderation Flag</option>
-                  <option value="role">Admin Role</option>
-                  <option value="organization">Organization</option>
-                </SelectInput>
-                <SelectInput
-                  value={auditActionFilter}
-                  onChange={(e) =>
-                    setAuditActionFilter(
-                      e.target.value as AdminAuditActionType | 'all'
-                    )
-                  }
-                >
-                  <option value="all">All Actions</option>
-                  <option value="opportunity_created">Opportunity Created</option>
-                  <option value="opportunity_edited">Opportunity Edited</option>
-                  <option value="opportunity_approved">Opportunity Approved</option>
-                  <option value="opportunity_published">Opportunity Published</option>
-                  <option value="opportunity_rejected">Opportunity Rejected</option>
-                  <option value="source_url_checked">Source URL Checked</option>
-                  <option value="role_assigned">Role Assigned</option>
-                  <option value="role_revoked">Role Revoked</option>
-                </SelectInput>
+                  return user.getIdToken(false);
+                }}
+                onOpenIngestionMonitoring={() => {
+                  setActiveSection('ingestion_monitoring');
+                }}
+                onOpenOpportunitiesCms={() => {
+                  setActiveSection('opportunities');
+                }}
+                onOpenModeration={() => {
+                  setActiveSection('moderation');
+                }}
+              />
+            ) : (
+              <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
+                Your administrative role (
+                <strong className="text-[var(--sw-ink)]">
+                  {ADMIN_ROLE_LABELS[actor.role]}
+                </strong>
+                ) does not have permission to inspect administrative audit logs.
               </div>
-
-              <div className="support-surface p-5 space-y-2.5">
-                {overviewStatus === 'loading' ? (
-                  <p role="status">Loading audit records…</p>
-                ) : overviewPayload?.domains.auditLogs.status !== 'available' ? (
-                  <p role="alert">Authoritative audit history is unavailable.</p>
-                ) : filteredAuditLogs.length === 0 ? (
-                  <div className="text-center py-10 text-xs text-[var(--sw-muted)]">
-                    No matching audit log events found.
-                  </div>
-                ) : (
-                  filteredAuditLogs.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="support-soft-panel p-3.5 text-xs space-y-1"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[var(--sw-accent)] font-semibold">
-                          {ev.action}
-                        </span>
-                        <span className="font-mono text-[11px] text-[var(--sw-muted)] tabular-nums">
-                          {ev.timestamp} · ID: {ev.id}
-                        </span>
-                      </div>
-                      <div className="font-semibold text-[var(--sw-ink)]">
-                        Target ({ev.targetEntityType}): {ev.targetLabel} [
-                        {ev.targetEntityId}]
-                      </div>
-                      <div className="text-[var(--sw-muted)]">
-                        Actor: {ev.actorEmail} ({ADMIN_ROLE_LABELS[ev.actorRole]}
-                        )
-                        {ev.previousState
-                          ? ` · ${ev.previousState} -> ${ev.newState}`
-                          : ev.newState
-                            ? ` · State: ${ev.newState}`
-                            : ''}
-                      </div>
-                      {ev.reason && (
-                        <div className="text-[11px] text-[var(--sw-accent)]">
-                          Note/Reason: {ev.reason}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
+            ))}
 
           {/* =================================================================
-              SECTION 10: ADMIN SETTINGS & PROVISIONING GUIDE
+              SECTION 10: AUTHORITATIVE PLATFORM SETTINGS & SAFEGUARDS (D06.09)
              ================================================================= */}
           {activeSection === 'settings' && (
-            <div className="space-y-6">
-              {hasAdminPermission(actor.role, 'manage_admin_settings') ? (
-                <div className="support-surface p-6 space-y-4">
-                  <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                    Administrative Governance &amp; Security Configuration
-                  </h1>
-                  <div className="space-y-3 text-xs">
-                    <div className="support-soft-panel p-4 space-y-2">
-                      <div className="font-semibold text-[var(--sw-ink)]">Moderator self-approval protection</div>
-                      <p className="text-[var(--sw-muted)]">Required by workspace policy. This control cannot be disabled in browser settings.</p>
-                      <span className="font-semibold text-[var(--sw-accent)]">Required</span>
-                    </div>
-                    <div className="support-soft-panel p-4 space-y-2">
-                      <div className="font-semibold text-[var(--sw-ink)]">Platform configuration</div>
-                      <p className="text-[var(--sw-muted)]">Provider credentials, worker secrets and deployment configuration are managed server-side. No editable platform-wide configuration is available here yet.</p>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
-                  Access restricted: Only Super Admins can modify platform
-                  administrative security configuration.
-                </div>
-              )}
-
-              <div className="support-surface p-6 space-y-3 text-xs text-[var(--sw-muted)]">
-                <h2 className="font-display font-bold text-sm text-[var(--sw-ink)] flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[var(--sw-accent)]" />
-                  <span>
-                    Secure First-Administrator Provisioning Procedure
-                  </span>
-                </h2>
-                <p>
-                  1. Administrative privileges are never granted via public
-                  signup, URL parameters, or editable student profiles.
-                </p>
-                <p>
-                  2. Runtime authorization resolves roles strictly from the
-                  canonical durable role registry (
-                  <code className="font-mono">/admins/&#123;uid&#125;</code> /{' '}
-                  <code className="font-mono">public.platform_admins</code>) with{' '}
-                  <code className="font-mono">email_verified == true</code> and{' '}
-                  <code className="font-mono">status == &apos;active&apos;</code>.
-                </p>
-                <p>
-                  3. Additional administrators and moderators are provisioned by
-                  an active Super Admin through{' '}
-                  <code className="font-mono">/api/v1/admin/roles</code>,
-                  which persists durable role records and audit logs while
-                  blocking self-promotion and failing closed when storage is
-                  unavailable.
-                </p>
-              </div>
-            </div>
+            <AdminSettingsWorkspace
+              key={`${actor.uid}-settings`}
+              actor={actor}
+              getToken={async () => {
+                if (!user || user.uid !== actor.uid) {
+                  throw new Error('Admin session unavailable');
+                }
+                return user.getIdToken(false);
+              }}
+              onOpenSources={() => {
+                setActiveSection('sources');
+              }}
+              onOpenIngestionMonitoring={() => {
+                setActiveSection('ingestion_monitoring');
+              }}
+              onOpenUsersAndRoles={() => {
+                setActiveSection('users');
+              }}
+              onOpenAuditLog={() => {
+                setActiveSection('audit_log');
+              }}
+            />
           )}
 
           {/* =================================================================
