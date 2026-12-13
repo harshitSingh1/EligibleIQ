@@ -485,21 +485,12 @@ export async function GET(req: NextRequest) {
     : [];
 
   const reportsAvailable = reportsRes.status === 'fulfilled';
-  const reports: IssueReportRecord[] = reportsAvailable
+  const reports: Array<{ status: IssueReportRecord['status']; reason: unknown }> = reportsAvailable
     ? reportsRes.value.docs.map((d) => {
         const data = d.data() || {};
         return {
-          id: d.id,
-          reporterId: typeof data.reporterId === 'string' ? data.reporterId : '',
-          opportunityId: typeof data.opportunityId === 'string' ? data.opportunityId : '',
-          opportunityTitle: typeof data.opportunityTitle === 'string' ? data.opportunityTitle : '',
-          reason: (typeof data.reason === 'string'
-            ? data.reason
-            : 'Other') as IssueReportRecord['reason'],
-          details: typeof data.details === 'string' ? data.details : '',
-          status:
-            data.status === 'resolved' || data.status === 'dismissed' ? data.status : 'open',
-          createdAt: toIsoString(data.createdAt) || undefined,
+          reason: data.reason,
+          status: data.status === 'resolved' || data.status === 'dismissed' ? data.status : 'open',
         };
       })
     : [];
