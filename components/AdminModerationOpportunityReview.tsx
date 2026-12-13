@@ -98,7 +98,7 @@ export default function AdminModerationOpportunityReview({
   const isSelfSubmissionBlocked =
     preventSelfApproval &&
     opportunity.createdBy === actor.uid &&
-    (actor.role === 'moderator' || opportunity.status === 'Pending Review');
+    (actor.role === 'moderator' || opportunity.status === 'pending_review');
 
   const setCheckItem = (key: keyof ModerationChecklistState, val: ChecklistItemResult) => {
     setChecklist((prev) => ({ ...prev, [key]: val }));
