@@ -666,18 +666,19 @@ export function buildOpportunityEvidenceAudit(params: {
 
   const dupMatches = detectDuplicateOpportunities(
     {
+      id: opportunity.id,
       title: opportunity.title,
       organization: opportunity.organization,
       officialUrl: opportunity.officialUrl,
-      deadline: opportunity.deadline,
     },
-    allOpportunities,
-    opportunity.id
+    allOpportunities
   ).map((dup) => ({
     id: dup.existingId,
     title: dup.existingTitle,
     organization: dup.existingOrganization,
-    reason: dup.reason,
+    reason: dup.matchReason === 'exact_title_and_org'
+      ? 'Matching title and organization'
+      : 'Matching official URL',
     status: getCanonicalLifecycleStatus(
       allOpportunities.find((o) => o.id === dup.existingId) || opportunity
     ),
