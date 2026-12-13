@@ -374,6 +374,7 @@ export function OrganizationPortalWorkspace({
   const [oppDocumentsText, setOppDocumentsText] = useState('');
   const [oppErrors, setOppErrors] = useState<Record<string, string>>({});
   const [isSavingOpp, setIsSavingOpp] = useState(false);
+  const [submissionQuery, setSubmissionQuery] = useState('');
   const [submissionFilter, setSubmissionFilter] = useState<
     OrgSubmissionWorkflowState | 'all'
   >('all');
@@ -386,11 +387,11 @@ export function OrganizationPortalWorkspace({
     description: '',
     campaignType: 'Summer Internship Program' as CampaignType,
     associatedOpportunityIds: [] as string[],
-    startDate: '2026-11-05',
-    endDate: '2026-12-31',
+    startDate: '',
+    endDate: '',
     applicationInstructions:
       'Review individual opportunity eligibility criteria and apply via the official links.',
-    officialCampaignUrl: 'https://',
+    officialCampaignUrl: '',
   });
   const [campaignErrors, setCampaignErrors] = useState<Record<string, string>>(
     {}
@@ -463,6 +464,7 @@ export function OrganizationPortalWorkspace({
       setVerifAuthorityText('');
       setShowPublicProfilePreview(false);
       setSubmissionFilter('all');
+    setSubmissionQuery('');
       setRegErrors({});
       setRegWizardStep(1);
       setRegDraftSavedAt(null);
@@ -683,16 +685,17 @@ export function OrganizationPortalWorkspace({
       description: '',
       campaignType: 'Summer Internship Program',
       associatedOpportunityIds: [],
-      startDate: '2026-11-05',
-      endDate: '2026-12-31',
+      startDate: '',
+      endDate: '',
       applicationInstructions:
         'Review individual opportunity eligibility criteria and apply via the official links.',
-      officialCampaignUrl: 'https://',
+      officialCampaignUrl: '',
     });
     setInviteEmail('');
     setVerifResponseText('');
     setShowPublicProfilePreview(false);
     setSubmissionFilter('all');
+    setSubmissionQuery('');
     try {
       localStorage.setItem(ORG_STORAGE_KEYS.ACTIVE_ORG_ID, nextOrgId);
     } catch {
@@ -1027,7 +1030,7 @@ export function OrganizationPortalWorkspace({
       return;
     }
 
-    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/campaigns',{...campaignForm,action:targetAction});showBanner('success',targetAction==='submit_for_review'?'Campaign submitted for review.':'Campaign draft saved.');setCampaignForm(prev=>({...prev,title:'',description:'',associatedOpportunityIds:[]}));}catch(error){showBanner('error',error instanceof Error?error.message:'Campaign could not be saved.');}
+    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/campaigns',{...campaignForm,action:targetAction});showBanner('success',targetAction==='submit_for_review'?'Campaign submitted for review.':'Campaign draft saved.');setCampaignForm(prev=>({...prev,title:'',description:'',associatedOpportunityIds:[],startDate:'',endDate:'',applicationInstructions:'',officialCampaignUrl:''}));}catch(error){showBanner('error',error instanceof Error?error.message:'Campaign could not be saved.');}
   };
 
   const handleSendTeamInvite = async (e: React.FormEvent) => {
@@ -3146,7 +3149,7 @@ export function OrganizationPortalWorkspace({
     VERIFICATION_STATUS_EXPLANATIONS[activeOrganization.verificationStatus];
 
   const filteredSubmissions = orgSubmissions.filter((s) =>
-    submissionFilter === 'all' ? true : s.workflowState === submissionFilter
+    (submissionFilter === 'all' || s.workflowState === submissionFilter) && [s.title,s.category,s.classification].join(' ').toLowerCase().includes(submissionQuery.trim().toLowerCase())
   );
 
   return (
@@ -3520,6 +3523,7 @@ export function OrganizationPortalWorkspace({
                       type="button"
                       onClick={() => {
                         setSubmissionFilter('all');
+    setSubmissionQuery('');
                         setActiveTab('submissions');
                       }}
                       className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
@@ -3637,6 +3641,7 @@ export function OrganizationPortalWorkspace({
                         type="button"
                         onClick={() => {
                           setSubmissionFilter('all');
+    setSubmissionQuery('');
                           setActiveTab('submissions');
                         }}
                         className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
@@ -3883,7 +3888,7 @@ export function OrganizationPortalWorkspace({
                                   <strong>{camp.status}</strong>
                                 </div>
                               </div>
-                              {camp.status === 'Published' && (
+                              {camp.status === 'Published' && camp.publicVisibility && (
                                 <Link
                                   href={`/campaigns/${camp.slug}`}
                                   className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 whitespace-nowrap"
@@ -3912,7 +3917,7 @@ export function OrganizationPortalWorkspace({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
                 <div>
                   <h1 className="font-display font-bold text-xl">
-                    Organization Profile &amp; Public Showcase
+                    Your public identity
                   </h1>
                   <p className="text-xs text-[var(--sw-muted)]">
                     Harmless edits (description, location, public contact) keep
@@ -4095,7 +4100,7 @@ export function OrganizationPortalWorkspace({
               <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="font-display font-bold">
-                    Organization Opportunities &amp; Moderation Submissions
+                    Manage opportunities
                   </h1>
                   <p className="text-xs text-[var(--sw-muted)] mt-1">
                     Every opportunity submitted enters the EligibleIQ CMS
@@ -4118,6 +4123,7 @@ export function OrganizationPortalWorkspace({
                 )}
               </div>
 
+              <label className={orgStyles.managementSearch}>Find a listing<input type="search" value={submissionQuery} onChange={e=>setSubmissionQuery(e.target.value)} placeholder="Search title or category"/></label>
               {/* Filter Tabs */}
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
@@ -4136,6 +4142,7 @@ export function OrganizationPortalWorkspace({
                   <button
                     key={st}
                     type="button"
+                    aria-pressed={submissionFilter===st}
                     onClick={() => setSubmissionFilter(st)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                       submissionFilter === st
@@ -4145,7 +4152,7 @@ export function OrganizationPortalWorkspace({
                   >
                     {st === 'all'
                       ? 'All Listings'
-                      : ORG_SUBMISSION_STATE_LABELS[st]}
+                      : ORG_SUBMISSION_STATE_LABELS[st]} ({orgSubmissions.filter(s=>st==='all'||s.workflowState===st).length})
                   </button>
                 ))}
               </div>
@@ -4217,6 +4224,7 @@ export function OrganizationPortalWorkspace({
                         </div>
                       </div>
 
+                      <details className={orgStyles.managementDetails}><summary>Review details &amp; revision history</summary><dl><dt>Current status</dt><dd>{ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}</dd><dt>Revision</dt><dd>{sub.revisionNumber}</dd><dt>Submitted</dt><dd>{sub.submittedAt || 'Not recorded'}</dd><dt>Last updated</dt><dd>{sub.updatedAt || 'Not recorded'}</dd></dl>{sub.rejectionReason&&<p>{sub.rejectionReason}</p>}{sub.organizationChangeResponse&&<p>Organization response: {sub.organizationChangeResponse}</p>}<p>Only the latest recorded revision is shown here.</p></details>
                       {sub.reviewerFeedback && (
                         <div className="support-soft-panel p-3 text-xs">
                           <strong className="text-[var(--sw-ink)]">
@@ -5505,7 +5513,7 @@ export function OrganizationPortalWorkspace({
             <div className="space-y-6">
               <div className="support-surface p-6 space-y-4">
                 <h1 className="font-display font-bold text-xl">
-                  Opportunity Campaigns &amp; Recruitment Drives
+                  Campaigns &amp; programs
                 </h1>
                 <p className="text-xs text-[var(--sw-muted)]">
                   Group your organization’s opportunities into a unified
@@ -5726,8 +5734,9 @@ export function OrganizationPortalWorkspace({
                 )}
               </div>
 
+              <section className={orgStyles.managementLead}><h2>Campaign library</h2><p>{orgCampaigns.length} recorded campaigns. Each cycle requires its own confirmed dates and review.</p></section>
               {/* Existing Organization Campaigns */}
-              <div className="space-y-3">
+              <div className="space-y-3">{orgCampaigns.length===0&&<p role="status">No campaigns created yet.</p>}
                 {orgCampaigns.map((camp) => (
                   <div
                     key={camp.id}
@@ -5748,7 +5757,7 @@ export function OrganizationPortalWorkspace({
                         {camp.description}
                       </p>
                     </div>
-                    {camp.status === 'Published' && (
+                    {camp.status === 'Published' && camp.publicVisibility && (
                       <Link
                         href={`/campaigns/${camp.slug}`}
                         className="px-3.5 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold shrink-0 whitespace-nowrap hover:border-[var(--sw-accent)]"
@@ -6285,8 +6294,9 @@ export function OrganizationPortalWorkspace({
           {activeTab === 'settings' && (
             <div className="support-surface p-6 space-y-4">
               <h1 className="font-display font-bold text-xl">
-                Organization Dashboard Governance &amp; Ownership Settings
+                Organization settings
               </h1>
+              <div className={orgStyles.managementGrid}>{[{label:'Team access',tab:'team' as const,allowed:hasOrganizationPermission(activeMembership.role,'view_team_members'),detail:'Manage invitations and assigned roles.'},{label:'Verification',tab:'verification' as const,allowed:true,detail:'Review your organization status and evidence.'},{label:'Public identity',tab:'profile' as const,allowed:true,detail:'Manage your organization profile.'}].filter(item=>item.allowed).map(item=><button type="button" key={item.tab} onClick={()=>setActiveTab(item.tab)}><strong>{item.label} ↗</strong><span>{item.detail}</span></button>)}</div>
               <div className="space-y-3 text-xs text-[var(--sw-muted)]">
                 <p>
                   <strong className="text-[var(--sw-ink)]">
@@ -6330,7 +6340,7 @@ export function OrganizationPortalWorkspace({
               <span className="font-display font-bold text-base">
                 {activeOrganization.displayName}
               </span>
-              {activeOrganization.verificationStatus === 'Verified' ? (
+              {activeOrganization.verificationStatus === 'Verified' && activeOrganization.organizationStatus === 'Verified' ? (
                 <span className="support-status-ok px-2 py-0.5 rounded-lg font-semibold">
                   ✓ Verified Partner Badge Visible
                 </span>
@@ -6356,8 +6366,7 @@ export function OrganizationPortalWorkspace({
               <strong className="text-[var(--sw-ink)]">
                 Private / Verification-Only Fields Hidden:
               </strong>{' '}
-              Registration ID ({activeOrganization.registrationIdentifier || 'Hidden'}),
-              Representative Work Email ({activeOrganization.representativeWorkEmail}),
+              Registration identifiers, representative work email,
               Verification Documents, and Unpublished Draft/Pending Listings.
             </div>
           </div>
