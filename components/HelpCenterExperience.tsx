@@ -369,7 +369,8 @@ export default function HelpCenterExperience() {
   }, [isVerifiedSignedIn, buildRequestHeaders]);
 
   useEffect(() => {
-    void loadMyTickets();
+    const timer = window.setTimeout(() => { void loadMyTickets(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadMyTickets]);
 
   const filteredFaqs = useMemo(() => {
