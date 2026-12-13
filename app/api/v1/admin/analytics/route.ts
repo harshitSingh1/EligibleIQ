@@ -616,22 +616,9 @@ export async function GET(req: NextRequest) {
       })
     : [];
 
-  // Genuine moderation turnaround times from decided submissions with both submittedAt/createdAt and reviewedAt/updatedAt
+  // Submission records do not carry an authoritative review timestamp.
+  // updatedAt can reflect unrelated edits, so do not report it as review turnaround.
   const turnaroundHoursSamples: number[] = [];
-  if (submissionsAvailable) {
-    for (const sub of submissions) {
-      const state = String(sub.workflowState || '');
-      if (state !== 'approved' && state !== 'rejected' && state !== 'needs_changes') continue;
-      const startMs = parseMs(sub.submittedAt || sub.createdAt);
-      const endMs = parseMs(sub.reviewedAt || sub.updatedAt);
-      if (startMs !== null && endMs !== null && endMs >= startMs) {
-        const hrs = Math.round(((endMs - startMs) / 3_600_000) * 10) / 10;
-        if (hrs <= 24 * 365) {
-          turnaroundHoursSamples.push(hrs);
-        }
-      }
-    }
-  }
 
   const pendingOrgSubmissions = submissionsAvailable
     ? submissions.filter(
@@ -645,12 +632,10 @@ export async function GET(req: NextRequest) {
     ? reports.filter((r) => r.status === 'open').length
     : null;
 
-  const ingestionDuplicatesFlagged = ingestionRunsAvailable
-    ? ingestionRunsInWindow.reduce((sum, r) => sum + (Number(r.recordsUnchanged) || 0), 0)
-    : null;
+  const ingestionDuplicatesFlagged = null; // Unchanged records are not proof of duplicates.
   const stagingDuplicateCandidates = stagingAvailable
     ? stagingItems.filter(
-        (s) => Array.isArray(s.duplicateCandidateIds) && s.duplicateCandidateIds.length > 0
+        (s) => s.validation.duplicateMatchType !== 'none'
       ).length
     : null;
   const openDuplicateReports = reportsAvailable
@@ -1071,19 +1056,19 @@ export async function GET(req: NextRequest) {
   }
 
   const totalIngestionDiscovered = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsDiscovered) || 0),
+    (sum, r) => sum + (Number(r.sourceOutcomes.reduce((total, outcome) => total + outcome.fetchedCount, 0)) || 0),
     0
   );
   const totalIngestionStaged = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsStaged) || 0),
+    (sum, r) => sum + (Number((r.totalStagedNew + r.totalStagedMaterialChanges)) || 0),
     0
   );
   const totalIngestionRejected = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsRejected) || 0),
+    (sum, r) => sum + (Number(r.totalRejectedMalformed) || 0),
     0
   );
   const totalIngestionUnchanged = ingestionRunsInWindow.reduce(
-    (sum, r) => sum + (Number(r.recordsUnchanged) || 0),
+    (sum, r) => sum + (Number(r.totalSkippedUnchanged) || 0),
     0
   );
   const ingestionRunsWithFailures = ingestionRunsInWindow.filter(
@@ -1184,9 +1169,9 @@ export async function GET(req: NextRequest) {
             startedAt: r.startedAt,
             sourcesEvaluated: Number(r.sourcesEvaluated) || 0,
             sourcesFailed: Number(r.sourcesFailed) || 0,
-            recordsDiscovered: Number(r.recordsDiscovered) || 0,
-            recordsStaged: Number(r.recordsStaged) || 0,
-            recordsRejected: Number(r.recordsRejected) || 0,
+            recordsDiscovered: Number(r.sourceOutcomes.reduce((total, outcome) => total + outcome.fetchedCount, 0)) || 0,
+            recordsStaged: Number((r.totalStagedNew + r.totalStagedMaterialChanges)) || 0,
+            recordsRejected: Number(r.totalRejectedMalformed) || 0,
           }))
         : [],
     },
