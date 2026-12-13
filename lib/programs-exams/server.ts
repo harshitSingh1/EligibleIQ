@@ -57,6 +57,17 @@ export class ProgramExamStoreError extends Error {
   }
 }
 
+function requireProgramExamFirestore() {
+  const db = getFirebaseAdminFirestore();
+  if (!db) {
+    throw new ProgramExamStoreError(
+      'EXTERNAL_PROVIDER_UNCONFIGURED',
+      'Authoritative program and examination storage is unavailable.'
+    );
+  }
+  return db;
+}
+
 function sanitizeStringList(items: unknown, maxItems = 30, maxLen = 180): string[] {
   if (!Array.isArray(items)) return [];
   const seen = new Set<string>();
@@ -101,12 +112,12 @@ function normalizeCycleRecord(
 }
 
 async function writeAdminAuditEvent(event: AdminAuditEvent): Promise<void> {
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   await db.collection(ADMIN_AUDIT_LOGS_COLLECTION).doc(event.id).set(event);
 }
 
 export async function listAdminProgramsServer(limit = 200): Promise<AuthoritativeProgramRecord[]> {
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const snap = await db
     .collection(RECURRING_PROGRAMS_COLLECTION)
     .orderBy('updatedAt', 'desc')
@@ -119,7 +130,7 @@ export async function listAdminProgramsServer(limit = 200): Promise<Authoritativ
 }
 
 export async function listAdminExamsServer(limit = 200): Promise<AuthoritativeExamDefinition[]> {
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const snap = await db
     .collection(EXAM_DEFINITIONS_COLLECTION)
     .orderBy('updatedAt', 'desc')
@@ -132,7 +143,7 @@ export async function listAdminExamsServer(limit = 200): Promise<AuthoritativeEx
 }
 
 export async function listProgramExamAuditLogsServer(limit = 60): Promise<AdminAuditEvent[]> {
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const snap = await db
     .collection(ADMIN_AUDIT_LOGS_COLLECTION)
     .orderBy('timestamp', 'desc')
@@ -155,7 +166,7 @@ export async function upsertAdminProgramServer(params: {
   canPublish: boolean;
 }): Promise<{ program: AuthoritativeProgramRecord; auditEvent: AdminAuditEvent }> {
   const { actor, input, canPublish } = params;
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const nowIso = new Date().toISOString();
 
   const existingId = input.id?.trim() || '';
@@ -325,7 +336,7 @@ export async function transitionAdminProgramLifecycleServer(params: {
   reason?: string;
 }): Promise<{ program: AuthoritativeProgramRecord; auditEvent: AdminAuditEvent }> {
   const { actor, programId, targetLifecycle, reason } = params;
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const docRef = db.collection(RECURRING_PROGRAMS_COLLECTION).doc(programId);
   const snap = await docRef.get();
   if (!snap.exists) {
@@ -419,7 +430,7 @@ export async function upsertAdminExamDefinitionServer(params: {
   canPublish: boolean;
 }): Promise<{ exam: AuthoritativeExamDefinition; auditEvent: AdminAuditEvent }> {
   const { actor, input, canPublish } = params;
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const nowIso = new Date().toISOString();
 
   const existingId = input.id?.trim() || '';
@@ -590,7 +601,7 @@ export async function transitionAdminExamLifecycleServer(params: {
   reason?: string;
 }): Promise<{ exam: AuthoritativeExamDefinition; auditEvent: AdminAuditEvent }> {
   const { actor, examId, targetLifecycle, reason } = params;
-  const db = getFirebaseAdminFirestore();
+  const db = requireProgramExamFirestore();
   const docRef = db.collection(EXAM_DEFINITIONS_COLLECTION).doc(examId);
   const snap = await docRef.get();
   if (!snap.exists) {
@@ -735,7 +746,7 @@ export async function loadPublishedProgramsDirectoryServer(): Promise<
   }
 
   try {
-    const db = getFirebaseAdminFirestore();
+    const db = requireProgramExamFirestore();
     const snap = await db
       .collection(RECURRING_PROGRAMS_COLLECTION)
       .where('lifecycleStatus', '==', 'published')
@@ -801,7 +812,7 @@ export async function loadPublishedExamDefinitionsServer(): Promise<
   }
 
   try {
-    const db = getFirebaseAdminFirestore();
+    const db = requireProgramExamFirestore();
     const snap = await db
       .collection(EXAM_DEFINITIONS_COLLECTION)
       .where('lifecycleStatus', '==', 'published')
