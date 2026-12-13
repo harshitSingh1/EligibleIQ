@@ -245,7 +245,7 @@ async function trySendSupportEmail(params: {
       notificationId: `sup_email_${params.referenceCode}_${Date.now()}`,
       userId: params.userId,
       channel: 'email',
-      category: 'security_alerts',
+      category: 'security_alert',
       priority: 'normal',
       recipientEmail: params.recipientEmail,
       subject: params.subject,
