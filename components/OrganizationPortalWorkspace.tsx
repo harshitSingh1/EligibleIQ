@@ -3,8 +3,14 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import BrandLogo from '@/components/BrandLogo';
 import orgStyles from './OrganizationD05.module.css';
+import {
+  OrgAudienceArtwork,
+  OrgHeroNetworkArtwork,
+  OrgVerificationSealArtwork,
+} from './OrganizationD05Artwork';
 import {
   Building2,
   ShieldCheck,
@@ -15,6 +21,7 @@ import {
   Megaphone,
   BarChart3,
   Users,
+  Check,
   CheckCircle2,
   Bell,
   Settings,
@@ -34,6 +41,9 @@ import {
   RefreshCw,
   Award,
   Sparkles,
+  Save,
+  Trash2,
+  ChevronDown,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { useFirebase } from './FirebaseProvider';
@@ -91,6 +101,29 @@ import {
   TextareaInput,
   TextInput,
 } from '@/components/ui/design-system';
+import {
+  ORG_TYPE_DESCRIPTIONS,
+  REGISTRATION_WIZARD_STEPS,
+  clearOrgRegistrationDraftFromStorage,
+  createEmptyOrganizationRegistrationInput,
+  findEarliestStepWithErrors,
+  loadOrgRegistrationDraftFromStorage,
+  saveOrgRegistrationDraftToStorage,
+  validateRegistrationWizardStep,
+  type RegistrationWizardStep,
+} from '@/lib/organizations/registration-wizard';
+import {
+  COMPENSATION_TYPES,
+  DEADLINE_TYPES,
+  OPPORTUNITY_STUDIO_STEPS,
+  buildOrganizationDashboardActions,
+  buildSanitizedDraftPreview,
+  createEmptyOpportunityStudioDraft,
+  findEarliestOpportunityStepWithErrors,
+  getOpportunityStepErrorCounts,
+  validateOpportunityStudioDraft,
+  type OpportunityStudioStep,
+} from '@/lib/organizations/opportunity-studio';
 
 export type OrganizationDashboardTab =
   | 'overview'
@@ -118,17 +151,9 @@ export const ORG_STORAGE_KEYS = {
   OPPORTUNITIES: 'maukaloop_v2_opportunities',
 };
 
-function emptyOpportunityDraft(): Partial<OrganizationOpportunitySubmission> { return {
-    title: '', category: 'Internships', classification: '', summary: '',
-    eligibleStages: [], eligibleDegrees: [], eligibleBranches: [], eligibleBatches: [],
-    requiredSkills: [], locationRestrictions: '', otherEligibilityCriteria: '',
-    requiredExam: '', applicationUrl: '', openingDate: '', deadline: '',
-    deadlineType: 'Officially announced', applicationInstructions: '',
-    selectionProcess: '', requiredDocuments: [], workMode: 'Hybrid', location: '',
-    compensation: '', duration: '', benefits: '', importantDates: '',
-    officialSourceUrl: '', sourcePublicationDate: '', supportingReferences: '',
-    clarificationContact: '', notesForReviewer: '', organizationChangeResponse: '',
-  }; }
+function emptyOpportunityDraft(): Partial<OrganizationOpportunitySubmission> {
+  return createEmptyOpportunityStudioDraft();
+}
 
 const ACADEMIC_STAGES_LIST: AcademicStage[] = [
   'First Year',
@@ -186,6 +211,7 @@ export function OrganizationPortalWorkspace({
     signOutUser,
   } = useFirebase();
 
+  const prefersReducedMotion = useReducedMotion();
   const [activeTab, setActiveTab] =
     useState<OrganizationDashboardTab>(initialDashboardTab);
   const [banner, setBanner] = useState<{
@@ -317,38 +343,23 @@ export function OrganizationPortalWorkspace({
   }, []);
 
   // ============================================================================
-  // REGISTRATION FORM STATE (PHASE 3.2)
+  // REGISTRATION 3-STEP WIZARD STATE (D05.02 — ZERO INVENTED DEFAULTS)
   // ============================================================================
-  const [regForm, setRegForm] = useState<RegisterOrganizationInput>({
-    displayName: '',
-    legalName: '',
-    organizationType: 'Company',
-    officialWebsite: 'https://',
-    country: 'India',
-    stateRegion: 'Karnataka',
-    city: 'Bengaluru',
-    description: '',
-    industryDomain: 'Software, AI & Engineering',
-    organizationSize: '50–250 Employees',
-    foundedYear: 2021,
-    officialContactEmail: user?.email || '',
-    publicContactInfo: '',
-    representativeName: user?.displayName || '',
-    representativeDesignation: 'Head of University Recruiting',
-    representativeWorkEmail: user?.email || '',
-    representativePhone: '',
-    registrationIdentifier: '',
-    authorityProofSummary: '',
-    supportingReferences: '',
-    verificationNotesFromOrg: '',
-    submitForVerificationImmediately: true,
-  });
+  const [regForm, setRegForm] = useState<RegisterOrganizationInput>(() =>
+    createEmptyOrganizationRegistrationInput({
+      email: user?.email,
+      displayName: user?.displayName,
+    })
+  );
+  const [regWizardStep, setRegWizardStep] = useState<RegistrationWizardStep>(1);
+  const [regDraftSavedAt, setRegDraftSavedAt] = useState<string | null>(null);
+  const [isSubmittingOrg, setIsSubmittingOrg] = useState(false);
   const [regErrors, setRegErrors] = useState<Record<string, string>>({});
 
   // ============================================================================
-  // 6-STEP OPPORTUNITY SUBMISSION FORM STATE (PHASE 6.2)
+  // 6-STEP OPPORTUNITY SUBMISSION FORM STATE (D05.04 STUDIO)
   // ============================================================================
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
+  const [wizardStep, setWizardStep] = useState<OpportunityStudioStep>(1);
   const [editingSubmissionId, setEditingSubmissionId] = useState<string | null>(
     null
   );
@@ -360,7 +371,9 @@ export function OrganizationPortalWorkspace({
   const [oppBatchesText, setOppBatchesText] = useState('');
   const [oppSkillsText, setOppSkillsText] = useState('');
   const [oppTagsText, setOppTagsText] = useState('');
+  const [oppDocumentsText, setOppDocumentsText] = useState('');
   const [oppErrors, setOppErrors] = useState<Record<string, string>>({});
+  const [isSavingOpp, setIsSavingOpp] = useState(false);
   const [submissionFilter, setSubmissionFilter] = useState<
     OrgSubmissionWorkflowState | 'all'
   >('all');
@@ -436,6 +449,13 @@ export function OrganizationPortalWorkspace({
       setVerificationDocs([]); setNotifications([]); setActivities([]); setActiveOrgId(''); setBanner(null);
       setEditingSubmissionId(null);
       setWizardStep(1);
+      setOppForm(emptyOpportunityDraft());
+      setOppDegreesText('');
+      setOppBranchesText('');
+      setOppBatchesText('');
+      setOppSkillsText('');
+      setOppTagsText('');
+      setOppDocumentsText('');
       setOppErrors({});
       setCampaignErrors({});
       setInviteEmail('');
@@ -444,16 +464,45 @@ export function OrganizationPortalWorkspace({
       setShowPublicProfilePreview(false);
       setSubmissionFilter('all');
       setRegErrors({});
-      setRegForm((prev) => ({
-        ...prev,
-        officialContactEmail: user?.email || '',
-        representativeName: user?.displayName || '',
-        representativeWorkEmail: user?.email || '',
-      }));
+      setRegWizardStep(1);
+      setRegDraftSavedAt(null);
+      if (mode === 'register' && user?.uid && typeof window !== 'undefined') {
+        const savedDraft = loadOrgRegistrationDraftFromStorage(
+          window.localStorage,
+          user.uid
+        );
+        if (savedDraft) {
+          setRegForm({
+            ...savedDraft.form,
+            officialContactEmail:
+              savedDraft.form.officialContactEmail || user.email || '',
+            representativeName:
+              savedDraft.form.representativeName || user.displayName || '',
+            representativeWorkEmail:
+              savedDraft.form.representativeWorkEmail || user.email || '',
+          });
+          setRegWizardStep(savedDraft.step);
+          setRegDraftSavedAt(savedDraft.savedAtIso);
+        } else {
+          setRegForm(
+            createEmptyOrganizationRegistrationInput({
+              email: user.email,
+              displayName: user.displayName,
+            })
+          );
+        }
+      } else {
+        setRegForm(
+          createEmptyOrganizationRegistrationInput({
+            email: user?.email,
+            displayName: user?.displayName,
+          })
+        );
+      }
       if (user?.emailVerified) void reloadWorkspace(controller.signal);
     });
     return () => controller.abort();
-  }, [privateMode, isAuthReady, user, reloadWorkspace]);
+  }, [privateMode, mode, isAuthReady, user, reloadWorkspace]);
 
   useEffect(() => {
     if (activeOrganization) {
@@ -519,6 +568,85 @@ export function OrganizationPortalWorkspace({
     });
   }, [activeOrganization, submissions, campaigns]);
 
+  const canCreateEditOpportunity = Boolean(
+    activeMembership &&
+      hasOrganizationPermission(
+        activeMembership.role,
+        'create_edit_opportunity'
+      )
+  );
+
+  const dashboardActionSummary = useMemo(() => {
+    if (!activeOrganization || !activeMembership) return null;
+    return buildOrganizationDashboardActions({
+      organization: activeOrganization,
+      membership: activeMembership,
+      submissions,
+      campaigns,
+      canCreateEditOpportunity,
+    });
+  }, [
+    activeOrganization,
+    activeMembership,
+    submissions,
+    campaigns,
+    canCreateEditOpportunity,
+  ]);
+
+  const studioDraftPreview = useMemo(() => {
+    if (!activeOrganization) return null;
+    return buildSanitizedDraftPreview({
+      organizationName: activeOrganization.displayName,
+      organizationVerified:
+        activeOrganization.verificationStatus === 'Verified',
+      form: oppForm,
+      degreesText: oppDegreesText,
+      branchesText: oppBranchesText,
+      batchesText: oppBatchesText,
+      skillsText: oppSkillsText,
+      tagsText: oppTagsText,
+      documentsText: oppDocumentsText,
+      isEditingExisting: Boolean(editingSubmissionId),
+    });
+  }, [
+    activeOrganization,
+    oppForm,
+    oppDegreesText,
+    oppBranchesText,
+    oppBatchesText,
+    oppSkillsText,
+    oppTagsText,
+    oppDocumentsText,
+    editingSubmissionId,
+  ]);
+
+  const studioStepErrorCounts = useMemo(
+    () => getOpportunityStepErrorCounts(oppErrors),
+    [oppErrors]
+  );
+
+  const studioLiveReadiness = useMemo(
+    () =>
+      validateOpportunityStudioDraft({
+        form: oppForm,
+        degreesText: oppDegreesText,
+        branchesText: oppBranchesText,
+        batchesText: oppBatchesText,
+        skillsText: oppSkillsText,
+        tagsText: oppTagsText,
+        documentsText: oppDocumentsText,
+      }),
+    [
+      oppForm,
+      oppDegreesText,
+      oppBranchesText,
+      oppBatchesText,
+      oppSkillsText,
+      oppTagsText,
+      oppDocumentsText,
+    ]
+  );
+
   const analyticsReport = useMemo(() => {
     if (!activeOrganization) return null;
     return computeOrganizationAnalytics({
@@ -548,6 +676,7 @@ export function OrganizationPortalWorkspace({
     setOppBatchesText('');
     setOppSkillsText('');
     setOppTagsText('');
+    setOppDocumentsText('');
     setCampaignErrors({});
     setCampaignForm({
       title: '',
@@ -578,19 +707,141 @@ export function OrganizationPortalWorkspace({
     }
   };
 
-  const handleRegisterOrganization = async (e: React.FormEvent, submitImmediately: boolean) => {
+  const handleSaveRegDraftLocally = useCallback(
+    (stepOverride?: RegistrationWizardStep) => {
+      if (!user?.uid || typeof window === 'undefined') return;
+      const targetStep = stepOverride ?? regWizardStep;
+      const saved = saveOrgRegistrationDraftToStorage(
+        window.localStorage,
+        user.uid,
+        targetStep,
+        regForm
+      );
+      if (saved) {
+        setRegDraftSavedAt(saved.savedAtIso);
+      }
+    },
+    [user, regWizardStep, regForm]
+  );
+
+  const handleDiscardRegDraft = () => {
+    if (user?.uid && typeof window !== 'undefined') {
+      clearOrgRegistrationDraftFromStorage(window.localStorage, user.uid);
+    }
+    setRegForm(
+      createEmptyOrganizationRegistrationInput({
+        email: user?.email,
+        displayName: user?.displayName,
+      })
+    );
+    setRegWizardStep(1);
+    setRegErrors({});
+    setRegDraftSavedAt(null);
+    setBanner(null);
+  };
+
+  const handleRegWizardNext = () => {
+    const check = validateRegistrationWizardStep(regWizardStep, regForm, {
+      submitForVerificationImmediately: true,
+    });
+    if (!check.valid) {
+      setRegErrors(check.errors);
+      return;
+    }
+    setRegErrors({});
+    const nextStep = Math.min(3, regWizardStep + 1) as RegistrationWizardStep;
+    handleSaveRegDraftLocally(nextStep);
+    setRegWizardStep(nextStep);
+  };
+
+  const handleRegWizardBack = () => {
+    setRegErrors({});
+    setRegWizardStep(
+      (prev) => Math.max(1, prev - 1) as RegistrationWizardStep
+    );
+  };
+
+  const handleRegWizardJump = (targetStep: RegistrationWizardStep) => {
+    if (targetStep === regWizardStep) return;
+    if (targetStep < regWizardStep) {
+      setRegErrors({});
+      setRegWizardStep(targetStep);
+      return;
+    }
+    for (let s = 1; s < targetStep; s += 1) {
+      const check = validateRegistrationWizardStep(
+        s as RegistrationWizardStep,
+        regForm,
+        { submitForVerificationImmediately: true }
+      );
+      if (!check.valid) {
+        setRegErrors(check.errors);
+        setRegWizardStep(s as RegistrationWizardStep);
+        return;
+      }
+    }
+    setRegErrors({});
+    handleSaveRegDraftLocally(targetStep);
+    setRegWizardStep(targetStep);
+  };
+
+  const handleRegisterOrganization = async (
+    e: React.FormEvent,
+    submitImmediately: boolean
+  ) => {
     e.preventDefault();
     setRegErrors({});
-    if (!user?.emailVerified) { openAuthModal({ mode: 'login' }); return; }
-    const validation = registerOrganizationAccount({ input: { ...regForm, submitForVerificationImmediately: submitImmediately }, creatorUser: { uid: user.uid, email: user.email || '', displayName: user.displayName }, existingOrganizations: [] });
-    if (!validation.success) { setRegErrors(validation.errors || { form: 'Invalid registration.' }); return; }
+    if (!user?.emailVerified) {
+      openAuthModal({ mode: 'login' });
+      return;
+    }
+    const validation = registerOrganizationAccount({
+      input: {
+        ...regForm,
+        submitForVerificationImmediately: submitImmediately,
+      },
+      creatorUser: {
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName,
+      },
+      existingOrganizations: [],
+    });
+    if (!validation.success) {
+      const nextErrors = validation.errors || {
+        form: 'Please complete all required organization fields before submitting.',
+      };
+      setRegErrors(nextErrors);
+      const earliestStep = findEarliestStepWithErrors(nextErrors);
+      if (earliestStep && earliestStep !== regWizardStep) {
+        setRegWizardStep(earliestStep);
+      }
+      return;
+    }
+    setIsSubmittingOrg(true);
     try {
-      const result = await mutateWorkspace('/api/v1/organizations', { ...regForm, submitForVerificationImmediately: submitImmediately });
+      const result = await mutateWorkspace('/api/v1/organizations', {
+        ...regForm,
+        submitForVerificationImmediately: submitImmediately,
+      });
+      if (typeof window !== 'undefined') {
+        clearOrgRegistrationDraftFromStorage(window.localStorage, user.uid);
+      }
+      setRegDraftSavedAt(null);
       setActiveOrgId(result.organizationId);
-      showBanner('success', 'Organization and owner membership saved.');
+      showBanner(
+        'success',
+        submitImmediately
+          ? 'Organization submitted for moderator verification. Your workspace is ready for preparing drafts while review is pending.'
+          : 'Organization draft saved. You can complete verification details anytime from your workspace.'
+      );
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Registration failed.';
-      setRegErrors({ form: message }); showBanner('error', message);
+      const message =
+        error instanceof Error ? error.message : 'Registration failed.';
+      setRegErrors({ form: message });
+      showBanner('error', message);
+    } finally {
+      setIsSubmittingOrg(false);
     }
   };
 
@@ -604,6 +855,8 @@ export function OrganizationPortalWorkspace({
     setOppBatchesText(sub.eligibleBatches.join(', '));
     setOppSkillsText(sub.requiredSkills.join(', '));
     setOppTagsText(sub.tags.join(', '));
+    setOppDocumentsText((sub.requiredDocuments || []).join(', '));
+    setOppErrors({});
     setWizardStep(1);
     setActiveTab('create_opportunity');
   };
@@ -617,6 +870,8 @@ export function OrganizationPortalWorkspace({
     setOppBatchesText('');
     setOppSkillsText('');
     setOppTagsText('');
+    setOppDocumentsText('');
+    setOppErrors({});
     setWizardStep(1);
     setActiveTab('create_opportunity');
   };
@@ -624,31 +879,34 @@ export function OrganizationPortalWorkspace({
   const handleSaveOrSubmitOpportunity = async (
     targetAction: 'save_draft' | 'submit_for_review'
   ) => {
-    if (!activeOrganization || !user?.uid || !user?.email) return;
+    if (!activeOrganization || !user?.uid || !user?.email || isSavingOpp) return;
     setOppErrors({});
 
-    const degrees = oppDegreesText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const branches = oppBranchesText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const batches = oppBatchesText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map(Number)
-      .filter((n) => Number.isInteger(n) && n > 0);
-    const skills = oppSkillsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const tags = oppTagsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const studioCheck = validateOpportunityStudioDraft({
+      form: oppForm,
+      degreesText: oppDegreesText,
+      branchesText: oppBranchesText,
+      batchesText: oppBatchesText,
+      skillsText: oppSkillsText,
+      tagsText: oppTagsText,
+      documentsText: oppDocumentsText,
+    });
+
+    if (!studioCheck.valid) {
+      setOppErrors(studioCheck.errors);
+      if (
+        studioCheck.earliestErrorStep &&
+        studioCheck.earliestErrorStep !== wizardStep
+      ) {
+        setWizardStep(studioCheck.earliestErrorStep);
+      }
+      showBanner(
+        'error',
+        studioCheck.errors.form ||
+          'Please resolve the highlighted validation issues before continuing.'
+      );
+      return;
+    }
 
     const existingSub = editingSubmissionId
       ? submissions.find((s) => s.id === editingSubmissionId) || null
@@ -663,11 +921,12 @@ export function OrganizationPortalWorkspace({
       memberships,
       input: {
         ...oppForm,
-        eligibleDegrees: degrees,
-        eligibleBranches: branches,
-        eligibleBatches: batches,
-        requiredSkills: skills,
-        tags,
+        eligibleDegrees: studioCheck.parsed.eligibleDegrees,
+        eligibleBranches: studioCheck.parsed.eligibleBranches,
+        eligibleBatches: studioCheck.parsed.eligibleBatches,
+        requiredSkills: studioCheck.parsed.requiredSkills,
+        tags: studioCheck.parsed.tags,
+        requiredDocuments: studioCheck.parsed.requiredDocuments,
       },
       targetAction,
       existingSubmission: existingSub,
@@ -680,22 +939,51 @@ export function OrganizationPortalWorkspace({
       !result.submission ||
       !result.canonicalOpportunity
     ) {
-      setOppErrors(
-        result.errors || { form: 'Please fix the validation errors.' }
-      );
+      const nextErrors = result.errors || {
+        form: 'Please fix the validation errors.',
+      };
+      setOppErrors(nextErrors);
+      const earliestStep = findEarliestOpportunityStepWithErrors(nextErrors);
+      if (earliestStep && earliestStep !== wizardStep) {
+        setWizardStep(earliestStep);
+      }
       showBanner(
         'error',
-        result.errors?.form ||
+        nextErrors.form ||
           'Please complete all required opportunity fields before proceeding.'
       );
       return;
     }
 
+    setIsSavingOpp(true);
     try {
-      await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/opportunities',{...result.submission,action:targetAction,...(editingSubmissionId?{recordId:editingSubmissionId}:{})});
-      showBanner('success',targetAction==='submit_for_review'?'Opportunity submitted for review.':'Opportunity draft saved.');
+      await mutateWorkspace(
+        '/api/v1/organizations/' +
+          encodeURIComponent(activeOrganization.id) +
+          '/opportunities',
+        {
+          ...result.submission,
+          action: targetAction,
+          ...(editingSubmissionId ? { recordId: editingSubmissionId } : {}),
+        }
+      );
+      showBanner(
+        'success',
+        targetAction === 'submit_for_review'
+          ? 'Opportunity submitted for moderation review. Moderators will verify details before publication.'
+          : 'Opportunity draft saved to your organization workspace.'
+      );
       setActiveTab('submissions');
-    } catch(error){showBanner('error',error instanceof Error?error.message:'Opportunity could not be saved.');}
+    } catch (error) {
+      showBanner(
+        'error',
+        error instanceof Error
+          ? error.message
+          : 'Opportunity could not be saved.'
+      );
+    } finally {
+      setIsSavingOpp(false);
+    }
   };
 
   const handleSaveProfileChanges = async (e: React.FormEvent) => {
@@ -1133,7 +1421,7 @@ export function OrganizationPortalWorkspace({
   }
 
   // ============================================================================
-  // VIEW 3: PUBLIC ORGANIZATION LANDING PAGE (`/organizations`) (PHASE 3.1)
+  // VIEW 3: PUBLIC ORGANIZATION LANDING PAGE (`/organizations`) (D05.01)
   // ============================================================================
   if (mode === 'landing') {
     const verifiedOrgs = (initialPublicDirectory?.organizations || []).filter(
@@ -1143,41 +1431,94 @@ export function OrganizationPortalWorkspace({
       (c) => c.status === 'Published' && c.publicVisibility
     );
 
+    const audiencePillars: {
+      code: string;
+      variant: 'employers' | 'universities' | 'research' | 'communities';
+      spanClass: string;
+      toneClass: string;
+      title: string;
+      body: string;
+      outcome: string;
+    }[] = [
+      {
+        code: '01',
+        variant: 'employers',
+        spanClass: orgStyles.audienceSpanWide,
+        toneClass: orgStyles.audienceToneBlue,
+        title: 'Employers & Engineering Teams',
+        body: 'Publish internships, apprenticeships, and graduate roles with structured degree, branch, graduation batch, and skill filters so qualified students apply directly on your portal.',
+        outcome: 'Higher-signal applications routed straight to your official ATS.',
+      },
+      {
+        code: '02',
+        variant: 'universities',
+        spanClass: orgStyles.audienceSpanCompact,
+        toneClass: orgStyles.audienceToneViolet,
+        title: 'Universities & Academic Offices',
+        body: 'Share summer schools, campus fellowships, and academic symposiums with verified .ac.in or .edu attribution.',
+        outcome: 'Direct institutional credibility with zero third-party clutter.',
+      },
+      {
+        code: '03',
+        variant: 'research',
+        spanClass: orgStyles.audienceSpanCompact,
+        toneClass: orgStyles.audienceToneCoral,
+        title: 'Research Labs & Institutes',
+        body: 'Reach undergraduate and postgraduate researchers with transparent stipends, lab domains, and verified deadlines.',
+        outcome: 'Clear eligibility criteria before applicants write a statement.',
+      },
+      {
+        code: '04',
+        variant: 'communities',
+        spanClass: orgStyles.audienceSpanWide,
+        toneClass: orgStyles.audienceToneIvory,
+        title: 'Communities, Foundations & Hackathons',
+        body: 'Group national scholarships, open-source cohorts, and multi-track hackathons into unified Campaign pages with shared milestones and clear rules.',
+        outcome: 'One cohesive campaign hub for every track and closing date.',
+      },
+    ];
+
     return (
-      <div className="support-workspace min-h-screen flex flex-col">
-        {/* Top Bar Contract */}
-        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+      <div
+        className={`support-workspace ${orgStyles.landingCanvas} min-h-screen flex flex-col`}
+        data-testid="organizations-landing-page"
+      >
+        {/* Top Bar Contract: Single-line wordmark | 4 concise links | Primary CTA */}
+        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
           <Link
             href="/"
-            className="flex items-center gap-2.5 shrink-0"
+            className="flex items-center shrink-0 whitespace-nowrap"
           >
             <BrandLogo size="sm" showWordmark={true} />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--sw-muted)]">
+          <nav
+            aria-label="Organizations navigation"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--sw-muted)]"
+          >
             <a
               href="#benefits"
-              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
             >
-              Benefits
+              For Partners
             </a>
             <a
               href="#verification-process"
-              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
             >
               Verification
             </a>
             <a
               href="#partner-directory"
-              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
             >
-              Organizations
+              Directory
             </a>
             <Link
               href="/organization"
-              className="hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
             >
-              Organization Dashboard
+              Portal
             </Link>
           </nav>
 
@@ -1185,198 +1526,267 @@ export function OrganizationPortalWorkspace({
             <ThemeToggle />
             <Link
               href="/organizations/register"
-              className="px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold hover:opacity-95 whitespace-nowrap shrink-0"
+              className="px-4 py-2 min-h-[40px] inline-flex items-center rounded-xl bg-[var(--sw-action)] text-white text-xs sm:text-sm font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
             >
-              Get Started
+              Register Organization
             </Link>
           </div>
         </header>
 
-        <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 py-10 sm:py-12 space-y-14">
-          {/* Open-Canvas Hero Section */}
-          <section className={`support-page-heading ${orgStyles.hero}`}><div className="space-y-5">
-            <div className="text-xs font-semibold text-[var(--sw-accent)]">
-              Employer, University &amp; Organization Portal · Editorial
-              Verification Standard
-            </div>
-            <h1 className="font-display font-bold tracking-tight max-w-3xl">
-              Find the students <em>who fit.</em>
-            </h1>
-            <p className="text-base sm:text-lg text-[var(--sw-muted)] max-w-3xl leading-relaxed">
-              Publish internships, jobs, scholarships, competitions, and student
-              programs through a platform designed around eligibility,
-              discovery, and trusted opportunity information.
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link
-                href="/organizations/register"
-                className="px-5 py-3 rounded-xl bg-[var(--sw-action)] hover:opacity-95 text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
-              >
-                <span>Get Started: Register Organization</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/organization"
-                className="px-5 py-3 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] hover:border-[var(--sw-accent)] text-sm font-semibold whitespace-nowrap"
-              >
-                Open Organization Dashboard
-              </Link>
-              {!user && (
-                <button
-                  type="button"
-                  onClick={() => openAuthModal({ mode: 'login' })}
-                  className="px-3 py-3 text-sm font-semibold text-[var(--sw-accent)] underline cursor-pointer whitespace-nowrap"
-                >
-                  Sign In to Existing Account
-                </button>
-              )}
-            </div>
-          </div><div className={orgStyles.art} aria-hidden="true"><svg viewBox="0 0 420 300"><ellipse cx="210" cy="260" rx="150" ry="24" fill="#643cff" opacity=".12"/><path d="M80 80L210 150L340 65M210 150L340 230" fill="none" stroke="#7955ff" strokeWidth="4" strokeDasharray="8 8"/><rect x="26" y="35" width="120" height="95" rx="20" fill="#4263ff"/><path d="M55 100V66H117V100M70 66V52H102V66" stroke="white" fill="none" strokeWidth="5"/><rect x="143" y="92" width="140" height="130" rx="26" fill="#5030d5"/><rect x="132" y="80" width="140" height="130" rx="26" fill="#7955ff"/><path d="M160 145L185 170L240 115" stroke="white" strokeWidth="10" fill="none" strokeLinecap="round" strokeLinejoin="round"/><rect x="300" y="20" width="100" height="85" rx="20" fill="#ff91be"/><rect x="294" y="194" width="110" height="76" rx="18" fill="#ffc857"/><path d="M318 220H378M318 237H365" stroke="#885117" strokeWidth="5" strokeLinecap="round"/></svg></div></section>
+        <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 pb-16 space-y-16 sm:space-y-20">
+          {/* Open-Canvas B2B Hero */}
+          <section className={orgStyles.hero}>
+            <div className="space-y-6">
+              <div className={orgStyles.heroKicker}>
+                <span>EligibleIQ for Organizations</span>
+                <span aria-hidden="true">·</span>
+                <span>Moderator-Verified Partner Network</span>
+              </div>
 
-          {/* Benefits by Institution Type */}
-          <section id="benefits" className="space-y-6">
-            <div className="space-y-1.5">
-              <h2 className="font-display font-bold text-2xl tracking-tight">
-                Built for organizations that invest in students.
-              </h2>
-              <p className="text-sm text-[var(--sw-muted)] max-w-2xl">
-                Structured eligibility matching ensures students see clear
-                degree, graduation batch, and deadline requirements before
-                clicking your official application link.
+              <h1>
+                Reach the students <em>who truly fit.</em>
+              </h1>
+
+              <p className={orgStyles.heroSubcopy}>
+                Publish internships, graduate hiring, research fellowships,
+                scholarships, and hackathons where every opening is verified and
+                matched against real student eligibility.
+              </p>
+
+              <div className={orgStyles.heroActions}>
+                <Link
+                  href="/organizations/register"
+                  data-testid="org-landing-register-cta"
+                  className="px-6 py-3.5 min-h-[46px] rounded-xl bg-[var(--sw-action)] hover:opacity-95 text-white text-sm font-semibold inline-flex items-center gap-2 transition-opacity whitespace-nowrap"
+                >
+                  <span>Register Organization</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/organization"
+                  className="px-5 py-3.5 min-h-[46px] rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] hover:border-[var(--sw-accent)] text-sm font-semibold inline-flex items-center transition-colors whitespace-nowrap"
+                >
+                  Open Portal
+                </Link>
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal({ mode: 'login' })}
+                    className="px-2 py-3 min-h-[44px] text-sm font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Sign In
+                  </button>
+                )}
+              </div>
+
+              <div className={orgStyles.heroMetaStrip}>
+                <span>Moderator-reviewed partners</span>
+                <span aria-hidden="true">·</span>
+                <span>Direct official application links</span>
+                <span aria-hidden="true">·</span>
+                <span>Zero pay-to-rank listings</span>
+              </div>
+            </div>
+
+            <motion.div
+              className={orgStyles.art}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              aria-hidden="true"
+            >
+              <OrgHeroNetworkArtwork />
+            </motion.div>
+          </section>
+
+          {/* Concise Value Propositions: Employers, Universities, Research Labs & Communities */}
+          <section
+            id="benefits"
+            className={`${orgStyles.scrollSection} space-y-8`}
+          >
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-2 max-w-2xl">
+                <div className="text-xs font-semibold text-[var(--sw-accent)]">
+                  Built for four partner types
+                </div>
+                <h2 className={orgStyles.sectionHeading}>
+                  Structured discovery for every{' '}
+                  <em className={orgStyles.calligraphic}>student pathway.</em>
+                </h2>
+              </div>
+              <p className="text-sm text-[var(--sw-muted)] max-w-md leading-relaxed">
+                Students check degree, batch, skills, and verified closing dates
+                before clicking out to your official application portal.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <div className="support-surface p-6 space-y-2.5">
-                <h3 className="font-display font-bold text-base">
-                  01. Employers &amp; Engineering Teams
-                </h3>
-                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                  Publish internships, graduate hiring roles, and apprenticeships
-                  with explicit degree, branch, graduation year, and skill
-                  criteria so eligible candidates discover your official portal
-                  before deadlines close.
-                </p>
-              </div>
-
-              <div className="support-surface p-6 space-y-2.5">
-                <h3 className="font-display font-bold text-base">
-                  02. Colleges, Universities &amp; Labs
-                </h3>
-                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                  Share summer research fellowships, doctoral workshops, and
-                  academic symposiums with verified institutional attribution
-                  and direct links to your `.ac.in` or `.edu` application
-                  systems.
-                </p>
-              </div>
-
-              <div className="support-surface p-6 space-y-2.5">
-                <h3 className="font-display font-bold text-base">
-                  03. Startups, Nonprofits &amp; Hackathons
-                </h3>
-                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                  Organize multi-opportunity recruitment drives, national
-                  scholarships, open-source cohorts, and hackathon series
-                  through dedicated Campaign pages.
-                </p>
-              </div>
+            <div className={orgStyles.audienceGrid}>
+              {audiencePillars.map((pillar) => (
+                <article
+                  key={pillar.code}
+                  className={`${orgStyles.audienceItem} ${pillar.spanClass} ${pillar.toneClass}`}
+                >
+                  <div className="space-y-4">
+                    <div className={orgStyles.audienceTop}>
+                      <span className={orgStyles.audienceNumber}>
+                        {pillar.code}
+                      </span>
+                      <OrgAudienceArtwork
+                        variant={pillar.variant}
+                        className={orgStyles.audienceArt}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <h3 className={orgStyles.audienceTitle}>
+                        {pillar.title}
+                      </h3>
+                      <p className={orgStyles.audienceBody}>{pillar.body}</p>
+                    </div>
+                  </div>
+                  <div className={orgStyles.audienceOutcome}>
+                    {pillar.outcome}
+                  </div>
+                </article>
+              ))}
             </div>
           </section>
 
-          {/* How Verification, Opportunity Review & Campaigns Work */}
+          {/* Moderator Verification & Editorial Governance */}
           <section
             id="verification-process"
-            className="support-soft-panel p-6 sm:p-8 space-y-6"
+            className={`${orgStyles.scrollSection} ${orgStyles.verificationBand}`}
           >
-            <h2 className="font-display font-bold text-2xl tracking-tight">
-              From your organization to the right students.
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+            <div className={orgStyles.verificationVisual}>
               <div className="space-y-2">
-                <div className="font-display font-bold text-sm text-[var(--sw-accent)]">
-                  Step 1 · Organization Verification
+                <div className="text-xs font-semibold text-[var(--sw-accent)]">
+                  Editorial Trust Standard
                 </div>
-                <p className="text-[var(--sw-muted)] leading-relaxed">
-                  Submit your official domain, representative work email, and
-                  type-specific authority details. EligibleIQ moderators verify
-                  every organization before awarding a Verified Partner badge.
+                <h2 className={orgStyles.sectionHeading}>
+                  Verified by humans,{' '}
+                  <em className={orgStyles.calligraphic}>never automated.</em>
+                </h2>
+                <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                  Every partner account and opportunity passes moderator review
+                  before appearing in public student discovery.
                 </p>
               </div>
-              <div className="space-y-2">
-                <div className="font-display font-bold text-sm text-[var(--sw-accent)]">
-                  Step 2 · 10-Point Opportunity Moderation
-                </div>
-                <p className="text-[var(--sw-muted)] leading-relaxed">
-                  Organizations submit opportunities into the EligibleIQ CMS
-                  review queue. Every listing undergoes our 10-point source,
-                  eligibility, deadline, and compensation honesty check before
-                  going live.
-                </p>
+              <div className={orgStyles.verificationSealBox}>
+                <OrgVerificationSealArtwork />
               </div>
-              <div className="space-y-2">
-                <div className="font-display font-bold text-sm text-[var(--sw-accent)]">
-                  Step 3 · Multi-Opportunity Campaigns
+            </div>
+
+            <div className={orgStyles.verificationTimeline}>
+              <div className={orgStyles.verificationStep}>
+                <div className={orgStyles.verificationIndex}>01</div>
+                <div className="space-y-1">
+                  <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
+                    Domain &amp; Authority Review
+                  </h3>
+                  <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                    Submit your official website, verified work email, and
+                    type-specific evidence. Moderators review every application
+                    before awarding a Verified Partner status.
+                  </p>
                 </div>
-                <p className="text-[var(--sw-muted)] leading-relaxed">
-                  Group related internships, fellowships, or regional tracks
-                  into a cohesive Campaign page with shared dates and
-                  instructions.
-                </p>
+              </div>
+
+              <div className={orgStyles.verificationStep}>
+                <div
+                  className={`${orgStyles.verificationIndex} ${orgStyles.verificationIndexBlue}`}
+                >
+                  02
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
+                    10-Point Opportunity Moderation
+                  </h3>
+                  <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                    Submit openings into the CMS review queue. Moderators verify
+                    official URLs, eligibility rules, closing dates, and
+                    compensation clarity before publication.
+                  </p>
+                </div>
+              </div>
+
+              <div className={orgStyles.verificationStep}>
+                <div
+                  className={`${orgStyles.verificationIndex} ${orgStyles.verificationIndexCoral}`}
+                >
+                  03
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
+                    Public Partner Profile &amp; Campaigns
+                  </h3>
+                  <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                    Approved organizations maintain a verified profile and group
+                    related internships, fellowships, or regional tracks into
+                    dedicated Campaign pages.
+                  </p>
+                </div>
               </div>
             </div>
           </section>
 
-          {/* Verified Partner Organizations Directory */}
-          <section id="partner-directory" className="support-section-divider space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="font-display font-bold text-2xl tracking-tight">
+          {/* Live Verified Partner Directory */}
+          <section
+            id="partner-directory"
+            className={`${orgStyles.scrollSection} support-section-divider space-y-6`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[var(--sw-accent)]">
+                  Live Directory
+                </div>
+                <h2 className="font-display font-bold text-2xl sm:text-3xl tracking-tight">
                   Verified Organizations &amp; Active Campaigns
                 </h2>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Showing organizations and campaigns currently verified by
-                  EligibleIQ moderators.
+                <p className="text-sm text-[var(--sw-muted)]">
+                  Only moderator-verified organizations and approved campaigns
+                  appear in this directory.
                 </p>
               </div>
               <Link
                 href="/organizations/register"
-                className="text-xs font-semibold text-[var(--sw-accent)] underline whitespace-nowrap"
+                className="text-sm font-semibold text-[var(--sw-accent)] hover:underline whitespace-nowrap shrink-0"
               >
                 Register your organization →
               </Link>
             </div>
 
             {publicDataUnavailable ? (
-              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
-                The live verified partner directory is currently offline. Organization registration and portal sign-in remain operational.
+              <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
+                The live verified partner directory is currently offline.
+                Organization registration and portal sign-in remain operational.
               </div>
             ) : verifiedOrgs.length === 0 ? (
-              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
-                No verified public partner organizations are currently listed. Approved organizations appear here once moderator verification completes.
+              <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
+                No verified public partner organizations are currently listed.
+                Approved organizations appear here once moderator verification
+                completes.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {verifiedOrgs.map((org) => (
-                  <div
+                  <article
                     key={org.id}
-                    className="support-surface p-5 flex flex-col justify-between gap-4"
+                    className="support-surface p-6 flex flex-col justify-between gap-4"
                   >
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-[var(--sw-muted)]">
+                      <div className="flex items-center justify-between gap-3 text-xs text-[var(--sw-muted)]">
+                        <span>
                           {org.organizationType}
                           {org.publicLocation ? ` · ${org.publicLocation}` : ''}
                         </span>
-                        <span className="support-status-ok inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold">
-                          <ShieldCheck className="w-3.5 h-3.5" />
+                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--sw-accent)] whitespace-nowrap shrink-0">
+                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Verified</span>
                         </span>
                       </div>
-                      <h3 className="font-display font-bold text-base">
+                      <h3 className="font-display font-bold text-lg text-[var(--sw-ink)]">
                         {org.displayName}
                       </h3>
-                      <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
+                      <p className="text-sm text-[var(--sw-muted)] line-clamp-2 leading-relaxed">
                         {org.description}
                       </p>
                     </div>
@@ -1391,7 +1801,7 @@ export function OrganizationPortalWorkspace({
                         View Public Profile →
                       </Link>
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )}
@@ -1399,18 +1809,18 @@ export function OrganizationPortalWorkspace({
             {publishedCampaigns.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                 {publishedCampaigns.map((camp) => (
-                  <div
+                  <article
                     key={camp.id}
-                    className="support-surface p-5 space-y-3 flex flex-col justify-between"
+                    className="support-surface p-6 space-y-3 flex flex-col justify-between"
                   >
                     <div className="space-y-2">
                       <div className="text-xs text-[var(--sw-accent)] font-semibold">
                         Active Campaign · {camp.campaignType}
                       </div>
-                      <h3 className="font-display font-bold text-base">
+                      <h3 className="font-display font-bold text-lg text-[var(--sw-ink)]">
                         {camp.title}
                       </h3>
-                      <p className="text-xs text-[var(--sw-muted)] line-clamp-2">
+                      <p className="text-sm text-[var(--sw-muted)] line-clamp-2 leading-relaxed">
                         {camp.description}
                       </p>
                     </div>
@@ -1425,12 +1835,60 @@ export function OrganizationPortalWorkspace({
                         Explore Campaign →
                       </Link>
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )}
           </section>
+
+          {/* Closing Conversion Band */}
+          <section className={`${orgStyles.scrollSection} ${orgStyles.closingBanner}`}>
+            <div className="space-y-2 max-w-xl">
+              <h2 className="font-display font-bold text-2xl sm:text-3xl tracking-tight">
+                Ready to submit your{' '}
+                <em className={orgStyles.calligraphic}>first opening?</em>
+              </h2>
+              <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                Complete the three-step registration wizard in a few minutes.
+                Save drafts anytime and track moderator verification from your
+                workspace.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/organizations/register"
+                className="px-6 py-3.5 min-h-[46px] rounded-xl bg-[var(--sw-action)] hover:opacity-95 text-white text-sm font-semibold inline-flex items-center gap-2 transition-opacity whitespace-nowrap"
+              >
+                <span>Start Organization Registration</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
         </main>
+
+        {/* Quiet Footer */}
+        <footer className="mt-auto border-t border-[var(--sw-border)] bg-[var(--sw-surface)]/70">
+          <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--sw-muted)]">
+            <span>
+              EligibleIQ Organization Portal · Official sources &amp; moderator
+              verification
+            </span>
+            <div className="flex items-center gap-5">
+              <Link href="/" className="hover:text-[var(--sw-ink)]">
+                Student Discovery
+              </Link>
+              <Link
+                href="/organizations/register"
+                className="hover:text-[var(--sw-ink)]"
+              >
+                Register
+              </Link>
+              <Link href="/organization" className="hover:text-[var(--sw-ink)]">
+                Organization Dashboard
+              </Link>
+            </div>
+          </div>
+        </footer>
 
         <AuthenticationModal
           isOpen={isAuthModalOpen}
@@ -1451,37 +1909,48 @@ export function OrganizationPortalWorkspace({
   }
 
   // ============================================================================
-  // VIEW 4: ORGANIZATION REGISTRATION & ONBOARDING (`/organizations/register`)
+  // VIEW 4: THREE-STEP ORGANIZATION REGISTRATION WIZARD (`/organizations/register`) (D05.02)
   // ============================================================================
   if (mode === 'register') {
     const reqSpec = getVerificationRequirementsForOrgType(
       regForm.organizationType
     );
+    const currentStepMeta =
+      REGISTRATION_WIZARD_STEPS.find((s) => s.step === regWizardStep) ||
+      REGISTRATION_WIZARD_STEPS[0];
+    const progressPercent = Math.round((regWizardStep / 3) * 100);
+    const descriptionLength = (regForm.description || '').trim().length;
+    const isVerifiedAccount = Boolean(user && user.emailVerified);
 
     return (
-      <div className="support-workspace min-h-screen flex flex-col">
-        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+      <div
+        className={`support-workspace ${orgStyles.landingCanvas} min-h-screen flex flex-col`}
+        data-testid="organization-registration-wizard"
+      >
+        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Back to Organizations</span>
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">For Organizations</span>
               <span className="sm:hidden">Back</span>
             </Link>
-            <span className="text-[var(--sw-border)]">|</span>
+            <span className="text-[var(--sw-border)]" aria-hidden="true">
+              /
+            </span>
             <span className="font-display font-bold text-sm truncate">
-              Organization Registration &amp; Verification Onboarding
+              Organization Registration
             </span>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
             <Link
               href="/organization"
-              className="px-3.5 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 min-h-[40px] inline-flex items-center rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
             >
-              Go to Workspace
+              Workspace
             </Link>
           </div>
         </header>
@@ -1489,7 +1958,8 @@ export function OrganizationPortalWorkspace({
         <main className="max-w-4xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-6">
           {banner && (
             <div
-              className={`rounded-xl border px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 ${
+              role="status"
+              className={`rounded-2xl border px-4 py-3.5 text-sm font-medium flex flex-wrap items-center justify-between gap-3 ${
                 banner.type === 'success'
                   ? 'support-status-ok'
                   : 'support-status-err'
@@ -1506,422 +1976,882 @@ export function OrganizationPortalWorkspace({
           )}
 
           {!user ? (
-            <div className="support-surface p-8 text-center space-y-4">
-              <Lock className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
-              <h1 className="font-display font-bold text-xl">
-                Sign In to Register an Organization
-              </h1>
-              <p className="text-sm text-[var(--sw-muted)] max-w-lg mx-auto">
-                Your personal authentication identity remains separate from your
-                organization workspace, allowing you to manage organization
-                profiles and invite team members securely.
-              </p>
-              <Button
-                variant="primary"
-                onClick={() => openAuthModal({ mode: 'login' })}
-              >
-                Sign In / Create Account
-              </Button>
-            </div>
-          ) : (
-            <form
-              onSubmit={(e) => handleRegisterOrganization(e, true)}
-              className="support-surface p-6 sm:p-8 space-y-8"
-            >
-              <div className="space-y-1.5">
-                <h1 className="font-display font-bold text-2xl">
-                  Create your organization workspace
+            <section className="support-surface p-8 sm:p-10 text-center space-y-5 max-w-xl mx-auto">
+              <div className="max-w-[200px] mx-auto">
+                <OrgVerificationSealArtwork />
+              </div>
+              <div className="space-y-2">
+                <h1 className="font-display font-bold text-2xl tracking-tight">
+                  Sign in to register your{' '}
+                  <em className={orgStyles.calligraphic}>organization.</em>
                 </h1>
-                <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                  Organizations are never automatically marked Verified on
-                  signup. Submitting this form places your organization in the
-                  EligibleIQ Admin Verification Queue while giving you immediate
-                  access to prepare opportunity drafts.
+                <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                  Your personal account stays separate from your organization
+                  workspace so you can manage verification, openings, and team
+                  roles securely.
                 </p>
               </div>
-
-              <ol className={orgStyles.steps} aria-label="Registration sections">{['Organization','Representative','Verification evidence'].map((label,i)=><li key={label}><span>0{i+1}</span>{label}</li>)}</ol>
-              {regErrors.form && (
-                <div className="support-status-err rounded-xl p-3 text-xs font-medium">
-                  {regErrors.form}
-                </div>
-              )}
-
-              {/* Section 1: Organization Information */}
-              <div className="space-y-4">
-                <h2 className="font-display font-bold text-base border-b border-[var(--sw-border)] pb-2">
-                  1. Organization Information
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField
-                    label="Organization Display Name"
-                    required
-                    error={regErrors.displayName}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.displayName}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            displayName: e.target.value,
-                          }))
-                        }
-                        placeholder="e.g. Tata Elxsi Research Labs"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Legal Organization Name (if different)"
-                    error={regErrors.legalName}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.legalName || ''}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            legalName: e.target.value,
-                          }))
-                        }
-                        placeholder="e.g. Tata Elxsi Limited"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Organization Type"
-                    required
-                    error={regErrors.organizationType}
-                  >
-                    {(fp) => (
-                      <SelectInput
-                        {...fp}
-                        value={regForm.organizationType}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            organizationType: e.target
-                              .value as OrganizationType,
-                          }))
-                        }
-                      >
-                        {ORGANIZATION_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </SelectInput>
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Official Website"
-                    required
-                    error={regErrors.officialWebsite}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.officialWebsite}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            officialWebsite: e.target.value,
-                          }))
-                        }
-                        placeholder={reqSpec.expectedDomainHint}
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Industry or Academic Domain"
-                    required
-                    error={regErrors.industryDomain}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.industryDomain}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            industryDomain: e.target.value,
-                          }))
-                        }
-                        placeholder="e.g. Semiconductor & Embedded Systems"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Official Contact Email"
-                    required
-                    error={regErrors.officialContactEmail}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.officialContactEmail}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            officialContactEmail: e.target.value,
-                          }))
-                        }
-                        placeholder="careers@organization.org"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Country" required error={regErrors.country}>
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.country}
-                        onChange={(e) =>
-                          setRegForm((p) => ({ ...p, country: e.target.value }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="State / Region"
-                    required
-                    error={regErrors.stateRegion}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.stateRegion}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            stateRegion: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="City" required error={regErrors.city}>
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.city}
-                        onChange={(e) =>
-                          setRegForm((p) => ({ ...p, city: e.target.value }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Organization Size (Optional)">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.organizationSize || ''}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            organizationSize: e.target.value,
-                          }))
-                        }
-                        placeholder="e.g. 500+ Employees / 4,000 Students"
-                      />
-                    )}
-                  </FormField>
-
-                  <div className="sm:col-span-2">
-                    <FormField
-                      label="Organization Description (20–1,200 characters)"
-                      required
-                      error={regErrors.description}
-                    >
-                      {(fp) => (
-                        <TextareaInput
-                          {...fp}
-                          rows={3}
-                          value={regForm.description}
-                          onChange={(e) =>
-                            setRegForm((p) => ({
-                              ...p,
-                              description: e.target.value,
-                            }))
-                          }
-                          placeholder="Describe your organization, student programs, research focus, or hiring initiatives..."
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 2: Representative Information */}
-              <div className="space-y-4">
-                <h2 className="font-display font-bold text-base border-b border-[var(--sw-border)] pb-2">
-                  2. Authorized Representative Information
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <FormField
-                    label="Representative Full Name"
-                    required
-                    error={regErrors.representativeName}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.representativeName}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            representativeName: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Official Designation"
-                    required
-                    error={regErrors.representativeDesignation}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.representativeDesignation}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            representativeDesignation: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Official Work Email"
-                    required
-                    error={regErrors.representativeWorkEmail}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.representativeWorkEmail}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            representativeWorkEmail: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-                </div>
-              </div>
-
-              {/* Section 3: Configurable Verification Requirements by Type */}
-              <div className="space-y-4">
-                <h2 className="font-display font-bold text-base border-b border-[var(--sw-border)] pb-2">
-                  3. Verification Evidence ({regForm.organizationType} Standard)
-                </h2>
-                <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1">
-                  <div>
-                    <strong className="text-[var(--sw-ink)]">
-                      Expected Domain / Website:{' '}
-                    </strong>
-                    {reqSpec.expectedDomainHint}
-                  </div>
-                  <div>
-                    <strong className="text-[var(--sw-ink)]">
-                      Supporting Evidence Guidance:{' '}
-                    </strong>
-                    {reqSpec.supportingDocHint}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField
-                    label={reqSpec.registrationLabel}
-                    required={reqSpec.registrationRequired}
-                    error={regErrors.registrationIdentifier}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.registrationIdentifier || ''}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            registrationIdentifier: e.target.value,
-                          }))
-                        }
-                        placeholder="e.g. CIN / AISHE / DPIIT / Nodal ID"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Supporting Reference URL (Optional)">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={regForm.supportingReferences || ''}
-                        onChange={(e) =>
-                          setRegForm((p) => ({
-                            ...p,
-                            supportingReferences: e.target.value,
-                          }))
-                        }
-                        placeholder="https://official-portal.org/careers"
-                      />
-                    )}
-                  </FormField>
-
-                  <div className="sm:col-span-2">
-                    <FormField
-                      label={reqSpec.authorityProofLabel}
-                      required
-                      error={regErrors.authorityProofSummary}
-                    >
-                      {(fp) => (
-                        <TextareaInput
-                          {...fp}
-                          rows={2}
-                          value={regForm.authorityProofSummary}
-                          onChange={(e) =>
-                            setRegForm((p) => ({
-                              ...p,
-                              authorityProofSummary: e.target.value,
-                            }))
-                          }
-                          placeholder="Explain your institutional or corporate authorization to publish opportunities on behalf of this organization..."
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-[var(--sw-border)]">
+              <div className="pt-1">
                 <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={(e) => handleRegisterOrganization(e, false)}
+                  variant="primary"
+                  onClick={() => openAuthModal({ mode: 'login' })}
                 >
-                  Save as Draft Organization
-                </Button>
-                <Button type="submit" variant="primary">
-                  Register &amp; Submit for Verification
+                  Sign In / Create Account
                 </Button>
               </div>
-            </form>
+            </section>
+          ) : !isVerifiedAccount ? (
+            <section
+              className="support-surface p-8 sm:p-10 text-center space-y-5 max-w-xl mx-auto"
+              data-testid="org-reg-verified-email-gate"
+            >
+              <ShieldAlert
+                className="w-10 h-10 text-[var(--sw-coral)] mx-auto"
+                aria-hidden="true"
+              />
+              <div className="space-y-2">
+                <h1 className="font-display font-bold text-2xl tracking-tight">
+                  Verified email required before registration
+                </h1>
+                <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                  Only accounts with a verified email address can register an
+                  organization or submit verification evidence. Sign in again
+                  with a verified email code or Google account to continue.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Button
+                  variant="primary"
+                  onClick={() => openAuthModal({ mode: 'login' })}
+                >
+                  Verify Account Email
+                </Button>
+                <Link
+                  href="/organizations"
+                  className="px-4 py-2.5 min-h-[42px] inline-flex items-center rounded-xl border border-[var(--sw-border)] text-sm font-semibold hover:border-[var(--sw-accent)]"
+                >
+                  Return to Organizations
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <div className={orgStyles.wizardShell}>
+              {/* Wizard Intro Header */}
+              <section className={orgStyles.wizardHeader}>
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-[var(--sw-accent)]">
+                    Step {regWizardStep} of 3 · {currentStepMeta.title}
+                  </div>
+                  <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight leading-tight">
+                    Register your{' '}
+                    <em className={orgStyles.calligraphic}>organization.</em>
+                  </h1>
+                  <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
+                    Moderator review is always required before verified status
+                    is granted. You can save your progress as a draft at any
+                    step.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-[var(--sw-muted)]">
+                    <span>Signed in as {user.email}</span>
+                    {regDraftSavedAt && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className="font-semibold text-[var(--sw-accent)]"
+                          data-testid="org-reg-draft-status"
+                        >
+                          Draft saved locally
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleDiscardRegDraft}
+                          className="inline-flex items-center gap-1 text-[var(--sw-coral)] hover:underline font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Discard draft</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className={orgStyles.wizardHeaderArt} aria-hidden="true">
+                  <OrgVerificationSealArtwork />
+                </div>
+              </section>
+
+              {/* Progress Bar + Interactive 3-Step Indicator */}
+              <div className="space-y-3">
+                <div
+                  className={orgStyles.progressTrack}
+                  role="progressbar"
+                  aria-label="Registration wizard progress"
+                  aria-valuemin={1}
+                  aria-valuemax={3}
+                  aria-valuenow={regWizardStep}
+                >
+                  <div
+                    className={orgStyles.progressFill}
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+
+                <ol className={orgStyles.steps} aria-label="Registration steps">
+                  {REGISTRATION_WIZARD_STEPS.map((item) => {
+                    const isActive = item.step === regWizardStep;
+                    const isCompleted = item.step < regWizardStep;
+                    return (
+                      <li key={item.step}>
+                        <button
+                          type="button"
+                          data-testid={`org-reg-step-${item.step}`}
+                          aria-current={isActive ? 'step' : undefined}
+                          onClick={() => handleRegWizardJump(item.step)}
+                          className={`${orgStyles.stepButton} ${
+                            isActive
+                              ? orgStyles.stepButtonActive
+                              : isCompleted
+                                ? orgStyles.stepButtonComplete
+                                : ''
+                          }`}
+                        >
+                          <span
+                            className={`${orgStyles.stepBadge} ${
+                              isActive
+                                ? orgStyles.stepBadgeActive
+                                : isCompleted
+                                  ? orgStyles.stepBadgeComplete
+                                  : ''
+                            }`}
+                          >
+                            {isCompleted ? (
+                              <Check className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                              item.code
+                            )}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block font-display font-bold text-sm truncate">
+                              {item.shortTitle}
+                            </span>
+                            <span className="block text-xs text-[var(--sw-muted)] truncate">
+                              {item.step === 1
+                                ? 'Details & domain'
+                                : item.step === 2
+                                  ? 'Authorized contact'
+                                  : `${regForm.organizationType} evidence`}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+
+              {/* Wizard Form Card */}
+              <form
+                onSubmit={(e) => {
+                  if (regWizardStep < 3) {
+                    e.preventDefault();
+                    handleRegWizardNext();
+                    return;
+                  }
+                  void handleRegisterOrganization(e, true);
+                }}
+                noValidate
+                className="support-surface p-6 sm:p-8 space-y-6"
+              >
+                {regErrors.form && (
+                  <div
+                    role="alert"
+                    className="support-status-err rounded-xl p-3.5 text-sm font-medium"
+                  >
+                    {regErrors.form}
+                  </div>
+                )}
+
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={regWizardStep}
+                    initial={
+                      prefersReducedMotion ? false : { opacity: 0, x: 10 }
+                    }
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={
+                      prefersReducedMotion ? undefined : { opacity: 0, x: -10 }
+                    }
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    className="space-y-6"
+                  >
+                    {/* STEP 1: ORGANIZATION INFORMATION */}
+                    {regWizardStep === 1 && (
+                      <div className="space-y-6" data-testid="org-reg-panel-1">
+                        <div className="space-y-1 border-b border-[var(--sw-border)] pb-3">
+                          <h2 className="font-display font-bold text-lg">
+                            01. Organization Information
+                          </h2>
+                          <p className="text-xs text-[var(--sw-muted)]">
+                            Choose your organization category and provide
+                            official public details.
+                          </p>
+                        </div>
+
+                        {/* Visual Organization Type Selector */}
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-[var(--sw-ink)]">
+                              Organization Type{' '}
+                              <span className="text-[var(--sw-coral)]">*</span>
+                            </span>
+                            <span className="text-xs text-[var(--sw-muted)]">
+                              Evidence requirement:{' '}
+                              <strong className="text-[var(--sw-ink)]">
+                                {reqSpec.registrationLabel}
+                              </strong>
+                            </span>
+                          </div>
+                          <div
+                            className={orgStyles.orgTypeGrid}
+                            role="group"
+                            aria-label="Organization type"
+                          >
+                            {ORGANIZATION_TYPES.map((orgType) => {
+                              const selected =
+                                regForm.organizationType === orgType;
+                              return (
+                                <button
+                                  key={orgType}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  data-testid={`org-type-option-${orgType
+                                    .toLowerCase()
+                                    .replace(/[^a-z0-9]+/g, '-')}`}
+                                  onClick={() =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      organizationType: orgType,
+                                    }))
+                                  }
+                                  className={`${orgStyles.orgTypeCard} ${
+                                    selected
+                                      ? orgStyles.orgTypeCardSelected
+                                      : ''
+                                  }`}
+                                >
+                                  <span className="font-display font-bold text-xs sm:text-sm leading-snug">
+                                    {orgType}
+                                  </span>
+                                  <span className="text-xs text-[var(--sw-muted)] leading-snug">
+                                    {ORG_TYPE_DESCRIPTIONS[orgType]}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {regErrors.organizationType && (
+                            <p className="text-xs text-[var(--sw-coral)] font-medium">
+                              {regErrors.organizationType}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Core Organization Fields */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <FormField
+                            label="Organization Display Name"
+                            required
+                            error={regErrors.displayName}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={regForm.displayName}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    displayName: e.target.value,
+                                  }))
+                                }
+                                placeholder="e.g. Tata Elxsi Research Labs"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Official Website"
+                            required
+                            error={regErrors.officialWebsite}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="url"
+                                value={regForm.officialWebsite}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    officialWebsite: e.target.value,
+                                  }))
+                                }
+                                placeholder="https://organization.org"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Industry or Academic Domain"
+                            required
+                            error={regErrors.industryDomain}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={regForm.industryDomain}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    industryDomain: e.target.value,
+                                  }))
+                                }
+                                placeholder="e.g. Semiconductor & Embedded Systems"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Official Contact Email"
+                            required
+                            error={regErrors.officialContactEmail}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="email"
+                                value={regForm.officialContactEmail}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    officialContactEmail: e.target.value,
+                                  }))
+                                }
+                                placeholder="careers@organization.org"
+                              />
+                            )}
+                          </FormField>
+
+                          <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <FormField
+                              label="Country"
+                              required
+                              error={regErrors.country}
+                            >
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  value={regForm.country}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      country: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="e.g. India"
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField
+                              label="State / Region"
+                              required
+                              error={regErrors.stateRegion}
+                            >
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  value={regForm.stateRegion}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      stateRegion: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="e.g. Karnataka"
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField
+                              label="City"
+                              required
+                              error={regErrors.city}
+                            >
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  value={regForm.city}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      city: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="e.g. Bengaluru"
+                                />
+                              )}
+                            </FormField>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <FormField
+                              label="Organization Description"
+                              required
+                              error={regErrors.description}
+                              hint={`${descriptionLength} / 1,200 characters (minimum 20)`}
+                            >
+                              {(fp) => (
+                                <TextareaInput
+                                  {...fp}
+                                  rows={3}
+                                  value={regForm.description}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      description: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Briefly describe your organization, student programs, research focus, or hiring initiatives..."
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                        </div>
+
+                        {/* Progressive Disclosure for Optional Profile Details */}
+                        <details className="support-disclosure">
+                          <summary>
+                            <span>
+                              Optional details (Legal name, size, founded year,
+                              public contact)
+                            </span>
+                            <ChevronDown
+                              className="w-4 h-4 text-[var(--sw-muted)] shrink-0"
+                              aria-hidden="true"
+                            />
+                          </summary>
+                          <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <FormField
+                              label="Legal Organization Name"
+                              error={regErrors.legalName}
+                            >
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  value={regForm.legalName || ''}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      legalName: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="If different from display name"
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label="Organization Size">
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  value={regForm.organizationSize || ''}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      organizationSize: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="e.g. 50–250 Employees / 4,000 Students"
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField
+                              label="Founded Year"
+                              error={regErrors.foundedYear}
+                            >
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  type="number"
+                                  min={1800}
+                                  max={new Date().getFullYear()}
+                                  value={
+                                    regForm.foundedYear !== undefined
+                                      ? String(regForm.foundedYear)
+                                      : ''
+                                  }
+                                  onChange={(e) => {
+                                    const raw = e.target.value.trim();
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      foundedYear:
+                                        raw === ''
+                                          ? undefined
+                                          : Number.parseInt(raw, 10),
+                                    }));
+                                  }}
+                                  placeholder="e.g. 2016"
+                                />
+                              )}
+                            </FormField>
+
+                            <FormField label="Public Contact Info">
+                              {(fp) => (
+                                <TextInput
+                                  {...fp}
+                                  value={regForm.publicContactInfo || ''}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      publicContactInfo: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Optional public recruiting or admissions email"
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                        </details>
+                      </div>
+                    )}
+
+                    {/* STEP 2: AUTHORIZED REPRESENTATIVE */}
+                    {regWizardStep === 2 && (
+                      <div className="space-y-6" data-testid="org-reg-panel-2">
+                        <div className="space-y-1 border-b border-[var(--sw-border)] pb-3">
+                          <h2 className="font-display font-bold text-lg">
+                            02. Authorized Representative
+                          </h2>
+                          <p className="text-xs text-[var(--sw-muted)]">
+                            Identify the person authorized to represent{' '}
+                            <strong className="text-[var(--sw-ink)]">
+                              {regForm.displayName.trim() || 'your organization'}
+                            </strong>{' '}
+                            during moderator review.
+                          </p>
+                        </div>
+
+                        <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] flex items-start gap-3">
+                          <Lock
+                            className="w-4 h-4 text-[var(--sw-accent)] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            Representative contact details stay strictly private
+                            for EligibleIQ moderators and are never displayed on
+                            your public organization profile.
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <FormField
+                            label="Representative Full Name"
+                            required
+                            error={regErrors.representativeName}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={regForm.representativeName}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    representativeName: e.target.value,
+                                  }))
+                                }
+                                placeholder="Full name of authorized staff member"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Official Designation / Role"
+                            required
+                            error={regErrors.representativeDesignation}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={regForm.representativeDesignation}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    representativeDesignation: e.target.value,
+                                  }))
+                                }
+                                placeholder="e.g. Campus Recruiting Lead / Faculty Coordinator"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Official Work Email"
+                            required
+                            error={regErrors.representativeWorkEmail}
+                            hint="Prefer an institutional or corporate email matching your official domain."
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="email"
+                                value={regForm.representativeWorkEmail}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    representativeWorkEmail: e.target.value,
+                                  }))
+                                }
+                                placeholder="name@organization.org"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Work Phone (Optional)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="tel"
+                                value={regForm.representativePhone || ''}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    representativePhone: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional phone for moderator verification"
+                              />
+                            )}
+                          </FormField>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* STEP 3: VERIFICATION EVIDENCE */}
+                    {regWizardStep === 3 && (
+                      <div className="space-y-6" data-testid="org-reg-panel-3">
+                        <div className="space-y-1 border-b border-[var(--sw-border)] pb-3">
+                          <h2 className="font-display font-bold text-lg">
+                            03. Verification Evidence (
+                            {regForm.organizationType} Standard)
+                          </h2>
+                          <p className="text-xs text-[var(--sw-muted)]">
+                            Provide organization-specific evidence so EligibleIQ
+                            moderators can confirm authenticity.
+                          </p>
+                        </div>
+
+                        {/* Type-Specific Requirement Guidance */}
+                        <div
+                          className="support-soft-panel p-4 space-y-2 text-xs text-[var(--sw-muted)]"
+                          data-testid="org-reg-evidence-guidance"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--sw-ink)] font-semibold">
+                            <span>
+                              {regForm.organizationType} Verification Checklist
+                            </span>
+                            <span className="text-[var(--sw-accent)]">
+                              {reqSpec.registrationRequired
+                                ? 'Registration ID required for verification'
+                                : 'Registration ID optional for this type'}
+                            </span>
+                          </div>
+                          <div>
+                            <strong className="text-[var(--sw-ink)]">
+                              Expected Domain:{' '}
+                            </strong>
+                            {reqSpec.expectedDomainHint}
+                          </div>
+                          <div>
+                            <strong className="text-[var(--sw-ink)]">
+                              Evidence Guidance:{' '}
+                            </strong>
+                            {reqSpec.supportingDocHint}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <FormField
+                            label={reqSpec.registrationLabel}
+                            required={reqSpec.registrationRequired}
+                            error={regErrors.registrationIdentifier}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={regForm.registrationIdentifier || ''}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    registrationIdentifier: e.target.value,
+                                  }))
+                                }
+                                placeholder="e.g. CIN / AISHE / DPIIT / Nodal ID"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField
+                            label="Supporting Reference URL (Optional)"
+                            error={regErrors.supportingReferences}
+                          >
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="url"
+                                value={regForm.supportingReferences || ''}
+                                onChange={(e) =>
+                                  setRegForm((p) => ({
+                                    ...p,
+                                    supportingReferences: e.target.value,
+                                  }))
+                                }
+                                placeholder="https://official-portal.org/careers"
+                              />
+                            )}
+                          </FormField>
+
+                          <div className="sm:col-span-2">
+                            <FormField
+                              label={reqSpec.authorityProofLabel}
+                              required
+                              error={regErrors.authorityProofSummary}
+                              hint="Minimum 10 characters when submitting for moderator verification."
+                            >
+                              {(fp) => (
+                                <TextareaInput
+                                  {...fp}
+                                  rows={3}
+                                  value={regForm.authorityProofSummary}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      authorityProofSummary: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Explain your institutional or corporate authorization to publish opportunities on behalf of this organization..."
+                                />
+                              )}
+                            </FormField>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <FormField label="Additional Notes for Moderators (Optional)">
+                              {(fp) => (
+                                <TextareaInput
+                                  {...fp}
+                                  rows={2}
+                                  value={regForm.verificationNotesFromOrg || ''}
+                                  onChange={(e) =>
+                                    setRegForm((p) => ({
+                                      ...p,
+                                      verificationNotesFromOrg: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Any context that helps moderators verify your domain, campus cell, or program mandate..."
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                        </div>
+
+                        {/* Non-Automatic Verification Governance Notice */}
+                        <div className="rounded-2xl border border-[var(--sw-violet-border)] bg-[var(--sw-violet-bg)] px-4 py-3.5 text-xs text-[var(--sw-ink)] flex items-start gap-3">
+                          <ShieldCheck
+                            className="w-4 h-4 text-[var(--sw-accent)] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            <strong>No automatic verification:</strong>{' '}
+                            Submitting places{' '}
+                            <strong>
+                              {regForm.displayName.trim() || 'your organization'}
+                            </strong>{' '}
+                            in the EligibleIQ Moderator Queue (Pending
+                            Verification). Approved status is only granted after
+                            moderator review.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Wizard Footer Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-5 border-t border-[var(--sw-border)]">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {regWizardStep > 1 && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        data-testid="org-reg-back-btn"
+                        onClick={handleRegWizardBack}
+                      >
+                        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                        <span>Back</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      data-testid="org-reg-save-draft-local-btn"
+                      onClick={() => handleSaveRegDraftLocally()}
+                    >
+                      <Save className="w-4 h-4" aria-hidden="true" />
+                      <span>Save Draft</span>
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {regWizardStep < 3 ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        data-testid="org-reg-next-btn"
+                        onClick={handleRegWizardNext}
+                      >
+                        <span>
+                          {regWizardStep === 1
+                            ? 'Continue to Representative'
+                            : 'Continue to Verification'}
+                        </span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={isSubmittingOrg}
+                          data-testid="org-reg-submit-draft-btn"
+                          onClick={(e) => handleRegisterOrganization(e, false)}
+                        >
+                          Save as Draft Organization
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={isSubmittingOrg}
+                          data-testid="org-reg-submit-verify-btn"
+                        >
+                          {isSubmittingOrg
+                            ? 'Submitting...'
+                            : 'Register & Submit for Verification'}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </form>
+            </div>
           )}
         </main>
 
@@ -2427,268 +3357,549 @@ export function OrganizationPortalWorkspace({
           )}
 
           {/* ===============================================================
-              TAB 1: OVERVIEW (PHASE 5)
+              TAB 1: OVERVIEW (D05.03 ACTION-FIRST DASHBOARD)
              =============================================================== */}
-          {activeTab === 'overview' && dashboardMetrics && (
-            <div className="space-y-6">
-              <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="text-xs text-[var(--sw-muted)]">
-                    {activeOrganization.organizationType} ·{' '}
-                    {activeOrganization.city}, {activeOrganization.stateRegion}{' '}
-                    · Verification:{' '}
-                    <strong className="text-[var(--sw-ink)]">
-                      {activeOrganization.verificationStatus}
-                    </strong>
+          {activeTab === 'overview' &&
+            dashboardMetrics &&
+            dashboardActionSummary && (
+              <div className="space-y-6" data-testid="d05-org-dashboard">
+                <section className={orgStyles.dashboardLead}>
+                  <div className="space-y-1.5 max-w-2xl">
+                    <small>
+                      {activeOrganization.organizationType}
+                      {[activeOrganization.city, activeOrganization.stateRegion]
+                        .filter(Boolean)
+                        .length > 0 && (
+                        <span>
+                          {' '}
+                          ·{' '}
+                          {[
+                            activeOrganization.city,
+                            activeOrganization.stateRegion,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </span>
+                      )}{' '}
+                      · Verification: {activeOrganization.verificationStatus}
+                    </small>
+                    <h1>Welcome, {activeMembership.displayName}</h1>
+                    <p className="text-sm">
+                      {dashboardActionSummary.needsChanges.length > 0
+                        ? `${dashboardActionSummary.needsChanges.length} submission${dashboardActionSummary.needsChanges.length === 1 ? '' : 's'} need updates before publication.`
+                        : dashboardActionSummary.pendingReview.length > 0
+                          ? `${dashboardActionSummary.pendingReview.length} listing${dashboardActionSummary.pendingReview.length === 1 ? '' : 's'} currently under editorial review.`
+                          : 'Prepare verified listings, respond to moderation feedback and track active deadlines.'}
+                    </p>
                   </div>
-                  <h1 className="font-display font-bold">
-                    Welcome, {activeMembership.displayName}
-                  </h1>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {hasOrganizationPermission(
-                    activeMembership.role,
-                    'create_edit_opportunity'
-                  ) && (
+                  <div className={orgStyles.quickActions}>
+                    {canCreateEditOpportunity && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleStartNewOpportunity}
+                        iconLeft={<Plus className="w-4 h-4" />}
+                      >
+                        Create Opportunity
+                      </Button>
+                    )}
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
-                      onClick={handleStartNewOpportunity}
-                      iconLeft={<Plus className="w-4 h-4" />}
+                      onClick={() => setShowPublicProfilePreview(true)}
+                      iconLeft={<Eye className="w-4 h-4" />}
                     >
-                      Create Opportunity
+                      Preview Public Profile
                     </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setShowPublicProfilePreview(true)}
-                  >
-                    Preview Public Profile
-                  </Button>
-                </div>
-              </div>
-
-              <section className={orgStyles.dashboardLead}><div><small>Organization workspace</small><h2>Make your next opportunity count.</h2><p>Prepare listings, respond to review requests and manage published opportunities.</p></div><div className={orgStyles.quickActions}><Button variant="secondary" onClick={()=>setActiveTab('submissions')}>Review submissions</Button><Button variant="secondary" onClick={()=>setActiveTab('verification')}>Verification status</Button></div></section>
-              {/* Priority 4-Metric Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  {
-                    label: 'Pending Review',
-                    val: dashboardMetrics.pendingReview,
-                  },
-                  {
-                    label: 'Published Live',
-                    val: dashboardMetrics.publishedOpportunities,
-                  },
-                  {
-                    label: 'Closing Soon (<=7d)',
-                    val: dashboardMetrics.opportunitiesApproachingDeadline,
-                  },
-                  {
-                    label: 'Team Members',
-                    val: orgMembers.length,
-                  },
-                ].map((m) => (
-                  <div
-                    key={m.label}
-                    className="support-metric space-y-1"
-                  >
-                    <div className="text-xs text-[var(--sw-muted)]">
-                      {m.label}
-                    </div>
-                    <div className="font-display font-bold text-2xl font-mono tabular-nums">
-                      {m.val}
-                    </div>
                   </div>
-                ))}
-              </div>
+                </section>
 
-              {/* Priority Queue: Submission Status + Verification & Team Readiness */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 support-surface p-5 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display font-bold text-sm tabular-nums">
-                      Submission Status ({orgSubmissions.length})
-                    </h2>
+                {/* Actionable Status Filter Ribbon (Real Tenant Counts Only) */}
+                <div
+                  className={orgStyles.statusRibbon}
+                  aria-label="Organization pipeline status"
+                >
+                  <button
+                    type="button"
+                    className={orgStyles.statusRibbonItem}
+                    onClick={() => {
+                      setSubmissionFilter('needs_changes');
+                      setActiveTab('submissions');
+                    }}
+                  >
+                    <span className={orgStyles.statusRibbonLabel}>
+                      Changes Requested
+                    </span>
+                    <span
+                      className={`${orgStyles.statusRibbonCount} ${
+                        dashboardMetrics.needsChanges > 0
+                          ? orgStyles.statusRibbonCountCoral
+                          : ''
+                      }`}
+                    >
+                      {dashboardMetrics.needsChanges}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={orgStyles.statusRibbonItem}
+                    onClick={() => {
+                      setSubmissionFilter('pending_review');
+                      setActiveTab('submissions');
+                    }}
+                  >
+                    <span className={orgStyles.statusRibbonLabel}>
+                      Pending Review
+                    </span>
+                    <span
+                      className={`${orgStyles.statusRibbonCount} ${
+                        dashboardMetrics.pendingReview > 0
+                          ? orgStyles.statusRibbonCountViolet
+                          : ''
+                      }`}
+                    >
+                      {dashboardMetrics.pendingReview}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={orgStyles.statusRibbonItem}
+                    onClick={() => {
+                      setSubmissionFilter('published');
+                      setActiveTab('submissions');
+                    }}
+                  >
+                    <span className={orgStyles.statusRibbonLabel}>
+                      Published Live
+                    </span>
+                    <span className={orgStyles.statusRibbonCount}>
+                      {dashboardMetrics.publishedOpportunities}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={orgStyles.statusRibbonItem}
+                    onClick={() => setActiveTab('opportunities')}
+                  >
+                    <span className={orgStyles.statusRibbonLabel}>
+                      Closing Soon (&le;7d)
+                    </span>
+                    <span
+                      className={`${orgStyles.statusRibbonCount} ${
+                        dashboardMetrics.opportunitiesApproachingDeadline > 0
+                          ? orgStyles.statusRibbonCountBlue
+                          : ''
+                      }`}
+                    >
+                      {dashboardMetrics.opportunitiesApproachingDeadline}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Priority Action Queue */}
+                <section
+                  className={orgStyles.actionQueueSection}
+                  aria-label="Priority actions"
+                  data-testid="d05-action-queue"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[var(--sw-ink)]">
+                        Needs Your Attention
+                      </h2>
+                      <p className="text-xs text-[var(--sw-muted)]">
+                        Live actions prioritized from your organization&apos;s
+                        verification state, moderation queue and upcoming
+                        deadlines.
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('submissions')}
-                      className="text-xs font-semibold text-[var(--sw-accent)] cursor-pointer whitespace-nowrap"
+                      onClick={() => {
+                        setSubmissionFilter('all');
+                        setActiveTab('submissions');
+                      }}
+                      className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
                     >
-                      View All →
+                      Full Queue &rarr;
                     </button>
                   </div>
 
-                  {orgSubmissions.length === 0 ? (
-                    <div className="support-soft-panel p-6 text-center space-y-3">
-                      <div className="font-semibold text-sm">
-                        No opportunities yet
+                  {dashboardActionSummary.priorityActions.length === 0 ? (
+                    <div className="support-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                          Workspace is up to date
+                        </div>
+                        <p className="text-xs text-[var(--sw-muted)]">
+                          No pending moderation revisions or urgent deadlines
+                          right now. Start a new listing whenever your next
+                          opportunity opens.
+                        </p>
                       </div>
-                      <p className="text-xs text-[var(--sw-muted)]">
-                        Submit your first listing to enter the EligibleIQ editorial
-                        review queue.
-                      </p>
-                      {hasOrganizationPermission(
-                        activeMembership.role,
-                        'create_edit_opportunity'
-                      ) && (
+                      {canCreateEditOpportunity && (
                         <Button
                           variant="primary"
                           size="sm"
                           onClick={handleStartNewOpportunity}
+                          iconLeft={<Plus className="w-4 h-4" />}
                         >
                           Create Opportunity
                         </Button>
                       )}
                     </div>
                   ) : (
-                    <div className="space-y-2.5">
-                      {orgSubmissions.slice(0, 5).map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="support-soft-panel p-3.5 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="font-semibold truncate">
-                              {sub.title}
+                    <div className={orgStyles.actionQueueGrid}>
+                      {dashboardActionSummary.priorityActions.map((item) => {
+                        const toneClass =
+                          item.tone === 'coral'
+                            ? orgStyles.actionToneCoral
+                            : item.tone === 'blue'
+                              ? orgStyles.actionToneBlue
+                              : orgStyles.actionToneViolet;
+                        const eyebrowClass =
+                          item.tone === 'coral'
+                            ? orgStyles.actionEyebrowCoral
+                            : item.tone === 'blue'
+                              ? orgStyles.actionEyebrowBlue
+                              : orgStyles.actionEyebrowViolet;
+                        return (
+                          <article
+                            key={item.id}
+                            className={`${orgStyles.actionCard} ${toneClass}`}
+                          >
+                            <div className="space-y-1.5">
+                              <div
+                                className={`${orgStyles.actionEyebrow} ${eyebrowClass}`}
+                              >
+                                {item.eyebrow}
+                              </div>
+                              <h3 className="font-display font-bold text-sm text-[var(--sw-ink)] leading-snug">
+                                {item.title}
+                              </h3>
+                              <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
+                                {item.detail}
+                              </p>
                             </div>
-                            <div className="text-[var(--sw-muted)] tabular-nums">
-                              {sub.category} · Deadline: {sub.deadline} ·{' '}
-                              <strong className="text-[var(--sw-accent)]">
-                                {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}
-                              </strong>
+                            <div className={orgStyles.actionFooter}>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  if (item.target.kind === 'tab') {
+                                    setActiveTab(item.target.tab);
+                                  } else if (
+                                    item.target.kind === 'new_opportunity'
+                                  ) {
+                                    handleStartNewOpportunity();
+                                  } else {
+                                    const targetSubmissionId =
+                                      item.target.submissionId;
+                                    const found = orgSubmissions.find(
+                                      (s) => s.id === targetSubmissionId
+                                    );
+                                    if (found) {
+                                      handleLoadSubmissionForEdit(found);
+                                    } else {
+                                      setActiveTab('submissions');
+                                    }
+                                  }
+                                }}
+                                iconRight={<ArrowRight className="w-3.5 h-3.5" />}
+                              >
+                                {item.ctaLabel}
+                              </Button>
                             </div>
-                          </div>
-                          {hasOrganizationPermission(
-                            activeMembership.role,
-                            'create_edit_opportunity'
-                          ) && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => handleLoadSubmissionForEdit(sub)}
-                            >
-                              Edit
-                            </Button>
-                          )}
-                        </div>
-                      ))}
+                          </article>
+                        );
+                      })}
                     </div>
                   )}
-                </div>
+                </section>
 
-                <div className="lg:col-span-5 space-y-4">
-                  <div className="support-surface p-5 space-y-3">
+                {/* Two-Column Action Workspace: Listings Pipeline + Deadlines & Verification */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-7 support-surface p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-display font-bold text-sm">
-                        Verification &amp; Team Readiness
-                      </h2>
-                      <span
-                        className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
-                          activeOrganization.verificationStatus === 'Verified'
-                            ? 'support-status-ok'
-                            : 'support-status-warn'
-                        }`}
-                      >
-                        {activeOrganization.verificationStatus}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                      {verifInfo.headline}.{' '}
-                      {orgMembers.length} active team member
-                      {orgMembers.length === 1 ? '' : 's'} ·{' '}
-                      {dashboardMetrics.draftOpportunities} draft
-                      {dashboardMetrics.draftOpportunities === 1 ? '' : 's'}.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setActiveTab('verification')}
-                      >
-                        Verification Vault
-                      </Button>
-                      {hasOrganizationPermission(
-                        activeMembership.role,
-                        'view_team_members'
-                      ) && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setActiveTab('team')}
-                        >
-                          Manage Team ({orgMembers.length})
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="support-surface p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-display font-bold text-sm tabular-nums">
-                        Campaigns ({orgCampaigns.length})
-                      </h2>
+                      <div>
+                        <h2 className="font-display font-bold text-sm tabular-nums text-[var(--sw-ink)]">
+                          Opportunity Pipeline ({orgSubmissions.length})
+                        </h2>
+                        <p className="text-xs text-[var(--sw-muted)]">
+                          Every listing passes EligibleIQ moderation before
+                          students see it.
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setActiveTab('campaigns')}
-                        className="text-xs font-semibold text-[var(--sw-accent)] cursor-pointer whitespace-nowrap"
+                        onClick={() => {
+                          setSubmissionFilter('all');
+                          setActiveTab('submissions');
+                        }}
+                        className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
                       >
-                        Manage Campaigns →
+                        View All &rarr;
                       </button>
                     </div>
 
-                    {orgCampaigns.length === 0 ? (
-                      <div className="support-soft-panel p-4 flex items-center justify-between gap-3 text-xs">
-                        <span className="text-[var(--sw-muted)]">
-                          Group related listings under a unified campaign.
-                        </span>
-                        {hasOrganizationPermission(
-                          activeMembership.role,
-                          'create_edit_campaign'
-                        ) && (
+                    {orgSubmissions.length === 0 ? (
+                      <div className="support-soft-panel p-6 text-center space-y-3">
+                        <div className="font-semibold text-sm text-[var(--sw-ink)]">
+                          No opportunities submitted yet
+                        </div>
+                        <p className="text-xs text-[var(--sw-muted)] max-w-md mx-auto">
+                          Create your first opportunity in the studio to preview
+                          how students will see it and submit it to our editorial
+                          moderation queue.
+                        </p>
+                        {canCreateEditOpportunity && (
                           <Button
-                            variant="secondary"
+                            variant="primary"
                             size="sm"
-                            onClick={() => setActiveTab('campaigns')}
+                            onClick={handleStartNewOpportunity}
+                            iconLeft={<Plus className="w-4 h-4" />}
                           >
-                            Create Campaign
+                            Create Opportunity
                           </Button>
                         )}
                       </div>
                     ) : (
-                      <div className="space-y-2">
-                        {orgCampaigns.slice(0, 3).map((camp) => (
+                      <div className="space-y-2.5">
+                        {orgSubmissions.slice(0, 6).map((sub) => (
                           <div
-                            key={camp.id}
-                            className="support-soft-panel p-3 flex items-center justify-between gap-3 text-xs"
+                            key={sub.id}
+                            className="support-soft-panel p-3.5 space-y-2 text-xs"
                           >
-                            <div className="min-w-0">
-                              <div className="font-semibold truncate">
-                                {camp.title}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="font-semibold text-[var(--sw-ink)] truncate">
+                                  {sub.title}
+                                </div>
+                                <div className="text-[var(--sw-muted)] tabular-nums">
+                                  {sub.category} · Deadline:{' '}
+                                  <span className="font-mono">
+                                    {sub.deadline || 'Unspecified'}
+                                  </span>{' '}
+                                  ·{' '}
+                                  <strong
+                                    className={
+                                      sub.workflowState === 'needs_changes'
+                                        ? 'text-[var(--sw-coral)]'
+                                        : 'text-[var(--sw-accent)]'
+                                    }
+                                  >
+                                    {
+                                      ORG_SUBMISSION_STATE_LABELS[
+                                        sub.workflowState
+                                      ]
+                                    }
+                                  </strong>
+                                </div>
                               </div>
-                              <div className="text-[var(--sw-muted)] tabular-nums">
-                                {camp.startDate} to {camp.endDate} ·{' '}
-                                <strong>{camp.status}</strong>
-                              </div>
+                              {canCreateEditOpportunity && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() =>
+                                    handleLoadSubmissionForEdit(sub)
+                                  }
+                                >
+                                  {sub.workflowState === 'needs_changes'
+                                    ? 'Revise'
+                                    : sub.workflowState === 'draft'
+                                      ? 'Continue'
+                                      : 'Edit'}
+                                </Button>
+                              )}
                             </div>
-                            {camp.status === 'Published' && (
-                              <Link
-                                href={`/campaigns/${camp.slug}`}
-                                className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 whitespace-nowrap"
-                              >
-                                Public Page
-                              </Link>
-                            )}
+                            {sub.workflowState === 'needs_changes' &&
+                              sub.reviewerFeedback && (
+                                <div className="rounded-xl border border-[var(--sw-coral-border)] bg-[var(--sw-coral-bg)] px-3 py-2 text-[var(--sw-coral)] text-xs">
+                                  <strong>Moderator feedback: </strong>
+                                  {sub.reviewerFeedback}
+                                </div>
+                              )}
                           </div>
                         ))}
                       </div>
                     )}
                   </div>
+
+                  <div className="lg:col-span-5 space-y-4">
+                    {/* Important Deadlines */}
+                    <div className="support-surface p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display font-bold text-sm text-[var(--sw-ink)] flex items-center gap-2">
+                          <Clock className="w-4 h-4 text-[var(--sw-accent)]" />
+                          <span>Important Deadlines</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('opportunities')}
+                          className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Listings &rarr;
+                        </button>
+                      </div>
+
+                      {dashboardActionSummary.upcomingDeadlines.length === 0 ? (
+                        <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
+                          No active or pending listings have an upcoming calendar
+                          deadline yet.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {dashboardActionSummary.upcomingDeadlines
+                            .slice(0, 4)
+                            .map((dl) => (
+                              <div
+                                key={dl.id}
+                                className={orgStyles.deadlineRow}
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-[var(--sw-ink)] truncate">
+                                    {dl.title}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--sw-muted)] tabular-nums">
+                                    {dl.deadline} ·{' '}
+                                    {
+                                      ORG_SUBMISSION_STATE_LABELS[
+                                        dl.workflowState
+                                      ]
+                                    }
+                                  </div>
+                                </div>
+                                <span
+                                  className={`${orgStyles.deadlineCountdown} ${
+                                    dl.isUrgent
+                                      ? orgStyles.deadlineUrgent
+                                      : orgStyles.deadlineUpcoming
+                                  }`}
+                                >
+                                  {dl.daysRemaining === 0
+                                    ? 'Today'
+                                    : `${dl.daysRemaining}d left`}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Verification & Team Readiness */}
+                    <div className="support-surface p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
+                          Verification &amp; Team
+                        </h2>
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+                            activeOrganization.verificationStatus === 'Verified'
+                              ? 'support-status-ok'
+                              : 'support-status-warn'
+                          }`}
+                        >
+                          {activeOrganization.verificationStatus}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
+                        {verifInfo.headline}. {orgMembers.length} active member
+                        {orgMembers.length === 1 ? '' : 's'} ·{' '}
+                        {dashboardMetrics.draftOpportunities} draft
+                        {dashboardMetrics.draftOpportunities === 1 ? '' : 's'}.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveTab('verification')}
+                        >
+                          Verification Vault
+                        </Button>
+                        {hasOrganizationPermission(
+                          activeMembership.role,
+                          'view_team_members'
+                        ) && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setActiveTab('team')}
+                          >
+                            Manage Team ({orgMembers.length})
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Campaigns */}
+                    <div className="support-surface p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display font-bold text-sm tabular-nums text-[var(--sw-ink)]">
+                          Campaigns ({orgCampaigns.length})
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('campaigns')}
+                          className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Manage &rarr;
+                        </button>
+                      </div>
+
+                      {orgCampaigns.length === 0 ? (
+                        <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3 text-xs">
+                          <span className="text-[var(--sw-muted)]">
+                            Group related opportunities into a seasonal drive.
+                          </span>
+                          {hasOrganizationPermission(
+                            activeMembership.role,
+                            'create_edit_campaign'
+                          ) && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setActiveTab('campaigns')}
+                            >
+                              Create
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {orgCampaigns.slice(0, 3).map((camp) => (
+                            <div
+                              key={camp.id}
+                              className="support-soft-panel p-3 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[var(--sw-ink)] truncate">
+                                  {camp.title}
+                                </div>
+                                <div className="text-[var(--sw-muted)] tabular-nums">
+                                  {camp.startDate} to {camp.endDate} ·{' '}
+                                  <strong>{camp.status}</strong>
+                                </div>
+                              </div>
+                              {camp.status === 'Published' && (
+                                <Link
+                                  href={`/campaigns/${camp.slug}`}
+                                  className="text-xs font-semibold text-[var(--sw-accent)] underline shrink-0 whitespace-nowrap"
+                                >
+                                  Public Page
+                                </Link>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
           {/* ===============================================================
               TAB 2: ORGANIZATION PROFILE EDITOR (PHASE 7)
@@ -3030,648 +4241,1259 @@ export function OrganizationPortalWorkspace({
           )}
 
           {/* ===============================================================
-              TAB 4B: 6-STEP CREATE / EDIT OPPORTUNITY WIZARD (PHASE 6.2)
+              TAB 4B: D05.04 6-STEP OPPORTUNITY CREATION STUDIO
              =============================================================== */}
-          {activeTab === 'create_opportunity' && (
-            <div className="support-surface p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
-                <div>
-                  <h1 className="font-display font-bold text-xl">
+          {activeTab === 'create_opportunity' && studioDraftPreview && (
+            <div
+              className={`support-surface p-5 sm:p-6 ${orgStyles.studioShell}`}
+              data-testid="d05-opportunity-studio"
+            >
+              <div className={orgStyles.studioHeader}>
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-[var(--sw-accent)]">
+                    Opportunity Creation Studio · Step {wizardStep} of 6
+                  </div>
+                  <h1 className="font-display font-bold text-xl sm:text-2xl text-[var(--sw-ink)]">
                     {editingSubmissionId
                       ? `Edit Opportunity (${editingSubmissionId})`
                       : 'Create an opportunity'}
                   </h1>
-                  <p className="text-xs text-[var(--sw-muted)]">
-                    Organizations cannot publish directly. Submitting places
-                    your opportunity in the EligibleIQ Moderation Queue.
+                  <p className="text-xs text-[var(--sw-muted)] max-w-2xl">
+                    Organizations cannot publish directly. Saving stores a
+                    private workspace draft, and submitting places your listing
+                    in the EligibleIQ Moderation Queue.
                   </p>
                 </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setActiveTab('opportunities')}
-                >
-                  Back to Listings
-                </Button>
-              </div>
-
-              {/* 6-Step Progress Bar */}
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                {[
-                  { step: 1 as const, label: '1. Basic Info' },
-                  { step: 2 as const, label: '2. Eligibility' },
-                  { step: 3 as const, label: '3. Application' },
-                  { step: 4 as const, label: '4. Details' },
-                  { step: 5 as const, label: '5. Source' },
-                  { step: 6 as const, label: '6. Review & Submit' },
-                ].map((s) => (
-                  <button
-                    key={s.step}
-                    type="button"
-                    aria-current={wizardStep === s.step ? 'step' : undefined}
-                    onClick={() => setWizardStep(s.step)}
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer border min-h-[40px] ${
-                      wizardStep === s.step
-                        ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                        : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
-              {oppErrors.form && (
-                <div className="support-status-err rounded-xl p-3 text-xs font-medium">
-                  {oppErrors.form}
-                </div>
-              )}
-
-              <section className={orgStyles.preview} aria-label="Draft opportunity preview"><div className={orgStyles.previewTop}><span>Student-facing preview</span><strong>Draft · not published</strong></div><small>{activeOrganization.displayName} · {oppForm.category || 'Category not specified'}</small><h2>{oppForm.title || 'Your opportunity title'}</h2><p>{oppForm.summary || 'Add a concise description of the opportunity.'}</p><div className={orgStyles.previewGrid}>{[['Deadline',oppForm.deadline],['Compensation',oppForm.compensation],['Eligible degrees',oppDegreesText],['Graduation years',oppBatchesText],['Selection',oppForm.selectionProcess],['Location',oppForm.location]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value?.trim() || 'Not specified'}</strong></div>)}</div></section>
-              {/* Step 1: Basic Information */}
-              {wizardStep === 1 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField
-                    label="Opportunity Title"
-                    required
-                    error={oppErrors.title}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.title || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({ ...p, title: e.target.value }))
-                        }
-                        placeholder="e.g. Summer Research Fellowship 2027"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Opportunity Category"
-                    required
-                    error={oppErrors.category}
-                  >
-                    {(fp) => (
-                      <SelectInput
-                        {...fp}
-                        value={oppForm.category || 'Internships'}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            category: e.target.value as OpportunityCategory,
-                          }))
-                        }
-                      >
-                        {OPPORTUNITY_CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </SelectInput>
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Opportunity Type / Classification"
-                    required
-                    error={oppErrors.classification}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.classification || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            classification: e.target.value,
-                          }))
-                        }
-                        placeholder="e.g. Research Internship / National Scholarship"
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Discovery Tags (comma-separated)">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppTagsText}
-                        onChange={(e) => setOppTagsText(e.target.value)}
-                      />
-                    )}
-                  </FormField>
-
-                  <div className="sm:col-span-2">
-                    <FormField
-                      label="Program Description & Responsibilities"
-                      required
-                      error={oppErrors.summary}
-                    >
-                      {(fp) => (
-                        <TextareaInput
-                          {...fp}
-                          rows={4}
-                          value={oppForm.summary || ''}
-                          onChange={(e) =>
-                            setOppForm((p) => ({
-                              ...p,
-                              summary: e.target.value,
-                            }))
-                          }
-                          placeholder="Clear overview of the opportunity, deliverables, and impact..."
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 2: Eligibility */}
-              {wizardStep === 2 && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <div className="text-xs font-semibold">
-                      Eligible Academic Stages
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {ACADEMIC_STAGES_LIST.map((stage) => {
-                        const selected = (
-                          oppForm.eligibleStages || []
-                        ).includes(stage);
-                        return (
-                          <button
-                            key={stage}
-                            type="button"
-                            onClick={() =>
-                              setOppForm((p) => {
-                                const cur = p.eligibleStages || [];
-                                return {
-                                  ...p,
-                                  eligibleStages: selected
-                                    ? cur.filter((s) => s !== stage)
-                                    : [...cur, stage],
-                                };
-                              })
-                            }
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap ${
-                              selected
-                                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                                : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-ink)]'
-                            }`}
-                          >
-                            {stage}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <FormField
-                      label="Eligible Degrees (comma-separated)"
-                      required
-                      error={oppErrors.eligibleDegrees}
-                    >
-                      {(fp) => (
-                        <TextInput
-                          {...fp}
-                          value={oppDegreesText}
-                          onChange={(e) => setOppDegreesText(e.target.value)}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField label="Eligible Branches (comma-separated)">
-                      {(fp) => (
-                        <TextInput
-                          {...fp}
-                          value={oppBranchesText}
-                          onChange={(e) => setOppBranchesText(e.target.value)}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField
-                      label="Eligible Graduation Years (comma-separated)"
-                      required
-                      error={oppErrors.eligibleBatches}
-                    >
-                      {(fp) => (
-                        <TextInput
-                          {...fp}
-                          value={oppBatchesText}
-                          onChange={(e) => setOppBatchesText(e.target.value)}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField label="Required Skills (comma-separated)">
-                      {(fp) => (
-                        <TextInput
-                          {...fp}
-                          value={oppSkillsText}
-                          onChange={(e) => setOppSkillsText(e.target.value)}
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField label="Location Restrictions">
-                      {(fp) => (
-                        <TextInput
-                          {...fp}
-                          value={oppForm.locationRestrictions || ''}
-                          onChange={(e) =>
-                            setOppForm((p) => ({
-                              ...p,
-                              locationRestrictions: e.target.value,
-                            }))
-                          }
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField label="Other Eligibility Criteria">
-                      {(fp) => (
-                        <TextInput
-                          {...fp}
-                          value={oppForm.otherEligibilityCriteria || ''}
-                          onChange={(e) =>
-                            setOppForm((p) => ({
-                              ...p,
-                              otherEligibilityCriteria: e.target.value,
-                            }))
-                          }
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 3: Application Details */}
-              {wizardStep === 3 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField
-                    label="Official Application URL"
-                    required
-                    error={oppErrors.applicationUrl}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.applicationUrl || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            applicationUrl: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Application Opening Date (YYYY-MM-DD)">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.openingDate || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            openingDate: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Confirmed Application Deadline (YYYY-MM-DD or Rolling)"
-                    required
-                    error={oppErrors.deadline}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.deadline || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            deadline: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Selection Process">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.selectionProcess || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            selectionProcess: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <div className="sm:col-span-2">
-                    <FormField label="Application Instructions">
-                      {(fp) => (
-                        <TextareaInput
-                          {...fp}
-                          rows={2}
-                          value={oppForm.applicationInstructions || ''}
-                          onChange={(e) =>
-                            setOppForm((p) => ({
-                              ...p,
-                              applicationInstructions: e.target.value,
-                            }))
-                          }
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 4: Opportunity Details */}
-              {wizardStep === 4 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField label="Work Mode" required>
-                    {(fp) => (
-                      <SelectInput
-                        {...fp}
-                        value={oppForm.workMode || 'Hybrid'}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            workMode: e.target.value as WorkMode,
-                          }))
-                        }
-                      >
-                        <option value="Remote">Remote</option>
-                        <option value="Hybrid">Hybrid</option>
-                        <option value="On-site">On-site</option>
-                      </SelectInput>
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Location / Campus"
-                    required
-                    error={oppErrors.location}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.location || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            location: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField
-                    label="Compensation / Stipend / Grant"
-                    required
-                    error={oppErrors.compensation}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.compensation || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            compensation: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Duration">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.duration || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            duration: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Benefits & Perks">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.benefits || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            benefits: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Important Dates">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.importantDates || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            importantDates: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-                </div>
-              )}
-
-              {/* Step 5: Source & Verification */}
-              {wizardStep === 5 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField
-                    label="Official Source Verification URL"
-                    required
-                    error={oppErrors.officialSourceUrl}
-                  >
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.officialSourceUrl || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            officialSourceUrl: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Source Publication Date">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.sourcePublicationDate || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            sourcePublicationDate: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Clarification Contact Email">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.clarificationContact || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            clarificationContact: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  <FormField label="Notes for EligibleIQ Moderator">
-                    {(fp) => (
-                      <TextInput
-                        {...fp}
-                        value={oppForm.notesForReviewer || ''}
-                        onChange={(e) =>
-                          setOppForm((p) => ({
-                            ...p,
-                            notesForReviewer: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                  </FormField>
-
-                  {editingSubmissionId && (
-                    <div className="sm:col-span-2">
-                      <FormField label="Change-Response Explanation for Reviewer (When Resubmitting)">
-                        {(fp) => (
-                          <TextareaInput
-                            {...fp}
-                            rows={2}
-                            value={oppForm.organizationChangeResponse || ''}
-                            onChange={(e) =>
-                              setOppForm((p) => ({
-                                ...p,
-                                organizationChangeResponse: e.target.value,
-                              }))
-                            }
-                            placeholder="Describe what was updated in response to moderator feedback..."
-                          />
-                        )}
-                      </FormField>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Step 6: Complete Preview & Submit */}
-              {wizardStep === 6 && (
-                <div className="space-y-4">
-                  <div className="support-soft-panel p-5 space-y-3 text-xs">
-                    <div className="font-display font-bold text-base text-[var(--sw-ink)]">
-                      Preview: {oppForm.title || 'Untitled Opportunity'}
-                    </div>
-                    <div className="text-[var(--sw-muted)] tabular-nums">
-                      Organization: {activeOrganization.displayName} · Category:{' '}
-                      {oppForm.category} · Deadline:{' '}
-                      <span className="font-mono">{oppForm.deadline}</span> ·
-                      Compensation: {oppForm.compensation}
-                    </div>
-                    <p className="text-[var(--sw-muted)]">
-                      {oppForm.summary}
-                    </p>
-                    <div className="text-[var(--sw-muted)] tabular-nums">
-                      Eligible Degrees: {oppDegreesText} · Graduation Batches:{' '}
-                      {oppBatchesText}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Wizard Footer Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--sw-border)]">
-                <div className="flex items-center gap-2">
-                  {wizardStep > 1 && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() =>
-                        setWizardStep(
-                          (s) => Math.max(1, s - 1) as 1 | 2 | 3 | 4 | 5 | 6
-                        )
-                      }
-                    >
-                      Previous Step
-                    </Button>
-                  )}
-                  {wizardStep < 6 && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() =>
-                        setWizardStep(
-                          (s) => Math.min(6, s + 1) as 1 | 2 | 3 | 4 | 5 | 6
-                        )
-                      }
-                    >
-                      Next Step →
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => handleSaveOrSubmitOpportunity('save_draft')}
+                    onClick={() => setActiveTab('opportunities')}
+                    iconLeft={<ArrowLeft className="w-3.5 h-3.5" />}
                   >
-                    Save Draft
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={wizardStep !== 6}
-                    onClick={() =>
-                      handleSaveOrSubmitOpportunity('submit_for_review')
-                    }
-                  >
-                    Submit for Moderation Review
+                    Back to Listings
                   </Button>
                 </div>
+              </div>
+
+              {/* Accessible Progress Bar + 6-Step Studio Stepper */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs text-[var(--sw-muted)]">
+                  <span className="font-semibold text-[var(--sw-ink)]">
+                    {OPPORTUNITY_STUDIO_STEPS[wizardStep - 1].code}.{' '}
+                    {OPPORTUNITY_STUDIO_STEPS[wizardStep - 1].label}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {Math.round((wizardStep / 6) * 100)}% complete
+                  </span>
+                </div>
+                <div
+                  className={orgStyles.progressTrack}
+                  role="progressbar"
+                  aria-label="Opportunity creation progress"
+                  aria-valuemin={1}
+                  aria-valuemax={6}
+                  aria-valuenow={wizardStep}
+                >
+                  <div
+                    className={orgStyles.progressFill}
+                    style={{ width: `${Math.round((wizardStep / 6) * 100)}%` }}
+                  />
+                </div>
+
+                <ol
+                  className={orgStyles.studioSteps}
+                  aria-label="Opportunity studio steps"
+                >
+                  {OPPORTUNITY_STUDIO_STEPS.map((s) => {
+                    const isActive = wizardStep === s.step;
+                    const errCount = studioStepErrorCounts[s.step];
+                    return (
+                      <li key={s.step}>
+                        <button
+                          type="button"
+                          aria-current={isActive ? 'step' : undefined}
+                          onClick={() => setWizardStep(s.step)}
+                          className={`${orgStyles.studioStepBtn} ${
+                            isActive ? orgStyles.studioStepBtnActive : ''
+                          } ${
+                            errCount > 0 && !isActive
+                              ? orgStyles.studioStepBtnError
+                              : ''
+                          }`}
+                        >
+                          <span className="min-w-0 flex items-center gap-2 truncate">
+                            <span className={orgStyles.studioStepCode}>
+                              {s.code}
+                            </span>
+                            <span className="text-xs font-semibold truncate">
+                              {s.shortLabel}
+                            </span>
+                          </span>
+                          {errCount > 0 && (
+                            <span
+                              className={orgStyles.studioStepErrorDot}
+                              aria-label={`${errCount} validation error${errCount === 1 ? '' : 's'}`}
+                            >
+                              {errCount}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+
+              {/* Visible Validation Summary */}
+              {Object.keys(oppErrors).length > 0 && (
+                <div
+                  role="alert"
+                  className="support-status-err rounded-2xl p-4 space-y-2 text-xs"
+                >
+                  <div className="font-semibold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {oppErrors.form ||
+                        `Fix ${Object.keys(oppErrors).length} validation issue${Object.keys(oppErrors).length === 1 ? '' : 's'} to continue.`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {OPPORTUNITY_STUDIO_STEPS.filter(
+                      (s) => studioStepErrorCounts[s.step] > 0
+                    ).map((s) => (
+                      <button
+                        key={s.step}
+                        type="button"
+                        onClick={() => setWizardStep(s.step)}
+                        className="underline font-semibold cursor-pointer"
+                      >
+                        Step {s.step}: {s.shortLabel} (
+                        {studioStepErrorCounts[s.step]})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Responsive 2-Column Studio Grid: Active Step Form + Live Sanitized Preview */}
+              <div className={orgStyles.studioWorkspaceGrid}>
+                <div className={orgStyles.studioFormPane}>
+                  <div className="space-y-1">
+                    <h2 className="font-display font-bold text-base text-[var(--sw-ink)]">
+                      {OPPORTUNITY_STUDIO_STEPS[wizardStep - 1].label}
+                    </h2>
+                    <p className="text-xs text-[var(--sw-muted)]">
+                      {OPPORTUNITY_STUDIO_STEPS[wizardStep - 1].description}
+                    </p>
+                  </div>
+
+                  {/* Step 1: Basic Information */}
+                  {wizardStep === 1 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <FormField
+                        label="Opportunity Title"
+                        required
+                        error={oppErrors.title}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.title || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                title: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. Summer Research Fellowship"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Opportunity Category"
+                        required
+                        error={oppErrors.category}
+                      >
+                        {(fp) => (
+                          <SelectInput
+                            {...fp}
+                            value={oppForm.category || 'Internships'}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                category: e.target.value as OpportunityCategory,
+                              }))
+                            }
+                          >
+                            {OPPORTUNITY_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </SelectInput>
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Opportunity Type / Classification"
+                        required
+                        error={oppErrors.classification}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.classification || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                classification: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. Research Internship / National Scholarship"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Discovery Tags (comma-separated)">
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppTagsText}
+                            onChange={(e) => setOppTagsText(e.target.value)}
+                            placeholder="e.g. Systems, AI, Undergrad Research"
+                          />
+                        )}
+                      </FormField>
+
+                      <div className="sm:col-span-2">
+                        <FormField
+                          label="Program Description & Responsibilities"
+                          required
+                          error={oppErrors.summary}
+                        >
+                          {(fp) => (
+                            <TextareaInput
+                              {...fp}
+                              rows={4}
+                              value={oppForm.summary || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  summary: e.target.value,
+                                }))
+                              }
+                              placeholder="Clear overview of the opportunity, deliverables, and learning outcomes..."
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 2: Eligibility Criteria */}
+                  {wizardStep === 2 && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold text-[var(--sw-ink)]">
+                          Eligible Academic Stages{' '}
+                          <span className="text-[var(--sw-coral)]">*</span>
+                        </div>
+                        <div
+                          className="flex flex-wrap gap-2"
+                          role="group"
+                          aria-label="Eligible academic stages"
+                        >
+                          {ACADEMIC_STAGES_LIST.map((stage) => {
+                            const selected = (
+                              oppForm.eligibleStages || []
+                            ).includes(stage);
+                            return (
+                              <button
+                                key={stage}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() =>
+                                  setOppForm((p) => {
+                                    const cur = p.eligibleStages || [];
+                                    return {
+                                      ...p,
+                                      eligibleStages: selected
+                                        ? cur.filter((s) => s !== stage)
+                                        : [...cur, stage],
+                                    };
+                                  })
+                                }
+                                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap min-h-[38px] ${
+                                  selected
+                                    ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
+                                    : 'bg-[var(--sw-soft)] border-[var(--sw-border)] text-[var(--sw-ink)]'
+                                }`}
+                              >
+                                {stage}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {oppErrors.eligibleStages && (
+                          <p
+                            role="alert"
+                            className="text-xs font-medium text-[var(--sw-coral)]"
+                          >
+                            {oppErrors.eligibleStages}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <FormField
+                          label="Eligible Degrees (comma-separated)"
+                          required
+                          error={oppErrors.eligibleDegrees}
+                        >
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppDegreesText}
+                              onChange={(e) =>
+                                setOppDegreesText(e.target.value)
+                              }
+                              placeholder="e.g. B.Tech, M.Tech, B.Sc"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Eligible Branches (comma-separated)">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppBranchesText}
+                              onChange={(e) =>
+                                setOppBranchesText(e.target.value)
+                              }
+                              placeholder="e.g. Computer Science, ECE, All Branches"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField
+                          label="Eligible Graduation Years (comma-separated)"
+                          required
+                          hint="4-digit graduation years between 2018 and 2035 (e.g. 2026, 2027)."
+                          error={oppErrors.eligibleBatches}
+                        >
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppBatchesText}
+                              onChange={(e) =>
+                                setOppBatchesText(e.target.value)
+                              }
+                              placeholder="e.g. 2026, 2027"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Required Qualifying Exam (if any)">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppForm.requiredExam || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  requiredExam: e.target.value,
+                                }))
+                              }
+                              placeholder="e.g. GATE, UGC NET, or leave blank"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Required Skills (comma-separated)">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppSkillsText}
+                              onChange={(e) => setOppSkillsText(e.target.value)}
+                              placeholder="e.g. Python, C++, Data Analysis"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Max Prior Experience (Months)">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              type="number"
+                              min={0}
+                              max={60}
+                              value={
+                                oppForm.maxExperienceMonths !== undefined
+                                  ? String(oppForm.maxExperienceMonths)
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setOppForm((p) => ({
+                                  ...p,
+                                  maxExperienceMonths:
+                                    raw === '' ? undefined : Number(raw),
+                                }));
+                              }}
+                              placeholder="e.g. 0 or 12"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Location Restrictions">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppForm.locationRestrictions || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  locationRestrictions: e.target.value,
+                                }))
+                              }
+                              placeholder="e.g. Open across India / Campus-specific"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Other Eligibility Criteria">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppForm.otherEligibilityCriteria || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  otherEligibilityCriteria: e.target.value,
+                                }))
+                              }
+                              placeholder="e.g. Minimum CGPA or institutional nomination"
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 3: Application, Fees & Selection */}
+                  {wizardStep === 3 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <FormField
+                        label="Official Application URL"
+                        required
+                        error={oppErrors.applicationUrl}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            type="url"
+                            value={oppForm.applicationUrl || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                applicationUrl: e.target.value,
+                              }))
+                            }
+                            placeholder="https://organization.org/apply"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Application Opening Date (YYYY-MM-DD)">
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.openingDate || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                openingDate: e.target.value,
+                              }))
+                            }
+                            placeholder="YYYY-MM-DD"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Confirmed Application Deadline (YYYY-MM-DD or Rolling)"
+                        required
+                        error={oppErrors.deadline}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.deadline || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                deadline: e.target.value,
+                              }))
+                            }
+                            placeholder="YYYY-MM-DD or Rolling"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Deadline Status">
+                        {(fp) => (
+                          <SelectInput
+                            {...fp}
+                            value={
+                              oppForm.deadlineType || 'Officially announced'
+                            }
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                deadlineType: e.target.value as DeadlineType,
+                              }))
+                            }
+                          >
+                            {DEADLINE_TYPES.map((dt) => (
+                              <option key={dt} value={dt}>
+                                {dt}
+                              </option>
+                            ))}
+                          </SelectInput>
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Assessment / Exam Date (YYYY-MM-DD)"
+                        error={oppErrors.assessmentDate}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.assessmentDate || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                assessmentDate: e.target.value,
+                              }))
+                            }
+                            placeholder="YYYY-MM-DD (optional)"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Application Fee Disclosure"
+                        error={oppErrors.applicationFee}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.applicationFee || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                applicationFee: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. No application fee / INR 500"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Selection Process & Stages">
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.selectionProcess || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                selectionProcess: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. Shortlisting -> Online Assessment -> Interview"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Required Documents (comma-separated)">
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppDocumentsText}
+                            onChange={(e) =>
+                              setOppDocumentsText(e.target.value)
+                            }
+                            placeholder="e.g. Resume, Academic Transcript, SOP"
+                          />
+                        )}
+                      </FormField>
+
+                      <div className="sm:col-span-2">
+                        <FormField label="Application Instructions">
+                          {(fp) => (
+                            <TextareaInput
+                              {...fp}
+                              rows={3}
+                              value={oppForm.applicationInstructions || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  applicationInstructions: e.target.value,
+                                }))
+                              }
+                              placeholder="Key steps students should follow on your official portal..."
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 4: Compensation & Logistics */}
+                  {wizardStep === 4 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <FormField label="Work Mode" required>
+                        {(fp) => (
+                          <SelectInput
+                            {...fp}
+                            value={oppForm.workMode || 'Hybrid'}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                workMode: e.target.value as WorkMode,
+                              }))
+                            }
+                          >
+                            <option value="Remote">Remote</option>
+                            <option value="Hybrid">Hybrid</option>
+                            <option value="On-site">On-site</option>
+                          </SelectInput>
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Location / Campus"
+                        required
+                        error={oppErrors.location}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.location || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                location: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. Bengaluru, Karnataka or Remote (India)"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Compensation Type">
+                        {(fp) => (
+                          <SelectInput
+                            {...fp}
+                            value={oppForm.compensationType || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                compensationType: e.target.value
+                                  ? (e.target
+                                      .value as OpportunityRecord['compensationType'])
+                                  : undefined,
+                              }))
+                            }
+                          >
+                            <option value="">Select type (optional)</option>
+                            {COMPENSATION_TYPES.map((ct) => (
+                              <option key={ct} value={ct}>
+                                {ct}
+                              </option>
+                            ))}
+                          </SelectInput>
+                        )}
+                      </FormField>
+
+                      <FormField
+                        label="Compensation / Stipend / Grant"
+                        required
+                        error={oppErrors.compensation}
+                      >
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.compensation || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                compensation: e.target.value,
+                              }))
+                            }
+                            placeholder='e.g. INR 25,000/month or "Not disclosed by organizer"'
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Duration">
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.duration || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                duration: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. 10 weeks / Full-time"
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="Benefits & Support">
+                        {(fp) => (
+                          <TextInput
+                            {...fp}
+                            value={oppForm.benefits || ''}
+                            onChange={(e) =>
+                              setOppForm((p) => ({
+                                ...p,
+                                benefits: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. Hostel accommodation, travel support, mentorship"
+                          />
+                        )}
+                      </FormField>
+
+                      <div className="sm:col-span-2">
+                        <FormField label="Important Dates & Milestones">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppForm.importantDates || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  importantDates: e.target.value,
+                                }))
+                              }
+                              placeholder="e.g. Shortlist notice, interview window, cohort start date"
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 5: Official Source & Private Moderator Context */}
+                  {wizardStep === 5 && (
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <FormField
+                          label="Official Source Verification URL"
+                          required
+                          error={oppErrors.officialSourceUrl}
+                        >
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              type="url"
+                              value={oppForm.officialSourceUrl || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  officialSourceUrl: e.target.value,
+                                }))
+                              }
+                              placeholder="https://organization.org/official-notice"
+                            />
+                          )}
+                        </FormField>
+
+                        <FormField label="Source Publication Date (YYYY-MM-DD)">
+                          {(fp) => (
+                            <TextInput
+                              {...fp}
+                              value={oppForm.sourcePublicationDate || ''}
+                              onChange={(e) =>
+                                setOppForm((p) => ({
+                                  ...p,
+                                  sourcePublicationDate: e.target.value,
+                                }))
+                              }
+                              placeholder="YYYY-MM-DD"
+                            />
+                          )}
+                        </FormField>
+
+                        <div className="sm:col-span-2">
+                          <FormField label="Supporting Official References (Optional)">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={oppForm.supportingReferences || ''}
+                                onChange={(e) =>
+                                  setOppForm((p) => ({
+                                    ...p,
+                                    supportingReferences: e.target.value,
+                                  }))
+                                }
+                                placeholder="Link to official circular, brochure, or faculty announcement"
+                              />
+                            )}
+                          </FormField>
+                        </div>
+                      </div>
+
+                      <div className="support-soft-panel p-4 space-y-4">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--sw-ink)]">
+                          <Lock className="w-3.5 h-3.5 text-[var(--sw-accent)]" />
+                          <span>
+                            Private Moderator Context (Never shown to students)
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <FormField label="Clarification Contact Email">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                type="email"
+                                value={oppForm.clarificationContact || ''}
+                                onChange={(e) =>
+                                  setOppForm((p) => ({
+                                    ...p,
+                                    clarificationContact: e.target.value,
+                                  }))
+                                }
+                                placeholder="coordinator@organization.org"
+                              />
+                            )}
+                          </FormField>
+
+                          <FormField label="Notes for EligibleIQ Moderator">
+                            {(fp) => (
+                              <TextInput
+                                {...fp}
+                                value={oppForm.notesForReviewer || ''}
+                                onChange={(e) =>
+                                  setOppForm((p) => ({
+                                    ...p,
+                                    notesForReviewer: e.target.value,
+                                  }))
+                                }
+                                placeholder="Verification context or internal review note"
+                              />
+                            )}
+                          </FormField>
+
+                          {editingSubmissionId && (
+                            <div className="sm:col-span-2">
+                              <FormField label="Change-Response Explanation for Reviewer (When Resubmitting)">
+                                {(fp) => (
+                                  <TextareaInput
+                                    {...fp}
+                                    rows={2}
+                                    value={
+                                      oppForm.organizationChangeResponse || ''
+                                    }
+                                    onChange={(e) =>
+                                      setOppForm((p) => ({
+                                        ...p,
+                                        organizationChangeResponse:
+                                          e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Describe what was updated in response to moderator feedback..."
+                                  />
+                                )}
+                              </FormField>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 6: Final Review & Moderation Controls */}
+                  {wizardStep === 6 && (
+                    <div className="space-y-4" data-testid="d05-final-review">
+                      <div className={orgStyles.reviewSummaryGrid}>
+                        <div className={orgStyles.reviewSummaryCard}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[var(--sw-ink)]">
+                              1. Basics &amp; Summary
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setWizardStep(1)}
+                              className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                          <div className="text-xs text-[var(--sw-muted)] space-y-1">
+                            <div>
+                              <strong className="text-[var(--sw-ink)]">
+                                {studioDraftPreview.title || 'Not specified'}
+                              </strong>
+                            </div>
+                            <div>
+                              {studioDraftPreview.category || 'Category missing'}{' '}
+                              ·{' '}
+                              {studioDraftPreview.classification ||
+                                'Classification missing'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className={orgStyles.reviewSummaryCard}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[var(--sw-ink)]">
+                              2. Eligibility Criteria
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setWizardStep(2)}
+                              className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                          <div className="text-xs text-[var(--sw-muted)] space-y-1">
+                            <div>
+                              Stages:{' '}
+                              {studioDraftPreview.eligibleStages.length > 0
+                                ? studioDraftPreview.eligibleStages.join(', ')
+                                : 'Not selected'}
+                            </div>
+                            <div>
+                              Degrees:{' '}
+                              {studioDraftPreview.eligibleDegrees.length > 0
+                                ? studioDraftPreview.eligibleDegrees.join(', ')
+                                : 'Not specified'}
+                            </div>
+                            <div>
+                              Graduation years:{' '}
+                              {studioDraftPreview.eligibleBatches.length > 0
+                                ? studioDraftPreview.eligibleBatches.join(', ')
+                                : 'Not specified'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className={orgStyles.reviewSummaryCard}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[var(--sw-ink)]">
+                              3. Application &amp; Dates
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setWizardStep(3)}
+                              className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                          <div className="text-xs text-[var(--sw-muted)] space-y-1">
+                            <div>
+                              Deadline:{' '}
+                              <span className="font-mono text-[var(--sw-ink)]">
+                                {studioDraftPreview.deadline || 'Not specified'}
+                              </span>
+                            </div>
+                            {studioDraftPreview.assessmentDate && (
+                              <div>
+                                Assessment:{' '}
+                                <span className="font-mono">
+                                  {studioDraftPreview.assessmentDate}
+                                </span>
+                              </div>
+                            )}
+                            {studioDraftPreview.applicationFee && (
+                              <div>
+                                Fee: {studioDraftPreview.applicationFee}
+                              </div>
+                            )}
+                            <div className="truncate">
+                              URL:{' '}
+                              {studioDraftPreview.applicationUrl ||
+                                'Not specified'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className={orgStyles.reviewSummaryCard}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[var(--sw-ink)]">
+                              4 &amp; 5. Logistics &amp; Source
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setWizardStep(4)}
+                              className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                          <div className="text-xs text-[var(--sw-muted)] space-y-1">
+                            <div>
+                              {studioDraftPreview.workMode} ·{' '}
+                              {studioDraftPreview.location || 'No location'}
+                            </div>
+                            <div>
+                              Compensation:{' '}
+                              {studioDraftPreview.compensation ||
+                                'Not specified'}
+                            </div>
+                            <div className="truncate">
+                              Source:{' '}
+                              {studioDraftPreview.officialSourceUrl ||
+                                'Not specified'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Readiness Check */}
+                      {!studioLiveReadiness.valid ? (
+                        <div className="support-status-warn rounded-2xl p-4 space-y-2 text-xs">
+                          <div className="font-semibold">
+                            Complete required fields before submitting for
+                            moderation:
+                          </div>
+                          <ul className="list-disc pl-4 space-y-1">
+                            {Object.entries(studioLiveReadiness.errors).map(
+                              ([key, msg]) => (
+                                <li key={key}>{msg}</li>
+                              )
+                            )}
+                          </ul>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-[var(--sw-violet-border)] bg-[var(--sw-violet-bg)] p-4 space-y-1.5 text-xs">
+                          <div className="font-semibold text-[var(--sw-accent)] flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span>
+                              Ready for EligibleIQ Moderation Queue
+                            </span>
+                          </div>
+                          <p className="text-[var(--sw-muted)] leading-relaxed">
+                            Submitting sends this listing to moderators for
+                            source and eligibility verification. It will not
+                            appear in the public student catalogue until
+                            approved and published by an administrator.
+                          </p>
+                        </div>
+                      )}
+
+                      {!verifInfo.canSubmitOpportunities && (
+                        <div className="support-status-warn rounded-2xl p-4 text-xs">
+                          <strong>Verification required before submission: </strong>
+                          Your organization status is{' '}
+                          <strong>
+                            {activeOrganization.verificationStatus}
+                          </strong>
+                          . You can save drafts now and submit for moderation
+                          once verification details are submitted.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Studio Footer Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--sw-border)]">
+                    <div className="flex items-center gap-2">
+                      {wizardStep > 1 && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            setWizardStep(
+                              (s) =>
+                                Math.max(1, s - 1) as OpportunityStudioStep
+                            )
+                          }
+                          iconLeft={<ArrowLeft className="w-3.5 h-3.5" />}
+                        >
+                          Previous Step
+                        </Button>
+                      )}
+                      {wizardStep < 6 && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            setWizardStep(
+                              (s) =>
+                                Math.min(6, s + 1) as OpportunityStudioStep
+                            )
+                          }
+                          iconRight={<ArrowRight className="w-3.5 h-3.5" />}
+                        >
+                          Next Step
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={isSavingOpp}
+                        onClick={() =>
+                          handleSaveOrSubmitOpportunity('save_draft')
+                        }
+                        iconLeft={<Save className="w-3.5 h-3.5" />}
+                      >
+                        Save Draft
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={
+                          wizardStep !== 6 ||
+                          isSavingOpp ||
+                          !verifInfo.canSubmitOpportunities
+                        }
+                        onClick={() =>
+                          handleSaveOrSubmitOpportunity('submit_for_review')
+                        }
+                        iconLeft={<Send className="w-3.5 h-3.5" />}
+                      >
+                        Submit for Moderation Review
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Student-Facing Sanitized Preview Column */}
+                <aside
+                  className={orgStyles.studioPreviewColumn}
+                  aria-label="Live student-facing preview"
+                >
+                  <section
+                    className={orgStyles.preview}
+                    aria-label="Draft opportunity preview"
+                    data-testid="d05-live-preview"
+                  >
+                    <div className={orgStyles.previewTop}>
+                      <span>Student-facing preview</span>
+                      <strong>{studioDraftPreview.publicationBadge}</strong>
+                    </div>
+
+                    <small>
+                      {studioDraftPreview.organizationName}
+                      {studioDraftPreview.organizationVerified
+                        ? ' · Verified organizer'
+                        : ' · Unverified organizer'}
+                      {' · '}
+                      {studioDraftPreview.category || 'Category not specified'}
+                      {studioDraftPreview.classification
+                        ? ` · ${studioDraftPreview.classification}`
+                        : ''}
+                    </small>
+
+                    <h2>
+                      {studioDraftPreview.title || 'Your opportunity title'}
+                    </h2>
+
+                    <p className="text-xs">
+                      {studioDraftPreview.summary ||
+                        'Add a clear description so students understand the scope, deliverables and learning outcomes.'}
+                    </p>
+
+                    <div className={orgStyles.previewGrid}>
+                      <div>
+                        <small>Deadline</small>
+                        <strong className="font-mono">
+                          {studioDraftPreview.deadline || 'Not specified'}
+                        </strong>
+                      </div>
+                      <div>
+                        <small>Compensation</small>
+                        <strong>
+                          {studioDraftPreview.compensation || 'Not specified'}
+                        </strong>
+                      </div>
+                      <div>
+                        <small>Eligible degrees</small>
+                        <strong>
+                          {studioDraftPreview.eligibleDegrees.length > 0
+                            ? studioDraftPreview.eligibleDegrees.join(', ')
+                            : 'Not specified'}
+                        </strong>
+                      </div>
+                      <div>
+                        <small>Graduation years</small>
+                        <strong className="font-mono">
+                          {studioDraftPreview.eligibleBatches.length > 0
+                            ? studioDraftPreview.eligibleBatches.join(', ')
+                            : 'Not specified'}
+                        </strong>
+                      </div>
+                      <div>
+                        <small>Location &amp; mode</small>
+                        <strong>
+                          {[
+                            studioDraftPreview.workMode,
+                            studioDraftPreview.location,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || 'Not specified'}
+                        </strong>
+                      </div>
+                      <div>
+                        <small>Selection stages</small>
+                        <strong>
+                          {studioDraftPreview.selectionProcess ||
+                            'Not specified'}
+                        </strong>
+                      </div>
+                      {studioDraftPreview.assessmentDate && (
+                        <div>
+                          <small>Assessment date</small>
+                          <strong className="font-mono">
+                            {studioDraftPreview.assessmentDate}
+                          </strong>
+                        </div>
+                      )}
+                      {studioDraftPreview.applicationFee && (
+                        <div>
+                          <small>Application fee</small>
+                          <strong>{studioDraftPreview.applicationFee}</strong>
+                        </div>
+                      )}
+                      {studioDraftPreview.requiredExam && (
+                        <div>
+                          <small>Qualifying exam</small>
+                          <strong>{studioDraftPreview.requiredExam}</strong>
+                        </div>
+                      )}
+                      {studioDraftPreview.requiredDocuments.length > 0 && (
+                        <div>
+                          <small>Required documents</small>
+                          <strong>
+                            {studioDraftPreview.requiredDocuments.join(', ')}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={orgStyles.previewPrivacyNote}>
+                      Private moderation notes, change responses and internal
+                      clarification contacts are never shown here or published
+                      to students.
+                    </div>
+                  </section>
+                </aside>
               </div>
             </div>
           )}
