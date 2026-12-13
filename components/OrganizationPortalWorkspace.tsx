@@ -117,6 +117,18 @@ export const ORG_STORAGE_KEYS = {
   OPPORTUNITIES: 'maukaloop_v2_opportunities',
 };
 
+function emptyOpportunityDraft(): Partial<OrganizationOpportunitySubmission> { return {
+    title: '', category: 'Internships', classification: '', summary: '',
+    eligibleStages: [], eligibleDegrees: [], eligibleBranches: [], eligibleBatches: [],
+    requiredSkills: [], locationRestrictions: '', otherEligibilityCriteria: '',
+    requiredExam: '', applicationUrl: '', openingDate: '', deadline: '',
+    deadlineType: 'Officially announced', applicationInstructions: '',
+    selectionProcess: '', requiredDocuments: [], workMode: 'Hybrid', location: '',
+    compensation: '', duration: '', benefits: '', importantDates: '',
+    officialSourceUrl: '', sourcePublicationDate: '', supportingReferences: '',
+    clarificationContact: '', notesForReviewer: '', organizationChangeResponse: '',
+  }; }
+
 const ACADEMIC_STAGES_LIST: AcademicStage[] = [
   'First Year',
   'Second Year',
@@ -341,55 +353,12 @@ export function OrganizationPortalWorkspace({
   );
   const [oppForm, setOppForm] = useState<
     Partial<OrganizationOpportunitySubmission>
-  >({
-    title: '',
-    category: 'Internships',
-    classification: 'Summer Internship',
-    summary: '',
-    eligibleStages: ['Third Year', 'Final Year'],
-    eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / M.E.'],
-    eligibleBranches: ['Computer Science', 'Electronics'],
-    eligibleBatches: [2026, 2027],
-    maxExperienceMonths: 12,
-    requiredSkills: ['TypeScript', 'Python', 'Data Structures'],
-    locationRestrictions: 'Pan-India',
-    otherEligibilityCriteria: '',
-    requiredExam: 'None',
-    applicationUrl: 'https://',
-    openingDate: '2026-11-03',
-    deadline: '2026-12-15',
-    deadlineType: 'Officially announced',
-    applicationInstructions:
-      'Apply through the official application portal with your updated resume.',
-    selectionProcess: 'Online Coding Assessment -> Technical Interviews',
-    requiredDocuments: ['Resume / CV', 'Academic Transcript'],
-    workMode: 'Hybrid',
-    location: 'Bengaluru',
-    compensation: '₹50,000 / month',
-    compensationType: 'Stipend',
-    duration: '8–12 Weeks',
-    benefits: 'Mentorship, Certificate & Pre-Placement Offer consideration',
-    importantDates: 'Applications close 2026-12-15',
-    officialSourceUrl: 'https://',
-    sourcePublicationDate: '2026-11-03',
-    supportingReferences: '',
-    clarificationContact: '',
-    notesForReviewer: '',
-    organizationChangeResponse: '',
-  });
-  const [oppDegreesText, setOppDegreesText] = useState(
-    'B.Tech / B.E., M.Tech / M.E.'
-  );
-  const [oppBranchesText, setOppBranchesText] = useState(
-    'Computer Science, Electronics, Electrical'
-  );
-  const [oppBatchesText, setOppBatchesText] = useState('2026, 2027');
-  const [oppSkillsText, setOppSkillsText] = useState(
-    'TypeScript, Python, Data Structures'
-  );
-  const [oppTagsText, setOppTagsText] = useState(
-    'Summer 2027, Stipend, Engineering'
-  );
+  >(emptyOpportunityDraft);
+  const [oppDegreesText, setOppDegreesText] = useState('');
+  const [oppBranchesText, setOppBranchesText] = useState('');
+  const [oppBatchesText, setOppBatchesText] = useState('');
+  const [oppSkillsText, setOppSkillsText] = useState('');
+  const [oppTagsText, setOppTagsText] = useState('');
   const [oppErrors, setOppErrors] = useState<Record<string, string>>({});
   const [submissionFilter, setSubmissionFilter] = useState<
     OrgSubmissionWorkflowState | 'all'
@@ -572,42 +541,12 @@ export function OrganizationPortalWorkspace({
     setEditingSubmissionId(null);
     setWizardStep(1);
     setOppErrors({});
-    setOppForm({
-      title: '',
-      category: 'Internships',
-      classification: 'Summer Internship',
-      summary: '',
-      eligibleStages: ['Third Year', 'Final Year'],
-      eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / M.E.'],
-      eligibleBranches: ['Computer Science', 'Electronics'],
-      eligibleBatches: [2026, 2027],
-      maxExperienceMonths: 12,
-      requiredSkills: ['TypeScript', 'Python', 'Data Structures'],
-      locationRestrictions: 'Pan-India',
-      otherEligibilityCriteria: '',
-      requiredExam: 'None',
-      applicationUrl: 'https://',
-      openingDate: '2026-11-03',
-      deadline: '2026-12-15',
-      deadlineType: 'Officially announced',
-      applicationInstructions:
-        'Apply through the official application portal with your updated resume.',
-      selectionProcess: 'Online Coding Assessment -> Technical Interviews',
-      requiredDocuments: ['Resume / CV', 'Academic Transcript'],
-      workMode: 'Hybrid',
-      location: 'Bengaluru',
-      compensation: '₹50,000 / month',
-      compensationType: 'Stipend',
-      duration: '8–12 Weeks',
-      benefits: 'Mentorship, Certificate & Pre-Placement Offer consideration',
-      importantDates: 'Applications close 2026-12-15',
-      officialSourceUrl: 'https://',
-      sourcePublicationDate: '2026-11-03',
-      supportingReferences: '',
-      clarificationContact: '',
-      notesForReviewer: '',
-      organizationChangeResponse: '',
-    });
+    setOppForm(emptyOpportunityDraft());
+    setOppDegreesText('');
+    setOppBranchesText('');
+    setOppBatchesText('');
+    setOppSkillsText('');
+    setOppTagsText('');
     setCampaignErrors({});
     setCampaignForm({
       title: '',
@@ -671,42 +610,12 @@ export function OrganizationPortalWorkspace({
   const handleStartNewOpportunity = () => {
     if (!activeOrganization) return;
     setEditingSubmissionId(null);
-    setOppForm({
-      title: '',
-      category: 'Internships',
-      classification: 'Summer Internship',
-      summary: '',
-      eligibleStages: ['Third Year', 'Final Year'],
-      eligibleDegrees: ['B.Tech / B.E.', 'M.Tech / M.E.'],
-      eligibleBranches: ['Computer Science', 'Electronics'],
-      eligibleBatches: [2026, 2027],
-      maxExperienceMonths: 12,
-      requiredSkills: ['TypeScript', 'Python', 'Data Structures'],
-      locationRestrictions: 'Pan-India',
-      otherEligibilityCriteria: '',
-      requiredExam: 'None',
-      applicationUrl: activeOrganization.officialWebsite || 'https://',
-      openingDate: '2026-11-03',
-      deadline: '2026-12-15',
-      deadlineType: 'Officially announced',
-      applicationInstructions:
-        'Apply via the official portal with your updated resume and academic transcripts.',
-      selectionProcess: 'Online Assessment -> Technical Interviews',
-      requiredDocuments: ['Resume / CV', 'Academic Transcript'],
-      workMode: 'Hybrid',
-      location: activeOrganization.city || 'Bengaluru',
-      compensation: '₹50,000 / month',
-      compensationType: 'Stipend',
-      duration: '8–12 Weeks',
-      benefits: 'Mentorship & Certificate',
-      importantDates: 'Applications close 2026-12-15',
-      officialSourceUrl: activeOrganization.officialWebsite || 'https://',
-      sourcePublicationDate: '2026-11-03',
-      supportingReferences: activeOrganization.officialWebsite || '',
-      clarificationContact: activeOrganization.officialContactEmail,
-      notesForReviewer: '',
-      organizationChangeResponse: '',
-    });
+    setOppForm(emptyOpportunityDraft());
+    setOppDegreesText('');
+    setOppBranchesText('');
+    setOppBatchesText('');
+    setOppSkillsText('');
+    setOppTagsText('');
     setWizardStep(1);
     setActiveTab('create_opportunity');
   };
@@ -727,8 +636,10 @@ export function OrganizationPortalWorkspace({
       .filter(Boolean);
     const batches = oppBatchesText
       .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => !Number.isNaN(n));
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
     const skills = oppSkillsText
       .split(',')
       .map((s) => s.trim())
