@@ -2311,7 +2311,7 @@ export function OrganizationPortalWorkspace({
                           </div>
                           <div className={orgStyles.publicCampaignOppFooter}>
                             <span className="font-semibold text-[var(--sw-accent)]">
-                              {opp.compensation || opp.location || opp.mode}
+                              {opp.compensation || opp.location || opp.workMode || 'Not specified'}
                             </span>
                             {safeOppUrl && (
                               <a
