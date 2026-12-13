@@ -23,7 +23,7 @@ import {
   listStagingItemsFromFirestore,
   type DurableIngestionRunRecord,
   type DurableSourceDocument,
-  type DurableStagingRecord,
+  type DurableIngestionStagingItem,
 } from '@/lib/ingestion/durable-firestore-store';
 import {
   listDurableWorkerCheckpointsFromFirestore,
@@ -520,7 +520,7 @@ export async function GET(req: NextRequest) {
       : allIngestionRuns;
 
   const stagingAvailable = stagingItemsRes.status === 'fulfilled';
-  const stagingItems: DurableStagingRecord[] = stagingAvailable ? stagingItemsRes.value : [];
+  const stagingItems: DurableIngestionStagingItem[] = stagingAvailable ? stagingItemsRes.value : [];
 
   // Compute catalogue intelligence strictly from authoritative records
   const health = computeAuthoritativeCatalogueHealth({
