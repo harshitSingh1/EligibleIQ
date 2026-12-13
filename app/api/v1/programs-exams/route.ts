@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     );
   } catch (err) {
     return jsonError(
-      'INTERNAL_ERROR',
+      'INTERNAL_SERVER_ERROR',
       err instanceof Error ? err.message : 'Unable to load public programs and exams.',
       { requestId }
     );
