@@ -36,6 +36,8 @@ import { secureExternalFetch } from '@/lib/ingestion/secure-external-fetch';
 import {
   DurableIngestionStoreError,
   DurableStagingStatus,
+  getSourceFromFirestore,
+  listIngestionCheckpointsFromFirestore,
   listIngestionRunsFromFirestore,
   listRawRecordsFromFirestore,
   listStagingItemsFromFirestore,
@@ -78,7 +80,7 @@ export async function GET(req: NextRequest) {
 
   if (mode === 'durable') {
     try {
-      const [runs, rawRecords, stagingItems] = await Promise.all([
+      const [runs, rawRecords, stagingItems, checkpoints] = await Promise.all([
         listIngestionRunsFromFirestore({ limit: 50 }),
         listRawRecordsFromFirestore({ sourceId, limit: 100 }),
         listStagingItemsFromFirestore({
@@ -86,6 +88,7 @@ export async function GET(req: NextRequest) {
           status: stagingStatus || undefined,
           limit: 100,
         }),
+        listIngestionCheckpointsFromFirestore({ limit: 200 }),
       ]);
       return jsonSuccess(
         {
@@ -93,6 +96,7 @@ export async function GET(req: NextRequest) {
           runs,
           rawRecords,
           stagingItems,
+          checkpoints,
         },
         { requestId, cacheStatus: 'BYPASS' }
       );
@@ -401,6 +405,17 @@ export async function POST(req: NextRequest) {
       triggeredByUid = permCheck.identity.uid;
     }
 
+    if (
+      parsed.data.injectedPayload !== undefined ||
+      parsed.data.simulatedHops !== undefined
+    ) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'Synthetic injectedPayload and simulatedHops are forbidden on production ingestion endpoints.',
+        { requestId }
+      );
+    }
+
     const sourceId = String(parsed.data.sourceId || '').trim();
     if (!sourceId) {
       return jsonError('VALIDATION_ERROR', 'sourceId is required.', { requestId });
@@ -415,7 +430,6 @@ export async function POST(req: NextRequest) {
       triggerType: isAuthorizedBySecret ? 'scheduled_worker' : 'manual_admin',
       idempotencyKey,
       existingOpportunities: [],
-      injectedPayload: parsed.data.injectedPayload,
       triggeredByUid,
     });
 
@@ -457,7 +471,15 @@ export async function POST(req: NextRequest) {
         { requestId }
       );
     }
-    const sourceRecord = globalSourceRegistry.getSourceById(sourceId) || null;
+    let sourceRecord = null;
+    try {
+      sourceRecord = await getSourceFromFirestore(sourceId);
+    } catch {
+      sourceRecord = null;
+    }
+    if (!sourceRecord) {
+      sourceRecord = globalSourceRegistry.getSourceById(sourceId) || null;
+    }
     const governance = validateApprovedSourceForFetch(sourceRecord, targetUrl);
     if (!sourceRecord || !governance.allowed) {
       return jsonError(

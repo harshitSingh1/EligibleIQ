@@ -488,22 +488,35 @@ export interface OpportunityCmsInput {
   compensation: string;
   compensationType: OpportunityRecord['compensationType'];
   openingDate?: string;
+  assessmentDate?: string;
+  applicationFee?: string;
+  applicationInstructions?: string;
+  importantDates?: string;
   deadline: string;
   deadlineType: DeadlineType;
   eligibleStages: AcademicStage[];
   eligibleDegrees: string[];
+  eligibleBranches?: string[];
   eligibleBatches: number[];
   maxExperienceMonths: number;
+  minCgpa?: number;
+  minPercentage?: number;
+  noActiveBacklogsRequired?: boolean;
+  ambiguousEligibilityNote?: string;
   requiredSkills: string[];
   requiredExam: string;
   officialUrl: string;
+  applicationUrl?: string;
   canonicalUrl?: string;
   sourceName: string;
   sourceType: SourceCategory;
   primarySourceId?: string;
   selectionProcess?: string;
   requiredDocuments?: string[];
+  verificationStatus?: OpportunityRecord['verificationStatus'];
+  verificationMethod?: string;
   verificationNotes?: string;
+  supportingEvidence?: string;
   targetLifecycleStatus?: OpportunityLifecycleStatus;
 }
 
@@ -647,6 +660,11 @@ export function validateOpportunityCmsInput(
       'Official application URL must be a valid http:// or https:// URL.';
   }
 
+  if (input.applicationUrl && !isValidHttpUrl(input.applicationUrl)) {
+    errors.applicationUrl =
+      'Direct application portal URL must be a valid http:// or https:// URL.';
+  }
+
   if (input.canonicalUrl && !isValidHttpUrl(input.canonicalUrl)) {
     errors.canonicalUrl =
       'Canonical source URL must be a valid http:// or https:// URL.';
@@ -682,6 +700,33 @@ export function validateOpportunityCmsInput(
       errors.deadline =
         'Application deadline must be on or after the application opening date.';
     }
+  }
+
+  if (input.assessmentDate && input.assessmentDate.trim().length > 0) {
+    if (!isValidIsoDateString(input.assessmentDate.trim())) {
+      errors.assessmentDate =
+        'Assessment or exam date must be a valid YYYY-MM-DD calendar date.';
+    }
+  }
+
+  if (
+    input.minCgpa !== undefined &&
+    (typeof input.minCgpa !== 'number' ||
+      Number.isNaN(input.minCgpa) ||
+      input.minCgpa < 0 ||
+      input.minCgpa > 10)
+  ) {
+    errors.minCgpa = 'Minimum CGPA must be a number between 0 and 10.';
+  }
+
+  if (
+    input.minPercentage !== undefined &&
+    (typeof input.minPercentage !== 'number' ||
+      Number.isNaN(input.minPercentage) ||
+      input.minPercentage < 0 ||
+      input.minPercentage > 100)
+  ) {
+    errors.minPercentage = 'Minimum percentage must be a number between 0 and 100.';
   }
 
   // Graduation year batch validation
@@ -884,7 +929,7 @@ export function upsertOpportunityFromCms(params: {
 
   const mappedStatus = mapLifecycleToOpportunityFields(
     requestedLifecycle,
-    existingOpportunity?.verificationStatus
+    input.verificationStatus || existingOpportunity?.verificationStatus
   );
 
   // Preserve stable ID on edit; generate deterministic slug ID on create
@@ -913,31 +958,46 @@ export function upsertOpportunityFromCms(params: {
     workMode: input.workMode,
     compensation: input.compensation.trim(),
     compensationType: input.compensationType,
-    openingDate: input.openingDate?.trim() || existingOpportunity?.openingDate,
+    openingDate: input.openingDate?.trim() || undefined,
+    assessmentDate: input.assessmentDate?.trim() || undefined,
+    applicationFee: input.applicationFee?.trim() || undefined,
+    applicationInstructions: input.applicationInstructions?.trim() || undefined,
+    importantDates: input.importantDates?.trim() || undefined,
     deadline: input.deadline.trim(),
     deadlineType: input.deadlineType,
     eligibleStages: [...input.eligibleStages],
     eligibleDegrees: [...input.eligibleDegrees],
+    eligibleBranches:
+      input.eligibleBranches && input.eligibleBranches.length > 0
+        ? [...input.eligibleBranches]
+        : undefined,
     eligibleBatches: [...input.eligibleBatches],
     maxExperienceMonths: input.maxExperienceMonths,
+    minCgpa: input.minCgpa,
+    minPercentage: input.minPercentage,
+    noActiveBacklogsRequired: input.noActiveBacklogsRequired,
+    ambiguousEligibilityNote: input.ambiguousEligibilityNote?.trim() || undefined,
     requiredSkills: [...input.requiredSkills],
     requiredExam: (input.requiredExam || 'None').trim(),
     officialUrl: input.officialUrl.trim(),
+    applicationUrl: input.applicationUrl?.trim() || undefined,
     canonicalUrl: input.canonicalUrl?.trim() || input.officialUrl.trim(),
     sourceType: input.sourceType,
     sourceName: input.sourceName.trim(),
     primarySourceId:
       input.primarySourceId || existingOpportunity?.primarySourceId,
-    selectionProcess:
-      input.selectionProcess?.trim() ?? existingOpportunity?.selectionProcess,
+    selectionProcess: input.selectionProcess?.trim() || undefined,
     requiredDocuments:
-      input.requiredDocuments ?? existingOpportunity?.requiredDocuments,
-    verificationNotes:
-      input.verificationNotes?.trim() ?? existingOpportunity?.verificationNotes,
+      input.requiredDocuments && input.requiredDocuments.length > 0
+        ? [...input.requiredDocuments]
+        : undefined,
+    verificationMethod: input.verificationMethod?.trim() || undefined,
+    verificationNotes: input.verificationNotes?.trim() || undefined,
+    supportingEvidence: input.supportingEvidence?.trim() || undefined,
     lastChecked: todayIstLabel,
     lastVerifiedAt:
       requestedLifecycle === 'published' || requestedLifecycle === 'approved'
-        ? todayIstLabel
+        ? nowIso
         : existingOpportunity?.lastVerifiedAt,
     verifiedBy:
       requestedLifecycle === 'published' || requestedLifecycle === 'approved'
@@ -945,10 +1005,16 @@ export function upsertOpportunityFromCms(params: {
         : existingOpportunity?.verifiedBy,
     status: mappedStatus.status,
     lifecycleState: mappedStatus.lifecycleState,
-    verificationStatus: mappedStatus.verificationStatus,
+    verificationStatus:
+      requestedLifecycle === 'published'
+        ? input.verificationStatus === 'verified_third_party'
+          ? 'verified_third_party'
+          : 'officially_verified'
+        : input.verificationStatus || mappedStatus.verificationStatus,
     createdBy: existingOpportunity?.createdBy || actor.uid,
     firstDiscoveredAt:
       existingOpportunity?.firstDiscoveredAt || todayIstLabel,
+    lastContentChangeAt: nowIso,
     revisionCount: (existingOpportunity?.revisionCount || 0) + 1,
     isDemoData: false,
   };

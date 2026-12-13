@@ -24,10 +24,16 @@ import { SourceConnectorConfig } from '@/lib/ingestion/connectors/connector-regi
 import {
   DurableIngestionStoreError,
   DurableSourceDocument,
-  getSourceFromFirestore,
+  listIngestionCheckpointsFromFirestore,
   listSourcesFromFirestore,
   upsertSourceInFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
+import {
+  registerDurableSourceServer,
+  transitionDurableSourceLifecycleServer,
+  updateDurableSourceServer,
+  verifyAndActivateDurableSourceServer,
+} from '@/lib/ingestion/durable-source-governance';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_src');
@@ -46,10 +52,13 @@ export async function GET(req: NextRequest) {
 
   if (mode === 'durable') {
     try {
-      const firestoreSources = await listSourcesFromFirestore({
-        lifecycleState: lifecycleState || undefined,
-        limit: 200,
-      });
+      const [firestoreSources, checkpoints] = await Promise.all([
+        listSourcesFromFirestore({
+          lifecycleState: lifecycleState || undefined,
+          limit: 200,
+        }),
+        listIngestionCheckpointsFromFirestore({ limit: 200 }),
+      ]);
       const filtered = firestoreSources.filter((s) => {
         if (sourceCategory && s.sourceCategory !== sourceCategory) return false;
         if (ingestionMethod && s.ingestionMethod !== ingestionMethod) return false;
@@ -60,6 +69,7 @@ export async function GET(req: NextRequest) {
           mode: 'durable',
           taxonomyDefinitions: globalSourceRegistry.getTaxonomyDefinitions(),
           sources: filtered,
+          checkpoints,
         },
         { requestId, cacheStatus: 'BYPASS' }
       );
@@ -104,10 +114,12 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBoundedJsonBody<{
     action?:
       | 'register_source'
+      | 'update_durable_source'
       | 'verify_and_activate_source'
       | 'transition_source_lifecycle'
       | 'update_connector_config'
       | 'upsert_durable_source';
+    mode?: 'durable' | 'legacy';
     persistToFirestore?: boolean;
     durableSource?: DurableSourceDocument;
     sourceId?: string;
@@ -118,6 +130,7 @@ export async function POST(req: NextRequest) {
     sourceEndpointUrl?: string;
     ownerOrganizationId?: string | null;
     allowedDomains?: string[];
+    allowedPaths?: string[];
     countryOrRegionScope?: 'Pan-India' | 'Regional (India)' | 'Global (Open to India)';
     opportunityCategoriesSupported?: OpportunityCategory[];
     educationLevelsSupported?: string[];
@@ -144,6 +157,13 @@ export async function POST(req: NextRequest) {
 
   const actor = permCheck.identity;
   const actorEmail = actor.email || 'admin@eligibleiq.in';
+  const governanceActor = {
+    uid: actor.uid,
+    email: actorEmail,
+    adminRole: actor.adminRole,
+  };
+  const useDurable =
+    parsed.data.mode === 'durable' || parsed.data.persistToFirestore === true;
 
   if (parsed.data.action === 'upsert_durable_source') {
     const src = parsed.data.durableSource;
@@ -181,7 +201,112 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (parsed.data.action === 'update_durable_source') {
+    const sourceId = String(parsed.data.sourceId || '').trim();
+    if (!sourceId) {
+      return jsonError('VALIDATION_ERROR', 'sourceId is required.', { requestId });
+    }
+    try {
+      const result = await updateDurableSourceServer(governanceActor, {
+        sourceId,
+        name: parsed.data.name,
+        sourceCategory: parsed.data.sourceCategory,
+        ingestionMethod: parsed.data.ingestionMethod,
+        officialWebsiteUrl: parsed.data.officialWebsiteUrl,
+        sourceEndpointUrl: parsed.data.sourceEndpointUrl,
+        ownerOrganizationId: parsed.data.ownerOrganizationId,
+        allowedDomains: parsed.data.allowedDomains,
+        allowedPaths: parsed.data.allowedPaths,
+        countryOrRegionScope: parsed.data.countryOrRegionScope,
+        opportunityCategoriesSupported: parsed.data.opportunityCategoriesSupported,
+        educationLevelsSupported: parsed.data.educationLevelsSupported,
+        permissionStatus: parsed.data.permissionStatus,
+        permissionBasis: parsed.data.permissionBasis,
+        robotsTxtStatus: parsed.data.robotsTxtStatus,
+        termsNotes: parsed.data.termsNotes,
+        attributionRequirement: parsed.data.attributionRequirement,
+        evidenceUrls: parsed.data.evidenceUrls,
+        pollingIntervalMinutes: parsed.data.pollingIntervalMinutes,
+        rateLimitPerMinute: parsed.data.rateLimitPerMinute,
+        timeoutMs: parsed.data.timeoutMs,
+        maxRecordsPerRun: parsed.data.maxRecordsPerRun,
+        connectorConfig: parsed.data.connectorConfig,
+        reason: parsed.data.reason,
+      });
+      return jsonSuccess(
+        {
+          mode: 'durable',
+          source: result.source,
+          reverificationTriggered: result.reverificationTriggered,
+          auditEventId: result.auditEventId,
+        },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Failed to update authoritative source in Firestore.',
+        { requestId }
+      );
+    }
+  }
+
   if (parsed.data.action === 'register_source') {
+    if (useDurable) {
+      try {
+        const result = await registerDurableSourceServer(governanceActor, {
+          name: String(parsed.data.name || ''),
+          sourceCategory:
+            parsed.data.sourceCategory || 'official_government_ministry',
+          ingestionMethod:
+            parsed.data.ingestionMethod || 'permitted_public_web_crawler',
+          officialWebsiteUrl: String(parsed.data.officialWebsiteUrl || ''),
+          sourceEndpointUrl: String(parsed.data.sourceEndpointUrl || ''),
+          ownerOrganizationId: parsed.data.ownerOrganizationId || null,
+          allowedDomains: parsed.data.allowedDomains,
+          allowedPaths: parsed.data.allowedPaths,
+          countryOrRegionScope: parsed.data.countryOrRegionScope,
+          opportunityCategoriesSupported:
+            parsed.data.opportunityCategoriesSupported || ['Internships'],
+          educationLevelsSupported: parsed.data.educationLevelsSupported,
+          permissionStatus:
+            parsed.data.permissionStatus || 'robots_txt_permitted',
+          permissionBasis: String(parsed.data.permissionBasis || ''),
+          robotsTxtStatus: parsed.data.robotsTxtStatus,
+          termsNotes: parsed.data.termsNotes,
+          attributionRequirement: parsed.data.attributionRequirement,
+          evidenceUrls: parsed.data.evidenceUrls,
+          pollingIntervalMinutes: parsed.data.pollingIntervalMinutes,
+          rateLimitPerMinute: parsed.data.rateLimitPerMinute,
+          timeoutMs: parsed.data.timeoutMs,
+          maxRecordsPerRun: parsed.data.maxRecordsPerRun,
+          submitForVerificationImmediately:
+            parsed.data.submitForVerificationImmediately,
+          connectorConfig: parsed.data.connectorConfig,
+        });
+        return jsonSuccess(
+          {
+            mode: 'durable',
+            source: result.source,
+            auditEventId: result.auditEventId,
+          },
+          { requestId, cacheStatus: 'BYPASS' }
+        );
+      } catch (err) {
+        if (err instanceof DurableIngestionStoreError) {
+          return jsonError(err.code, err.message, { requestId });
+        }
+        return jsonError(
+          'INTERNAL_SERVER_ERROR',
+          'Failed to register authoritative source in Firestore.',
+          { requestId }
+        );
+      }
+    }
+
     const res = globalSourceRegistry.registerSource({
       name: String(parsed.data.name || ''),
       sourceCategory:
@@ -217,19 +342,6 @@ export async function POST(req: NextRequest) {
       return jsonError('VALIDATION_ERROR', res.errors.join(' '), { requestId });
     }
 
-    if (parsed.data.persistToFirestore) {
-      try {
-        await upsertSourceInFirestore(res.source);
-      } catch (err) {
-        if (err instanceof DurableIngestionStoreError) {
-          return jsonError(err.code, err.message, { requestId });
-        }
-        return jsonError('INTERNAL_SERVER_ERROR', 'Failed to persist registered source.', {
-          requestId,
-        });
-      }
-    }
-
     return jsonSuccess(
       {
         source: res.source,
@@ -240,6 +352,39 @@ export async function POST(req: NextRequest) {
   }
 
   if (parsed.data.action === 'verify_and_activate_source') {
+    if (useDurable) {
+      const sourceId = String(parsed.data.sourceId || '').trim();
+      if (!sourceId) {
+        return jsonError('VALIDATION_ERROR', 'sourceId is required.', { requestId });
+      }
+      try {
+        const result = await verifyAndActivateDurableSourceServer(governanceActor, {
+          sourceId,
+          verificationNotes: String(parsed.data.verificationNotes || ''),
+          robotsTxtStatus: parsed.data.robotsTxtStatus,
+          evidenceUrls: parsed.data.evidenceUrls,
+          termsNotes: parsed.data.termsNotes,
+        });
+        return jsonSuccess(
+          {
+            mode: 'durable',
+            source: result.source,
+            auditEventId: result.auditEventId,
+          },
+          { requestId, cacheStatus: 'BYPASS' }
+        );
+      } catch (err) {
+        if (err instanceof DurableIngestionStoreError) {
+          return jsonError(err.code, err.message, { requestId });
+        }
+        return jsonError(
+          'INTERNAL_SERVER_ERROR',
+          'Failed to verify and activate authoritative source in Firestore.',
+          { requestId }
+        );
+      }
+    }
+
     const res = globalSourceRegistry.verifyAndActivateSource({
       sourceId: String(parsed.data.sourceId || ''),
       reviewerUid: actor.uid,
@@ -251,23 +396,6 @@ export async function POST(req: NextRequest) {
 
     if (!res.success || !res.source) {
       return jsonError('VALIDATION_ERROR', res.errors.join(' '), { requestId });
-    }
-
-    if (parsed.data.persistToFirestore) {
-      try {
-        const existingDurable = await getSourceFromFirestore(res.source.id);
-        await upsertSourceInFirestore({
-          ...res.source,
-          connectorConfig: existingDurable?.connectorConfig,
-        });
-      } catch (err) {
-        if (err instanceof DurableIngestionStoreError) {
-          return jsonError(err.code, err.message, { requestId });
-        }
-        return jsonError('INTERNAL_SERVER_ERROR', 'Failed to persist activated source.', {
-          requestId,
-        });
-      }
     }
 
     return jsonSuccess(
@@ -286,6 +414,37 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (useDurable) {
+      const sourceId = String(parsed.data.sourceId || '').trim();
+      if (!sourceId) {
+        return jsonError('VALIDATION_ERROR', 'sourceId is required.', { requestId });
+      }
+      try {
+        const result = await transitionDurableSourceLifecycleServer(governanceActor, {
+          sourceId,
+          targetState: parsed.data.targetState,
+          reason: String(parsed.data.reason || ''),
+        });
+        return jsonSuccess(
+          {
+            mode: 'durable',
+            source: result.source,
+            auditEventId: result.auditEventId,
+          },
+          { requestId, cacheStatus: 'BYPASS' }
+        );
+      } catch (err) {
+        if (err instanceof DurableIngestionStoreError) {
+          return jsonError(err.code, err.message, { requestId });
+        }
+        return jsonError(
+          'INTERNAL_SERVER_ERROR',
+          'Failed to transition authoritative source lifecycle in Firestore.',
+          { requestId }
+        );
+      }
+    }
+
     const res = globalSourceRegistry.transitionSourceLifecycle({
       sourceId: String(parsed.data.sourceId || ''),
       targetState: parsed.data.targetState,
@@ -296,23 +455,6 @@ export async function POST(req: NextRequest) {
 
     if (!res.success || !res.source) {
       return jsonError('VALIDATION_ERROR', res.errors.join(' '), { requestId });
-    }
-
-    if (parsed.data.persistToFirestore) {
-      try {
-        const existingDurable = await getSourceFromFirestore(res.source.id);
-        await upsertSourceInFirestore({
-          ...res.source,
-          connectorConfig: existingDurable?.connectorConfig,
-        });
-      } catch (err) {
-        if (err instanceof DurableIngestionStoreError) {
-          return jsonError(err.code, err.message, { requestId });
-        }
-        return jsonError('INTERNAL_SERVER_ERROR', 'Failed to persist source lifecycle change.', {
-          requestId,
-        });
-      }
     }
 
     return jsonSuccess(
@@ -333,28 +475,36 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    globalIngestionPipeline.upsertConnectorConfig(parsed.data.connectorConfig);
-
-    if (parsed.data.persistToFirestore) {
+    if (useDurable) {
       try {
-        const existingDurable = await getSourceFromFirestore(
-          parsed.data.connectorConfig.sourceId
+        const result = await updateDurableSourceServer(governanceActor, {
+          sourceId: parsed.data.connectorConfig.sourceId,
+          connectorConfig: parsed.data.connectorConfig,
+          reason: parsed.data.reason || 'Updated connector configuration.',
+        });
+        return jsonSuccess(
+          {
+            mode: 'durable',
+            source: result.source,
+            connectorConfig: result.source.connectorConfig,
+            reverificationTriggered: result.reverificationTriggered,
+            auditEventId: result.auditEventId,
+          },
+          { requestId, cacheStatus: 'BYPASS' }
         );
-        if (existingDurable) {
-          await upsertSourceInFirestore({
-            ...existingDurable,
-            connectorConfig: parsed.data.connectorConfig,
-          });
-        }
       } catch (err) {
         if (err instanceof DurableIngestionStoreError) {
           return jsonError(err.code, err.message, { requestId });
         }
-        return jsonError('INTERNAL_SERVER_ERROR', 'Failed to persist connector config.', {
-          requestId,
-        });
+        return jsonError(
+          'INTERNAL_SERVER_ERROR',
+          'Failed to persist connector config in Firestore.',
+          { requestId }
+        );
       }
     }
+
+    globalIngestionPipeline.upsertConnectorConfig(parsed.data.connectorConfig);
 
     return jsonSuccess(
       {

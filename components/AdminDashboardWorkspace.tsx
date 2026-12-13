@@ -24,8 +24,6 @@ import {
   Clock,
   Archive,
   FileText,
-  Eye,
-  Edit3,
   Trash2,
   RefreshCw,
   Lock,
@@ -58,15 +56,34 @@ import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
 import AuthenticationModal from './AuthenticationModal';
 import DurableSourceWorkspace from './DurableSourceWorkspace';
+import { AdminOverviewConsole } from './AdminOverviewConsole';
+import { AdminOpportunityManager } from './AdminOpportunityManager';
+import { AdminOpportunityEditorStudio } from './AdminOpportunityEditorStudio';
 import {
-  AcademicStage,
-  DeadlineType,
+  type AdminOverviewPayload,
+  type AdminPriorityNavigationTarget,
+  isDurableSourceFailing,
+  isDurableSourceStale,
+} from '@/lib/admin/admin-overview';
+import {
+  filterAndSortAdminOpportunities,
+  hasExplicitVerificationEvidence,
+  parseCsvStrings,
+  parseGraduationBatches,
+  parseLineStrings,
+  type AdminCmsSortMode,
+  type AdminCmsStatusFilter,
+} from '@/lib/admin/opportunity-studio';
+import {
+  isSafePublicHttpUrl,
+  publicCatalogueRecord,
+  VERIFIED_STATUSES,
+} from '@/lib/catalogue/records';
+import {
   IssueReportRecord,
-  OPPORTUNITY_CATEGORIES,
   OpportunityCategory,
   OpportunityRecord,
   SourceCategory,
-  WorkMode,
 } from '@/lib/opportunities-data';
 import {
   analyticsEngine,
@@ -84,18 +101,14 @@ import {
   AdminOrganizationRecord,
   AdminRole,
   AdminRoleRecord,
-  AdminSourceRecord,
   AdminTagRecord,
-  applySourceUrlCheckResult,
   assertAdminPermission,
-  buildInitialAdminSources,
   buildInitialOrganizations,
   ChecklistItemResult,
   computePlatformAnalytics,
   createAdminAuditEvent,
   DEFAULT_MODERATION_CHECKLIST,
   evaluateChecklistReadiness,
-  evaluateSourceFreshness,
   executeModerationAction,
   filterAdminAuditEvents,
   getCanonicalLifecycleStatus,
@@ -109,7 +122,6 @@ import {
   OPPORTUNITY_LIFECYCLE_LABELS,
   OpportunityCmsInput,
   OpportunityLifecycleStatus,
-  SourceReliabilityState,
   upsertOpportunityFromCms,
   validateLifecycleTransition,
   validateNewOrganization,
@@ -117,12 +129,9 @@ import {
 } from '@/lib/admin/admin-engine';
 import {
   AdminOrgVerificationDecision,
-  buildInitialOrganizationCampaigns,
-  buildInitialOrganizationSubmissions,
   executeAdminCampaignModeration,
   executeAdminOrganizationVerificationDecision,
   executeAdminReviewOnOrgSubmission,
-  INITIAL_ORGANIZATION_ACCOUNTS,
   ORG_SUBMISSION_STATE_LABELS,
   OrganizationAccount,
   OrganizationCampaignRecord,
@@ -135,7 +144,6 @@ import {
   Button,
   FormField,
   SelectInput,
-  TextareaInput,
   TextInput,
 } from '@/components/ui/design-system';
 
@@ -168,15 +176,6 @@ const ADMIN_STORAGE_KEYS = {
 
 const LEGACY_REMOVED_ROLE_STORAGE_KEY = 'maukaloop_v2_admin_roles';
 
-const ACADEMIC_STAGES_LIST: AcademicStage[] = [
-  'First Year',
-  'Second Year',
-  'Third Year',
-  'Final Year',
-  'Recent Graduate',
-  'Early Career (0-3 Yrs)',
-];
-
 const DEFAULT_CMS_FORM: OpportunityCmsInput = {
   title: '',
   organization: '',
@@ -188,21 +187,34 @@ const DEFAULT_CMS_FORM: OpportunityCmsInput = {
   compensation: '',
   compensationType: 'Stipend',
   openingDate: '',
+  assessmentDate: '',
+  applicationFee: '',
+  applicationInstructions: '',
+  importantDates: '',
   deadline: '',
   deadlineType: 'Officially announced',
   eligibleStages: [],
   eligibleDegrees: [],
+  eligibleBranches: [],
   eligibleBatches: [],
-  maxExperienceMonths: 12,
+  maxExperienceMonths: 0,
+  minCgpa: undefined,
+  minPercentage: undefined,
+  noActiveBacklogsRequired: false,
+  ambiguousEligibilityNote: '',
   requiredSkills: [],
   requiredExam: '',
   officialUrl: '',
+  applicationUrl: '',
   canonicalUrl: '',
   sourceName: '',
   sourceType: 'Official source',
   selectionProcess: '',
   requiredDocuments: [],
+  supportingEvidence: '',
+  verificationMethod: '',
   verificationNotes: '',
+  verificationStatus: 'needs_review',
   targetLifecycleStatus: 'draft',
 };
 
@@ -243,11 +255,8 @@ export function AdminDashboardWorkspace({
     text: string;
   } | null>(null);
 
-  // Admin state stores (authoritative catalogue starts empty until server hydration; never seeds synthetic fixtures)
+  // Admin state stores (authoritative records start empty until server hydration; never seeds synthetic fixtures)
   const [opportunities, setOpportunities] = useState<OpportunityRecord[]>([]);
-  const [sources, setSources] = useState<AdminSourceRecord[]>(() =>
-    buildInitialAdminSources()
-  );
   const [reports, setReports] = useState<IssueReportRecord[]>([]);
   const [reviews, setReviews] = useState<ModerationReviewRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditEvent[]>([]);
@@ -258,6 +267,13 @@ export function AdminDashboardWorkspace({
     uid: string;
     message: string;
   } | null>(null);
+  const [overviewStatus, setOverviewStatus] = useState<
+    'idle' | 'loading' | 'ready' | 'unavailable'
+  >('idle');
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewPayload, setOverviewPayload] =
+    useState<AdminOverviewPayload | null>(null);
+  const [overviewRefreshCounter, setOverviewRefreshCounter] = useState<number>(0);
   const prevAdminUidRef = useRef<string | null>(null);
   const roleRegistryError =
     roleRegistryErrorState && user && roleRegistryErrorState.uid === user.uid
@@ -276,16 +292,14 @@ export function AdminDashboardWorkspace({
     requireChecklistBeforePublish: true,
   });
 
-  // Multi-Tenant Organization Portal Admin Queues (Prompt 17 Phase 4 & Phase 12)
-  const [orgAccounts, setOrgAccounts] = useState<OrganizationAccount[]>(
-    INITIAL_ORGANIZATION_ACCOUNTS
-  );
+  // Multi-Tenant Organization Portal Admin Queues (hydrated from authoritative server endpoint)
+  const [orgAccounts, setOrgAccounts] = useState<OrganizationAccount[]>([]);
   const [orgSubmissions, setOrgSubmissions] = useState<
     OrganizationOpportunitySubmission[]
-  >(() => buildInitialOrganizationSubmissions());
+  >([]);
   const [orgCampaigns, setOrgCampaigns] = useState<
     OrganizationCampaignRecord[]
-  >(() => buildInitialOrganizationCampaigns());
+  >([]);
   const [orgVerificationFilter, setOrgVerificationFilter] = useState<
     OrganizationVerificationStatus | 'all'
   >('all');
@@ -415,13 +429,15 @@ export function AdminDashboardWorkspace({
         setEditingOppId(null);
         setBannerMessage(null);
         setOpportunities([]);
-        setSources(buildInitialAdminSources());
         setCategories(INITIAL_ADMIN_CATEGORIES);
         setOrganizations(buildInitialOrganizations([]));
         setTags(INITIAL_ADMIN_TAGS);
-        setOrgAccounts(INITIAL_ORGANIZATION_ACCOUNTS);
-        setOrgSubmissions(buildInitialOrganizationSubmissions());
-        setOrgCampaigns(buildInitialOrganizationCampaigns());
+        setOrgAccounts([]);
+        setOrgSubmissions([]);
+        setOrgCampaigns([]);
+        setOverviewPayload(null);
+        setOverviewStatus('idle');
+        setOverviewError(null);
         try {
           localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
           for (const key of Object.values(ADMIN_STORAGE_KEYS)) {
@@ -443,6 +459,13 @@ export function AdminDashboardWorkspace({
       if (switchedBetweenAdmins) {
         setAuditLogs([]);
         setRoleRecords([]);
+        setOrgAccounts([]);
+        setOrgSubmissions([]);
+        setOrgCampaigns([]);
+        setReports([]);
+        setOverviewPayload(null);
+        setOverviewStatus('idle');
+        setOverviewError(null);
         setOrgDecisionReasons({});
         setOrgInternalNotes({});
         setOrgSubmissionFeedback({});
@@ -471,38 +494,21 @@ export function AdminDashboardWorkspace({
         }
       }
       try {
-        // Always hydrate admin catalogue from authoritative context/server state, never synthetic localStorage caches
-        setOpportunities(contextOpportunities.filter((o) => !o.isDemoData));
+        // Authoritative operational records come strictly from server APIs, never browser-local caches
         localStorage.removeItem(ADMIN_STORAGE_KEYS.OPPORTUNITIES);
-
-        const savedReports = localStorage.getItem(ADMIN_STORAGE_KEYS.REPORTS);
-        if (savedReports) {
-          setReports(JSON.parse(savedReports) as IssueReportRecord[]);
-        } else if (contextReports.length > 0) {
-          setReports(contextReports);
-        }
-
-        const savedSources = localStorage.getItem(ADMIN_STORAGE_KEYS.SOURCES);
-        if (savedSources) {
-          setSources(JSON.parse(savedSources) as AdminSourceRecord[]);
-        }
-
-        const savedReviews = switchedBetweenAdmins
-          ? null
-          : localStorage.getItem(ADMIN_STORAGE_KEYS.REVIEWS);
-        if (savedReviews) {
-          setReviews(JSON.parse(savedReviews) as ModerationReviewRecord[]);
-        }
-
-        const savedAudit = switchedBetweenAdmins
-          ? null
-          : localStorage.getItem(ADMIN_STORAGE_KEYS.AUDIT_LOGS);
-        if (savedAudit) {
-          setAuditLogs(JSON.parse(savedAudit) as AdminAuditEvent[]);
-        }
-
-        // Scrub any legacy browser-cached role fixtures; admin roles must come strictly from server storage.
+        localStorage.removeItem(ADMIN_STORAGE_KEYS.REPORTS);
+        localStorage.removeItem(ADMIN_STORAGE_KEYS.SOURCES);
+        localStorage.removeItem(ADMIN_STORAGE_KEYS.REVIEWS);
+        localStorage.removeItem(ADMIN_STORAGE_KEYS.AUDIT_LOGS);
         localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
+
+        if (contextOpportunities.length > 0) {
+          setOpportunities((prev) =>
+            prev.length > 0
+              ? prev
+              : contextOpportunities.filter((o) => !o.isDemoData)
+          );
+        }
 
         const savedCats = localStorage.getItem(ADMIN_STORAGE_KEYS.CATEGORIES);
         if (savedCats) {
@@ -522,25 +528,6 @@ export function AdminDashboardWorkspace({
         const savedSettings = localStorage.getItem(ADMIN_STORAGE_KEYS.SETTINGS);
         if (savedSettings) {
           setAdminSettings(JSON.parse(savedSettings));
-        }
-
-        const savedOrgAccounts = localStorage.getItem(
-          ORG_STORAGE_KEYS.ORGANIZATIONS
-        );
-        if (savedOrgAccounts) {
-          setOrgAccounts(JSON.parse(savedOrgAccounts) as OrganizationAccount[]);
-        }
-        const savedOrgSubs = localStorage.getItem(ORG_STORAGE_KEYS.SUBMISSIONS);
-        if (savedOrgSubs) {
-          setOrgSubmissions(
-            JSON.parse(savedOrgSubs) as OrganizationOpportunitySubmission[]
-          );
-        }
-        const savedOrgCamps = localStorage.getItem(ORG_STORAGE_KEYS.CAMPAIGNS);
-        if (savedOrgCamps) {
-          setOrgCampaigns(
-            JSON.parse(savedOrgCamps) as OrganizationCampaignRecord[]
-          );
         }
       } catch {
         // Ignore storage read errors
@@ -650,6 +637,95 @@ export function AdminDashboardWorkspace({
       cancelled = true;
     };
   }, [isAuthReady, user, isAdmin, overrideRoleForTest]);
+
+  // Fetch authoritative server operational overview records (never substitutes seeded fixtures or localStorage)
+  useEffect(() => {
+    if (!hasAdminPermission(actor.role, 'view_admin_dashboard')) return;
+    let cancelled = false;
+
+    (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+
+      if (!user) {
+        setOverviewPayload(null);
+        setOverviewStatus('unavailable');
+        setOverviewError(
+          'Sign in with a verified administrative session to load live server records.'
+        );
+        return;
+      }
+
+      setOverviewStatus('loading');
+      setOverviewError(null);
+
+      try {
+        const token = await user.getIdToken(false);
+        const res = await fetch('/api/v1/admin/overview', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        const body = (await res.json()) as {
+          success?: boolean;
+          data?: AdminOverviewPayload;
+          error?: { message?: string };
+        };
+        if (cancelled) return;
+
+        if (!res.ok || !body.success || !body.data) {
+          setOverviewPayload(null);
+          setOverviewStatus('unavailable');
+          setOverviewError(
+            body.error?.message ||
+              'Authoritative administrative data is temporarily unavailable.'
+          );
+          return;
+        }
+
+        const payload = body.data;
+        setOverviewPayload(payload);
+        setOverviewStatus('ready');
+        setOverviewError(null);
+
+        if (payload.domains.catalogue.status === 'available') {
+          setOpportunities(
+            payload.records.opportunities.filter((o) => !o.isDemoData)
+          );
+        }
+        if (payload.domains.reports.status === 'available') {
+          setReports(payload.records.reports);
+        }
+        if (payload.domains.organizations.status === 'available') {
+          setOrgAccounts(payload.records.orgAccounts);
+        }
+        if (payload.domains.submissions.status === 'available') {
+          setOrgSubmissions(payload.records.orgSubmissions);
+        }
+        if (payload.domains.campaigns.status === 'available') {
+          setOrgCampaigns(payload.records.orgCampaigns);
+        }
+        if (payload.domains.auditLogs.status === 'available') {
+          setAuditLogs(payload.records.recentAuditLogs);
+        }
+      } catch {
+        if (!cancelled) {
+          setOverviewPayload(null);
+          setOverviewStatus('unavailable');
+          setOverviewError(
+            'Unable to reach the authoritative admin overview service. Check connectivity and retry.'
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [actor.role, user, overviewRefreshCounter]);
 
   // Attach Firestore listeners for immutable audit logs ONLY when backed by verified admin authorization
   useEffect(() => {
@@ -776,11 +852,16 @@ export function AdminDashboardWorkspace({
             deadlineType: changedOpp.deadlineType,
             eligibleStages: changedOpp.eligibleStages,
             eligibleDegrees: changedOpp.eligibleDegrees,
+            eligibleBranches: changedOpp.eligibleBranches,
             eligibleBatches: changedOpp.eligibleBatches,
             maxExperienceMonths: Math.min(
               120,
               Math.max(0, Number(changedOpp.maxExperienceMonths) || 0)
             ),
+            minCgpa: changedOpp.minCgpa,
+            minPercentage: changedOpp.minPercentage,
+            noActiveBacklogsRequired: changedOpp.noActiveBacklogsRequired,
+            ambiguousEligibilityNote: changedOpp.ambiguousEligibilityNote,
             requiredSkills: changedOpp.requiredSkills,
             requiredExam: changedOpp.requiredExam || 'None',
             officialUrl: changedOpp.officialUrl,
@@ -792,12 +873,13 @@ export function AdminDashboardWorkspace({
             selectionProcess: changedOpp.selectionProcess,
             requiredDocuments: changedOpp.requiredDocuments,
             openingDate: changedOpp.openingDate,
+            assessmentDate: changedOpp.assessmentDate,
+            applicationFee: changedOpp.applicationFee,
+            applicationInstructions: changedOpp.applicationInstructions,
+            importantDates: changedOpp.importantDates,
+            supportingEvidence: changedOpp.supportingEvidence,
             verificationStatus: changedOpp.verificationStatus,
-            verificationMethod:
-              changedOpp.verificationMethod ||
-              (targetStatus === 'published'
-                ? `Admin CMS verification (${changedOpp.sourceType})`
-                : undefined),
+            verificationMethod: changedOpp.verificationMethod,
             verificationNotes: changedOpp.verificationNotes,
             targetStatus,
             preventSelfApproval: adminSettings.preventSelfApproval,
@@ -840,36 +922,159 @@ export function AdminDashboardWorkspace({
     [user, isAdmin, actor.role, overrideRoleForTest, adminSettings.preventSelfApproval]
   );
 
+  const transitionOpportunityServer = useCallback(
+    async (
+      opp: OpportunityRecord,
+      targetStatus: 'published' | 'pending_review' | 'expired' | 'rejected' | 'archived',
+      reason?: string
+    ): Promise<{ ok: boolean; opportunity?: OpportunityRecord; error?: string }> => {
+      if (opp.isDemoData && targetStatus === 'published') {
+        return {
+          ok: false,
+          error: 'Synthetic Demo Data cannot be published to live discovery.',
+        };
+      }
+
+      if (overrideRoleForTest && !user) {
+        if (targetStatus === 'published') {
+          const hasVerifiedStatus = VERIFIED_STATUSES.includes(
+            (opp.verificationStatus ?? '') as (typeof VERIFIED_STATUSES)[number]
+          );
+          const hasEvidence = hasExplicitVerificationEvidence({
+            verificationMethod: opp.verificationMethod,
+            verificationNotes: opp.verificationNotes,
+            supportingEvidence: opp.supportingEvidence,
+          });
+          if (!hasVerifiedStatus || !hasEvidence) {
+            return {
+              ok: false,
+              error:
+                'Publishing requires explicit verified status and recorded verification evidence.',
+            };
+          }
+        }
+        const mapped = mapLifecycleToOpportunityFields(
+          targetStatus,
+          opp.verificationStatus
+        );
+        const nowIso = new Date().toISOString();
+        const updated: OpportunityRecord = {
+          ...opp,
+          status: mapped.status,
+          lifecycleState: mapped.lifecycleState,
+          verificationStatus: mapped.verificationStatus,
+          lastChecked: nowIso,
+          lastContentChangeAt: nowIso,
+          ...(targetStatus === 'published'
+            ? { lastVerifiedAt: nowIso, verifiedBy: actor.uid }
+            : {}),
+          revisionCount: (opp.revisionCount || 0) + 1,
+        };
+        setOpportunities((prev) =>
+          prev.map((item) => (item.id === opp.id ? updated : item))
+        );
+        return { ok: true, opportunity: updated };
+      }
+
+      if (!(user && isAdmin && actor.role !== 'none' && actor.role !== 'viewer')) {
+        return {
+          ok: false,
+          error: 'Verified administrative privileges are required for lifecycle transitions.',
+        };
+      }
+
+      try {
+        const token = await user.getIdToken(false);
+        const res = await fetch('/api/v1/admin/opportunities', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            opportunityId: opp.id,
+            targetStatus,
+            reason: reason?.trim() || undefined,
+            verificationStatus:
+              targetStatus === 'published' ? opp.verificationStatus : undefined,
+            verificationMethod: opp.verificationMethod,
+            verificationNotes: opp.verificationNotes,
+            preventSelfApproval: adminSettings.preventSelfApproval,
+          }),
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+
+        const payload = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          data?: { opportunity?: OpportunityRecord };
+          error?: { message?: string };
+        } | null;
+
+        if (!res.ok || !payload?.success || !payload.data?.opportunity) {
+          return {
+            ok: false,
+            error:
+              payload?.error?.message ||
+              'Server rejected opportunity lifecycle transition.',
+          };
+        }
+
+        const updated = payload.data.opportunity;
+        setOpportunities((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+        return { ok: true, opportunity: updated };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Network error while updating opportunity lifecycle state.',
+        };
+      }
+    },
+    [
+      user,
+      isAdmin,
+      actor.role,
+      actor.uid,
+      overrideRoleForTest,
+      adminSettings.preventSelfApproval,
+    ]
+  );
+
   // ============================================================================
-  // CMS STATE & HANDLERS (PHASE 4)
+  // CMS STATE & HANDLERS (D06.02 OPPORTUNITY MANAGEMENT STUDIO)
   // ============================================================================
 
   const [cmsSearchQuery, setCmsSearchQuery] = useState('');
-  const [cmsStatusFilter, setCmsStatusFilter] = useState<
-    OpportunityLifecycleStatus | 'all' | 'needs_verification' | 'closing_soon'
-  >('all');
+  const [cmsStatusFilter, setCmsStatusFilter] =
+    useState<AdminCmsStatusFilter>('all');
   const [cmsCategoryFilter, setCmsCategoryFilter] = useState<
     OpportunityCategory | 'All'
   >('All');
-  const [cmsSortBy, setCmsSortBy] = useState<
-    'deadline_asc' | 'updated_desc' | 'title_asc'
-  >('deadline_asc');
+  const [cmsSourceTypeFilter, setCmsSourceTypeFilter] = useState<
+    SourceCategory | 'All'
+  >('All');
+  const [cmsSortBy, setCmsSortBy] = useState<AdminCmsSortMode>('deadline_asc');
   const [cmsPage, setCmsPage] = useState(1);
 
-  // Create / Edit Form State
+  // Create / Edit Form State (strictly blank defaults; never invents sample values)
   const [cmsForm, setCmsForm] = useState<OpportunityCmsInput>(DEFAULT_CMS_FORM);
-  const [cmsSkillsText, setCmsSkillsText] = useState(
-    DEFAULT_CMS_FORM.requiredSkills.join(', ')
-  );
-  const [cmsDegreesText, setCmsDegreesText] = useState(
-    DEFAULT_CMS_FORM.eligibleDegrees.join(', ')
-  );
-  const [cmsBatchesText, setCmsBatchesText] = useState(
-    DEFAULT_CMS_FORM.eligibleBatches.join(', ')
-  );
+  const [cmsSkillsText, setCmsSkillsText] = useState('');
+  const [cmsDegreesText, setCmsDegreesText] = useState('');
+  const [cmsBranchesText, setCmsBranchesText] = useState('');
+  const [cmsBatchesText, setCmsBatchesText] = useState('');
+  const [cmsMaxExperienceText, setCmsMaxExperienceText] = useState('');
+  const [cmsDocumentsText, setCmsDocumentsText] = useState('');
+  const [cmsMinCgpaText, setCmsMinCgpaText] = useState('');
+  const [cmsMinPercentageText, setCmsMinPercentageText] = useState('');
   const [cmsFieldErrors, setCmsFieldErrors] = useState<Record<string, string>>(
     {}
   );
+  const [cmsIsSaving, setCmsIsSaving] = useState(false);
   const [previewOpportunity, setPreviewOpportunity] =
     useState<OpportunityRecord | null>(null);
 
@@ -887,27 +1092,47 @@ export function AdminDashboardWorkspace({
       compensation: opp.compensation,
       compensationType: opp.compensationType,
       openingDate: opp.openingDate || '',
+      assessmentDate: opp.assessmentDate || '',
+      applicationFee: opp.applicationFee || '',
+      applicationInstructions: opp.applicationInstructions || '',
+      importantDates: opp.importantDates || '',
       deadline: opp.deadline,
       deadlineType: opp.deadlineType,
       eligibleStages: [...opp.eligibleStages],
       eligibleDegrees: [...opp.eligibleDegrees],
+      eligibleBranches: opp.eligibleBranches ? [...opp.eligibleBranches] : [],
       eligibleBatches: [...opp.eligibleBatches],
       maxExperienceMonths: opp.maxExperienceMonths,
+      minCgpa: opp.minCgpa,
+      minPercentage: opp.minPercentage,
+      noActiveBacklogsRequired: Boolean(opp.noActiveBacklogsRequired),
+      ambiguousEligibilityNote: opp.ambiguousEligibilityNote || '',
       requiredSkills: [...opp.requiredSkills],
-      requiredExam: opp.requiredExam || 'None',
+      requiredExam: opp.requiredExam || '',
       officialUrl: opp.officialUrl,
+      applicationUrl: opp.applicationUrl || '',
       canonicalUrl: opp.canonicalUrl || opp.officialUrl,
       sourceName: opp.sourceName,
       sourceType: opp.sourceType,
       primarySourceId: opp.primarySourceId,
       selectionProcess: opp.selectionProcess || '',
-      requiredDocuments: opp.requiredDocuments || [],
+      requiredDocuments: opp.requiredDocuments ? [...opp.requiredDocuments] : [],
+      supportingEvidence: opp.supportingEvidence || '',
+      verificationMethod: opp.verificationMethod || '',
       verificationNotes: opp.verificationNotes || '',
+      verificationStatus: opp.verificationStatus || 'needs_review',
       targetLifecycleStatus: getCanonicalLifecycleStatus(opp),
     });
     setCmsSkillsText(opp.requiredSkills.join(', '));
     setCmsDegreesText(opp.eligibleDegrees.join(', '));
+    setCmsBranchesText((opp.eligibleBranches || []).join(', '));
     setCmsBatchesText(opp.eligibleBatches.join(', '));
+    setCmsMaxExperienceText(String(opp.maxExperienceMonths));
+    setCmsDocumentsText((opp.requiredDocuments || []).join('\n'));
+    setCmsMinCgpaText(typeof opp.minCgpa === 'number' ? String(opp.minCgpa) : '');
+    setCmsMinPercentageText(
+      typeof opp.minPercentage === 'number' ? String(opp.minPercentage) : ''
+    );
     setCmsFieldErrors({});
     setActiveSection('create_opportunity');
   };
@@ -915,39 +1140,116 @@ export function AdminDashboardWorkspace({
   const resetCreateForm = () => {
     setEditingOppId(null);
     setCmsForm(DEFAULT_CMS_FORM);
-    setCmsSkillsText(DEFAULT_CMS_FORM.requiredSkills.join(', '));
-    setCmsDegreesText(DEFAULT_CMS_FORM.eligibleDegrees.join(', '));
-    setCmsBatchesText(DEFAULT_CMS_FORM.eligibleBatches.join(', '));
+    setCmsSkillsText('');
+    setCmsDegreesText('');
+    setCmsBranchesText('');
+    setCmsBatchesText('');
+    setCmsMaxExperienceText('');
+    setCmsDocumentsText('');
+    setCmsMinCgpaText('');
+    setCmsMinPercentageText('');
     setCmsFieldErrors({});
   };
 
   const handleSaveOpportunityCms = async (
     targetStatus: OpportunityLifecycleStatus
   ) => {
-    const parsedBatches = cmsBatchesText
-      .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => !Number.isNaN(n) && n > 0);
-    const parsedDegrees = cmsDegreesText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const parsedSkills = cmsSkillsText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const batchResult = parseGraduationBatches(cmsBatchesText);
+    const localErrors: Record<string, string> = {};
+
+    if (batchResult.invalidTokens.length > 0) {
+      localErrors.eligibleBatches = `Invalid graduation year token(s): ${batchResult.invalidTokens.join(', ')}`;
+    }
+
+    const expTrimmed = cmsMaxExperienceText.trim();
+    const parsedMaxExperience =
+      expTrimmed.length > 0 ? Number(expTrimmed) : Number.NaN;
+    if (
+      expTrimmed.length === 0 ||
+      !Number.isInteger(parsedMaxExperience) ||
+      parsedMaxExperience < 0 ||
+      parsedMaxExperience > 120
+    ) {
+      localErrors.maxExperienceMonths =
+        'Enter an explicit maximum experience in months between 0 and 120 (use 0 for freshers).';
+    }
+
+    const parsedMinCgpa =
+      cmsMinCgpaText.trim().length > 0 ? Number(cmsMinCgpaText.trim()) : undefined;
+    if (
+      parsedMinCgpa !== undefined &&
+      (Number.isNaN(parsedMinCgpa) || parsedMinCgpa < 0 || parsedMinCgpa > 10)
+    ) {
+      localErrors.minCgpa = 'Minimum CGPA must be between 0 and 10.';
+    }
+
+    const parsedMinPercentage =
+      cmsMinPercentageText.trim().length > 0
+        ? Number(cmsMinPercentageText.trim())
+        : undefined;
+    if (
+      parsedMinPercentage !== undefined &&
+      (Number.isNaN(parsedMinPercentage) ||
+        parsedMinPercentage < 0 ||
+        parsedMinPercentage > 100)
+    ) {
+      localErrors.minPercentage = 'Minimum percentage must be between 0 and 100.';
+    }
+
+    if (Object.keys(localErrors).length > 0) {
+      setCmsFieldErrors(localErrors);
+      notify('error', Object.values(localErrors)[0]);
+      return;
+    }
 
     const payload: OpportunityCmsInput = {
       ...cmsForm,
-      eligibleBatches: parsedBatches,
-      eligibleDegrees: parsedDegrees,
-      requiredSkills: parsedSkills,
+      eligibleBatches: batchResult.batches,
+      eligibleDegrees: parseCsvStrings(cmsDegreesText),
+      eligibleBranches: parseCsvStrings(cmsBranchesText),
+      requiredSkills: parseCsvStrings(cmsSkillsText),
+      requiredDocuments: parseLineStrings(cmsDocumentsText),
+      maxExperienceMonths: parsedMaxExperience,
+      minCgpa: parsedMinCgpa,
+      minPercentage: parsedMinPercentage,
       targetLifecycleStatus: targetStatus,
     };
+
+    if (targetStatus === 'published') {
+      const hasVerifiedStatus = VERIFIED_STATUSES.includes(
+        (payload.verificationStatus ?? '') as (typeof VERIFIED_STATUSES)[number]
+      );
+      if (!hasVerifiedStatus || !hasExplicitVerificationEvidence(payload)) {
+        setCmsFieldErrors({
+          verificationEvidence:
+            'Publishing requires verified status and recorded verification evidence.',
+        });
+        notify(
+          'error',
+          'Select Officially verified or Verified third-party and record verification evidence before publishing.'
+        );
+        return;
+      }
+    }
 
     const existingOpp = editingOppId
       ? opportunities.find((o) => o.id === editingOppId) || null
       : null;
+
+    if (
+      targetStatus === 'published' &&
+      adminSettings.preventSelfApproval &&
+      existingOpp &&
+      getCanonicalLifecycleStatus(existingOpp) === 'pending_review' &&
+      existingOpp.createdBy &&
+      existingOpp.createdBy === actor.uid
+    ) {
+      notify(
+        'error',
+        'Self-approval protection: submitters cannot publish their own pending review listing.'
+      );
+      return;
+    }
 
     const outcome = upsertOpportunityFromCms({
       actor,
@@ -967,21 +1269,26 @@ export function AdminDashboardWorkspace({
       ? opportunities.map((o) => (o.id === saved.id ? saved : o))
       : [saved, ...opportunities];
 
-    const persisted = await persistOpportunities(nextList, saved, !existingOpp);
-    if (!persisted.ok) {
-      notify('error', persisted.error || 'Could not persist opportunity.');
-      return;
-    }
-    if (outcome.auditEvent) {
-      await appendAuditEvent(outcome.auditEvent);
-    }
+    setCmsIsSaving(true);
+    try {
+      const persisted = await persistOpportunities(nextList, saved, !existingOpp);
+      if (!persisted.ok) {
+        notify('error', persisted.error || 'Could not persist opportunity.');
+        return;
+      }
+      if (outcome.auditEvent) {
+        await appendAuditEvent(outcome.auditEvent);
+      }
 
-    setCmsFieldErrors({});
-    notify(
-      'success',
-      `${existingOpp ? 'Updated' : 'Created'} "${saved.title}" (${OPPORTUNITY_LIFECYCLE_LABELS[targetStatus]}).`
-    );
-    setActiveSection('opportunities');
+      setCmsFieldErrors({});
+      notify(
+        'success',
+        `${existingOpp ? 'Updated' : 'Created'} "${saved.title}" (${OPPORTUNITY_LIFECYCLE_LABELS[targetStatus]}).`
+      );
+      setActiveSection('opportunities');
+    } finally {
+      setCmsIsSaving(false);
+    }
   };
 
   const handleLifecycleQuickTransition = async (
@@ -1004,23 +1311,37 @@ export function AdminDashboardWorkspace({
       return;
     }
 
-    const mapped = mapLifecycleToOpportunityFields(
-      nextStatus,
-      opp.verificationStatus
-    );
-    const updated: OpportunityRecord = {
-      ...opp,
-      status: mapped.status,
-      lifecycleState: mapped.lifecycleState,
-      verificationStatus: mapped.verificationStatus,
-      lastChecked: `${new Date().toISOString().slice(0, 10)} IST`,
-      revisionCount: (opp.revisionCount || 0) + 1,
-    };
+    let persisted: { ok: boolean; opportunity?: OpportunityRecord; error?: string };
 
-    const nextList = opportunities.map((o) =>
-      o.id === opp.id ? updated : o
-    );
-    const persisted = await persistOpportunities(nextList, updated, false);
+    if (
+      nextStatus === 'published' ||
+      nextStatus === 'pending_review' ||
+      nextStatus === 'expired' ||
+      nextStatus === 'rejected' ||
+      nextStatus === 'archived'
+    ) {
+      persisted = await transitionOpportunityServer(opp, nextStatus, reason);
+    } else {
+      const mapped = mapLifecycleToOpportunityFields(
+        nextStatus,
+        opp.verificationStatus
+      );
+      const nowIso = new Date().toISOString();
+      const updated: OpportunityRecord = {
+        ...opp,
+        status: mapped.status,
+        lifecycleState: mapped.lifecycleState,
+        verificationStatus: mapped.verificationStatus,
+        lastChecked: nowIso,
+        lastContentChangeAt: nowIso,
+        revisionCount: (opp.revisionCount || 0) + 1,
+      };
+      const nextList = opportunities.map((o) =>
+        o.id === opp.id ? updated : o
+      );
+      persisted = await persistOpportunities(nextList, updated, false);
+    }
+
     if (!persisted.ok) {
       notify('error', persisted.error || 'Transition could not be persisted.');
       return;
@@ -1071,34 +1392,26 @@ export function AdminDashboardWorkspace({
       return;
     }
 
-    const mapped = mapLifecycleToOpportunityFields(targetStatus);
-    const todayIst = `${new Date().toISOString().slice(0, 10)} IST`;
-    const nextList = opportunities.map((o) => {
-      if (!selectedOppIds.includes(o.id)) return o;
-      return {
-        ...o,
-        status: mapped.status,
-        lifecycleState: mapped.lifecycleState,
-        verificationStatus: mapped.verificationStatus,
-        lastChecked: todayIst,
-      };
-    });
-
+    const selectedOpps = opportunities.filter((o) =>
+      selectedOppIds.includes(o.id)
+    );
     let succeededCount = 0;
     const failures: string[] = [];
-    for (const opp of nextList) {
-      if (!selectedOppIds.includes(opp.id)) continue;
-      const persisted = await persistOpportunities(nextList, opp, false);
+
+    for (const opp of selectedOpps) {
+      const persisted = await transitionOpportunityServer(opp, targetStatus);
       if (persisted.ok) {
         succeededCount += 1;
       } else {
         failures.push(`${opp.title}: ${persisted.error || 'failed'}`);
       }
     }
+
     if (succeededCount === 0) {
       notify('error', failures[0] || 'Bulk action could not be persisted.');
       return;
     }
+
     await appendAuditEvent(
       createAdminAuditEvent({
         actor,
@@ -1118,7 +1431,7 @@ export function AdminDashboardWorkspace({
     notify(
       failures.length > 0 ? 'error' : 'success',
       failures.length > 0
-        ? `Updated ${succeededCount} listing(s), but ${failures.length} failed persistence.`
+        ? `Updated ${succeededCount} listing(s); ${failures.length} blocked (${failures[0]}).`
         : `Applied "${OPPORTUNITY_LIFECYCLE_LABELS[targetStatus]}" to ${succeededCount} selected listings.`
     );
   };
@@ -1260,203 +1573,6 @@ export function AdminDashboardWorkspace({
       'success',
       `Flag on "${report.opportunityTitle}" marked as ${resolution}.`
     );
-  };
-
-  // ============================================================================
-  // SOURCE MANAGEMENT & URL VERIFICATION HANDLERS (PHASE 6)
-  // ============================================================================
-
-  const [checkingSourceId, setCheckingSourceId] = useState<string | null>(null);
-  const [newSourceForm, setNewSourceForm] = useState({
-    name: '',
-    organization: '',
-    sourceUrl: 'https://',
-    sourceType:
-      'Official company careers page' as AdminSourceRecord['sourceType'],
-    sourceCategory: 'Official source' as SourceCategory,
-    reliabilityStatus: 'Unreviewed' as SourceReliabilityState,
-    freshnessThresholdHours: 48,
-    notes: '',
-  });
-
-  const handleCheckSourceUrl = async (source: AdminSourceRecord) => {
-    const perm = assertAdminPermission(actor, 'verify_source_url');
-    if (!perm.allowed) {
-      notify('error', perm.error || 'Permission denied.');
-      return;
-    }
-
-    setCheckingSourceId(source.id);
-    try {
-      const res = await fetch('/api/admin/check-source-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: source.sourceUrl,
-          actor,
-        }),
-      });
-      const data = await res.json();
-      const updatedSource = applySourceUrlCheckResult({
-        source,
-        httpStatus: data.httpStatus ?? null,
-        ok: Boolean(data.ok),
-        summary: data.summary || 'Completed check.',
-        checkedAtIso: data.checkedAtIso,
-      });
-
-      const nextSources = sources.map((s) =>
-        s.id === source.id ? updatedSource : s
-      );
-      setSources(nextSources);
-      try {
-        localStorage.setItem(
-          ADMIN_STORAGE_KEYS.SOURCES,
-          JSON.stringify(nextSources)
-        );
-      } catch {
-        // ignore
-      }
-
-      await appendAuditEvent(
-        createAdminAuditEvent({
-          actor,
-          action: 'source_url_checked',
-          targetEntityType: 'source',
-          targetEntityId: source.id,
-          targetLabel: `${source.name} (${source.sourceUrl})`,
-          newState: `HTTP ${data.httpStatus ?? 'ERR'}`,
-          reason: data.summary,
-        })
-      );
-
-      notify(
-        data.ok ? 'success' : 'error',
-        `${source.name}: ${data.summary}`
-      );
-    } catch {
-      notify('error', `Could not verify ${source.sourceUrl}.`);
-    } finally {
-      setCheckingSourceId(null);
-    }
-  };
-
-  const handleUpdateSourceReliability = async (
-    source: AdminSourceRecord,
-    nextReliability: SourceReliabilityState
-  ) => {
-    const perm = assertAdminPermission(actor, 'manage_sources');
-    if (!perm.allowed) {
-      notify('error', perm.error || 'Permission denied.');
-      return;
-    }
-    const prevRel = source.reliabilityStatus;
-    const updated: AdminSourceRecord = {
-      ...source,
-      reliabilityStatus: nextReliability,
-      updatedBy: actor.email,
-      updatedAt: `${new Date().toISOString().slice(0, 10)} IST`,
-    };
-    const nextList = sources.map((s) => (s.id === source.id ? updated : s));
-    setSources(nextList);
-    try {
-      localStorage.setItem(
-        ADMIN_STORAGE_KEYS.SOURCES,
-        JSON.stringify(nextList)
-      );
-    } catch {
-      // ignore
-    }
-
-    await appendAuditEvent(
-      createAdminAuditEvent({
-        actor,
-        action: 'source_reliability_changed',
-        targetEntityType: 'source',
-        targetEntityId: source.id,
-        targetLabel: source.name,
-        previousState: prevRel,
-        newState: nextReliability,
-      })
-    );
-    notify(
-      'success',
-      `Updated "${source.name}" reliability to ${nextReliability}.`
-    );
-  };
-
-  const handleCreateSource = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const perm = assertAdminPermission(actor, 'manage_sources');
-    if (!perm.allowed) {
-      notify('error', perm.error || 'Permission denied.');
-      return;
-    }
-    if (
-      newSourceForm.name.trim().length < 3 ||
-      newSourceForm.organization.trim().length < 2 ||
-      !newSourceForm.sourceUrl.startsWith('http')
-    ) {
-      notify(
-        'error',
-        'Please provide a valid source name, organization, and HTTP/HTTPS URL.'
-      );
-      return;
-    }
-
-    const created: AdminSourceRecord = {
-      id: `src-${Date.now().toString(36)}`,
-      name: newSourceForm.name.trim(),
-      organization: newSourceForm.organization.trim(),
-      officialWebsite: newSourceForm.sourceUrl.trim(),
-      sourceUrl: newSourceForm.sourceUrl.trim(),
-      sourceType: newSourceForm.sourceType,
-      region: 'Pan-India',
-      sourceCategory: newSourceForm.sourceCategory,
-      reliabilityStatus: newSourceForm.reliabilityStatus,
-      verificationStatus: 'Unverified',
-      lastCheckedAt: null,
-      nextReviewDate: '2026-11-10',
-      freshnessThresholdHours: Number(newSourceForm.freshnessThresholdHours) || 48,
-      notes: newSourceForm.notes.trim(),
-      createdBy: actor.email,
-      updatedBy: actor.email,
-      updatedAt: `${new Date().toISOString().slice(0, 10)} IST`,
-    };
-
-    const nextList = [created, ...sources];
-    setSources(nextList);
-    try {
-      localStorage.setItem(
-        ADMIN_STORAGE_KEYS.SOURCES,
-        JSON.stringify(nextList)
-      );
-    } catch {
-      // ignore
-    }
-
-    await appendAuditEvent(
-      createAdminAuditEvent({
-        actor,
-        action: 'source_created',
-        targetEntityType: 'source',
-        targetEntityId: created.id,
-        targetLabel: created.name,
-        newState: created.reliabilityStatus,
-      })
-    );
-
-    setNewSourceForm({
-      name: '',
-      organization: '',
-      sourceUrl: 'https://',
-      sourceType: 'Official company careers page',
-      sourceCategory: 'Official source',
-      reliabilityStatus: 'Unreviewed',
-      freshnessThresholdHours: 48,
-      notes: '',
-    });
-    notify('success', `Added source "${created.name}".`);
   };
 
   // ============================================================================
@@ -1717,12 +1833,12 @@ export function AdminDashboardWorkspace({
     () =>
       computePlatformAnalytics({
         opportunities,
-        sources,
+        sources: [],
         reports,
         reviews,
         applications: contextApplications,
       }),
-    [opportunities, sources, reports, reviews, contextApplications]
+    [opportunities, reports, reviews, contextApplications]
   );
 
   const filteredAuditLogs = useMemo(
@@ -1744,48 +1860,27 @@ export function AdminDashboardWorkspace({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Filtered CMS Opportunities
-  const filteredCmsOpportunities = useMemo(() => {
-    const q = cmsSearchQuery.trim().toLowerCase();
-    const list = opportunities
-      .filter((o) => !o.isDemoData)
-      .filter((o) => {
-        const lc = getCanonicalLifecycleStatus(o);
-        if (cmsStatusFilter === 'needs_verification') {
-          if (o.verificationStatus !== 'needs_review' && lc !== 'pending_review') {
-            return false;
-          }
-        } else if (cmsStatusFilter === 'closing_soon') {
-          if (lc !== 'published') return false;
-          const dlMs = new Date(`${o.deadline}T23:59:59+05:30`).getTime();
-          if (cmsReferenceTime === null) return false;
-          const days = (dlMs - cmsReferenceTime) / (1000 * 60 * 60 * 24);
-          if (Number.isNaN(days) || days < 0 || days > 7) return false;
-        } else if (cmsStatusFilter !== 'all' && lc !== cmsStatusFilter) {
-          return false;
-        }
-
-        if (cmsCategoryFilter !== 'All' && o.category !== cmsCategoryFilter) {
-          return false;
-        }
-
-        if (q) {
-          const hay =
-            `${o.id} ${o.title} ${o.organization} ${o.category} ${o.sourceName}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
-
-    list.sort((a, b) => {
-      if (cmsSortBy === 'title_asc') return a.title.localeCompare(b.title);
-      if (cmsSortBy === 'updated_desc') {
-        return (b.lastChecked || '').localeCompare(a.lastChecked || '');
-      }
-      return (a.deadline || '').localeCompare(b.deadline || '');
-    });
-    return list;
-  }, [opportunities, cmsSearchQuery, cmsStatusFilter, cmsCategoryFilter, cmsSortBy, cmsReferenceTime]);
+  // Filtered CMS Opportunities (D06.02 Studio Engine)
+  const filteredCmsOpportunities = useMemo(
+    () =>
+      filterAndSortAdminOpportunities(opportunities, {
+        searchQuery: cmsSearchQuery,
+        statusFilter: cmsStatusFilter,
+        categoryFilter: cmsCategoryFilter,
+        sourceTypeFilter: cmsSourceTypeFilter,
+        sortBy: cmsSortBy,
+        referenceTimeMs: cmsReferenceTime ?? 0,
+      }),
+    [
+      opportunities,
+      cmsSearchQuery,
+      cmsStatusFilter,
+      cmsCategoryFilter,
+      cmsSourceTypeFilter,
+      cmsSortBy,
+      cmsReferenceTime,
+    ]
+  );
 
   const CMS_PAGE_SIZE = 8;
   const paginatedCmsOpps = useMemo(() => {
@@ -1978,6 +2073,34 @@ export function AdminDashboardWorkspace({
     }
   };
 
+  const overviewReferenceTimeMs =
+    cmsReferenceTime ??
+    (overviewPayload ? Date.parse(overviewPayload.generatedAt) || 0 : 0);
+
+  const durableSourcesAttentionBadge =
+    overviewPayload?.domains.sources.status === 'available'
+      ? overviewPayload.records.durableSources.filter(
+          (src) =>
+            isDurableSourceStale(src, overviewReferenceTimeMs) ||
+            isDurableSourceFailing(src)
+        ).length
+      : undefined;
+
+  const moderationQueueBadge =
+    overviewPayload &&
+    (overviewPayload.domains.catalogue.status === 'available' ||
+      overviewPayload.domains.reports.status === 'available')
+      ? (overviewPayload.domains.catalogue.status === 'available'
+          ? pendingModerationOpps.length
+          : 0) +
+        (overviewPayload.domains.reports.status === 'available'
+          ? reports.filter((r) => r.status === 'open').length
+          : 0) +
+        (overviewPayload.domains.ingestion.status === 'available'
+          ? overviewPayload.records.durableStagingPendingCount
+          : 0)
+      : undefined;
+
   const NAV_ITEMS: {
     id: AdminSectionId;
     label: string;
@@ -1996,7 +2119,10 @@ export function AdminDashboardWorkspace({
       label: 'Opportunities',
       icon: <Briefcase className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_opportunities_cms'),
-      badge: analyticsReport.opportunityMetrics.totalOpportunities,
+      badge:
+        overviewPayload?.domains.catalogue.status === 'available'
+          ? opportunities.filter((o) => !o.isDemoData).length
+          : undefined,
     },
     {
       id: 'create_opportunity',
@@ -2012,34 +2138,38 @@ export function AdminDashboardWorkspace({
       label: 'Sources',
       icon: <Globe className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
-      badge: analyticsReport.sourceMetrics.needsReviewSourcesCount,
+      badge: durableSourcesAttentionBadge,
     },
     {
       id: 'moderation',
       label: 'Moderation Queue',
       icon: <CheckSquare className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
-      badge:
-        pendingModerationOpps.length +
-        analyticsReport.moderationMetrics.openFlagsCount,
+      badge: moderationQueueBadge,
     },
     {
       id: 'org_verification',
       label: 'Org Verification',
       icon: <Building2 className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
-      badge: orgAccounts.filter(
-        (o) =>
-          o.verificationStatus === 'Pending Verification' ||
-          o.verificationStatus === 'Under Review'
-      ).length,
+      badge:
+        overviewPayload?.domains.organizations.status === 'available'
+          ? orgAccounts.filter(
+              (o) =>
+                o.verificationStatus === 'Pending Verification' ||
+                o.verificationStatus === 'Under Review'
+            ).length
+          : undefined,
     },
     {
       id: 'org_campaigns',
       label: 'Campaign Review',
       icon: <Sparkles className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
-      badge: orgCampaigns.filter((c) => c.status === 'Pending Review').length,
+      badge:
+        overviewPayload?.domains.campaigns.status === 'available'
+          ? orgCampaigns.filter((c) => c.status === 'Pending Review').length
+          : undefined,
     },
     {
       id: 'categories',
@@ -2070,7 +2200,10 @@ export function AdminDashboardWorkspace({
       label: 'Audit Log',
       icon: <History className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_audit_log'),
-      badge: auditLogs.length,
+      badge:
+        overviewPayload?.domains.auditLogs.status === 'available'
+          ? auditLogs.length
+          : undefined,
     },
     {
       id: 'settings',
@@ -2080,6 +2213,20 @@ export function AdminDashboardWorkspace({
     },
   ];
   const visibleNavItems = NAV_ITEMS.filter((item) => item.visible);
+  const visibleSectionIds = visibleNavItems.map((item) => item.id);
+
+  const handleOverviewNavigate = (target: AdminPriorityNavigationTarget) => {
+    if (!visibleNavItems.some((item) => item.id === target.section)) {
+      return;
+    }
+    if (target.cmsStatusFilter) {
+      setCmsStatusFilter(target.cmsStatusFilter);
+    }
+    if (target.orgVerificationFilter) {
+      setOrgVerificationFilter(target.orgVerificationFilter);
+    }
+    setActiveSection(target.section);
+  };
 
   return (
     <div
@@ -2218,686 +2365,85 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 1: OVERVIEW (QUEUES, PENDING APPROVALS & FAILURES FIRST)
+              SECTION 1: OVERVIEW (D06.01 ACTION-FIRST ADMIN CONSOLE)
              ================================================================= */}
-          {activeSection === 'overview' && (() => {
-            const pendingOrgVerificationsCount = orgAccounts.filter(
-              (o) =>
-                o.verificationStatus === 'Pending Verification' ||
-                o.verificationStatus === 'Under Review'
-            ).length;
-            const pendingOrgCampaignsCount = orgCampaigns.filter(
-              (c) => c.status === 'Pending Review'
-            ).length;
-            const sourcesNeedingAttention = sources.filter((src) => {
-              const freshness = evaluateSourceFreshness(src);
-              return (
-                freshness !== 'Recently verified' ||
-                src.reliabilityStatus === 'Unreliable' ||
-                src.reliabilityStatus === 'Needs Review'
-              );
-            });
-
-            return (
-              <div className="space-y-6">
-                <div className="support-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <span className="text-xs font-mono uppercase tracking-wider text-[var(--sw-accent)]">
-                      Platform operations
-                    </span>
-                    <h1 className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1">
-                      Admin dashboard
-                    </h1>
-                    <p className="text-xs text-[var(--sw-muted)] mt-1">
-                      Triage moderation queues, pending organization approvals, and operational failures first.
-                    </p>
-                  </div>
-                  {hasAdminPermission(actor.role, 'create_opportunity') && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        resetCreateForm();
-                        setActiveSection('create_opportunity');
-                      }}
-                      iconLeft={<PlusCircle className="w-4 h-4" />}
-                    >
-                      New Opportunity
-                    </Button>
-                  )}
-                </div>
-
-                <section className="support-soft-panel p-5 sm:p-6 space-y-3"><h2 className="font-display font-bold text-xl">Your priority queue</h2><div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{([{id:'moderation',label:'Review opportunities',count:analyticsReport.opportunityMetrics.pendingReviewCount},{id:'org_verification',label:'Organization approvals',count:pendingOrgVerificationsCount},{id:'org_campaigns',label:'Campaign approvals',count:pendingOrgCampaignsCount}] as const).filter(item=>visibleNavItems.some(n=>n.id===item.id)).map(item=><button key={item.id} type="button" onClick={()=>setActiveSection(item.id)} className="support-surface p-4 text-left rounded-xl min-h-[44px]"><span className="block text-2xl font-bold tabular-nums">{item.count}</span><span className="text-sm font-semibold">{item.label} ↗</span></button>)}</div><p className="text-sm text-[var(--sw-muted)]">Counts reflect the records currently loaded by this workspace.</p></section>
-                {/* Focused 4-Metric Priority Strip */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {[
-                    {
-                      label: 'Pending Review',
-                      value: analyticsReport.opportunityMetrics.pendingReviewCount,
-                      sub: 'Awaiting moderation',
-                    },
-                    {
-                      label: 'Open Flags',
-                      value: analyticsReport.moderationMetrics.openFlagsCount,
-                      sub: 'Student reports',
-                    },
-                    {
-                      label: 'Sources Attention',
-                      value:
-                        sourcesNeedingAttention.length,
-                      sub: `${analyticsReport.sourceMetrics.totalSources} registered`,
-                    },
-                    {
-                      label: 'Live Published',
-                      value: analyticsReport.opportunityMetrics.publishedCount,
-                      sub: `${analyticsReport.opportunityMetrics.closingWithin7DaysCount} closing within 7d`,
-                    },
-                  ].map((metric) => (
-                    <div key={metric.label} className="support-metric space-y-1">
-                      <div className="text-xs font-medium">{metric.label}</div>
-                      <div className="font-display font-bold text-2xl text-[var(--sw-ink)] tabular-nums">
-                        {metric.value}
-                      </div>
-                      <div className="text-[11px] text-[var(--sw-accent)]">
-                        {metric.sub}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Prioritized Queues & Operational Failures */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <div className="support-surface p-6 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
-                        <CheckSquare className="w-4 h-4 text-[var(--sw-accent)]" />
-                        <span>Moderation Queues &amp; Pending Approvals</span>
-                      </h2>
-                    </div>
-
-                    <div className="space-y-2.5 text-xs">
-                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[var(--sw-ink)]">
-                            Opportunity Moderation ({pendingModerationOpps.length})
-                          </div>
-                          <p className="text-[var(--sw-muted)]">
-                            10-point checklist review for submitted listings.
-                          </p>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setActiveSection('moderation')}
-                        >
-                          Review
-                        </Button>
-                      </div>
-
-                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[var(--sw-ink)]">
-                            Organization Verifications ({pendingOrgVerificationsCount})
-                          </div>
-                          <p className="text-[var(--sw-muted)]">
-                            Partner domain checks and submission approvals.
-                          </p>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setActiveSection('org_verification')}
-                        >
-                          Verify
-                        </Button>
-                      </div>
-
-                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[var(--sw-ink)]">
-                            Campaign Approvals ({pendingOrgCampaignsCount})
-                          </div>
-                          <p className="text-[var(--sw-muted)]">
-                            Pending campus and fellowship recruitment drives.
-                          </p>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setActiveSection('org_campaigns')}
-                        >
-                          Inspect
-                        </Button>
-                      </div>
-
-                      <div className="support-soft-panel p-3.5 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[var(--sw-ink)]">
-                            Open Student Flags ({analyticsReport.moderationMetrics.openFlagsCount})
-                          </div>
-                          <p className="text-[var(--sw-muted)]">
-                            Broken links, deadline updates, or eligibility reports.
-                          </p>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setActiveSection('moderation')}
-                        >
-                          Resolve
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Operational Failures & Sources Needing Attention */}
-                  <div className="support-surface p-6 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-[var(--sw-amber)]" />
-                        <span>Operational Failures &amp; Source Checks</span>
-                      </h2>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setActiveSection('sources')}
-                      >
-                        Manage Sources
-                      </Button>
-                    </div>
-
-                    {sourcesNeedingAttention.length === 0 ? (
-                      <div className="support-soft-panel p-6 text-center text-xs text-[var(--sw-muted)]">
-                        All registered sources are within their verification window with no failed checks recorded.
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5 max-h-[290px] overflow-y-auto pr-1 text-xs">
-                        {sourcesNeedingAttention.slice(0, 6).map((src) => {
-                          const freshness = evaluateSourceFreshness(src);
-                          const isFailure =
-                            freshness === 'Verification failed' ||
-                            src.reliabilityStatus === 'Unreliable';
-                          return (
-                            <div
-                              key={src.id}
-                              className="support-soft-panel p-3.5 flex items-start justify-between gap-3"
-                            >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="font-semibold text-[var(--sw-ink)] truncate">
-                                  {src.name}
-                                </div>
-                                <div className="text-[11px] text-[var(--sw-muted)] truncate">
-                                  {src.lastCheckSummary || src.notes || src.organization}
-                                </div>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
-                                  isFailure ? 'support-status-err' : 'support-status-warn'
-                                }`}
-                              >
-                                {freshness}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Collapsed Secondary Catalogue Breakdown & Recent Audit Preview */}
-                <details className="support-disclosure">
-                  <summary>
-                    <span>Catalogue Status Breakdown &amp; Recent Audit Activity</span>
-                    <span className="text-xs font-normal text-[var(--sw-muted)]">
-                      {analyticsReport.opportunityMetrics.totalOpportunities} total listings · {auditLogs.length} audit events
-                    </span>
-                  </summary>
-                  <div className="p-5 space-y-5">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <div className="support-soft-panel p-3.5">
-                        <div className="text-[var(--sw-muted)]">Canonical Catalog</div>
-                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
-                          {analyticsReport.opportunityMetrics.totalOpportunities}
-                        </div>
-                      </div>
-                      <div className="support-soft-panel p-3.5">
-                        <div className="text-[var(--sw-muted)]">Draft Listings</div>
-                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
-                          {analyticsReport.opportunityMetrics.draftCount}
-                        </div>
-                      </div>
-                      <div className="support-soft-panel p-3.5">
-                        <div className="text-[var(--sw-muted)]">Rejected Listings</div>
-                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
-                          {analyticsReport.opportunityMetrics.rejectedCount}
-                        </div>
-                      </div>
-                      <div className="support-soft-panel p-3.5">
-                        <div className="text-[var(--sw-muted)]">Expired Listings</div>
-                        <div className="font-display font-bold text-lg text-[var(--sw-ink)] tabular-nums mt-0.5">
-                          {analyticsReport.opportunityMetrics.expiredCount}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                          Recent Administrative Activity
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() => setActiveSection('audit_log')}
-                          className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
-                        >
-                          View Full Audit Log
-                        </button>
-                      </div>
-
-                      {auditLogs.length === 0 ? (
-                        <div className="support-soft-panel p-4 text-center text-xs text-[var(--sw-muted)]">
-                          No administrative actions recorded in this session yet.
-                        </div>
-                      ) : (
-                        <div className="support-table-wrap">
-                          <table className="support-table">
-                            <thead>
-                              <tr>
-                                <th>Action</th>
-                                <th>Target</th>
-                                <th>Actor</th>
-                                <th>Time</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {auditLogs.slice(0, 5).map((ev) => (
-                                <tr key={ev.id}>
-                                  <td className="font-mono text-xs text-[var(--sw-accent)]">
-                                    {ev.action}
-                                  </td>
-                                  <td className="font-medium">{ev.targetLabel}</td>
-                                  <td className="text-xs text-[var(--sw-muted)]">
-                                    {ev.actorEmail} ({ADMIN_ROLE_LABELS[ev.actorRole]})
-                                  </td>
-                                  <td className="font-mono text-xs text-[var(--sw-muted)] whitespace-nowrap">
-                                    {ev.timestamp.slice(0, 16).replace('T', ' ')}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </details>
-              </div>
-            );
-          })()}
-
-          {/* =================================================================
-              SECTION 2: OPPORTUNITY CMS TABLE (PHASE 4.1)
-             ================================================================= */}
-          {activeSection === 'opportunities' && (
-            <div className="space-y-5">
-              <div className="support-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                    Manage opportunities
-                  </h1>
-                  <p className="text-xs text-[var(--sw-muted)] mt-1">
-                    Search, filter, edit, preview, and transition opportunity
-                    records while preserving stable IDs for student bookmarks.
-                  </p>
-                </div>
-                {hasAdminPermission(actor.role, 'create_opportunity') && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => {
-                      resetCreateForm();
-                      setActiveSection('create_opportunity');
-                    }}
-                    iconLeft={<PlusCircle className="w-4 h-4" />}
-                  >
-                    Create Opportunity
-                  </Button>
-                )}
-              </div>
-
-              {/* Search, Lifecycle Tabs, Category & Sort Controls */}
-              <div className="support-surface p-4 space-y-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'published', label: 'Published' },
-                      { id: 'pending_review', label: 'Pending Review' },
-                      { id: 'approved', label: 'Approved' },
-                      { id: 'draft', label: 'Draft' },
-                      { id: 'rejected', label: 'Rejected' },
-                      { id: 'archived', label: 'Archived' },
-                      { id: 'expired', label: 'Expired' },
-                      { id: 'needs_verification', label: 'Needs Verification' },
-                      { id: 'closing_soon', label: 'Closing Soon' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      aria-pressed={cmsStatusFilter === tab.id}
-                      onClick={() => {
-                        setCmsStatusFilter(tab.id);
-                        setCmsPage(1);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                        cmsStatusFilter === tab.id
-                          ? 'bg-[var(--sw-action)] text-white'
-                          : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-[var(--sw-muted)] absolute left-3 top-3" />
-                    <input
-                      type="search"
-                      value={cmsSearchQuery}
-                      onChange={(e) => {
-                        setCmsSearchQuery(e.target.value);
-                        setCmsPage(1);
-                      }}
-                      aria-label="Search opportunities"
-                      placeholder="Search title, org, category, or ID..."
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--sw-border)] text-xs text-[var(--sw-ink)]"
-                    />
-                  </div>
-
-                  <SelectInput
-                    value={cmsCategoryFilter}
-                    onChange={(e) => {
-                      setCmsCategoryFilter(
-                        e.target.value as OpportunityCategory | 'All'
-                      );
-                      setCmsPage(1);
-                    }}
-                  >
-                    <option value="All">All Categories</option>
-                    {OPPORTUNITY_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </SelectInput>
-
-                  <SelectInput
-                    value={cmsSortBy}
-                    onChange={(e) =>
-                      setCmsSortBy(
-                        e.target.value as
-                          | 'deadline_asc'
-                          | 'updated_desc'
-                          | 'title_asc'
-                      )
-                    }
-                  >
-                    <option value="deadline_asc">Sort: Deadline (Soonest)</option>
-                    <option value="updated_desc">Sort: Recently Checked</option>
-                    <option value="title_asc">Sort: Title (A-Z)</option>
-                  </SelectInput>
-                </div>
-
-                {/* Bulk Actions Bar */}
-                {selectedOppIds.length > 0 && (
-                  <div className="support-soft-panel border-[var(--sw-violet-border)] p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <span className="font-semibold text-[var(--sw-ink)]">
-                      {selectedOppIds.length} opportunities selected
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {hasAdminPermission(actor.role, 'publish_opportunity') && (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => handleBulkLifecycleAction('published')}
-                        >
-                          Publish Selected
-                        </Button>
-                      )}
-                      {hasAdminPermission(
-                        actor.role,
-                        'archive_expire_opportunity'
-                      ) && (
-                        <>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleBulkLifecycleAction('archived')}
-                          >
-                            Archive Selected
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleBulkLifecycleAction('expired')}
-                          >
-                            Mark Expired
-                          </Button>
-                        </>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setSelectedOppIds([])}
-                      >
-                        Clear Selection
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Opportunities Table */}
-              <div className="support-table-wrap">
-                <table className="support-table">
-                  <thead>
-                    <tr>
-                      <th className="w-8">
-                        <input
-                          type="checkbox"
-                          aria-label="Select all on page"
-                          checked={
-                            paginatedCmsOpps.length > 0 &&
-                            paginatedCmsOpps.every((o) =>
-                              selectedOppIds.includes(o.id)
-                            )
-                          }
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedOppIds(
-                                paginatedCmsOpps.map((o) => o.id)
-                              );
-                            } else {
-                              setSelectedOppIds([]);
-                            }
-                          }}
-                        />
-                      </th>
-                      <th>Opportunity &amp; ID</th>
-                      <th>Category &amp; Mode</th>
-                      <th>Deadline</th>
-                      <th>Lifecycle Status</th>
-                      <th>Source &amp; Checked</th>
-                      <th className="text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedCmsOpps.map((opp) => {
-                      const lc = getCanonicalLifecycleStatus(opp);
-                      return (
-                        <tr key={opp.id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`Select ${opp.title}`}
-                              checked={selectedOppIds.includes(opp.id)}
-                              onChange={(e) => {
-                                setSelectedOppIds((prev) =>
-                                  e.target.checked
-                                    ? [...prev, opp.id]
-                                    : prev.filter((id) => id !== opp.id)
-                                );
-                              }}
-                            />
-                          </td>
-                          <td className="max-w-xs">
-                            <div className="font-semibold text-[var(--sw-ink)] truncate">
-                              {opp.title}
-                            </div>
-                            <div className="text-[var(--sw-muted)] truncate">
-                              {opp.organization} ·{' '}
-                              <span className="font-mono text-[10px] text-[var(--sw-accent)]">
-                                {opp.id}
-                              </span>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="text-[var(--sw-ink)]">{opp.category}</div>
-                            <div className="text-[11px] text-[var(--sw-muted)]">
-                              {opp.workMode} · {opp.location}
-                            </div>
-                          </td>
-                          <td>
-                            <div className="font-mono text-[var(--sw-ink)]">
-                              {opp.deadline}
-                            </div>
-                            <div className="text-[10px] text-[var(--sw-muted)]">
-                              {opp.deadlineType}
-                            </div>
-                          </td>
-                          <td>{renderLifecycleBadge(lc)}</td>
-                          <td>
-                            <div className="text-[var(--sw-ink)] truncate max-w-[160px]">
-                              {opp.sourceName}
-                            </div>
-                            <div className="text-[10px] text-[var(--sw-muted)]">
-                              {opp.lastChecked}
-                            </div>
-                          </td>
-                          <td className="text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setPreviewOpportunity(opp)}
-                                className="px-2.5 py-1 rounded-lg bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] text-[var(--sw-accent)] border border-[var(--sw-border)] cursor-pointer"
-                                title="Preview Student Drawer View"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                              {hasAdminPermission(
-                                actor.role,
-                                'edit_opportunity'
-                              ) && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditOpportunity(opp)}
-                                  className="px-2.5 py-1 rounded-lg bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] text-[var(--sw-ink)] border border-[var(--sw-border)] cursor-pointer"
-                                  title="Edit Listing"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {lc !== 'published' &&
-                                hasAdminPermission(
-                                  actor.role,
-                                  'publish_opportunity'
-                                ) && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleLifecycleQuickTransition(
-                                        opp,
-                                        'published'
-                                      )
-                                    }
-                                    className="px-2.5 py-1 rounded-lg bg-[var(--sw-action)] hover:opacity-95 text-white font-semibold cursor-pointer whitespace-nowrap"
-                                  >
-                                    Publish
-                                  </button>
-                                )}
-                              {lc === 'published' &&
-                                hasAdminPermission(
-                                  actor.role,
-                                  'archive_expire_opportunity'
-                                ) && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleLifecycleQuickTransition(
-                                        opp,
-                                        'archived'
-                                      )
-                                    }
-                                    className="px-2.5 py-1 rounded-lg support-status-ok font-semibold cursor-pointer whitespace-nowrap"
-                                  >
-                                    Archive
-                                  </button>
-                                )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-
-                {/* Pagination Footer */}
-                <div className="p-4 border-t border-[var(--sw-border)] flex items-center justify-between text-xs text-[var(--sw-muted)]">
-                  <span>
-                    Showing {paginatedCmsOpps.length} of{' '}
-                    {filteredCmsOpportunities.length} opportunities
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={cmsPage <= 1}
-                      onClick={() => setCmsPage((p) => Math.max(1, p - 1))}
-                    >
-                      Previous
-                    </Button>
-                    <span className="font-mono tabular-nums">
-                      Page {cmsPage} of{' '}
-                      {Math.max(
-                        1,
-                        Math.ceil(
-                          filteredCmsOpportunities.length / CMS_PAGE_SIZE
-                        )
-                      )}
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={
-                        cmsPage * CMS_PAGE_SIZE >=
-                        filteredCmsOpportunities.length
-                      }
-                      onClick={() => setCmsPage((p) => p + 1)}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {activeSection === 'overview' && (
+            <AdminOverviewConsole
+              actorRole={actor.role}
+              visibleSectionIds={visibleSectionIds}
+              overviewStatus={overviewStatus}
+              overviewError={overviewError}
+              overviewPayload={overviewPayload}
+              referenceTimeMs={overviewReferenceTimeMs}
+              onRefresh={() => setOverviewRefreshCounter((c) => c + 1)}
+              onNavigate={handleOverviewNavigate}
+              onCreateOpportunity={() => {
+                if (!hasAdminPermission(actor.role, 'create_opportunity')) return;
+                resetCreateForm();
+                setActiveSection('create_opportunity');
+              }}
+            />
           )}
 
           {/* =================================================================
-              SECTION 3: CREATE / EDIT OPPORTUNITY FORM (PHASE 4.2 - 4.6)
+              SECTION 2: EDITORIAL OPPORTUNITY MANAGEMENT STUDIO (D06.02)
+             ================================================================= */}
+          {activeSection === 'opportunities' && (
+            <AdminOpportunityManager
+              actor={actor}
+              opportunities={opportunities}
+              filteredOpportunities={filteredCmsOpportunities}
+              paginatedOpportunities={paginatedCmsOpps}
+              auditLogs={auditLogs}
+              reviews={reviews}
+              searchQuery={cmsSearchQuery}
+              onSearchQueryChange={setCmsSearchQuery}
+              statusFilter={cmsStatusFilter}
+              onStatusFilterChange={setCmsStatusFilter}
+              categoryFilter={cmsCategoryFilter}
+              onCategoryFilterChange={setCmsCategoryFilter}
+              sourceTypeFilter={cmsSourceTypeFilter}
+              onSourceTypeFilterChange={setCmsSourceTypeFilter}
+              sortBy={cmsSortBy}
+              onSortByChange={setCmsSortBy}
+              page={cmsPage}
+              pageSize={CMS_PAGE_SIZE}
+              onPageChange={setCmsPage}
+              selectedOppIds={selectedOppIds}
+              onToggleSelectOpp={(id) =>
+                setSelectedOppIds((prev) =>
+                  prev.includes(id)
+                    ? prev.filter((item) => item !== id)
+                    : [...prev, id]
+                )
+              }
+              onToggleSelectPage={(ids, checked) =>
+                setSelectedOppIds((prev) =>
+                  checked
+                    ? Array.from(new Set([...prev, ...ids]))
+                    : prev.filter((item) => !ids.includes(item))
+                )
+              }
+              onClearSelection={() => setSelectedOppIds([])}
+              preventSelfApproval={adminSettings.preventSelfApproval}
+              referenceTimeMs={cmsReferenceTime}
+              onCreateNew={() => {
+                resetCreateForm();
+                setActiveSection('create_opportunity');
+              }}
+              onEditOpportunity={openEditOpportunity}
+              onPreviewOpportunity={(opp) => setPreviewOpportunity(opp)}
+              onTransitionOpportunity={handleLifecycleQuickTransition}
+              onBulkTransition={handleBulkLifecycleAction}
+              onOpenModerationQueue={(oppId) => {
+                setActiveModerationOppId(oppId);
+                setActiveSection('moderation');
+              }}
+            />
+          )}
+
+          {/* =================================================================
+              SECTION 3: GUIDED OPPORTUNITY CREATION & EDITING STUDIO (D06.02)
              ================================================================= */}
           {activeSection === 'create_opportunity' &&
             !(
@@ -2918,430 +2464,40 @@ export function AdminDashboardWorkspace({
             (hasAdminPermission(actor.role, 'create_opportunity') ||
               (Boolean(editingOppId) &&
                 hasAdminPermission(actor.role, 'edit_opportunity'))) && (
-            <div className="support-surface p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
-                <div>
-                  <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                    {editingOppId
-                      ? `Edit Opportunity (${editingOppId})`
-                      : 'Create Verified Opportunity Listing'}
-                  </h1>
-                  <p className="text-xs text-[var(--sw-muted)] mt-1">
-                    All fields are validated for accuracy. Never convert an
-                    estimated recurring program date into a confirmed deadline.
-                  </p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setActiveSection('opportunities')}
-                >
-                  Back to Catalog
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FormField
-                  label="Opportunity Title"
-                  required
-                  error={cmsFieldErrors.title}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.title}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          title: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. ISRO NRSC Research Training Program 2027"
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Organizing Institution / Company"
-                  required
-                  error={cmsFieldErrors.organization}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.organization}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          organization: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. Indian Space Research Organisation (NRSC)"
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Opportunity Category"
-                  required
-                  error={cmsFieldErrors.category}
-                >
-                  {(fieldProps) => (
-                    <SelectInput
-                      {...fieldProps}
-                      value={cmsForm.category}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          category: e.target.value as OpportunityCategory,
-                        }))
-                      }
-                    >
-                      {OPPORTUNITY_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </SelectInput>
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Opportunity Type / Classification"
-                  required
-                  error={cmsFieldErrors.classification}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.classification}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          classification: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. Summer Research Internship"
-                    />
-                  )}
-                </FormField>
-
-                <div className="md:col-span-2">
-                  <FormField
-                    label="Program Summary & Selection Overview"
-                    required
-                    error={cmsFieldErrors.summary}
-                  >
-                    {(fieldProps) => (
-                      <TextareaInput
-                        {...fieldProps}
-                        rows={3}
-                        value={cmsForm.summary}
-                        onChange={(e) =>
-                          setCmsForm((prev) => ({
-                            ...prev,
-                            summary: e.target.value,
-                          }))
-                        }
-                        placeholder="Concise, verified summary of responsibilities, eligibility, and deliverables..."
-                      />
-                    )}
-                  </FormField>
-                </div>
-
-                <FormField label="Deadline Verification Type" required>
-                  {(fieldProps) => (
-                    <SelectInput
-                      {...fieldProps}
-                      value={cmsForm.deadlineType}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          deadlineType: e.target.value as DeadlineType,
-                        }))
-                      }
-                    >
-                      <option value="Officially announced">
-                        Officially announced (Confirmed YYYY-MM-DD)
-                      </option>
-                      <option value="Historically estimated">
-                        Historically estimated (Recurring cycle window)
-                      </option>
-                      <option value="Rolling applications">
-                        Rolling applications
-                      </option>
-                      <option value="Extended">Extended deadline</option>
-                      <option value="Closed">Closed</option>
-                    </SelectInput>
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Application Deadline (YYYY-MM-DD or Rolling)"
-                  required
-                  error={cmsFieldErrors.deadline}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.deadline}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          deadline: e.target.value,
-                        }))
-                      }
-                      placeholder="2026-11-30"
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Work Mode"
-                  required
-                  error={cmsFieldErrors.workMode}
-                >
-                  {(fieldProps) => (
-                    <SelectInput
-                      {...fieldProps}
-                      value={cmsForm.workMode}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          workMode: e.target.value as WorkMode,
-                        }))
-                      }
-                    >
-                      <option value="Remote">Remote</option>
-                      <option value="Hybrid">Hybrid</option>
-                      <option value="On-site">On-site</option>
-                    </SelectInput>
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Location / Campus"
-                  required
-                  error={cmsFieldErrors.location}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.location}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          location: e.target.value,
-                        }))
-                      }
-                      placeholder="Bengaluru / Pan-India"
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Compensation / Stipend / Grant"
-                  required
-                  error={cmsFieldErrors.compensation}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.compensation}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          compensation: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. ₹45,000 / month or Not disclosed by organizer"
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Compensation Type" required>
-                  {(fieldProps) => (
-                    <SelectInput
-                      {...fieldProps}
-                      value={cmsForm.compensationType}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          compensationType: e.target
-                            .value as OpportunityRecord['compensationType'],
-                        }))
-                      }
-                    >
-                      <option value="Stipend">Stipend</option>
-                      <option value="Salary">Salary</option>
-                      <option value="Grant / Scholarship">
-                        Grant / Scholarship
-                      </option>
-                      <option value="Prize Pool">Prize Pool</option>
-                      <option value="Unpaid / Academic">Unpaid / Academic</option>
-                    </SelectInput>
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Eligible Degrees (comma-separated)"
-                  required
-                  error={cmsFieldErrors.eligibleDegrees}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsDegreesText}
-                      onChange={(e) => setCmsDegreesText(e.target.value)}
-                      placeholder="B.Tech / B.E., M.Tech / M.E., B.Sc / BCA"
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Eligible Graduation Years (comma-separated)"
-                  required
-                  error={cmsFieldErrors.eligibleBatches}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsBatchesText}
-                      onChange={(e) => setCmsBatchesText(e.target.value)}
-                      placeholder="2026, 2027, 2028"
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Required / Preferred Skills (comma-separated)">
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsSkillsText}
-                      onChange={(e) => setCmsSkillsText(e.target.value)}
-                      placeholder="Python, C++, Distributed Systems"
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Official Application URL"
-                  required
-                  error={cmsFieldErrors.officialUrl}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.officialUrl}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          officialUrl: e.target.value,
-                        }))
-                      }
-                      placeholder="https://..."
-                    />
-                  )}
-                </FormField>
-
-                <FormField
-                  label="Official Source Name"
-                  required
-                  error={cmsFieldErrors.sourceName}
-                >
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.sourceName}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          sourceName: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. ISRO Official Career Portal"
-                    />
-                  )}
-                </FormField>
-
-                <FormField label="Internal Reviewer / Verification Notes (Private · Never Shown Publicly)">
-                  {(fieldProps) => (
-                    <TextInput
-                      {...fieldProps}
-                      value={cmsForm.verificationNotes || ''}
-                      onChange={(e) =>
-                        setCmsForm((prev) => ({
-                          ...prev,
-                          verificationNotes: e.target.value,
-                        }))
-                      }
-                      placeholder="Verified against official PDF circular..."
-                    />
-                  )}
-                </FormField>
-              </div>
-
-              {/* Eligible Academic Stages Multi-Toggle */}
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-[var(--sw-ink)]">
-                  Eligible Academic Stages
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {ACADEMIC_STAGES_LIST.map((stage) => {
-                    const selected = cmsForm.eligibleStages.includes(stage);
-                    return (
-                      <button
-                        key={stage}
-                        type="button"
-                        onClick={() => {
-                          setCmsForm((prev) => ({
-                            ...prev,
-                            eligibleStages: selected
-                              ? prev.eligibleStages.filter((s) => s !== stage)
-                              : [...prev.eligibleStages, stage],
-                          }));
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                          selected
-                            ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                            : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border-[var(--sw-border)]'
-                        }`}
-                      >
-                        {stage}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Controlled Publication Actions */}
-              <div className="pt-4 border-t border-[var(--sw-border)] flex flex-wrap items-center justify-end gap-3">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleSaveOpportunityCms('draft')}
-                >
-                  Save as Draft
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleSaveOpportunityCms('pending_review')}
-                >
-                  Submit for Moderation Review
-                </Button>
-                {hasAdminPermission(actor.role, 'publish_opportunity') && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => handleSaveOpportunityCms('published')}
-                  >
-                    Verify &amp; Publish Live
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+              <AdminOpportunityEditorStudio
+                actor={actor}
+                editingOpportunity={
+                  editingOppId
+                    ? opportunities.find((o) => o.id === editingOppId) || null
+                    : null
+                }
+                existingCatalog={opportunities}
+                form={cmsForm}
+                onFormChange={setCmsForm}
+                skillsText={cmsSkillsText}
+                onSkillsTextChange={setCmsSkillsText}
+                degreesText={cmsDegreesText}
+                onDegreesTextChange={setCmsDegreesText}
+                branchesText={cmsBranchesText}
+                onBranchesTextChange={setCmsBranchesText}
+                batchesText={cmsBatchesText}
+                onBatchesTextChange={setCmsBatchesText}
+                maxExperienceText={cmsMaxExperienceText}
+                onMaxExperienceTextChange={setCmsMaxExperienceText}
+                documentsText={cmsDocumentsText}
+                onDocumentsTextChange={setCmsDocumentsText}
+                minCgpaText={cmsMinCgpaText}
+                onMinCgpaTextChange={setCmsMinCgpaText}
+                minPercentageText={cmsMinPercentageText}
+                onMinPercentageTextChange={setCmsMinPercentageText}
+                fieldErrors={cmsFieldErrors}
+                preventSelfApproval={adminSettings.preventSelfApproval}
+                isSaving={cmsIsSaving}
+                onSave={handleSaveOpportunityCms}
+                onBackToCatalogue={() => setActiveSection('opportunities')}
+                onResetForm={resetCreateForm}
+              />
+            )}
 
           {/* =================================================================
               SECTION 4: OPPORTUNITY MODERATION & 10-POINT CHECKLIST (PHASE 5)
@@ -3704,179 +2860,21 @@ export function AdminDashboardWorkspace({
           )}
 
           {/* =================================================================
-              SECTION 5: SOURCE MANAGEMENT & VERIFICATION
+              SECTION 5: AUTHORITATIVE SOURCE MANAGEMENT STUDIO (D06.03)
              ================================================================= */}
           {activeSection === 'sources' && (
-            <div className="space-y-6">
-              <DurableSourceWorkspace key={actor.uid} canManage={hasAdminPermission(actor.role,'manage_sources')} getToken={async()=>{if(!user||user.uid!==actor.uid)throw Error('Admin session unavailable');return user.getIdToken(false);}} />
-              <div className="support-surface p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Source Directory, Reliability &amp; SSRF-Safe Verification
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Verify source availability via server-side checks. A
-                  successful HTTP response updates the last checked timestamp
-                  but never automatically promotes a source to Trusted.
-                </p>
-              </div>
-
-              {/* Add New Source Form (Collapsible) */}
-              {hasAdminPermission(actor.role, 'manage_sources') && (
-                <details className="support-disclosure">
-                  <summary>
-                    <span>Register New Opportunity Source</span>
-                    <span className="text-xs font-normal text-[var(--sw-muted)]">
-                      Add directory URL
-                    </span>
-                  </summary>
-                  <form onSubmit={handleCreateSource} className="p-5 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <TextInput
-                        value={newSourceForm.name}
-                        onChange={(e) =>
-                          setNewSourceForm((p) => ({
-                            ...p,
-                            name: e.target.value,
-                          }))
-                        }
-                        placeholder="Source Name (e.g. BARC Careers Portal)"
-                      />
-                      <TextInput
-                        value={newSourceForm.organization}
-                        onChange={(e) =>
-                          setNewSourceForm((p) => ({
-                            ...p,
-                            organization: e.target.value,
-                          }))
-                        }
-                        placeholder="Organization (e.g. BARC)"
-                      />
-                      <TextInput
-                        value={newSourceForm.sourceUrl}
-                        onChange={(e) =>
-                          setNewSourceForm((p) => ({
-                            ...p,
-                            sourceUrl: e.target.value,
-                          }))
-                        }
-                        placeholder="https://..."
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <Button type="submit" variant="primary" size="sm">
-                        Add Source to Directory
-                      </Button>
-                    </div>
-                  </form>
-                </details>
-              )}
-
-              {/* Source Directory Table */}
-              <div className="support-table-wrap">
-                <table className="support-table">
-                  <thead>
-                    <tr>
-                      <th>Source &amp; Organization</th>
-                      <th>Freshness</th>
-                      <th>Linked</th>
-                      <th>Reliability</th>
-                      <th className="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sources.map((src) => {
-                      const freshness = evaluateSourceFreshness(src);
-                      const assocCount = opportunities.filter(
-                        (o) =>
-                          !o.isDemoData &&
-                          (o.primarySourceId === src.id ||
-                            o.sourceName.toLowerCase() === src.name.toLowerCase())
-                      ).length;
-
-                      return (
-                        <tr key={src.id}>
-                          <td>
-                            <div className="font-semibold text-[var(--sw-ink)]">
-                              {src.name}
-                            </div>
-                            <div className="text-[11px] text-[var(--sw-muted)]">
-                              {src.organization} ·{' '}
-                              <a
-                                href={src.sourceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[var(--sw-accent)] underline break-all"
-                              >
-                                {src.sourceUrl}
-                              </a>
-                            </div>
-                            <div className="text-[10px] text-[var(--sw-muted)] mt-0.5">
-                              Last checked: {src.lastCheckedAt || 'Never'} ·{' '}
-                              {src.lastCheckSummary || src.notes}
-                            </div>
-                          </td>
-                          <td>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap ${
-                                freshness === 'Recently verified'
-                                  ? 'support-status-ok'
-                                  : freshness === 'Verification failed'
-                                    ? 'support-status-err'
-                                    : 'support-status-warn'
-                              }`}
-                            >
-                              {freshness}
-                            </span>
-                          </td>
-                          <td className="font-mono text-xs tabular-nums">
-                            {assocCount}
-                          </td>
-                          <td>
-                            {hasAdminPermission(actor.role, 'manage_sources') ? (
-                              <SelectInput
-                                value={src.reliabilityStatus}
-                                onChange={(e) =>
-                                  handleUpdateSourceReliability(
-                                    src,
-                                    e.target.value as SourceReliabilityState
-                                  )
-                                }
-                                aria-label={`Reliability status for ${src.name}`}
-                              >
-                                <option value="Unreviewed">Unreviewed</option>
-                                <option value="Trusted">Trusted</option>
-                                <option value="Needs Review">Needs Review</option>
-                                <option value="Unreliable">Unreliable</option>
-                                <option value="Inactive">Inactive</option>
-                              </SelectInput>
-                            ) : (
-                              <span className="text-xs font-medium">
-                                {src.reliabilityStatus}
-                              </span>
-                            )}
-                          </td>
-                          <td className="text-right">
-                            {hasAdminPermission(actor.role, 'verify_source_url') && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                disabled={checkingSourceId === src.id}
-                                onClick={() => handleCheckSourceUrl(src)}
-                                iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
-                              >
-                                {checkingSourceId === src.id
-                                  ? 'Checking...'
-                                  : 'Check URL'}
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <DurableSourceWorkspace
+              key={actor.uid}
+              canManage={hasAdminPermission(actor.role, 'manage_sources')}
+              canModerate={hasAdminPermission(actor.role, 'approve_reject_opportunity')}
+              canPublish={hasAdminPermission(actor.role, 'publish_opportunity')}
+              getToken={async () => {
+                if (!user || user.uid !== actor.uid) {
+                  throw new Error('Admin session unavailable');
+                }
+                return user.getIdToken(false);
+              }}
+            />
           )}
 
           {/* =================================================================
@@ -6059,76 +5057,145 @@ export function AdminDashboardWorkspace({
         </main>
       </div>
 
-      {/* Student-Facing Opportunity Preview Modal */}
+      {/* Student-Facing Opportunity Preview Modal (Sanitized Public Projection) */}
       <AccessibleModal
         isOpen={Boolean(previewOpportunity)}
         onClose={() => setPreviewOpportunity(null)}
         title="Student-Facing Opportunity Detail Preview"
       >
-        {previewOpportunity && (
-          <div className="space-y-4 text-xs text-[var(--sw-ink)]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="px-2.5 py-1 rounded support-status-ok font-semibold">
-                {previewOpportunity.category} ·{' '}
-                {previewOpportunity.classification}
-              </span>
-              {renderLifecycleBadge(
-                getCanonicalLifecycleStatus(previewOpportunity)
-              )}
-            </div>
-            <div>
-              <h3 className="font-display font-bold text-lg">
-                {previewOpportunity.title}
-              </h3>
-              <p className="text-[var(--sw-muted)]">
-                {previewOpportunity.organization} · {previewOpportunity.workMode}{' '}
-                ({previewOpportunity.location})
-              </p>
-            </div>
-            <p className="text-[var(--sw-muted)] leading-relaxed">
-              {previewOpportunity.summary}
-            </p>
-            <div className="support-soft-panel p-3.5 grid grid-cols-2 gap-2">
-              <div>
-                <span className="text-[var(--sw-muted)]">Deadline:</span>{' '}
-                <strong className="font-mono">
-                  {previewOpportunity.deadline}
-                </strong>{' '}
-                ({previewOpportunity.deadlineType})
+        {previewOpportunity &&
+          (() => {
+            const safePublicPreview = publicCatalogueRecord(previewOpportunity);
+            return (
+              <div className="space-y-4 text-xs text-[var(--sw-ink)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--sw-accent)]">
+                    {safePublicPreview.category} · {safePublicPreview.classification}
+                  </span>
+                  {renderLifecycleBadge(
+                    getCanonicalLifecycleStatus(previewOpportunity)
+                  )}
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-lg">
+                    {safePublicPreview.title}
+                  </h3>
+                  <p className="text-[var(--sw-muted)]">
+                    {safePublicPreview.organization} · {safePublicPreview.workMode} (
+                    {safePublicPreview.location})
+                  </p>
+                </div>
+                <p className="text-[var(--sw-muted)] leading-relaxed">
+                  {safePublicPreview.summary}
+                </p>
+                <div className="support-soft-panel p-3.5 grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-[var(--sw-muted)]">Deadline:</span>{' '}
+                    <strong className="font-mono">
+                      {safePublicPreview.deadline}
+                    </strong>{' '}
+                    ({safePublicPreview.deadlineType})
+                  </div>
+                  <div>
+                    <span className="text-[var(--sw-muted)]">Compensation:</span>{' '}
+                    <strong>{safePublicPreview.compensation}</strong>
+                  </div>
+                  {safePublicPreview.applicationFee && (
+                    <div>
+                      <span className="text-[var(--sw-muted)]">Application fee:</span>{' '}
+                      <strong>{safePublicPreview.applicationFee}</strong>
+                    </div>
+                  )}
+                  {safePublicPreview.openingDate && (
+                    <div>
+                      <span className="text-[var(--sw-muted)]">Opens on:</span>{' '}
+                      <strong>{safePublicPreview.openingDate}</strong>
+                    </div>
+                  )}
+                  {safePublicPreview.assessmentDate && (
+                    <div>
+                      <span className="text-[var(--sw-muted)]">Assessment date:</span>{' '}
+                      <strong>{safePublicPreview.assessmentDate}</strong>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[var(--sw-muted)]">Batches:</span>{' '}
+                    {safePublicPreview.eligibleBatches.join(', ')}
+                  </div>
+                  <div>
+                    <span className="text-[var(--sw-muted)]">Source:</span>{' '}
+                    {safePublicPreview.sourceName}
+                  </div>
+                </div>
+                {safePublicPreview.selectionProcess && (
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--sw-ink)]">
+                      Selection process
+                    </div>
+                    <p className="text-[var(--sw-muted)]">
+                      {safePublicPreview.selectionProcess}
+                    </p>
+                  </div>
+                )}
+                {safePublicPreview.applicationInstructions && (
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--sw-ink)]">
+                      Application instructions
+                    </div>
+                    <p className="text-[var(--sw-muted)]">
+                      {safePublicPreview.applicationInstructions}
+                    </p>
+                  </div>
+                )}
+                {safePublicPreview.importantDates && (
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--sw-ink)]">
+                      Important dates
+                    </div>
+                    <p className="text-[var(--sw-muted)]">
+                      {safePublicPreview.importantDates}
+                    </p>
+                  </div>
+                )}
+                {safePublicPreview.requiredDocuments &&
+                  safePublicPreview.requiredDocuments.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="font-semibold text-[var(--sw-ink)]">
+                        Required documents
+                      </div>
+                      <p className="text-[var(--sw-muted)]">
+                        {safePublicPreview.requiredDocuments.join(' · ')}
+                      </p>
+                    </div>
+                  )}
+                <p className="text-[11px] text-[var(--sw-muted)]">
+                  Private supporting evidence and internal reviewer notes are excluded from
+                  this student-facing preview.
+                </p>
+                <div className="flex justify-end gap-2">
+                  {safePublicPreview.officialUrl &&
+                    isSafePublicHttpUrl(safePublicPreview.officialUrl) && (
+                      <a
+                        href={safePublicPreview.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--sw-action)] text-white font-semibold"
+                      >
+                        <span>Test Official Link</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setPreviewOpportunity(null)}
+                  >
+                    Close Preview
+                  </Button>
+                </div>
               </div>
-              <div>
-                <span className="text-[var(--sw-muted)]">Compensation:</span>{' '}
-                <strong>{previewOpportunity.compensation}</strong>
-              </div>
-              <div>
-                <span className="text-[var(--sw-muted)]">Batches:</span>{' '}
-                {previewOpportunity.eligibleBatches.join(', ')}
-              </div>
-              <div>
-                <span className="text-[var(--sw-muted)]">Source:</span>{' '}
-                {previewOpportunity.sourceName}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <a
-                href={previewOpportunity.officialUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--sw-action)] text-white font-semibold"
-              >
-                <span>Test Official Link</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setPreviewOpportunity(null)}
-              >
-                Close Preview
-              </Button>
-            </div>
-          </div>
-        )}
+            );
+          })()}
       </AccessibleModal>
 
       {/* Role Assignment Confirmation Modal */}

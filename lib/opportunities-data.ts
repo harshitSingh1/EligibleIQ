@@ -103,6 +103,8 @@ export interface OpportunityRecord {
   openingDate?: string;
   assessmentDate?: string;
   applicationFee?: string;
+  applicationInstructions?: string;
+  importantDates?: string;
   firstDiscoveredAt?: string;
   lastContentChangeAt?: string;
   lastVerifiedAt?: string;
@@ -111,6 +113,7 @@ export interface OpportunityRecord {
   verificationMethod?: string;
   verifiedBy?: string;
   verificationNotes?: string;
+  supportingEvidence?: string;
   lifecycleState?:
     | 'discovered'
     | 'extracted'
