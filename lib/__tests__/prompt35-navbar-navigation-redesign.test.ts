@@ -32,7 +32,7 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
 
   it('1. Logged-out desktop navigation shows BrandLogo, public Discover, For Organizations, Sign In, and Get Started without authenticated student controls', () => {
     expect(appSource).toContain('data-testid="global-navbar"');
-    expect(appSource).toContain('aria-label="EligibleIQ — Return to Homepage"');
+    expect(appSource).toContain('aria-label="EligibleIQ - Return to Homepage"');
     expect(appSource).toContain('<BrandLogo size="md" showWordmark={true} />');
     expect(appSource).toContain('data-testid="logged-out-desktop-nav"');
     expect(appSource).toContain('data-testid="logged-out-auth-actions"');
