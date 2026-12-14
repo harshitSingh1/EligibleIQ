@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
@@ -293,7 +293,12 @@ export function OrganizationPortalWorkspace({
   } | null>(null);
 
   const privateMode = mode === 'dashboard' || mode === 'register';
-  const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string | null>(null);
+  const [workspaceOwnerUid, setWorkspaceOwnerUidState] = useState<string | null>(null);
+  const workspaceOwnerUidRef = useRef<string | null>(null);
+  const setWorkspaceOwnerUid = useCallback((uid: string | null) => {
+    workspaceOwnerUidRef.current = uid;
+    setWorkspaceOwnerUidState(uid);
+  }, []);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [isRefreshingWorkspace, setIsRefreshingWorkspace] = useState(false);
   const [workspaceLastSyncedAt, setWorkspaceLastSyncedAt] = useState<
@@ -328,7 +333,7 @@ export function OrganizationPortalWorkspace({
       const uid = user.uid;
       const isCurrent = () => !signal?.aborted && auth.currentUser?.uid === uid;
       const preserveLoaded = Boolean(
-        options?.preserveLoaded && workspaceOwnerUid === uid
+        options?.preserveLoaded && workspaceOwnerUidRef.current === uid
       );
       if (preserveLoaded) {
         setIsRefreshingWorkspace(true);
@@ -402,7 +407,7 @@ export function OrganizationPortalWorkspace({
         }
       }
     },
-    [privateMode, isAuthReady, user, workspaceOwnerUid]
+    [privateMode, isAuthReady, user, setWorkspaceOwnerUid]
   );
 
   useEffect(() => {
@@ -701,7 +706,7 @@ export function OrganizationPortalWorkspace({
       if (user?.emailVerified) void reloadWorkspace(controller.signal);
     });
     return () => controller.abort();
-  }, [privateMode, mode, isAuthReady, user?.uid, user?.email, user?.displayName, user?.emailVerified]);
+  }, [privateMode, mode, isAuthReady, user?.uid, user?.email, user?.displayName, user?.emailVerified, reloadWorkspace, setWorkspaceOwnerUid]);
 
   useEffect(() => {
     if (activeOrganization) {
