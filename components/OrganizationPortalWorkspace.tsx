@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
@@ -293,12 +293,7 @@ export function OrganizationPortalWorkspace({
   } | null>(null);
 
   const privateMode = mode === 'dashboard' || mode === 'register';
-  const [workspaceOwnerUid, setWorkspaceOwnerUidState] = useState<string | null>(null);
-  const workspaceOwnerUidRef = useRef<string | null>(null);
-  const setWorkspaceOwnerUid = useCallback((uid: string | null) => {
-    workspaceOwnerUidRef.current = uid;
-    setWorkspaceOwnerUidState(uid);
-  }, []);
+  const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [isRefreshingWorkspace, setIsRefreshingWorkspace] = useState(false);
   const [workspaceLastSyncedAt, setWorkspaceLastSyncedAt] = useState<
@@ -326,14 +321,15 @@ export function OrganizationPortalWorkspace({
 
   // Private workspace state is obtained only from authenticated, tenant-scoped APIs.
   const reloadWorkspace = useCallback(
-    async (signal?: AbortSignal, options?: { preserveLoaded?: boolean }) => {
+    async (signal?: AbortSignal, options?: { loadedOwnerUid?: string | null }) => {
       if (!privateMode || !isAuthReady || !user || !user.emailVerified) {
         return false;
       }
       const uid = user.uid;
       const isCurrent = () => !signal?.aborted && auth.currentUser?.uid === uid;
+      if (!isCurrent()) return false;
       const preserveLoaded = Boolean(
-        options?.preserveLoaded && workspaceOwnerUidRef.current === uid
+        options?.loadedOwnerUid === uid
       );
       if (preserveLoaded) {
         setIsRefreshingWorkspace(true);
@@ -407,7 +403,7 @@ export function OrganizationPortalWorkspace({
         }
       }
     },
-    [privateMode, isAuthReady, user, setWorkspaceOwnerUid]
+    [privateMode, isAuthReady, user]
   );
 
   useEffect(() => {
@@ -469,10 +465,10 @@ export function OrganizationPortalWorkspace({
     const payload = await response.json();
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed before operation completed.');
     if (!response.ok || !payload.success) throw new Error(payload.error?.message || 'Operation could not be persisted.');
-    await reloadWorkspace(undefined, { preserveLoaded: true });
+    await reloadWorkspace(undefined, { loadedOwnerUid: workspaceOwnerUid });
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed.');
     return payload.data;
-  }, [user, reloadWorkspace]);
+  }, [user, reloadWorkspace, workspaceOwnerUid]);
 
   const showBanner = useCallback((type: 'success' | 'error', text: string) => {
     setBanner({
@@ -706,7 +702,7 @@ export function OrganizationPortalWorkspace({
       if (user?.emailVerified) void reloadWorkspace(controller.signal);
     });
     return () => controller.abort();
-  }, [privateMode, mode, isAuthReady, user?.uid, user?.email, user?.displayName, user?.emailVerified, reloadWorkspace, setWorkspaceOwnerUid]);
+  }, [privateMode, mode, isAuthReady, user?.uid, user?.email, user?.displayName, user?.emailVerified, reloadWorkspace]);
 
   useEffect(() => {
     if (activeOrganization) {
@@ -4402,7 +4398,7 @@ export function OrganizationPortalWorkspace({
             isOffline={isOffline}
             errorMessage={workspaceError}
             lastUpdatedAt={workspaceLastSyncedAt}
-            onRefresh={() => void reloadWorkspace(undefined, { preserveLoaded: true })}
+            onRefresh={() => void reloadWorkspace(undefined, { loadedOwnerUid: workspaceOwnerUid })}
             label="Organization Workspace"
           />
 
