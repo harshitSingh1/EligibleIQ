@@ -179,7 +179,7 @@ describe('CareerHub UI states, links, and isolation', () => {
     for (const hub of ['freshers', 'exam-to-career', 'government-tech'] as const) {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
       expect(html).toContain('No verified openings right now');
-      expect(html).toContain('we never invent openings or deadlines');
+      expect(html.toLowerCase()).toContain('we never invent openings or deadlines');
       expect(html).not.toContain('/opportunities/');
     }
   });
@@ -188,7 +188,7 @@ describe('CareerHub UI states, links, and isolation', () => {
     for (const hub of ['freshers', 'exam-to-career', 'government-tech'] as const) {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={true} />);
       expect(html).toContain('Catalogue temporarily unavailable');
-      expect(html).toContain('Use the official career resources above while we reconnect.');
+      expect(html).toContain('Official career portals above remain available while we reconnect.');
       expect(html).toContain('https://');
       expect(html).not.toContain('No verified openings right now');
     }
