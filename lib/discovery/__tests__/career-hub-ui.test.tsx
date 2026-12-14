@@ -470,7 +470,7 @@ describe('D02.07–09 route presentation', () => {
         expect(html).toContain('Practice simulation (not employment)');
       }
       if (hub === 'research-fellowships') {
-        expect(html).toContain('Step 1 — Pick your qualification');
+        expect(html).toContain('Step 1: Pick your qualification');
         expect(html).toContain('No assumed eligibility or funding');
         expect(html).toContain('Documented funding');
       }
