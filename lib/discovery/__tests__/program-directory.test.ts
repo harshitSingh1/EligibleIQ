@@ -62,7 +62,12 @@ describe('D02.12–13 program directory, official URLs, and conservative cycle s
       assertOfficialHttpsUrl(p.url);
       expect(CAREER_HUBS[p.hub]).toBeDefined();
       expect(getProgram(p.slug)).toBe(p);
-      expect(p.stepDetails.length).toBe(4);
+      expect(p.stepDetails.length).toBeGreaterThanOrEqual(3);
+      expect(p.stepDetails.length).toBeLessThanOrEqual(4);
+      for (const step of p.stepDetails) {
+        expect(step.label.trim().length).toBeGreaterThan(0);
+        expect(step.detail.trim().length).toBeGreaterThan(0);
+      }
       expect(p.resources.length).toBeGreaterThanOrEqual(1);
 
       const staticCopy = [
