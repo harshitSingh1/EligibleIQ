@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+
+const router: AppRouterInstance = {
+  back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {},
+};
+
+function renderToStaticMarkup(element: React.ReactNode) {
+  return renderMarkup(
+    <AppRouterContext.Provider value={router}>{element}</AppRouterContext.Provider>
+  );
+}
 import { PROGRAMS, getEditorialProviders, getProgram } from '../program-directory';
 import type { PublicOrganizationProfileView } from '@/lib/organizations/organization-engine';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
