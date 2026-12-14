@@ -331,14 +331,18 @@ export default function HelpCenterExperience() {
 
   const activeUid = canonicalIdentity.canonicalUid ?? null;
 
-  useEffect(() => {
+  const [previousTicketIdentity, setPreviousTicketIdentity] = useState({ activeUid, isVerifiedSignedIn });
+  if (previousTicketIdentity.activeUid !== activeUid || previousTicketIdentity.isVerifiedSignedIn !== isVerifiedSignedIn) {
+    setPreviousTicketIdentity({ activeUid, isVerifiedSignedIn });
     setMyTickets([]);
     setTicketsError(null);
     setCreatedReceipt(null);
     setReplyDrafts({});
     setReplyError(null);
     setSubmitError(null);
-  }, [activeUid, isVerifiedSignedIn]);
+    setTicketsLoading(false);
+    setReplyBusyId(null);
+  }
 
   const loadMyTickets = useCallback(async (signal?: AbortSignal) => {
     if (!isVerifiedSignedIn || !activeUid) {
