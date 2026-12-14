@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
-import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 
-const router: AppRouterInstance = {
-  back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {},
+const router = {
+  back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {},
 };
 
 function renderToStaticMarkup(element: React.ReactNode) {
