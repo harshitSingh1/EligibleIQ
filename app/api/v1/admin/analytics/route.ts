@@ -31,6 +31,16 @@ import {
   listDurableWorkerRunsFromFirestore,
 } from '@/lib/backend/workers/durable-worker-engine';
 import {
+  analyzeCatalogueCoverage,
+  buildCoverageExpansionRoadmap,
+  buildSourceOnboardingCandidates,
+  DATA_ARCHITECTURE_LAYERS,
+  type CatalogueCoverageAuditReport,
+  type CoverageRoadmapTrack,
+  type DataLayerClassificationItem,
+  type SourceOnboardingAnalysis,
+} from '@/lib/catalogue/coverage-audit';
+import {
   OPPORTUNITY_CATEGORIES,
   type IssueReportRecord,
   type OpportunityCategory,
@@ -132,6 +142,10 @@ export interface CatalogueIntelligencePayload {
     turnaroundNote: string;
   };
   metricDefinitions: MetricDefinitionNote[];
+  coverageAudit: CatalogueCoverageAuditReport | null;
+  sourceOnboarding: SourceOnboardingAnalysis;
+  expansionRoadmap: CoverageRoadmapTrack[];
+  architectureClassification: readonly DataLayerClassificationItem[];
 }
 
 export interface CohortBucketItem {
@@ -249,9 +263,10 @@ export interface AdminAnalyticsPayload {
   operationalHealth: OperationalHealthPayload;
 }
 
-const MAX_CATALOGUE_SCAN = 300;
+const MAX_CATALOGUE_SCAN = 500;
 const MAX_SUBMISSIONS_SCAN = 250;
 const MAX_REPORTS_SCAN = 250;
+const MAX_PROGRAMS_EXAMS_SCAN = 200;
 const MAX_ANALYTICS_EVENTS_SCAN = 1000;
 const MAX_AUDIT_SCAN = 250;
 const K_ANONYMITY_THRESHOLD = 5;
@@ -424,6 +439,8 @@ export async function GET(req: NextRequest) {
     workerCheckpointsRes,
     analyticsEventsRes,
     auditLogsRes,
+    recurringProgramsRes,
+    examDefinitionsRes,
   ] = await Promise.allSettled([
     canViewCatalogue
       ? loadAdminOpportunityCatalogue(actor)
@@ -444,6 +461,8 @@ export async function GET(req: NextRequest) {
     canViewAuditLogs
       ? db.collection('adminAuditLogs').orderBy('timestamp', 'desc').limit(MAX_AUDIT_SCAN).get()
       : Promise.resolve(null),
+    db.collection('recurringPrograms').limit(MAX_PROGRAMS_EXAMS_SCAN).get(),
+    db.collection('examDefinitions').limit(MAX_PROGRAMS_EXAMS_SCAN).get(),
   ]);
 
   const disclosures: BoundedDatasetDisclosure[] = [];
@@ -642,6 +661,29 @@ export async function GET(req: NextRequest) {
     ? reports.filter((r) => r.status === 'open' && r.reason === 'Duplicate listing').length
     : null;
 
+  const authoritativeProgramsCount =
+    recurringProgramsRes.status === 'fulfilled' ? recurringProgramsRes.value.size : null;
+  const authoritativeExamsCount =
+    examDefinitionsRes.status === 'fulfilled' ? examDefinitionsRes.value.size : null;
+
+  const coverageAudit = catalogueAvailable
+    ? analyzeCatalogueCoverage({
+        opportunities: realOpps,
+        availability: 'available',
+        referenceTimeMs: nowMs,
+        authoritativeProgramsCount,
+        authoritativeExamsCount,
+      })
+    : null;
+
+  const sourceOnboarding = buildSourceOnboardingCandidates(durableSources, {
+    sourcesAvailable,
+  });
+
+  const expansionRoadmap = coverageAudit
+    ? buildCoverageExpansionRoadmap(coverageAudit, sourceOnboarding)
+    : [];
+
   const cataloguePayload: CatalogueIntelligencePayload = {
     availability: !catalogueAvailable
       ? 'unavailable'
@@ -738,6 +780,10 @@ export async function GET(req: NextRequest) {
         denominator: `${turnaroundHoursSamples.length} decided submissions with timestamps`,
       },
     ],
+    coverageAudit,
+    sourceOnboarding,
+    expansionRoadmap,
+    architectureClassification: DATA_ARCHITECTURE_LAYERS,
   };
 
   // ==========================================================================

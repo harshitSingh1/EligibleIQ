@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  ChevronDown,
   ChevronUp,
   Clock,
   Edit3,
@@ -41,6 +42,7 @@ import {
   type AdminCmsStatusFilter,
 } from '@/lib/admin/opportunity-studio';
 import { isSafePublicHttpUrl, VERIFIED_STATUSES } from '@/lib/catalogue/records';
+import { analyzeCatalogueCoverage } from '@/lib/catalogue/coverage-audit';
 import {
   AdminOpportunityStudioArtwork,
   OpportunityCategoryArtwork,
@@ -168,6 +170,7 @@ export function AdminOpportunityManager({
   const [transitionReason, setTransitionReason] = useState('');
   const [busyOppId, setBusyOppId] = useState<string | null>(null);
   const [isBulkBusy, setIsBulkBusy] = useState(false);
+  const [showCoverageAudit, setShowCoverageAudit] = useState(false);
 
   const canCreate = hasAdminPermission(actor.role, 'create_opportunity');
   const canEdit = hasAdminPermission(actor.role, 'edit_opportunity');
@@ -178,6 +181,17 @@ export function AdminOpportunityManager({
   const productionOpportunities = useMemo(
     () => opportunities.filter((o) => !o.isDemoData),
     [opportunities]
+  );
+
+  const coverageAudit = useMemo(
+    () =>
+      analyzeCatalogueCoverage({
+        opportunities: productionOpportunities,
+        nowMs: referenceTimeMs ?? undefined,
+        availability:
+          loadError && productionOpportunities.length === 0 ? 'unavailable' : undefined,
+      }),
+    [productionOpportunities, referenceTimeMs, loadError]
   );
 
   const statusCounts = useMemo(() => {
@@ -353,6 +367,141 @@ export function AdminOpportunityManager({
         <div className={styles.headerVisual}>
           <AdminOpportunityStudioArtwork className={styles.studioArtwork} />
         </div>
+      </section>
+
+      {/* C01.01 Collapsible Catalogue Coverage & Metadata Hygiene Audit */}
+      <section className={styles.auditCard} aria-label="Catalogue coverage and hygiene audit">
+        <button
+          type="button"
+          className={styles.auditHeaderBtn}
+          aria-expanded={showCoverageAudit}
+          onClick={() => setShowCoverageAudit((prev) => !prev)}
+        >
+          <div className={styles.auditTitleBlock}>
+            <h2 className={styles.auditTitle}>Catalogue Coverage &amp; Metadata Hygiene Audit</h2>
+            <p className={styles.auditSub}>
+              {coverageAudit.availability === 'unavailable'
+                ? 'Coverage metrics unavailable until authoritative Firestore records load.'
+                : `${13 - coverageAudit.zeroPublishedCategories.length} of 13 canonical categories live · ${coverageAudit.publishedCount} published · ${coverageAudit.verificationAndFreshness.missingVerificationEvidence} missing verification evidence`}
+            </p>
+          </div>
+          <span className={styles.iconActionBtn}>
+            {showCoverageAudit ? (
+              <>
+                <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                <span>Hide audit</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                <span>Inspect gaps</span>
+              </>
+            )}
+          </span>
+        </button>
+
+        {showCoverageAudit && (
+          <div className={styles.auditBody}>
+            {coverageAudit.availability === 'unavailable' ? (
+              <p className={styles.auditSub}>
+                Authoritative catalogue records could not be retrieved, so gap counts are withheld
+                instead of displaying zero coverage.
+              </p>
+            ) : (
+              <>
+                <div className={styles.auditMetricsGrid}>
+                  <div className={styles.auditMetricTile}>
+                    <span className={styles.auditMetricLabel}>Categories covered (published)</span>
+                    <span className={styles.auditMetricValue}>
+                      {13 - coverageAudit.zeroPublishedCategories.length} / 13
+                    </span>
+                  </div>
+                  <div className={styles.auditMetricTile}>
+                    <span className={styles.auditMetricLabel}>Fresher (0-exp) published</span>
+                    <span className={styles.auditMetricValue}>
+                      {coverageAudit.segments.find((s) => s.key === 'fresher_zero_experience')
+                        ?.published ?? 0}
+                    </span>
+                  </div>
+                  <div className={styles.auditMetricTile}>
+                    <span className={styles.auditMetricLabel}>Research institutions published</span>
+                    <span className={styles.auditMetricValue}>
+                      {coverageAudit.segments.find((s) => s.key === 'research_institutions')
+                        ?.published ?? 0}
+                    </span>
+                  </div>
+                  <div className={styles.auditMetricTile}>
+                    <span className={styles.auditMetricLabel}>Missing verification evidence</span>
+                    <span
+                      className={`${styles.auditMetricValue} ${
+                        coverageAudit.verificationAndFreshness.missingVerificationEvidence > 0
+                          ? styles.auditMetricValueCoral
+                          : ''
+                      }`}
+                    >
+                      {coverageAudit.verificationAndFreshness.missingVerificationEvidence}
+                    </span>
+                  </div>
+                </div>
+
+                {coverageAudit.zeroPublishedCategories.length > 0 && (
+                  <div className={styles.auditGapTokens}>
+                    <span className={styles.auditMetricLabel}>
+                      Zero-published categories (click to filter CMS):
+                    </span>
+                    {coverageAudit.zeroPublishedCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={styles.auditGapChip}
+                        onClick={() => {
+                          onCategoryFilterChange(cat);
+                          onStatusFilterChange('all');
+                          onPageChange(1);
+                        }}
+                      >
+                        <span>{cat}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {coverageAudit.verificationAndFreshness.missingVerificationEvidence > 0 && (
+                  <div className={styles.auditGapTokens}>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      onClick={() => {
+                        onStatusFilterChange('needs_verification');
+                        onPageChange(1);
+                      }}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Filter records needing verification</span>
+                    </button>
+                  </div>
+                )}
+
+                {coverageAudit.missingFields.some((f) => f.totalAffected > 0) && (
+                  <div className={styles.detailList}>
+                    <strong className={styles.metaStrong}>Metadata gaps detected:</strong>
+                    {coverageAudit.missingFields
+                      .filter((f) => f.totalAffected > 0)
+                      .map((f) => (
+                        <div key={f.key} className={styles.metaLine}>
+                          <span>{f.label}:</span>
+                          <strong className={styles.metaStrong}>
+                            {f.publishedAffected} published
+                          </strong>
+                          <span>/ {f.totalAffected} total</span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Search, Lifecycle Tabs, Category, Source & Sort Controls */}

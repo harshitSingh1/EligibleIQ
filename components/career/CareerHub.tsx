@@ -41,8 +41,12 @@ import {
   type GovTechRouteId,
   type HubDegree,
 } from '@/lib/discovery/career-hubs';
+import {
+  getProgramConditionLabel,
+  getProgramOutcomeLabel,
+} from '@/lib/discovery/program-directory';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
-import type { PublicExamDefinition } from '@/lib/programs-exams/types';
+import type { PublicExamDefinition, PublicRecurringProgram } from '@/lib/programs-exams/types';
 import styles from './CareerHub.module.css';
 
 const FRESHER_SEQUENCE = [
@@ -73,11 +77,13 @@ export default function CareerHub({
   openings,
   unavailable,
   examDefinitions = [],
+  hubPrograms = [],
 }: {
   hub: CareerHubId;
   openings: OpportunityRecord[];
   unavailable: boolean;
   examDefinitions?: PublicExamDefinition[];
+  hubPrograms?: PublicRecurringProgram[];
 }) {
   const router = useRouter();
   const config = CAREER_HUBS[hub];
@@ -909,6 +915,46 @@ export default function CareerHub({
             ))}
           </div>
         </section>
+
+        {hubPrograms.length > 0 && (
+          <section className={styles.section} aria-labelledby="hub-programs-title">
+            <div className={styles.sectionHead}>
+              <h2 id="hub-programs-title">
+                Hidden &amp; recurring <em>programs.</em>
+              </h2>
+              <Link className={styles.sectionLink} href="/programs">
+                All program guides ({hubPrograms.length} in hub)
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className={styles.guides}>
+              {hubPrograms.slice(0, 6).map((program) => (
+                <Link
+                  className={styles.guide}
+                  key={program.slug}
+                  href={`/programs/${program.slug}`}
+                >
+                  <div>
+                    <div className={styles.guideHead}>
+                      <span className={styles.guideIndex}>{program.organization}</span>
+                      <span className={styles.cuePill}>{getProgramConditionLabel(program)}</span>
+                    </div>
+                    <h3 className="mt-3">{program.name}</h3>
+                    <p className="mt-2">{program.overview}</p>
+                    <p className="mt-2 text-xs font-semibold opacity-80">
+                      {getProgramOutcomeLabel(program)} · {program.formatNote}
+                    </p>
+                  </div>
+                  <span className={styles.guideFoot}>
+                    <span>Explore program guide</span>
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className={styles.section} id="openings" aria-labelledby="openings-title">
           <div className={styles.sectionHead}>

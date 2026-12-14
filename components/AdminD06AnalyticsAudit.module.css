@@ -1559,3 +1559,201 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* C01.01 Specialized Coverage Segments, Onboarding & Architecture */
+.segmentGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.78rem;
+}
+
+.segmentCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  background: #faf8ff;
+  border: 1px solid rgba(100, 60, 255, 0.14);
+}
+
+:global(.dark) .segmentCard {
+  background: #1a1436;
+  border-color: rgba(154, 130, 255, 0.18);
+}
+
+.segmentTopRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.segmentTitle {
+  font-size: 0.81rem;
+  font-weight: 700;
+  color: #141029;
+  line-height: 1.3;
+}
+
+:global(.dark) .segmentTitle {
+  color: #faf8ff;
+}
+
+.segmentBadgeCovered,
+.segmentBadgeThin,
+.segmentBadgeZero {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.48rem;
+  border-radius: 0.42rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.segmentBadgeCovered {
+  background: rgba(100, 60, 255, 0.12);
+  color: #552ee0;
+}
+
+:global(.dark) .segmentBadgeCovered {
+  background: rgba(167, 139, 250, 0.18);
+  color: #cbbaff;
+}
+
+.segmentBadgeThin {
+  background: rgba(46, 91, 255, 0.12);
+  color: #2149db;
+}
+
+:global(.dark) .segmentBadgeThin {
+  background: rgba(126, 160, 255, 0.18);
+  color: #9cb8ff;
+}
+
+.segmentBadgeZero {
+  background: rgba(225, 62, 104, 0.13);
+  color: #b52249;
+}
+
+:global(.dark) .segmentBadgeZero {
+  background: rgba(255, 113, 150, 0.18);
+  color: #ffa3bc;
+}
+
+.segmentCountRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.segmentPrimaryCount {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #141029;
+}
+
+:global(.dark) .segmentPrimaryCount {
+  color: #faf8ff;
+}
+
+.segmentSubCount {
+  font-size: 0.72rem;
+  color: #5c5479;
+}
+
+:global(.dark) .segmentSubCount {
+  color: #aba3cc;
+}
+
+.segmentDesc {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #5c5479;
+  margin: 0;
+}
+
+:global(.dark) .segmentDesc {
+  color: #afa7cf;
+}
+
+.onboardingFilterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.roadmapList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.68rem;
+}
+
+.roadmapCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 0.9rem;
+  background: #faf8ff;
+  border: 1px solid rgba(100, 60, 255, 0.14);
+}
+
+:global(.dark) .roadmapCard {
+  background: #191433;
+  border-color: rgba(154, 130, 255, 0.18);
+}
+
+.roadmapBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.architectureGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.78rem;
+}
+
+.architectureCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  background: #ffffff;
+  border: 1px solid rgba(20, 16, 41, 0.1);
+}
+
+:global(.dark) .architectureCard {
+  background: #171230;
+  border-color: rgba(154, 130, 255, 0.18);
+}
+
+@media (max-width: 1120px) {
+  .segmentGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .architectureGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .segmentGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

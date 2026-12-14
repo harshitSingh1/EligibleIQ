@@ -311,3 +311,112 @@ describe('D02.12–13 program directory, official URLs, and conservative cycle s
     expect(css).not.toMatch(/#(?:15803d|34d399|10b981|22c55e|16a34a)/i);
   });
 });
+
+describe('C02.01 Hidden and Recurring Program Directory expansion', () => {
+  test('directory expands substantially beyond the 28-program baseline with rich Indian and international coverage', async () => {
+    const mod = await import('../program-directory');
+    expect(PROGRAMS.length).toBeGreaterThanOrEqual(60);
+
+    // Research institutes & national labs
+    expect(getProgram('iit-madras-srfp')).toBeDefined();
+    expect(getProgram('iisc-summer-fellowships')).toBeDefined();
+    expect(getProgram('iiser-summer-research')).toBeDefined();
+    expect(getProgram('niser-summer-research')).toBeDefined();
+    expect(getProgram('tifr-vsrp')).toBeDefined();
+    expect(getProgram('isro-internship')).toBeDefined();
+    expect(getProgram('drdo-student-internship')).toBeDefined();
+    expect(getProgram('barc-student-projects')).toBeDefined();
+
+    // Qualification pathways & hidden portals
+    expect(getProgram('tcs-ion-nqt')).toBeDefined();
+    expect(getProgram('tcs-direct-nqt')).toBeDefined();
+    expect(getProgram('nptel-internships')).toBeDefined();
+    expect(getProgram('gate-psu-research')).toBeDefined();
+    expect(getProgram('csir-net-jrf')).toBeDefined();
+    expect(getProgram('ugc-net-jrf')).toBeDefined();
+    expect(getProgram('barc-oces-dgfs')).toBeDefined();
+
+    // Open-source, simulations, apprenticeships, scholarships, and international programs
+    expect(getProgram('linux-foundation-lfx')).toBeDefined();
+    expect(getProgram('forage-simulations')).toBeDefined();
+    expect(getProgram('nats')).toBeDefined();
+    expect(getProgram('naps')).toBeDefined();
+    expect(getProgram('pm-vidyalaxmi')).toBeDefined();
+    expect(getProgram('daad-wise')).toBeDefined();
+    expect(getProgram('mitacs-globalink')).toBeDefined();
+    expect(getProgram('iusstf-khorana-sn-bose')).toBeDefined();
+
+    // Every program resolves valid condition & outcome labels
+    for (const p of PROGRAMS) {
+      expect(mod.getProgramOutcomeLabel(p).length).toBeGreaterThan(3);
+      expect(mod.getProgramConditionLabel(p).length).toBeGreaterThan(3);
+    }
+  });
+
+  test('enforces strict domain truthfulness on GSoC, Forage, TCS iON NQT vs TCS Direct, and dormant programs', async () => {
+    const mod = await import('../program-directory');
+
+    const gsoc = getProgram('gsoc')!;
+    expect(mod.getProgramOutcomeClassification(gsoc)).toBe('open_source_mentorship');
+    expect(gsoc.formatNote.toLowerCase()).toContain('not google employment');
+
+    const forage = getProgram('forage-simulations')!;
+    expect(mod.getProgramOutcomeClassification(forage)).toBe('virtual_simulation_practice');
+    expect(forage.overview.toLowerCase()).toContain('not internships or job offers');
+
+    const ionNqt = getProgram('tcs-ion-nqt')!;
+    const directNqt = getProgram('tcs-direct-nqt')!;
+    expect(mod.getProgramOutcomeClassification(ionNqt)).toBe('qualification_portal');
+    expect(mod.getProgramOutcomeClassification(directNqt)).toBe('direct_employer_hiring');
+    expect(ionNqt.qualificationRelationship?.distinctionNote.toLowerCase()).toContain(
+      'not a direct tcs recruitment drive'
+    );
+    expect(ionNqt.stepDetails.map((s) => s.detail).join(' ').toLowerCase()).toContain(
+      'job listing portal'
+    );
+
+    const iusstf = getProgram('iusstf-khorana-sn-bose')!;
+    expect(mod.getProgramCondition(iusstf)).toBe('dormant');
+    expect(mod.getProgramConditionLabel(iusstf)).toContain('Dormant');
+  });
+
+  test('matchesProgramAudienceFilter and selectRelevantProgramsForProfile align pathways accurately without guaranteeing selection', async () => {
+    const mod = await import('../program-directory');
+
+    const researchFiltered = PROGRAMS.filter((p) =>
+      mod.matchesProgramAudienceFilter(p, 'research')
+    );
+    expect(researchFiltered.some((p) => p.slug === 'tifr-vsrp')).toBe(true);
+    expect(researchFiltered.some((p) => p.slug === 'forage-simulations')).toBe(false);
+
+    const qualFiltered = PROGRAMS.filter((p) =>
+      mod.matchesProgramAudienceFilter(p, 'qualification_pathways')
+    );
+    expect(qualFiltered.some((p) => p.slug === 'tcs-ion-nqt')).toBe(true);
+    expect(qualFiltered.some((p) => p.slug === 'nptel-internships')).toBe(true);
+
+    const intlFiltered = PROGRAMS.filter((p) =>
+      mod.matchesProgramAudienceFilter(p, 'international')
+    );
+    expect(intlFiltered.some((p) => p.slug === 'daad-wise')).toBe(true);
+
+    const gateMatches = mod.selectRelevantProgramsForProfile(PROGRAMS, {
+      degree: 'B.Tech / B.E.',
+      academicStage: 'Final Year',
+      qualifiedExams: ['GATE'],
+      interests: ['Government & Public Tech'],
+    });
+    expect(gateMatches.length).toBeGreaterThan(0);
+    expect(
+      gateMatches.slice(0, 6).some((m) => m.program.slug === 'gate-psu-research')
+    ).toBe(true);
+
+    const ionMatches = mod.selectRelevantProgramsForProfile(PROGRAMS, {
+      degree: 'B.Tech / B.E.',
+      academicStage: 'Fresh Graduate',
+      qualifiedExams: ['TCS iON NQT'],
+    });
+    expect(ionMatches.some((m) => m.program.slug === 'tcs-ion-nqt')).toBe(true);
+  });
+});
+

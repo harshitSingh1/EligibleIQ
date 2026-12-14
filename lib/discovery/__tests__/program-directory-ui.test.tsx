@@ -171,4 +171,45 @@ describe('D02.12–13 Program Library, Program Details, and Companies & Institut
     );
     expect(unavailableHtml).toContain('Organization directory temporarily unavailable');
   });
+
+  test('C02.01 Program Library and Detail UI render pathway filters, availability conditions, dormant notices, and qualification distinctions', () => {
+    const dirHtml = renderToStaticMarkup(
+      <ProgramsDirectoryClient
+        programs={PROGRAMS}
+        openCycleCounts={{}}
+        catalogueUnavailable={false}
+      />
+    );
+    expect(dirHtml).toContain('Qualification pathways');
+    expect(dirHtml).toContain('Early-year students');
+    expect(dirHtml).toContain('International');
+    expect(dirHtml).toContain('All availability states');
+    expect(dirHtml).toContain('Practice simulation only (not employment)');
+
+    const iusstf = getProgram('iusstf-khorana-sn-bose')!;
+    const dormantDetailHtml = renderToStaticMarkup(
+      <ProgramDetailView
+        program={iusstf}
+        cycles={[]}
+        catalogueUnavailable={false}
+        relatedPrograms={[]}
+      />
+    );
+    expect(dormantDetailHtml).toContain('Dormant / Verify status');
+    expect(dormantDetailHtml).toContain('Availability notice');
+
+    const tcsIon = getProgram('tcs-ion-nqt')!;
+    const qualDetailHtml = renderToStaticMarkup(
+      <ProgramDetailView
+        program={tcsIon}
+        cycles={[]}
+        catalogueUnavailable={false}
+        relatedPrograms={[]}
+      />
+    );
+    expect(qualDetailHtml).toContain('Qualification Link (TCS iON NQT)');
+    expect(qualDetailHtml).toContain('Job Listing Portal');
+    expect(qualDetailHtml).toContain('Program scope &amp; provenance');
+  });
 });
+

@@ -17,12 +17,15 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import { cleanText } from '@/lib/ingestion/normalization';
 import {
+  computeDeterministicSourceId,
   detectDuplicateSourceRegistration,
   detectSuspiciousSourceRedirect,
   normalizeSourceDomainAndUrl,
   validateApprovedSourceForFetch,
   validateSourceVerificationRequirements,
+  type SourceAcquisitionClassification,
   type SourceAcquisitionMethod,
+  type SourceEndpointConfidence,
   type SourceHealthState,
   type SourceLifecycleState,
   type SourcePermissionStatus,
@@ -31,6 +34,10 @@ import {
   type SourceVerificationStatus,
 } from '@/lib/ingestion/source-registry';
 import {
+  getMasterSourceCandidateById,
+  matchMasterCandidateToDurableSources,
+} from '@/lib/ingestion/master-source-library';
+import {
   validateSafeIngestionUrl,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import type {
@@ -38,6 +45,8 @@ import type {
   SourceConnectorConfig,
 } from '@/lib/ingestion/connectors/connector-registry';
 import {
+  assertValidFirestoreDocId,
+  createSourceIfAbsentInFirestore,
   DurableIngestionStoreError,
   getSourceFromFirestore,
   listSourcesFromFirestore,
@@ -76,6 +85,12 @@ export interface RegisterDurableSourceInput {
   timeoutMs?: number;
   maxRecordsPerRun?: number;
   submitForVerificationImmediately?: boolean;
+  deterministicSourceId?: string;
+  masterCandidateId?: string | null;
+  candidateGroup?: string | null;
+  acquisitionClassification?: SourceAcquisitionClassification | null;
+  endpointConfidence?: SourceEndpointConfidence | null;
+  accessRestrictions?: string | null;
   connectorConfig?: Partial<SourceConnectorConfig>;
 }
 
@@ -405,14 +420,25 @@ export async function registerDurableSourceServer(
     errors.push(...redirectCheck.reasons);
   }
 
+  const deterministicId = input.deterministicSourceId
+    ? assertValidFirestoreDocId(input.deterministicSourceId, 'deterministicSourceId')
+    : computeDeterministicSourceId({
+        candidateId: input.masterCandidateId,
+        name: cleanedName,
+        canonicalEndpointUrl: endNorm.isValid ? endNorm.canonicalUrl : input.sourceEndpointUrl,
+      });
+
   const existingSources = await listSourcesFromFirestore({ db, limit: 250 });
   const dupCheck = detectDuplicateSourceRegistration(
     {
+      id: deterministicId,
+      masterCandidateId: input.masterCandidateId,
       name: cleanedName,
       officialWebsiteUrl: input.officialWebsiteUrl,
       sourceEndpointUrl: input.sourceEndpointUrl,
     },
-    existingSources
+    existingSources,
+    { checkSameIdConflict: true }
   );
   if (dupCheck.isDuplicate) {
     errors.push(
@@ -431,7 +457,7 @@ export async function registerDurableSourceServer(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
-  const id = `src-${slug}-${Date.now().toString(36)}`;
+  const id = deterministicId;
 
   const submitForVerification = Boolean(input.submitForVerificationImmediately);
   const initialLifecycle: SourceLifecycleState = submitForVerification
@@ -489,10 +515,26 @@ export async function registerDurableSourceServer(
     verifiedBy: null,
     createdAt: nowIso,
     updatedAt: nowIso,
+    ...(input.masterCandidateId ? { masterCandidateId: input.masterCandidateId } : {}),
+    ...(input.candidateGroup ? { candidateGroup: input.candidateGroup } : {}),
+    ...(input.acquisitionClassification
+      ? { acquisitionClassification: input.acquisitionClassification }
+      : {}),
+    ...(input.endpointConfidence ? { endpointConfidence: input.endpointConfidence } : {}),
+    ...(input.accessRestrictions ? { accessRestrictions: cleanText(input.accessRestrictions) } : {}),
     connectorConfig,
   };
 
-  const saved = await upsertSourceInFirestore(record, { db });
+  const writeRes = await createSourceIfAbsentInFirestore(record, { db });
+  if (!writeRes.created) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `Duplicate source ID "${writeRes.source.id}" already exists ("${writeRes.source.name}"). Existing configuration was preserved without overwriting.`,
+      409
+    );
+  }
+
+  const saved = writeRes.source;
   const auditEventId = await recordSourceAuditLog({
     db,
     actor,
@@ -505,6 +547,211 @@ export async function registerDurableSourceServer(
   });
 
   return { source: saved, auditEventId };
+}
+
+export interface OnboardMasterCandidateInput {
+  candidateId: string;
+  submitForVerificationImmediately?: boolean;
+}
+
+export interface OnboardMasterCandidateResult {
+  created: boolean;
+  alreadyRegistered: boolean;
+  preservedExisting: boolean;
+  matchBasis: string | null;
+  source: DurableSourceDocument;
+  auditEventId: string | null;
+}
+
+/**
+ * Idempotently onboards an authoritative C01.02 Master Source Library candidate into
+ * Firestore `/sources/{sourceId}`.
+ *
+ * Guarantees:
+ * - Resolves candidate metadata strictly from the server-side `MASTER_SOURCE_CANDIDATES` catalogue.
+ * - Checks existing Firestore `/sources` by deterministic ID, `masterCandidateId`, endpoint URL,
+ *   domain+path, and source name. If matched, returns immediately WITHOUT modifying or overwriting
+ *   existing verified or configured records.
+ * - Initializes newly onboarded candidates strictly in `Draft` or `Pending Verification`
+ *   with `permissionStatus: 'prohibited_or_unverified'`. Never auto-activates ingestion.
+ */
+export async function onboardMasterCandidateDurableServer(
+  actor: DurableGovernanceActor,
+  input: OnboardMasterCandidateInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<OnboardMasterCandidateResult> {
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const candidate = getMasterSourceCandidateById(input.candidateId);
+  if (!candidate) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `Master Source Library candidate "${input.candidateId}" was not found.`,
+      400
+    );
+  }
+
+  const existingSources = await listSourcesFromFirestore({ db, limit: 250 });
+  const existingMatch = matchMasterCandidateToDurableSources(candidate, existingSources);
+  if (existingMatch.status !== 'unregistered') {
+    return {
+      created: false,
+      alreadyRegistered: true,
+      preservedExisting: true,
+      matchBasis: existingMatch.matchBasis,
+      source: existingMatch.matchedSource,
+      auditEventId: null,
+    };
+  }
+
+  const webNorm = normalizeSourceDomainAndUrl(candidate.officialWebsiteUrl);
+  const endNorm = normalizeSourceDomainAndUrl(candidate.officialDiscoveryUrl);
+  if (!webNorm.isValid || !endNorm.isValid) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `Candidate "${candidate.id}" failed URL normalization checks.`,
+      400
+    );
+  }
+
+  const allowedDomains = sanitizeDomains(candidate.allowedDomains, [
+    webNorm.canonicalDomain,
+    endNorm.canonicalDomain,
+  ]);
+  const allowedPaths = sanitizeAllowedPaths(candidate.allowedPaths);
+
+  const ssrfCheck = validateSafeIngestionUrl(endNorm.canonicalUrl, {
+    allowedDomains,
+    allowedPaths,
+  });
+  if (!ssrfCheck.safe) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `Candidate endpoint failed SSRF/allowlist validation: ${ssrfCheck.blockedReason}`,
+      400
+    );
+  }
+
+  const redirectCheck = detectSuspiciousSourceRedirect({
+    officialWebsiteUrl: candidate.officialWebsiteUrl,
+    sourceEndpointUrl: candidate.officialDiscoveryUrl,
+    allowedDomains,
+  });
+  if (redirectCheck.suspicious) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      redirectCheck.reasons.join(' '),
+      400
+    );
+  }
+
+  const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
+  const submitForVerification = Boolean(input.submitForVerificationImmediately);
+  const initialLifecycle: SourceLifecycleState = submitForVerification
+    ? 'Pending Verification'
+    : 'Draft';
+
+  const connectorConfig = buildConnectorConfigForSource({
+    sourceId: candidate.deterministicSourceId,
+    ingestionMethod: candidate.expectedAcquisitionMethod,
+    endpointUrl: endNorm.canonicalUrl,
+    override: {
+      isEnabled: false,
+      crawlPolicy: {
+        requireRobotsTxt: true,
+        maxDepth: 1,
+        maxResponseBytes: 512 * 1024,
+      },
+    },
+  });
+
+  const slug = candidate.id
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+
+  const record: DurableSourceDocument = {
+    id: candidate.deterministicSourceId,
+    name: candidate.sourceName,
+    slug,
+    sourceType: candidate.sourceCategory,
+    sourceCategory: candidate.sourceCategory,
+    ingestionMethod: candidate.expectedAcquisitionMethod,
+    ownerOrganizationId: null,
+    officialWebsiteUrl: webNorm.canonicalUrl,
+    sourceEndpointUrl: endNorm.canonicalUrl,
+    canonicalDomain: webNorm.canonicalDomain,
+    allowedDomains,
+    ...(allowedPaths ? { allowedPaths } : {}),
+    countryOrRegionScope: candidate.geographicScope,
+    opportunityCategoriesSupported: candidate.supportedOpportunityCategories,
+    educationLevelsSupported: ['Undergraduate', 'Postgraduate', 'Recent Graduate'],
+    permissionStatus: 'prohibited_or_unverified',
+    permissionBasis: cleanText(
+      `UNVERIFIED MASTER LIBRARY CANDIDATE (${candidate.id}): ${candidate.onboardingNotes}`
+    ),
+    robotsTxtStatus: candidate.robotsTxtStatus,
+    termsNotes: cleanText(candidate.accessRestrictions),
+    attributionRequirement: `Cite ${candidate.organization} (${webNorm.canonicalDomain}) and link directly to the canonical official notice URL.`,
+    evidenceUrls: candidate.evidenceUrls,
+    verificationStatus: submitForVerification ? 'pending_verification' : 'unverified',
+    lifecycleState: initialLifecycle,
+    healthStatus: 'never_checked',
+    freshnessStatus: 'unchecked',
+    pollingIntervalMinutes: candidate.recommendedPollingIntervalMinutes,
+    rateLimitPerMinute: 6,
+    timeoutMs: Math.round(Number(platformSettings.ingestion.httpProbeTimeoutMs) || 8000),
+    maxRecordsPerRun: Math.min(50, Math.round(Number(platformSettings.ingestion.maxRecordsPerSource) || 50)),
+    lastSyncAt: null,
+    lastSuccessAt: null,
+    lastErrorAt: null,
+    lastErrorSummary: null,
+    consecutiveFailures: 0,
+    createdBy: actor.email,
+    verifiedBy: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    masterCandidateId: candidate.id,
+    candidateGroup: candidate.candidateGroup,
+    acquisitionClassification: candidate.acquisitionClassification,
+    endpointConfidence: candidate.endpointConfidence,
+    accessRestrictions: cleanText(candidate.accessRestrictions),
+    connectorConfig,
+  };
+
+  const writeRes = await createSourceIfAbsentInFirestore(record, { db });
+  if (!writeRes.created) {
+    return {
+      created: false,
+      alreadyRegistered: true,
+      preservedExisting: true,
+      matchBasis: 'deterministic_id',
+      source: writeRes.source,
+      auditEventId: null,
+    };
+  }
+
+  const auditEventId = await recordSourceAuditLog({
+    db,
+    actor,
+    action: 'master_candidate_onboarded',
+    sourceId: writeRes.source.id,
+    sourceLabel: `${writeRes.source.name} (${writeRes.source.canonicalDomain})`,
+    newState: writeRes.source.lifecycleState,
+    reason: `Idempotently onboarded C01.02 Master Library candidate "${candidate.id}" into ${writeRes.source.lifecycleState} (permission audit still required).`,
+    timestamp: nowIso,
+  });
+
+  return {
+    created: true,
+    alreadyRegistered: false,
+    preservedExisting: false,
+    matchBasis: null,
+    source: writeRes.source,
+    auditEventId,
+  };
 }
 
 export async function updateDurableSourceServer(

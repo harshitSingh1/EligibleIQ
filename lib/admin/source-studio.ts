@@ -23,7 +23,7 @@ import type {
 import type { ConnectorType } from '@/lib/ingestion/connectors/connector-registry';
 import type { OpportunityCategory } from '@/lib/opportunities-data';
 
-export type SourceStudioTab = 'registry' | 'register' | 'staging' | 'runs';
+export type SourceStudioTab = 'registry' | 'library' | 'register' | 'staging' | 'runs';
 
 export type SourceHealthFilter =
   | 'all'

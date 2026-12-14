@@ -401,6 +401,36 @@ export async function upsertSourceInFirestore(
   return doc;
 }
 
+/**
+ * Atomically creates a `/sources/{sourceId}` document only if the deterministic ID does
+ * not already exist. Guarantees existing verified or configured sources are never overwritten.
+ */
+export async function createSourceIfAbsentInFirestore(
+  source: DurableSourceDocument,
+  options: { db?: Firestore | null } = {}
+): Promise<{ created: boolean; source: DurableSourceDocument }> {
+  const validId = assertValidFirestoreDocId(source.id, 'sourceId');
+  const db = getDbOrThrow(options.db);
+  const candidateDoc = stripUndefined({ ...source, id: validId });
+
+  return db.runTransaction(async (tx) => {
+    const ref = db.collection(FIRESTORE_SOURCES_COLLECTION).doc(validId);
+    const snap = await tx.get(ref);
+    if (snap.exists) {
+      const existingData = snap.data() as Partial<DurableSourceDocument>;
+      return {
+        created: false,
+        source: { ...existingData, id: existingData.id || snap.id } as DurableSourceDocument,
+      };
+    }
+    tx.set(ref, candidateDoc);
+    return {
+      created: true,
+      source: candidateDoc,
+    };
+  });
+}
+
 // =============================================================================
 // Resumable Ingestion Checkpoints (`/ingestionCheckpoints/{sourceId}`)
 // =============================================================================

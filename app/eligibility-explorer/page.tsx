@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import EligibilityExplorer from '@/components/career/EligibilityExplorer';
 import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import { loadPublishedProgramsDirectoryServer } from '@/lib/programs-exams/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +12,15 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const records = await loadPublishedOpportunityCatalogue({
-    strictVerifiedOnly: true,
-  }).catch(() => null);
-  return <EligibilityExplorer records={records || []} unavailable={records === null} />;
+  const [records, programs] = await Promise.all([
+    loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(() => null),
+    loadPublishedProgramsDirectoryServer().catch(() => []),
+  ]);
+  return (
+    <EligibilityExplorer
+      records={records || []}
+      unavailable={records === null}
+      programs={programs}
+    />
+  );
 }

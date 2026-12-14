@@ -41,6 +41,21 @@ export type SourceAcquisitionMethod =
   | 'organization_portal_submission'
   | 'admin_created';
 
+export type SourceAcquisitionClassification =
+  | 'official_api'
+  | 'authorized_partner_feed'
+  | 'rss_atom_xml'
+  | 'permitted_public_html'
+  | 'official_pdf_circulars'
+  | 'manual_editorial_discovery'
+  | 'organization_submission'
+  | 'restricted_account_based';
+
+export type SourceEndpointConfidence =
+  | 'established_official'
+  | 'homepage_only_unresolved'
+  | 'login_gated_restricted';
+
 export type SourceTaxonomyCategorySlug =
   | 'official_government_ministry'
   | 'official_university_research_institute'
@@ -209,6 +224,60 @@ export interface SourceRegistryRecord {
   verifiedBy: string | null;
   createdAt: string;
   updatedAt: string;
+  masterCandidateId?: string | null;
+  candidateGroup?: string | null;
+  acquisitionClassification?: SourceAcquisitionClassification | null;
+  endpointConfidence?: SourceEndpointConfidence | null;
+  accessRestrictions?: string | null;
+}
+
+/**
+ * Computes a deterministic, Firestore-safe source document ID from either a
+ * canonical Master Library candidate ID or canonical endpoint URL + name.
+ */
+export function computeDeterministicSourceId(params: {
+  candidateId?: string | null;
+  name: string;
+  canonicalEndpointUrl: string;
+}): string {
+  if (params.candidateId && params.candidateId.trim()) {
+    const cleanCand = params.candidateId
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 96);
+    if (cleanCand) {
+      return `src-${cleanCand}`;
+    }
+  }
+
+  const endNorm = normalizeSourceDomainAndUrl(params.canonicalEndpointUrl);
+  const basis = endNorm.isValid
+    ? endNorm.canonicalUrl.toLowerCase()
+    : `${cleanText(params.name).toLowerCase()}|${cleanText(params.canonicalEndpointUrl).toLowerCase()}`;
+
+  // Pure JS FNV-1a 64-bit equivalent via dual 32-bit hashes so helper works identically client & server
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < basis.length; i += 1) {
+    const code = basis.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code ^ ((i + 1) & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  const hashHex =
+    (h1 >>> 0).toString(16).padStart(8, '0') +
+    (h2 >>> 0).toString(16).padStart(8, '0');
+
+  const slug = cleanText(params.name || 'source')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 56);
+
+  return `src-${slug || 'official'}-${hashHex.slice(0, 10)}`;
 }
 
 export interface SourceAuditHistoryEntry {
@@ -357,11 +426,13 @@ export function detectSuspiciousSourceRedirect(params: {
 export function detectDuplicateSourceRegistration(
   candidate: {
     id?: string;
+    masterCandidateId?: string | null;
     name: string;
     officialWebsiteUrl: string;
     sourceEndpointUrl: string;
   },
-  existingSources: SourceRegistryRecord[]
+  existingSources: SourceRegistryRecord[],
+  options: { checkSameIdConflict?: boolean } = {}
 ): {
   isDuplicate: boolean;
   conflictingSources: {
@@ -373,9 +444,32 @@ export function detectDuplicateSourceRegistration(
   const conflicts: { sourceId: string; sourceName: string; reason: string }[] = [];
   const endNorm = normalizeSourceDomainAndUrl(candidate.sourceEndpointUrl);
   const nameKey = cleanText(candidate.name).toLowerCase();
+  const candMasterId = candidate.masterCandidateId?.trim().toLowerCase() || '';
 
   for (const existing of existingSources) {
-    if (candidate.id && existing.id === candidate.id) continue;
+    if (candidate.id && existing.id === candidate.id) {
+      if (options.checkSameIdConflict) {
+        conflicts.push({
+          sourceId: existing.id,
+          sourceName: existing.name,
+          reason: `Identical deterministic source ID ("${existing.id}")`,
+        });
+      }
+      continue;
+    }
+
+    if (
+      candMasterId &&
+      existing.masterCandidateId &&
+      existing.masterCandidateId.trim().toLowerCase() === candMasterId
+    ) {
+      conflicts.push({
+        sourceId: existing.id,
+        sourceName: existing.name,
+        reason: `Identical master library candidate ID ("${existing.masterCandidateId}")`,
+      });
+      continue;
+    }
 
     const existingEndNorm = normalizeSourceDomainAndUrl(existing.sourceEndpointUrl);
     if (
@@ -465,6 +559,17 @@ export function validateSourceVerificationRequirements(
   ) {
     errors.push(
       `Permitted public-web crawler sources require robotsTxtStatus = "permitted" (current: "${source.robotsTxtStatus}").`
+    );
+  }
+
+  // Requirement: Login-gated or account-restricted portals cannot use public web crawling
+  if (
+    (source.endpointConfidence === 'login_gated_restricted' ||
+      source.acquisitionClassification === 'restricted_account_based') &&
+    source.ingestionMethod === 'permitted_public_web_crawler'
+  ) {
+    errors.push(
+      'Login-gated or account-restricted portals cannot be activated as permitted public web crawlers. Keep on manual discovery or configure an authorized partner API with explicit evidence.'
     );
   }
 
@@ -1207,6 +1312,16 @@ export function validateApprovedSourceForFetch(
   ) {
     reasons.push(
       `Source "${source.name}" has out-of-bounds maxRecordsPerRun (${String(source.maxRecordsPerRun)}; allowed 1–500).`
+    );
+  }
+
+  if (
+    (source.endpointConfidence === 'login_gated_restricted' ||
+      source.acquisitionClassification === 'restricted_account_based') &&
+    source.ingestionMethod === 'permitted_public_web_crawler'
+  ) {
+    reasons.push(
+      `Source "${source.name}" is account/login restricted and cannot execute public web crawling.`
     );
   }
 

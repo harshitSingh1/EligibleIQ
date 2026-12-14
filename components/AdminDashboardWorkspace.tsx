@@ -123,6 +123,7 @@ import {
   publicCatalogueRecord,
   VERIFIED_STATUSES,
 } from '@/lib/catalogue/records';
+import type { SourceOnboardingPrefill } from '@/lib/catalogue/coverage-audit';
 import {
   IssueReportRecord,
   OpportunityCategory,
@@ -272,6 +273,8 @@ export function AdminDashboardWorkspace({
 
   const [activeSection, setActiveSection] =
     useState<AdminSectionId>(initialSection);
+  const [sourceOnboardingDraft, setSourceOnboardingDraft] =
+    useState<SourceOnboardingPrefill | null>(null);
   const [bannerMessage, setBannerMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -445,6 +448,7 @@ export function AdminDashboardWorkspace({
         });
         setSelectedOppIds([]);
         setEditingOppId(null);
+        setSourceOnboardingDraft(null);
         setBannerMessage(null);
         setOpportunities([]);
         setCategories(INITIAL_ADMIN_CATEGORIES);
@@ -502,6 +506,7 @@ export function AdminDashboardWorkspace({
         });
         setSelectedOppIds([]);
         setEditingOppId(null);
+        setSourceOnboardingDraft(null);
         setBannerMessage(null);
         try {
           localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
@@ -2871,6 +2876,9 @@ export function AdminDashboardWorkspace({
               canManage={hasAdminPermission(actor.role, 'manage_sources')}
               canModerate={hasAdminPermission(actor.role, 'approve_reject_opportunity')}
               canPublish={hasAdminPermission(actor.role, 'publish_opportunity')}
+              initialTab={sourceOnboardingDraft ? 'register' : 'registry'}
+              initialDraft={sourceOnboardingDraft}
+              onClearInitialDraft={() => setSourceOnboardingDraft(null)}
               getToken={async () => {
                 if (!user || user.uid !== actor.uid) {
                   throw new Error('Admin session unavailable');
@@ -3103,6 +3111,13 @@ export function AdminDashboardWorkspace({
                 }}
                 onOpenModeration={() => {
                   setActiveSection('moderation');
+                }}
+                onOpenSources={() => {
+                  setActiveSection('sources');
+                }}
+                onOnboardSourceCandidate={(prefill) => {
+                  setSourceOnboardingDraft(prefill);
+                  setActiveSection('sources');
                 }}
               />
             ) : (
@@ -3826,6 +3841,13 @@ export function AdminDashboardWorkspace({
                 }}
                 onOpenModeration={() => {
                   setActiveSection('moderation');
+                }}
+                onOpenSources={() => {
+                  setActiveSection('sources');
+                }}
+                onOnboardSourceCandidate={(prefill) => {
+                  setSourceOnboardingDraft(prefill);
+                  setActiveSection('sources');
                 }}
               />
             ) : (

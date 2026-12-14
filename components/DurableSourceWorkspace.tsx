@@ -4,7 +4,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   FileSearch,
@@ -19,6 +22,13 @@ import {
   SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
+import {
+  MASTER_SOURCE_CANDIDATES,
+} from '@/lib/ingestion/master-source-library';
+import {
+  buildSourceOnboardingCandidates,
+  type SourceOnboardingPrefill,
+} from '@/lib/catalogue/coverage-audit';
 import type {
   DurableIngestionCheckpoint,
   DurableIngestionRunRecord,
@@ -62,6 +72,7 @@ import {
   SourceMethodArtwork,
   SourcePipelineTopologyArtwork,
 } from './AdminD06Artwork';
+import AdminSourceLibraryPanel from './AdminSourceLibraryPanel';
 import AdminSourceRegistrationForm, {
   type RegisterSourceFormPayload,
 } from './AdminSourceRegistrationForm';
@@ -78,6 +89,8 @@ interface DurableSourceWorkspaceProps {
   canPublish?: boolean;
   initialTab?: SourceStudioTab;
   initialHealthFilter?: SourceHealthFilter;
+  initialDraft?: SourceOnboardingPrefill | null;
+  onClearInitialDraft?: () => void;
   getToken: () => Promise<string>;
   onOpenMonitoring?: () => void;
 }
@@ -201,10 +214,28 @@ export default function DurableSourceWorkspace({
   canPublish = false,
   initialTab = 'registry',
   initialHealthFilter = 'all',
+  initialDraft = null,
+  onClearInitialDraft,
   getToken,
   onOpenMonitoring,
 }: DurableSourceWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<SourceStudioTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<SourceStudioTab>(
+    initialDraft ? 'register' : initialTab
+  );
+  const [selectedCandidateDraft, setSelectedCandidateDraft] =
+    useState<SourceOnboardingPrefill | null>(initialDraft);
+  const [showOnboardingCandidates, setShowOnboardingCandidates] = useState(false);
+  const incomingDraftKey = initialDraft
+    ? `${initialDraft.candidateId}:${initialDraft.sourceEndpointUrl}`
+    : '';
+  const [appliedIncomingDraftKey, setAppliedIncomingDraftKey] = useState(incomingDraftKey);
+  if (incomingDraftKey !== appliedIncomingDraftKey) {
+    setAppliedIncomingDraftKey(incomingDraftKey);
+    if (initialDraft) {
+      setSelectedCandidateDraft(initialDraft);
+      setActiveTab('register');
+    }
+  }
   const [sources, setSources] = useState<DurableSourceDocument[]>([]);
   const [checkpoints, setCheckpoints] = useState<DurableIngestionCheckpoint[]>([]);
   const [runs, setRuns] = useState<DurableIngestionRunRecord[]>([]);
@@ -248,6 +279,7 @@ export default function DurableSourceWorkspace({
 
   // Busy flags
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [busyLibraryCandidateId, setBusyLibraryCandidateId] = useState<string | null>(null);
   const [busyStagingId, setBusyStagingId] = useState<string | null>(null);
 
   const tokenRef = useRef(getToken);
@@ -312,10 +344,10 @@ export default function DurableSourceWorkspace({
             'Your administrative role cannot access durable source management.'
         );
       }
-      if (!srcRes.ok || !srcJson?.ok) {
+      if (!srcRes.ok || !(srcJson?.success || srcJson?.ok)) {
         throw new Error(srcJson?.error?.message || 'Failed to load authoritative sources.');
       }
-      if (!ingRes.ok || !ingJson?.ok) {
+      if (!ingRes.ok || !(ingJson?.success || ingJson?.ok)) {
         throw new Error(ingJson?.error?.message || 'Failed to load durable ingestion records.');
       }
 
@@ -447,8 +479,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'Source registration failed.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Source registration failed.');
       }
       const created: DurableSourceDocument | undefined = json.data?.source;
       setNotice({
@@ -472,6 +504,54 @@ export default function DurableSourceWorkspace({
       return false;
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleOnboardMasterCandidate = async (
+    candidateId: string,
+    submitForVerificationImmediately: boolean
+  ) => {
+    if (busyLibraryCandidateId !== null) return;
+    setBusyLibraryCandidateId(candidateId);
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/sources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'onboard_master_candidate',
+          mode: 'durable',
+          candidateId,
+          submitForVerificationImmediately,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Failed to onboard Master Library candidate.');
+      }
+      const onboarded: DurableSourceDocument | undefined = json.data?.source;
+      const alreadyRegistered = Boolean(json.data?.alreadyRegistered);
+      setNotice({
+        tone: alreadyRegistered ? 'warning' : 'success',
+        text: alreadyRegistered
+          ? `Idempotent check: "${onboarded?.name || candidateId}" is already registered in Firestore (${onboarded?.lifecycleState || 'existing'}, matched by ${json.data?.matchBasis || 'canonical identity'}). Existing configuration was preserved untouched.`
+          : `Onboarded "${onboarded?.name || candidateId}" into Firestore (${onboarded?.lifecycleState || 'Draft'}). Permission status remains unverified until reviewed.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Failed to onboard Master Library candidate.'
+        ),
+      });
+    } finally {
+      setBusyLibraryCandidateId(null);
     }
   };
 
@@ -533,8 +613,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'Failed to save source configuration.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Failed to save source configuration.');
       }
       setNotice({
         tone: json.data?.reverificationTriggered ? 'warning' : 'success',
@@ -586,8 +666,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'Source verification failed.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Source verification failed.');
       }
       setNotice({
         tone: 'success',
@@ -644,8 +724,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'Lifecycle update failed.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Lifecycle update failed.');
       }
       setNotice({
         tone: 'success',
@@ -684,8 +764,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'Governed ingestion batch failed.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Governed ingestion batch failed.');
       }
       const run: DurableIngestionRunRecord | undefined = json.data?.run;
       setNotice({
@@ -727,8 +807,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'SSRF-safe endpoint verification failed.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'SSRF-safe endpoint verification failed.');
       }
       const lv = json.data?.linkVerification;
       setUrlCheckResult({
@@ -793,8 +873,8 @@ export default function DurableSourceWorkspace({
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error?.message || 'Failed to resolve staging record.');
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Failed to resolve staging record.');
       }
       setNotice({
         tone: 'success',
@@ -819,6 +899,20 @@ export default function DurableSourceWorkspace({
 
   const hasSyncedSnapshot =
     Boolean(lastSyncedAt) || sources.length > 0 || runs.length > 0;
+  const onboardingAnalysis = useMemo(
+    () =>
+      buildSourceOnboardingCandidates(sources, {
+        sourcesAvailable: hasSyncedSnapshot && !loadError,
+      }),
+    [sources, hasSyncedSnapshot, loadError]
+  );
+  const unregisteredCandidates = useMemo(
+    () =>
+      onboardingAnalysis.candidates.filter(
+        (c) => c.registrationStatus === 'unregistered_candidate'
+      ),
+    [onboardingAnalysis]
+  );
   const metricsUnavailable = (loading || Boolean(loadError)) && !hasSyncedSnapshot;
   const hasActiveRegistryFilters = Boolean(
     search.trim() ||
@@ -1004,6 +1098,17 @@ export default function DurableSourceWorkspace({
           Source Registry &amp; Governance
           <span className={styles.tabCount}>
             {metricsUnavailable ? '--' : sources.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.tabButton} ${activeTab === 'library' ? styles.tabButtonActive : ''}`}
+          onClick={() => setActiveTab('library')}
+        >
+          <BookOpen className="w-4 h-4" />
+          Master Source Library
+          <span className={styles.tabCount}>
+            {MASTER_SOURCE_CANDIDATES.length}
           </span>
         </button>
         <button
@@ -1963,13 +2068,125 @@ export default function DurableSourceWorkspace({
         </>
       )}
 
+      {/* TAB 1B: C01.02 MASTER OFFICIAL SOURCE LIBRARY */}
+      {activeTab === 'library' && (
+        <AdminSourceLibraryPanel
+          durableSources={sources}
+          sourcesAvailable={hasSyncedSnapshot && !loadError}
+          loading={loading}
+          loadError={loadError}
+          canManage={canManage}
+          busyCandidateId={busyLibraryCandidateId}
+          onQuickOnboard={handleOnboardMasterCandidate}
+          onCustomizeInForm={(prefill) => {
+            setSelectedCandidateDraft(prefill);
+            setActiveTab('register');
+          }}
+          onInspectExistingSource={(sourceId) => {
+            setSelectedSourceId(sourceId);
+            setHealthFilter('all');
+            setLifecycleFilter('all');
+            setCategoryFilter('all');
+            setMethodFilter('all');
+            setSearch('');
+            setActiveTab('registry');
+          }}
+        />
+      )}
+
       {/* TAB 2: GUIDED OFFICIAL SOURCE REGISTRATION */}
       {activeTab === 'register' && (
-        <AdminSourceRegistrationForm
-          canManage={canManage}
-          submitting={busyAction === 'register'}
-          onRegister={handleRegisterSource}
-        />
+        <div className="space-y-4">
+          {canManage &&
+            onboardingAnalysis.sourcesAvailability === 'available' &&
+            unregisteredCandidates.length > 0 && (
+              <section className={styles.candidateStrip} aria-label="Unregistered editorial portal candidates">
+                <div className={styles.outcomeTop}>
+                  <div>
+                    <h3 className={styles.sectionHeading}>
+                      Unregistered Editorial Discovery Portals ({unregisteredCandidates.length})
+                    </h3>
+                    <p className={styles.sectionSubtext}>
+                      Select an official resource portal below to pre-fill the registration form as
+                      Draft or Pending Verification. Portals never auto-activate.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                    aria-expanded={showOnboardingCandidates}
+                    onClick={() => setShowOnboardingCandidates((prev) => !prev)}
+                  >
+                    {showOnboardingCandidates ? (
+                      <>
+                        <ChevronUp className="w-4 h-4" />
+                        Hide candidates
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-4 h-4" />
+                        Browse candidates
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {showOnboardingCandidates && (
+                  <div className={styles.candidateGrid}>
+                    {unregisteredCandidates.slice(0, 18).map((cand) => (
+                      <div key={cand.id} className={styles.candidateCard}>
+                        <div>
+                          <p className={styles.candidateTitle}>{cand.title}</p>
+                          <p className={styles.candidateMeta}>
+                            {cand.organization} · {cand.canonicalDomain}
+                          </p>
+                          <p className={styles.candidateMeta}>
+                            {cand.institutionGroup} ·{' '}
+                            {cand.accessPosture === 'manual_curator_only'
+                              ? 'Manual curator only'
+                              : 'Public portal review'}
+                          </p>
+                        </div>
+                        <div className={styles.actionRow}>
+                          <button
+                            type="button"
+                            className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                            onClick={() => {
+                              setSelectedCandidateDraft(cand.prefill);
+                              setShowOnboardingCandidates(false);
+                            }}
+                          >
+                            <PlusCircle className="w-3.5 h-3.5" />
+                            Pre-fill form
+                          </button>
+                          <a
+                            href={cand.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`${styles.btnGhost} ${styles.btnSmall}`}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Visit
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+          <AdminSourceRegistrationForm
+            canManage={canManage}
+            submitting={busyAction === 'register'}
+            initialDraft={selectedCandidateDraft || initialDraft}
+            onClearInitialDraft={() => {
+              setSelectedCandidateDraft(null);
+              onClearInitialDraft?.();
+            }}
+            onRegister={handleRegisterSource}
+          />
+        </div>
       )}
 
       {/* TAB 3: GENUINE INGESTION STAGING QUEUE */}

@@ -17,6 +17,15 @@ import type {
   AuthoritativeAuditRecord,
 } from '@/app/api/v1/admin/audit-logs/route';
 
+import type {
+  CatalogueCoverageAuditReport,
+  CoverageRoadmapTrack,
+  DataLayerClassificationItem,
+  SourceOnboardingAnalysis,
+  SourceOnboardingCandidateItem,
+  SourceOnboardingPrefill,
+} from '@/lib/catalogue/coverage-audit';
+
 export type {
   AdminAnalyticsPayload,
   AnalyticsTimeWindow,
@@ -32,6 +41,12 @@ export type {
   AuditExportScope,
   AuditOutcomeCategory,
   AuthoritativeAuditRecord,
+  CatalogueCoverageAuditReport,
+  CoverageRoadmapTrack,
+  DataLayerClassificationItem,
+  SourceOnboardingAnalysis,
+  SourceOnboardingCandidateItem,
+  SourceOnboardingPrefill,
 };
 
 export interface MinimizedAuditExportRecord {

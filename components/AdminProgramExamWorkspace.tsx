@@ -16,6 +16,12 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
+import {
+  OUTCOME_CLASSIFICATION_LABELS,
+  PROGRAM_CONDITION_META,
+  type ProgramCondition,
+  type ProgramOutcomeClassification,
+} from '@/lib/discovery/program-directory';
 import type { AdminAuditEvent } from '@/lib/admin/admin-engine';
 import {
   EXAM_CATEGORY_LABELS,
@@ -47,6 +53,9 @@ interface CanonicalProgramSummary {
   organization: string;
   hub: CareerHubId;
   categoryLabel: string;
+  outcomeClassification?: ProgramOutcomeClassification;
+  programCondition?: ProgramCondition;
+  geography?: string;
 }
 
 interface CanonicalExamSummary {
@@ -112,6 +121,8 @@ export default function AdminProgramExamWorkspace({
   const [progSort, setProgSort] = useState<'updated_desc' | 'name_asc' | 'cycles_desc'>(
     'updated_desc'
   );
+  const [baselineQuery, setBaselineQuery] = useState('');
+  const [baselineHub, setBaselineHub] = useState<CareerHubId | 'all'>('all');
 
   // Exam Library Filters
   const [examQuery, setExamQuery] = useState('');
@@ -344,13 +355,50 @@ export default function AdminProgramExamWorkspace({
       }
       setActionBanner({
         type: 'info',
-        text: `Adopted "${created.name}" into Firestore governance as Draft. Review and add explicit cycles before publishing.`,
+        text: data.preservedExisting
+          ? `"${created.name}" is already managed in Firestore. Opened existing authoritative record without overwriting edits.`
+          : `Adopted "${created.name}" into Firestore governance as Draft. Review and add explicit cycles before publishing.`,
       });
       setEditorMode({ kind: 'program', record: created });
     } catch (err) {
       setActionBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Unable to adopt canonical program.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOnboardFilteredBaseline = async (slugsToOnboard: string[]) => {
+    if (slugsToOnboard.length === 0) return;
+    setBusyId('onboard-batch-programs');
+    setActionBanner(null);
+    try {
+      const data = await callMutation({
+        action: 'onboard_canonical_programs',
+        canonicalSlugs: slugsToOnboard,
+      });
+      const createdList = Array.isArray(data.createdPrograms)
+        ? (data.createdPrograms as AuthoritativeProgramRecord[])
+        : [];
+      if (createdList.length > 0) {
+        setPrograms((prev) => {
+          const createdIds = new Set(createdList.map((p) => p.id));
+          return [...createdList, ...prev.filter((p) => !createdIds.has(p.id))];
+        });
+      }
+      if (data.auditEvent) {
+        setAuditLogs((prev) => [data.auditEvent as AdminAuditEvent, ...prev]);
+      }
+      setActionBanner({
+        type: 'info',
+        text: `Idempotent onboarding complete: ${data.createdCount ?? createdList.length} draft record(s) created, ${data.skippedExistingCount ?? 0} existing record(s) preserved.`,
+      });
+    } catch (err) {
+      setActionBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to onboard baseline programs.',
       });
     } finally {
       setBusyId(null);
@@ -420,6 +468,16 @@ export default function AdminProgramExamWorkspace({
     () => canonicalPrograms.filter((p) => !managedProgramSlugs.has(p.slug)),
     [canonicalPrograms, managedProgramSlugs]
   );
+  const filteredBaselinePrograms = useMemo(() => {
+    const q = baselineQuery.trim().toLowerCase();
+    return unadoptedCanonicalPrograms.filter((item) => {
+      if (baselineHub !== 'all' && item.hub !== baselineHub) return false;
+      if (!q) return true;
+      return `${item.name} ${item.organization} ${item.categoryLabel} ${item.slug}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [unadoptedCanonicalPrograms, baselineHub, baselineQuery]);
 
   const managedExamKeys = useMemo(
     () => new Set(exams.map((e) => e.officialName.trim().toLowerCase())),
@@ -829,6 +887,24 @@ export default function AdminProgramExamWorkspace({
                             <CalendarDays size={13} className="inline mr-1" aria-hidden="true" />
                             <strong>{prog.cycles.length}</strong> explicit cycle(s)
                           </span>
+                          {prog.programCondition && (
+                            <span>
+                              Availability:{' '}
+                              <strong>
+                                {PROGRAM_CONDITION_META[prog.programCondition]?.label ||
+                                  prog.programCondition}
+                              </strong>
+                            </span>
+                          )}
+                          {prog.outcomeClassification && (
+                            <span>
+                              Type:{' '}
+                              <strong>
+                                {OUTCOME_CLASSIFICATION_LABELS[prog.outcomeClassification] ||
+                                  prog.outcomeClassification}
+                              </strong>
+                            </span>
+                          )}
                           <span>
                             Verification:{' '}
                             <strong>
@@ -895,22 +971,67 @@ export default function AdminProgramExamWorkspace({
                     <div>
                       <h3 className={styles.baselineTitle}>
                         Canonical Directory Baseline ({unadoptedCanonicalPrograms.length} available
-                        to adopt)
+                        to onboard)
                       </h3>
                       <p className={styles.panelSub}>
-                        These baseline program guides currently render from the canonical directory.
-                        Adopt any program into Firestore to manage explicit application cycles and
-                        revisions.
+                        These expanded baseline program guides currently render from the canonical
+                        directory. Adopt individual entries or idempotently onboard filtered guides
+                        as Draft records without overwriting existing edits.
                       </p>
                     </div>
+                    {canEdit && filteredBaselinePrograms.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        disabled={busyId === 'onboard-batch-programs'}
+                        onClick={() =>
+                          void handleOnboardFilteredBaseline(
+                            filteredBaselinePrograms.map((p) => p.slug)
+                          )
+                        }
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        {busyId === 'onboard-batch-programs'
+                          ? 'Onboarding...'
+                          : `Onboard Filtered (${filteredBaselinePrograms.length})`}
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.toolbar}>
+                    <div className={styles.searchWrap}>
+                      <Search size={15} className={styles.searchIcon} aria-hidden="true" />
+                      <input
+                        className={`${styles.input} ${styles.searchInput}`}
+                        value={baselineQuery}
+                        onChange={(e) => setBaselineQuery(e.target.value)}
+                        placeholder="Filter canonical baseline by program or organization..."
+                        aria-label="Filter canonical baseline programs"
+                      />
+                    </div>
+                    <select
+                      className={styles.select}
+                      value={baselineHub}
+                      onChange={(e) => setBaselineHub(e.target.value as CareerHubId | 'all')}
+                      aria-label="Filter canonical baseline by career hub"
+                    >
+                      <option value="all">All Career Hubs ({unadoptedCanonicalPrograms.length})</option>
+                      {HUB_OPTIONS.map((hubId) => (
+                        <option key={hubId} value={hubId}>
+                          {CAREER_HUBS[hubId].title}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className={styles.baselineGrid}>
-                    {unadoptedCanonicalPrograms.map((item) => (
+                    {filteredBaselinePrograms.map((item) => (
                       <div key={item.slug} className={styles.baselineItem}>
                         <div className={styles.baselineItemText}>
                           <span className={styles.baselineItemName}>{item.name}</span>
                           <span className={styles.baselineItemMeta}>
                             {item.organization} · {item.categoryLabel}
+                            {item.programCondition
+                              ? ` · ${PROGRAM_CONDITION_META[item.programCondition].label}`
+                              : ''}
                           </span>
                         </div>
                         {canEdit && (

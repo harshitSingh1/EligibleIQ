@@ -61,6 +61,12 @@ import {
 } from '@/components/ui/design-system';
 import type { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import { buildDeadlineAttentionSummary } from '@/lib/tracker/deadline-notification-engine';
+import {
+  PROGRAMS,
+  getProgramConditionLabel,
+  getProgramOutcomeLabel,
+  selectRelevantProgramsForProfile,
+} from '@/lib/discovery/program-directory';
 
 export interface StudentDashboardWorkspaceProps {
   opportunities: OpportunityRecord[];
@@ -158,6 +164,11 @@ export function StudentDashboardWorkspace({
         limit: 4,
       }),
     [publishedOpportunities, profile, applications]
+  );
+
+  const recurringPathwayMatches = useMemo(
+    () => selectRelevantProgramsForProfile(PROGRAMS, profile).slice(0, 4),
+    [profile]
   );
 
   const newlyDiscoveredResult = useMemo(
@@ -814,6 +825,76 @@ export function StudentDashboardWorkspace({
                 )}
             </div>
           </details>
+        )}
+
+        {/* Distinct Recurring & Hidden Pathways block tailored to Passport */}
+        {recurringPathwayMatches.length > 0 && (
+          <div className="pt-2 space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-lg text-[var(--eiq-ink)]">
+                  Hidden &amp; recurring pathways for your Passport
+                </h3>
+                <p className="text-xs text-[var(--eiq-muted)]">
+                  Recurring program guides aligned with your stage, degree, and exams (separate from
+                  live open postings).
+                </p>
+              </div>
+              <Link
+                href="/programs"
+                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1"
+              >
+                <span>All recurring programs ({PROGRAMS.length})</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {recurringPathwayMatches.map(({ program, reasons }) => (
+                <article
+                  key={program.slug}
+                  className={`${styles.dashboardSurfaceCard} p-4 flex flex-col justify-between gap-3`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[var(--eiq-primary)]">
+                        {getProgramOutcomeLabel(program)}
+                      </span>
+                      <span className="text-[var(--eiq-muted)] font-mono">
+                        {getProgramConditionLabel(program)}
+                      </span>
+                    </div>
+                    <h4 className="font-display font-bold text-base text-[var(--eiq-ink)] leading-snug">
+                      <Link
+                        href={`/programs/${program.slug}`}
+                        className="hover:text-[var(--eiq-primary)] transition-colors"
+                      >
+                        {program.name}
+                      </Link>
+                    </h4>
+                    <p className="text-xs text-[var(--eiq-muted)]">{program.organization}</p>
+                    {reasons.length > 0 && (
+                      <p className="text-xs text-[var(--eiq-ink)] leading-snug">
+                        {reasons.join(' ')}
+                      </p>
+                    )}
+                  </div>
+                  <div className="pt-2 border-t border-[var(--eiq-border)] flex items-center justify-between text-xs">
+                    <span className="text-[var(--eiq-muted)] truncate pr-2">
+                      {program.formatNote}
+                    </span>
+                    <Link
+                      href={`/programs/${program.slug}`}
+                      className="font-semibold text-[var(--eiq-primary)] hover:underline shrink-0 inline-flex items-center gap-1"
+                    >
+                      <span>Guide</span>
+                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
         )}
       </section>
 

@@ -977,3 +977,245 @@
     transition: none;
   }
 }
+
+/* C01.01 Editorial Source Onboarding Picker inside Source Studio */
+.candidateStrip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: 1.05rem;
+  background: var(--ss-surface-elevated);
+  border: 1px solid var(--ss-border);
+}
+
+.candidateGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.candidateCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.85rem;
+  background: var(--ss-surface);
+  border: 1px solid var(--ss-border);
+}
+
+.candidateTitle {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ss-ink);
+  margin: 0;
+}
+
+.candidateMeta {
+  font-size: 0.74rem;
+  color: var(--ss-muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 1020px) {
+  .candidateGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .candidateGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   C01.02 Master Official Source Library Workspace
+   ========================================================================== */
+
+.libraryShell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.libraryIntroCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: 1.05rem;
+  background: var(--ss-surface);
+  border: 1px solid var(--ss-border);
+}
+
+.libraryStatsRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.libraryStatBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  padding: 0.72rem 0.9rem;
+  border-radius: 0.8rem;
+  background: var(--ss-surface-elevated);
+  border: 1px solid var(--ss-border);
+}
+
+.libraryGroupStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.libraryGroupPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.78rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--ss-border);
+  background: var(--ss-surface);
+  color: var(--ss-ink-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.libraryGroupPill:hover {
+  border-color: var(--ss-border-strong);
+  background: var(--ss-surface-elevated);
+}
+
+.libraryGroupPillActive {
+  background: var(--ss-violet-soft);
+  border-color: var(--ss-violet);
+  color: var(--ss-violet);
+}
+
+.libraryFilterGrid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) repeat(5, minmax(130px, 1fr));
+  gap: 0.65rem;
+  padding: 0.95rem 1rem;
+  border-radius: 1rem;
+  background: var(--ss-surface);
+  border: 1px solid var(--ss-border);
+}
+
+.libraryCardsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem;
+}
+
+.libraryCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.05rem 1.15rem;
+  border-radius: 1rem;
+  background: var(--ss-surface);
+  border: 1px solid var(--ss-border);
+}
+
+.libraryCardRegistered {
+  border-color: rgba(46, 91, 255, 0.28);
+  background: var(--ss-surface-elevated);
+}
+
+.libraryCardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.libraryCardTitleRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.libraryTagRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.categoryChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.5rem;
+  border-radius: 0.4rem;
+  font-size: 0.71rem;
+  font-weight: 600;
+  background: var(--ss-surface-soft);
+  color: var(--ss-ink-secondary);
+  border: 1px solid var(--ss-border);
+}
+
+.libraryMetaPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--ss-surface-elevated);
+  border: 1px solid var(--ss-border);
+}
+
+.libraryRestrictionNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.65rem;
+  background: var(--ss-amber-soft);
+  color: var(--ss-amber);
+  font-size: 0.77rem;
+  line-height: 1.45;
+}
+
+.libraryCardFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--ss-border);
+}
+
+@media (max-width: 1180px) {
+  .libraryFilterGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .libraryCardsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .libraryStatsRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .libraryFilterGrid,
+  .libraryMetaPair,
+  .libraryStatsRow {
+    grid-template-columns: 1fr;
+  }
+}
+

@@ -18,6 +18,7 @@ import {
   type AdminAuditActionType,
   type AdminAuditEvent,
 } from '@/lib/admin/admin-engine';
+import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import { PROGRAMS, type RecurringProgram } from '@/lib/discovery/program-directory';
 import { EXAM_PASSPORT_PRESETS, examKey } from '@/lib/passport/exam-passport';
 import {
@@ -263,6 +264,25 @@ export async function upsertAdminProgramServer(params: {
 
   const isVerifiedNow = isVerifiedForPublication(input.verificationStatus);
 
+  const nextQualificationRelation =
+    input.qualificationRelationship !== undefined
+      ? input.qualificationRelationship
+      : existing?.qualificationRelationship;
+  const nextEligibilityInfo =
+    input.eligibilityInfo !== undefined ? input.eligibilityInfo : existing?.eligibilityInfo;
+  const nextHistoricalGuidance =
+    input.historicalGuidance !== undefined
+      ? input.historicalGuidance
+      : existing?.historicalGuidance;
+  const nextSourceProvenance =
+    input.sourceProvenance !== undefined
+      ? input.sourceProvenance
+      : existing?.sourceProvenance;
+  const nextPossibleOutcomes =
+    input.possibleOutcomes !== undefined
+      ? sanitizeStringList(input.possibleOutcomes, 10, 200)
+      : existing?.possibleOutcomes;
+
   const record: AuthoritativeProgramRecord = {
     id: stableId,
     slug: stableSlug,
@@ -279,6 +299,24 @@ export async function upsertAdminProgramServer(params: {
     resources: normalizedResources,
     cycles: normalizedCycles,
     supportingEvidence: (input.supportingEvidence || '').trim().slice(0, 600),
+    ...(input.programCondition || existing?.programCondition
+      ? { programCondition: input.programCondition || existing?.programCondition }
+      : {}),
+    ...(input.outcomeClassification || existing?.outcomeClassification
+      ? { outcomeClassification: input.outcomeClassification || existing?.outcomeClassification }
+      : {}),
+    ...(input.geography || existing?.geography
+      ? { geography: input.geography || existing?.geography }
+      : {}),
+    ...(nextEligibilityInfo ? { eligibilityInfo: nextEligibilityInfo } : {}),
+    ...(nextQualificationRelation
+      ? { qualificationRelationship: nextQualificationRelation }
+      : {}),
+    ...(nextPossibleOutcomes && nextPossibleOutcomes.length > 0
+      ? { possibleOutcomes: nextPossibleOutcomes }
+      : {}),
+    ...(nextHistoricalGuidance ? { historicalGuidance: nextHistoricalGuidance } : {}),
+    ...(nextSourceProvenance ? { sourceProvenance: nextSourceProvenance } : {}),
     lifecycleStatus: targetLifecycle,
     verificationStatus: input.verificationStatus,
     verifiedBy: isVerifiedNow
@@ -688,10 +726,81 @@ export async function transitionAdminExamLifecycleServer(params: {
   return { exam: updated, auditEvent };
 }
 
+function buildCanonicalAdoptionRecord(
+  canonical: RecurringProgram,
+  actor: AdminActorIdentity,
+  nowIso: string,
+  summary: string
+): AuthoritativeProgramRecord {
+  const draft = canonicalProgramToDraftInput(canonical);
+  const stableId = draft.id || `prog-${canonical.slug}`;
+  return {
+    id: stableId,
+    slug: canonical.slug,
+    name: draft.name,
+    organization: draft.organization,
+    url: draft.url,
+    hub: draft.hub,
+    categoryLabel: draft.categoryLabel,
+    formatNote: draft.formatNote,
+    overview: draft.overview,
+    aliases: [...draft.aliases],
+    preparation: [...draft.preparation],
+    stepDetails: draft.stepDetails.map((s) => ({ ...s })),
+    resources: draft.resources.map((r) => ({ ...r })),
+    cycles: [],
+    supportingEvidence: draft.supportingEvidence,
+    ...(draft.programCondition ? { programCondition: draft.programCondition } : {}),
+    ...(draft.outcomeClassification
+      ? { outcomeClassification: draft.outcomeClassification }
+      : {}),
+    ...(draft.geography ? { geography: draft.geography } : {}),
+    ...(draft.eligibilityInfo ? { eligibilityInfo: draft.eligibilityInfo } : {}),
+    ...(draft.qualificationRelationship
+      ? { qualificationRelationship: draft.qualificationRelationship }
+      : {}),
+    ...(draft.possibleOutcomes?.length
+      ? { possibleOutcomes: [...draft.possibleOutcomes] }
+      : {}),
+    ...(draft.historicalGuidance ? { historicalGuidance: draft.historicalGuidance } : {}),
+    ...(draft.sourceProvenance ? { sourceProvenance: draft.sourceProvenance } : {}),
+    lifecycleStatus: 'draft',
+    verificationStatus: 'officially_verified',
+    verifiedBy: actor.email,
+    verifiedAt: nowIso,
+    revisionCount: 1,
+    revisions: [
+      {
+        version: 1,
+        timestamp: nowIso,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        summary,
+        newLifecycle: 'draft',
+      },
+    ],
+    canonicalBaselineSlug: canonical.slug,
+    createdBy: actor.email,
+    updatedBy: actor.email,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Idempotently adopts a single canonical baseline program into Firestore governance.
+ * Never overwrites an already-managed or edited Firestore document with the same ID or slug.
+ */
 export async function adoptCanonicalProgramServer(params: {
   actor: AdminActorIdentity;
   canonicalSlug: string;
-}): Promise<{ program: AuthoritativeProgramRecord; auditEvent: AdminAuditEvent }> {
+}): Promise<{
+  program: AuthoritativeProgramRecord;
+  auditEvent: AdminAuditEvent | null;
+  created: boolean;
+  preservedExisting: boolean;
+}> {
   const canonical = PROGRAMS.find((p) => p.slug === params.canonicalSlug);
   if (!canonical) {
     throw new ProgramExamStoreError(
@@ -699,14 +808,184 @@ export async function adoptCanonicalProgramServer(params: {
       `Canonical program "${params.canonicalSlug}" was not found.`
     );
   }
-  const draftInput = canonicalProgramToDraftInput(canonical);
-  return upsertAdminProgramServer({
-    actor: params.actor,
-    input: {
-      ...draftInput,
-      changeReason: `Adopted canonical program "${canonical.name}" into authoritative Firestore governance.`,
-    },
-    canPublish: false,
+
+  const db = requireProgramExamFirestore();
+  const targetId = `prog-${canonical.slug}`;
+  const docRef = db.collection(RECURRING_PROGRAMS_COLLECTION).doc(targetId);
+  const slugQuery = db
+    .collection(RECURRING_PROGRAMS_COLLECTION)
+    .where('slug', '==', canonical.slug)
+    .limit(1);
+
+  const nowIso = new Date().toISOString();
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const [existingByIdSnap, existingBySlugSnap] = await Promise.all([
+      tx.get(docRef),
+      tx.get(slugQuery),
+    ]);
+
+    if (existingByIdSnap.exists) {
+      const existing = {
+        ...(existingByIdSnap.data() as AuthoritativeProgramRecord),
+        id: existingByIdSnap.id,
+      };
+      return {
+        program: existing,
+        created: false,
+        preservedExisting: true,
+        auditEvent: null as AdminAuditEvent | null,
+      };
+    }
+
+    if (!existingBySlugSnap.empty) {
+      const firstDoc = existingBySlugSnap.docs[0];
+      const existing = {
+        ...(firstDoc.data() as AuthoritativeProgramRecord),
+        id: firstDoc.id,
+      };
+      return {
+        program: existing,
+        created: false,
+        preservedExisting: true,
+        auditEvent: null as AdminAuditEvent | null,
+      };
+    }
+
+    const summary = `Adopted canonical program "${canonical.name}" into authoritative Firestore governance.`;
+    const record = buildCanonicalAdoptionRecord(canonical, params.actor, nowIso, summary);
+    const auditEvent = createAdminAuditEvent({
+      actor: params.actor,
+      action: 'program_created',
+      targetEntityType: 'program',
+      targetEntityId: record.id,
+      targetLabel: `${record.name} (${record.organization})`,
+      previousState: 'canonical_baseline',
+      newState: 'draft',
+      reason: summary,
+      timestamp: nowIso,
+    });
+
+    tx.set(docRef, record);
+    tx.set(db.collection(ADMIN_AUDIT_LOGS_COLLECTION).doc(auditEvent.id), auditEvent);
+
+    return {
+      program: record,
+      created: true,
+      preservedExisting: false,
+      auditEvent,
+    };
+  });
+
+  return txResult;
+}
+
+/**
+ * Idempotently onboards multiple canonical baseline programs into Firestore governance
+ * inside a transaction, skipping any slugs or IDs already managed so admin edits and
+ * published statuses are strictly preserved.
+ */
+export async function onboardCanonicalProgramsBatchServer(params: {
+  actor: AdminActorIdentity;
+  canonicalSlugs?: string[];
+  hub?: CareerHubId;
+}): Promise<{
+  createdCount: number;
+  skippedExistingCount: number;
+  createdPrograms: AuthoritativeProgramRecord[];
+  auditEvent: AdminAuditEvent | null;
+}> {
+  const { actor, canonicalSlugs, hub } = params;
+  if (hub && !(hub in CAREER_HUBS)) {
+    throw new ProgramExamStoreError('VALIDATION_ERROR', `Invalid Career Hub filter "${hub}".`);
+  }
+
+  let candidates = [...PROGRAMS];
+  if (hub) {
+    candidates = candidates.filter((p) => p.hub === hub);
+  }
+  if (Array.isArray(canonicalSlugs) && canonicalSlugs.length > 0) {
+    const requested = new Set(canonicalSlugs.map((s) => s.trim().toLowerCase()).filter(Boolean));
+    candidates = candidates.filter((p) => requested.has(p.slug));
+  }
+
+  if (candidates.length === 0) {
+    return {
+      createdCount: 0,
+      skippedExistingCount: 0,
+      createdPrograms: [],
+      auditEvent: null,
+    };
+  }
+
+  const db = requireProgramExamFirestore();
+  const nowIso = new Date().toISOString();
+
+  return db.runTransaction(async (tx) => {
+    const existingSnap = await tx.get(db.collection(RECURRING_PROGRAMS_COLLECTION));
+    const existingIds = new Set<string>();
+    const existingSlugs = new Set<string>();
+
+    for (const doc of existingSnap.docs) {
+      existingIds.add(doc.id);
+      const data = doc.data() as Partial<AuthoritativeProgramRecord>;
+      if (data.slug) existingSlugs.add(data.slug.trim().toLowerCase());
+      if (data.canonicalBaselineSlug) {
+        existingSlugs.add(data.canonicalBaselineSlug.trim().toLowerCase());
+      }
+    }
+
+    const createdPrograms: AuthoritativeProgramRecord[] = [];
+    let skippedExistingCount = 0;
+
+    for (const canonical of candidates) {
+      const targetId = `prog-${canonical.slug}`;
+      if (existingIds.has(targetId) || existingSlugs.has(canonical.slug)) {
+        skippedExistingCount++;
+        continue;
+      }
+      const record = buildCanonicalAdoptionRecord(
+        canonical,
+        actor,
+        nowIso,
+        `Idempotent baseline onboarding for "${canonical.name}".`
+      );
+      tx.set(db.collection(RECURRING_PROGRAMS_COLLECTION).doc(targetId), record);
+      createdPrograms.push(record);
+      existingIds.add(targetId);
+      existingSlugs.add(canonical.slug);
+    }
+
+    if (createdPrograms.length === 0) {
+      return {
+        createdCount: 0,
+        skippedExistingCount,
+        createdPrograms: [],
+        auditEvent: null as AdminAuditEvent | null,
+      };
+    }
+
+    const scopeLabel = hub ? CAREER_HUBS[hub].title : 'selected canonical baseline';
+    const auditEvent = createAdminAuditEvent({
+      actor,
+      action: 'program_created',
+      targetEntityType: 'program',
+      targetEntityId: 'batch-canonical-onboarding',
+      targetLabel: `Onboarded ${createdPrograms.length} baseline program(s) (${scopeLabel})`,
+      previousState: 'canonical_baseline',
+      newState: 'draft',
+      reason: `Idempotently created ${createdPrograms.length} draft record(s); preserved ${skippedExistingCount} existing record(s).`,
+      timestamp: nowIso,
+    });
+
+    tx.set(db.collection(ADMIN_AUDIT_LOGS_COLLECTION).doc(auditEvent.id), auditEvent);
+
+    return {
+      createdCount: createdPrograms.length,
+      skippedExistingCount,
+      createdPrograms,
+      auditEvent,
+    };
   });
 }
 
@@ -750,7 +1029,7 @@ export async function loadPublishedProgramsDirectoryServer(): Promise<
     const snap = await db
       .collection(RECURRING_PROGRAMS_COLLECTION)
       .where('lifecycleStatus', '==', 'published')
-      .limit(200)
+      .limit(300)
       .get();
 
     for (const doc of snap.docs) {

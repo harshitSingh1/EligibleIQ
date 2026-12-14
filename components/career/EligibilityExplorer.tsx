@@ -32,12 +32,19 @@ import {
   verifiedExplorerRecords,
 } from '@/lib/discovery/student-pathways';
 import {
+  PROGRAMS,
+  getProgramConditionLabel,
+  getProgramOutcomeLabel,
+  selectRelevantProgramsForProfile,
+} from '@/lib/discovery/program-directory';
+import {
   ACADEMIC_STAGES,
   EXAM_OPTIONS,
   type AcademicStage,
   type OpportunityRecord,
   type StudentProfile,
 } from '@/lib/opportunities-data';
+import type { PublicRecurringProgram } from '@/lib/programs-exams/types';
 import styles from './StudentTools.module.css';
 
 const QUICK_YEARS = ['2025', '2026', '2027', '2028', '2029', '2030'] as const;
@@ -70,9 +77,11 @@ type StatusFilter =
 export default function EligibilityExplorer({
   records,
   unavailable,
+  programs = PROGRAMS,
 }: {
   records: OpportunityRecord[];
   unavailable: boolean;
+  programs?: readonly PublicRecurringProgram[];
 }) {
   const router = useRouter();
   const [degree, setDegree] = useState('');
@@ -193,6 +202,11 @@ export default function EligibilityExplorer({
     if (!submitted || unavailable) return null;
     return explorerResults(records, previewProfile);
   }, [submitted, unavailable, records, previewProfile]);
+
+  const matchingPrograms = useMemo(() => {
+    if (!submitted) return [];
+    return selectRelevantProgramsForProfile(programs, previewProfile).slice(0, 6);
+  }, [submitted, programs, previewProfile]);
 
   const filteredResults = useMemo(() => {
     if (!results) return [];
@@ -802,6 +816,65 @@ export default function EligibilityExplorer({
               )}
             </section>
           )
+        )}
+
+        {submitted && matchingPrograms.length > 0 && (
+          <section className={styles.section} aria-labelledby="recurring-programs-match-title">
+            <div className={styles.sectionHeader}>
+              <div>
+                <span className={styles.sectionKicker}>Hidden &amp; Recurring Pathways</span>
+                <h2 id="recurring-programs-match-title" className={styles.sectionTitle}>
+                  Recurring programs aligned with <em>your stage &amp; exams.</em>
+                </h2>
+                <p className={styles.sectionSub}>
+                  Established recurring programs, fellowships, and qualification portals matching
+                  your academic stage, degree, or exams. Separate from currently open verified job
+                  postings; confirm active cycle dates on the official portal.
+                </p>
+              </div>
+              <Link href="/programs" className={styles.cardLink}>
+                Browse full program library
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className={styles.comparisonGrid}>
+              {matchingPrograms.map(({ program, reasons }) => (
+                <article key={program.slug} className={styles.comparisonCard}>
+                  <span className={`${styles.statusBadge} ${styles.statusConfirm}`}>
+                    <Compass size={14} aria-hidden="true" />
+                    {getProgramConditionLabel(program)}
+                  </span>
+
+                  <div>
+                    <h3 className={styles.comparisonTitle}>{program.name}</h3>
+                    <p className={styles.comparisonOrg}>
+                      {program.organization} · {getProgramOutcomeLabel(program)}
+                    </p>
+                  </div>
+
+                  <p className={styles.comparisonHeadline}>{program.overview}</p>
+
+                  {reasons.length > 0 && (
+                    <ul className={styles.criteriaList} aria-label="Alignment context">
+                      {reasons.map((reason, idx) => (
+                        <li key={`${program.slug}-reason-${idx}`} className={styles.criteriaRow}>
+                          <div className={styles.criteriaBody}>
+                            <p className={styles.criteriaDetail}>{reason}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <Link href={`/programs/${program.slug}`} className={styles.cardLink}>
+                    Explore program guide
+                    <ArrowUpRight size={16} aria-hidden="true" />
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </section>
         )}
 
         <div className={styles.noticeBox} role="note">

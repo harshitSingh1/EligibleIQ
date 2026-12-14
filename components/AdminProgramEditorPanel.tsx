@@ -15,6 +15,14 @@ import {
 } from 'lucide-react';
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import {
+  OUTCOME_CLASSIFICATION_LABELS,
+  PROGRAM_CONDITION_META,
+  STUDENT_STAGE_LABELS,
+  type ProgramCondition,
+  type ProgramOutcomeClassification,
+  type StudentStageTag,
+} from '@/lib/discovery/program-directory';
+import {
   PROGRAM_EXAM_LIFECYCLE_LABELS,
   PROGRAM_EXAM_VERIFICATION_LABELS,
   normalizeSlug,
@@ -103,6 +111,33 @@ export default function AdminProgramEditorPanel({
   const [supportingEvidence, setSupportingEvidence] = useState(
     initialRecord?.supportingEvidence || ''
   );
+  const [programCondition, setProgramCondition] = useState<ProgramCondition>(
+    initialRecord?.programCondition || 'seasonal_reference'
+  );
+  const [outcomeClassification, setOutcomeClassification] = useState<ProgramOutcomeClassification>(
+    initialRecord?.outcomeClassification || 'research_internship'
+  );
+  const [geography, setGeography] = useState<'India' | 'International' | 'Global / Remote'>(
+    initialRecord?.geography || 'India'
+  );
+  const [eligibilityStages, setEligibilityStages] = useState<StudentStageTag[]>(
+    initialRecord?.eligibilityInfo?.stages ? [...initialRecord.eligibilityInfo.stages] : []
+  );
+  const [eligibilityDegreesText, setEligibilityDegreesText] = useState(
+    (initialRecord?.eligibilityInfo?.degrees || []).join(', ')
+  );
+  const [eligibilitySummary, setEligibilitySummary] = useState(
+    initialRecord?.eligibilityInfo?.summary || ''
+  );
+  const [qualificationExamKey, setQualificationExamKey] = useState(
+    initialRecord?.qualificationRelationship?.examKey || ''
+  );
+  const [qualificationDistinctionNote, setQualificationDistinctionNote] = useState(
+    initialRecord?.qualificationRelationship?.distinctionNote || ''
+  );
+  const [qualificationAcceptanceScope, setQualificationAcceptanceScope] = useState(
+    initialRecord?.qualificationRelationship?.acceptanceScope || ''
+  );
   const [changeReason, setChangeReason] = useState('');
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
 
@@ -115,27 +150,82 @@ export default function AdminProgramEditorPanel({
     ? initialRecord.slug
     : normalizeSlug(slug || name, 'program');
 
-  const buildInput = (targetLifecycle: ProgramExamLifecycleStatus): ProgramUpsertInput => ({
-    id: initialRecord?.id,
-    slug: initialRecord ? initialRecord.slug : slug || normalizeSlug(name, 'program'),
-    name,
-    organization,
-    url,
-    hub,
-    categoryLabel,
-    formatNote,
-    overview,
-    aliases: splitCsv(aliasesText),
-    preparation: splitLines(preparationText),
-    stepDetails: stepDetails.map(({ label, detail }) => ({ label, detail })),
-    resources: resources.map(({ label, url: resUrl, note }) => ({ label, url: resUrl, note })),
-    cycles,
-    supportingEvidence,
-    verificationStatus,
-    lifecycleStatus: targetLifecycle,
-    canonicalBaselineSlug: initialRecord?.canonicalBaselineSlug,
-    changeReason: changeReason.trim() || undefined,
-  });
+  const toggleEligibilityStage = (stage: StudentStageTag) => {
+    setEligibilityStages((prev) =>
+      prev.includes(stage) ? prev.filter((item) => item !== stage) : [...prev, stage]
+    );
+  };
+
+  const buildInput = (targetLifecycle: ProgramExamLifecycleStatus): ProgramUpsertInput => {
+    const degrees = splitCsv(eligibilityDegreesText);
+    const hasEligibility =
+      eligibilityStages.length > 0 || degrees.length > 0 || eligibilitySummary.trim().length > 0;
+    const hasQualification =
+      qualificationExamKey.trim().length > 0 ||
+      qualificationDistinctionNote.trim().length > 0 ||
+      qualificationAcceptanceScope.trim().length > 0;
+
+    return {
+      id: initialRecord?.id,
+      slug: initialRecord ? initialRecord.slug : slug || normalizeSlug(name, 'program'),
+      name,
+      organization,
+      url,
+      hub,
+      categoryLabel,
+      formatNote,
+      overview,
+      aliases: splitCsv(aliasesText),
+      preparation: splitLines(preparationText),
+      stepDetails: stepDetails.map(({ label, detail }) => ({ label, detail })),
+      resources: resources.map(({ label, url: resUrl, note }) => ({ label, url: resUrl, note })),
+      cycles,
+      supportingEvidence,
+      programCondition,
+      outcomeClassification,
+      geography,
+      ...(hasEligibility
+        ? {
+            eligibilityInfo: {
+              stages: eligibilityStages,
+              stageLabels: eligibilityStages.map((s) => STUDENT_STAGE_LABELS[s]),
+              degrees,
+              summary:
+                eligibilitySummary.trim() ||
+                'Verify exact batch, CGPA, and degree rules in the official program guidelines.',
+              ...(initialRecord?.eligibilityInfo?.note
+                ? { note: initialRecord.eligibilityInfo.note }
+                : {}),
+            },
+          }
+        : {}),
+      ...(hasQualification
+        ? {
+            qualificationRelationship: {
+              ...(qualificationExamKey.trim() ? { examKey: qualificationExamKey.trim() } : {}),
+              distinctionNote:
+                qualificationDistinctionNote.trim() ||
+                'Exam qualification enables eligibility or shortlisting only and does not guarantee offers.',
+              acceptanceScope:
+                qualificationAcceptanceScope.trim() || 'Participating organizations per official notice.',
+            },
+          }
+        : {}),
+      ...(initialRecord?.possibleOutcomes?.length
+        ? { possibleOutcomes: [...initialRecord.possibleOutcomes] }
+        : {}),
+      ...(initialRecord?.historicalGuidance
+        ? { historicalGuidance: initialRecord.historicalGuidance }
+        : {}),
+      ...(initialRecord?.sourceProvenance
+        ? { sourceProvenance: initialRecord.sourceProvenance }
+        : {}),
+      verificationStatus,
+      lifecycleStatus: targetLifecycle,
+      canonicalBaselineSlug: initialRecord?.canonicalBaselineSlug,
+      changeReason: changeReason.trim() || undefined,
+    };
+  };
 
   const handleSubmit = async (targetLifecycle: ProgramExamLifecycleStatus) => {
     const payload = buildInput(targetLifecycle);
@@ -402,6 +492,168 @@ export default function AdminProgramEditorPanel({
               {mergedErrors.overview && (
                 <p className={styles.fieldError}>{mergedErrors.overview}</p>
               )}
+            </div>
+
+            <div className={styles.fieldGridThree}>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-outcome" className={styles.fieldLabel}>
+                  Outcome Classification
+                </label>
+                <select
+                  id="prog-outcome"
+                  className={styles.select}
+                  value={outcomeClassification}
+                  onChange={(e) =>
+                    setOutcomeClassification(e.target.value as ProgramOutcomeClassification)
+                  }
+                  disabled={!canEdit}
+                >
+                  {Object.entries(OUTCOME_CLASSIFICATION_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-condition" className={styles.fieldLabel}>
+                  Availability Condition
+                </label>
+                <select
+                  id="prog-condition"
+                  className={styles.select}
+                  value={programCondition}
+                  onChange={(e) => setProgramCondition(e.target.value as ProgramCondition)}
+                  disabled={!canEdit}
+                >
+                  {Object.entries(PROGRAM_CONDITION_META).map(([k, meta]) => (
+                    <option key={k} value={k}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-geography" className={styles.fieldLabel}>
+                  Geography
+                </label>
+                <select
+                  id="prog-geography"
+                  className={styles.select}
+                  value={geography}
+                  onChange={(e) =>
+                    setGeography(
+                      e.target.value as 'India' | 'International' | 'Global / Remote'
+                    )
+                  }
+                  disabled={!canEdit}
+                >
+                  <option value="India">India</option>
+                  <option value="International">International</option>
+                  <option value="Global / Remote">Global / Remote</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Eligible Academic Stages</span>
+              <div className="flex flex-wrap gap-2">
+                {(Object.entries(STUDENT_STAGE_LABELS) as Array<[StudentStageTag, string]>).map(
+                  ([stageKey, stageLabel]) => {
+                    const checked = eligibilityStages.includes(stageKey);
+                    return (
+                      <label
+                        key={stageKey}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pe-border)] px-2.5 py-1 text-xs cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleEligibilityStage(stageKey)}
+                          disabled={!canEdit}
+                        />
+                        <span>{stageLabel}</span>
+                      </label>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+
+            <div className={styles.fieldGridTwo}>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-degrees" className={styles.fieldLabel}>
+                  Eligible Degrees (Comma-separated)
+                </label>
+                <input
+                  id="prog-degrees"
+                  className={styles.input}
+                  value={eligibilityDegreesText}
+                  onChange={(e) => setEligibilityDegreesText(e.target.value)}
+                  disabled={!canEdit}
+                  placeholder="B.Tech / B.E., M.Tech, M.Sc."
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-elig-summary" className={styles.fieldLabel}>
+                  Eligibility Summary Note
+                </label>
+                <input
+                  id="prog-elig-summary"
+                  className={styles.input}
+                  value={eligibilitySummary}
+                  onChange={(e) => setEligibilitySummary(e.target.value)}
+                  disabled={!canEdit}
+                  placeholder="Concise eligibility boundaries and verification reminder"
+                />
+              </div>
+            </div>
+
+            <div className={styles.fieldGridThree}>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-qual-exam" className={styles.fieldLabel}>
+                  Linked Exam Key (Optional)
+                </label>
+                <input
+                  id="prog-qual-exam"
+                  className={styles.input}
+                  value={qualificationExamKey}
+                  onChange={(e) => setQualificationExamKey(e.target.value)}
+                  disabled={!canEdit}
+                  placeholder="e.g., GATE, TCS iON NQT, NPTEL"
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-qual-scope" className={styles.fieldLabel}>
+                  Qualification Acceptance Scope
+                </label>
+                <input
+                  id="prog-qual-scope"
+                  className={styles.input}
+                  value={qualificationAcceptanceScope}
+                  onChange={(e) => setQualificationAcceptanceScope(e.target.value)}
+                  disabled={!canEdit}
+                  placeholder="Who accepts or considers this qualification"
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="prog-qual-note" className={styles.fieldLabel}>
+                  Qualification Distinction Note
+                </label>
+                <input
+                  id="prog-qual-note"
+                  className={styles.input}
+                  value={qualificationDistinctionNote}
+                  onChange={(e) => setQualificationDistinctionNote(e.target.value)}
+                  disabled={!canEdit}
+                  placeholder="Distinguish exam score from direct job guarantee"
+                />
+              </div>
             </div>
           </section>
 

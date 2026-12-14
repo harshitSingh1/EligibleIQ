@@ -14,6 +14,12 @@ import PublicSiteFooter from '@/components/PublicSiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
 import { CAREER_HUBS } from '@/lib/discovery/career-hubs';
+import {
+  PROGRAM_CONDITION_META,
+  getProgramCondition,
+  getProgramConditionLabel,
+  getProgramOutcomeLabel,
+} from '@/lib/discovery/program-directory';
 import type { PublicRecurringProgram } from '@/lib/programs-exams/types';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import styles from './Directory.module.css';
@@ -34,6 +40,12 @@ export default function ProgramDetailView({
   const hubInfo = CAREER_HUBS[program.hub];
   const explicitCycles = program.explicitCycles || [];
   const totalVerifiedCycles = cycles.length + explicitCycles.length;
+  const condition = getProgramCondition(program);
+  const conditionMeta = PROGRAM_CONDITION_META[condition];
+  const conditionLabel = getProgramConditionLabel(program);
+  const outcomeLabel = getProgramOutcomeLabel(program);
+  const isDormantLike =
+    condition === 'dormant' || condition === 'suspended' || condition === 'discontinued';
 
   return (
     <div className={styles.shell} data-surface="program-detail">
@@ -103,6 +115,9 @@ export default function ProgramDetailView({
             <p className={styles.heroIntro}>{program.overview}</p>
             <div className={styles.heroMeta}>
               <span className={styles.metaTag}>{program.categoryLabel}</span>
+              <span className={styles.metaTag}>{outcomeLabel}</span>
+              <span className={styles.metaTag}>{conditionLabel}</span>
+              {program.geography && <span className={styles.metaTag}>{program.geography}</span>}
               <span className={styles.metaTag}>{program.formatNote}</span>
             </div>
             <div className={styles.heroActions}>
@@ -127,6 +142,119 @@ export default function ProgramDetailView({
               <DirectoryHeroVector variant="program-detail" />
             </div>
             <span className={styles.stageCaption}>Verified cycle check · Official guide</span>
+          </div>
+        </section>
+
+        <section className={styles.section} aria-labelledby="program-scope-title">
+          <div className={styles.sectionHead}>
+            <div>
+              <h2 id="program-scope-title">
+                Program <em>scope &amp; provenance.</em>
+              </h2>
+            </div>
+            <p>
+              Factual boundaries, typical target stages, qualification context, and historical
+              timing cues separated cleanly from verified open application windows.
+            </p>
+          </div>
+
+          {isDormantLike && (
+            <div className={styles.noticeBox} role="note" style={{ marginBottom: '18px' }}>
+              <ShieldAlert size={20} aria-hidden="true" />
+              <div>
+                <strong>Availability notice ({conditionLabel}):</strong> {conditionMeta.description}
+              </div>
+            </div>
+          )}
+
+          <div className={styles.detailMatrix}>
+            <article className={styles.detailCard}>
+              <h3>Classification &amp; Availability</h3>
+              <div className={styles.detailTagRow}>
+                <span className={styles.conditionChip}>{outcomeLabel}</span>
+                <span
+                  className={`${styles.conditionChip} ${
+                    isDormantLike ? styles.conditionDormant : ''
+                  }`}
+                >
+                  {conditionLabel}
+                </span>
+                {program.geography && (
+                  <span className={styles.conditionChip}>{program.geography}</span>
+                )}
+              </div>
+              <p>{conditionMeta.description}</p>
+              {program.possibleOutcomes && program.possibleOutcomes.length > 0 && (
+                <p>
+                  <strong>Possible outcomes:</strong> {program.possibleOutcomes.join(' · ')}
+                </p>
+              )}
+            </article>
+
+            <article className={styles.detailCard}>
+              <h3>Eligibility Scope</h3>
+              {program.eligibilityInfo ? (
+                <>
+                  <div className={styles.detailTagRow}>
+                    {program.eligibilityInfo.stageLabels.map((stageLabel) => (
+                      <span key={stageLabel} className={styles.conditionChip}>
+                        {stageLabel}
+                      </span>
+                    ))}
+                    {program.eligibilityInfo.degrees.slice(0, 5).map((deg) => (
+                      <span key={deg} className={styles.conditionChip}>
+                        {deg}
+                      </span>
+                    ))}
+                  </div>
+                  <p>{program.eligibilityInfo.summary}</p>
+                  {program.eligibilityInfo.note && <p>{program.eligibilityInfo.note}</p>}
+                </>
+              ) : (
+                <p>
+                  Eligibility rules are set exclusively by {program.organization} for each
+                  announced edition. Verify degree, CGPA, and institution rules directly on the
+                  official site.
+                </p>
+              )}
+            </article>
+
+            {program.qualificationRelationship && (
+              <article className={styles.detailCard}>
+                <h3>
+                  Qualification Link
+                  {program.qualificationRelationship.examKey
+                    ? ` (${program.qualificationRelationship.examKey})`
+                    : ''}
+                </h3>
+                <p>{program.qualificationRelationship.distinctionNote}</p>
+                <p>
+                  <strong>Acceptance scope:</strong>{' '}
+                  {program.qualificationRelationship.acceptanceScope}
+                </p>
+              </article>
+            )}
+
+            <article className={styles.detailCard}>
+              <h3>Historical Timing &amp; Source Provenance</h3>
+              {program.historicalGuidance ? (
+                <p>
+                  <strong>Historical cadence ({program.historicalGuidance.timingLabel}):</strong>{' '}
+                  {program.historicalGuidance.note}
+                </p>
+              ) : (
+                <p>
+                  Timing depends on official circulars from {program.organization}. Never rely on
+                  guessed application dates.
+                </p>
+              )}
+              <p>
+                <strong>Official provenance:</strong>{' '}
+                {program.sourceProvenance?.evidenceSummary ||
+                  program.supportingEvidence ||
+                  `Primary official portal verified at ${program.url}`}
+              </p>
+            </article>
           </div>
         </section>
 

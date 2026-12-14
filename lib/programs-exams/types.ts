@@ -13,7 +13,15 @@
  */
 
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
-import type { RecurringProgram } from '@/lib/discovery/program-directory';
+import type {
+  ProgramCondition,
+  ProgramEligibilityInfo,
+  ProgramHistoricalGuidance,
+  ProgramOutcomeClassification,
+  ProgramQualificationRelation,
+  ProgramSourceProvenance,
+  RecurringProgram,
+} from '@/lib/discovery/program-directory';
 import type { ExamPresetMeta } from '@/lib/passport/exam-passport';
 
 export type ProgramExamLifecycleStatus =
@@ -94,6 +102,14 @@ export interface AuthoritativeProgramRecord {
   resources: Array<{ label: string; url: string; note: string }>;
   cycles: ProgramApplicationCycle[];
   supportingEvidence: string;
+  programCondition?: ProgramCondition;
+  outcomeClassification?: ProgramOutcomeClassification;
+  geography?: 'India' | 'International' | 'Global / Remote';
+  eligibilityInfo?: ProgramEligibilityInfo;
+  qualificationRelationship?: ProgramQualificationRelation;
+  possibleOutcomes?: string[];
+  historicalGuidance?: ProgramHistoricalGuidance;
+  sourceProvenance?: ProgramSourceProvenance;
   lifecycleStatus: ProgramExamLifecycleStatus;
   verificationStatus: ProgramExamVerificationStatus;
   verifiedBy?: string;
@@ -200,6 +216,14 @@ export interface ProgramUpsertInput {
   resources: Array<{ label: string; url: string; note: string }>;
   cycles: ProgramApplicationCycle[];
   supportingEvidence: string;
+  programCondition?: ProgramCondition;
+  outcomeClassification?: ProgramOutcomeClassification;
+  geography?: 'India' | 'International' | 'Global / Remote';
+  eligibilityInfo?: ProgramEligibilityInfo;
+  qualificationRelationship?: ProgramQualificationRelation;
+  possibleOutcomes?: string[];
+  historicalGuidance?: ProgramHistoricalGuidance;
+  sourceProvenance?: ProgramSourceProvenance;
   verificationStatus: ProgramExamVerificationStatus;
   lifecycleStatus?: ProgramExamLifecycleStatus;
   canonicalBaselineSlug?: string;
@@ -338,11 +362,11 @@ export function isVerifiedForPublication(status: ProgramExamVerificationStatus):
 export function checkProgramMisrepresentationGuardrails(
   input: Pick<
     ProgramUpsertInput,
-    'slug' | 'name' | 'organization' | 'formatNote' | 'overview'
+    'slug' | 'name' | 'organization' | 'formatNote' | 'overview' | 'outcomeClassification'
   >
 ): string | null {
   const combined = `${input.name} ${input.formatNote} ${input.overview}`.toLowerCase();
-  const slugAndName = `${input.slug || ''} ${input.name}`.toLowerCase();
+  const slugAndName = `${input.slug || ''} ${input.name} ${input.organization}`.toLowerCase();
 
   if (/\b(gsoc|google summer of code)\b/.test(slugAndName)) {
     const misrepresentsEmployment =
@@ -351,6 +375,22 @@ export function checkProgramMisrepresentationGuardrails(
       ) && !/\b(not google employment|not a google internship|not an internship|not employment)\b/.test(combined);
     if (misrepresentsEmployment) {
       return 'Domain guardrail: Google Summer of Code (GSoC) is an open-source mentorship program and must never be presented as Google employment or a Google internship.';
+    }
+  }
+
+  if (
+    /\bforage\b/.test(slugAndName) ||
+    input.outcomeClassification === 'virtual_simulation_practice'
+  ) {
+    const misrepresentsSimulation =
+      /\b(paid job|paid employment|guaranteed job|supervised internship|real internship|full-?time job offer)\b/.test(
+        combined
+      ) &&
+      !/\b(not employment|not a job|not an internship|practice simulation|unpaid practice)\b/.test(
+        combined
+      );
+    if (misrepresentsSimulation) {
+      return 'Domain guardrail: Virtual job simulations (such as Forage) are practice learning experiences and must never be presented as employment or supervised internships.';
     }
   }
 
@@ -651,6 +691,18 @@ export function toPublicRecurringProgram(
     preparation: [...(record.preparation || [])],
     stepDetails: (record.stepDetails || []).map((s) => ({ ...s })),
     resources: (record.resources || []).map((r) => ({ ...r })),
+    ...(record.programCondition ? { programCondition: record.programCondition } : {}),
+    ...(record.outcomeClassification
+      ? { outcomeClassification: record.outcomeClassification }
+      : {}),
+    ...(record.geography ? { geography: record.geography } : {}),
+    ...(record.eligibilityInfo ? { eligibilityInfo: record.eligibilityInfo } : {}),
+    ...(record.qualificationRelationship
+      ? { qualificationRelationship: record.qualificationRelationship }
+      : {}),
+    ...(record.possibleOutcomes?.length ? { possibleOutcomes: [...record.possibleOutcomes] } : {}),
+    ...(record.historicalGuidance ? { historicalGuidance: record.historicalGuidance } : {}),
+    ...(record.sourceProvenance ? { sourceProvenance: record.sourceProvenance } : {}),
     authoritativeId: record.id,
     supportingEvidence: record.supportingEvidence,
     verifiedAt: record.verifiedAt,
@@ -741,8 +793,35 @@ export function canonicalProgramToDraftInput(program: RecurringProgram): Program
     preparation: [...program.preparation],
     stepDetails: program.stepDetails.map((s) => ({ ...s })),
     resources: program.resources.map((r) => ({ ...r })),
+    ...(program.programCondition ? { programCondition: program.programCondition } : {}),
+    ...(program.outcomeClassification
+      ? { outcomeClassification: program.outcomeClassification }
+      : {}),
+    ...(program.geography ? { geography: program.geography } : {}),
+    ...(program.eligibilityInfo
+      ? {
+          eligibilityInfo: {
+            stages: [...program.eligibilityInfo.stages],
+            stageLabels: [...program.eligibilityInfo.stageLabels],
+            degrees: [...program.eligibilityInfo.degrees],
+            summary: program.eligibilityInfo.summary,
+            ...(program.eligibilityInfo.note ? { note: program.eligibilityInfo.note } : {}),
+          },
+        }
+      : {}),
+    ...(program.qualificationRelationship
+      ? { qualificationRelationship: { ...program.qualificationRelationship } }
+      : {}),
+    ...(program.possibleOutcomes?.length
+      ? { possibleOutcomes: [...program.possibleOutcomes] }
+      : {}),
+    ...(program.historicalGuidance
+      ? { historicalGuidance: { ...program.historicalGuidance } }
+      : {}),
+    ...(program.sourceProvenance ? { sourceProvenance: { ...program.sourceProvenance } } : {}),
     cycles: [],
-    supportingEvidence: `Official portal verified: ${program.url}`,
+    supportingEvidence:
+      program.sourceProvenance?.evidenceSummary || `Official portal verified: ${program.url}`,
     verificationStatus: 'officially_verified',
     lifecycleStatus: 'draft',
     canonicalBaselineSlug: program.slug,

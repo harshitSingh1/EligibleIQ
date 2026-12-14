@@ -13,6 +13,7 @@ import {
   type AuditExportApiResponse,
   type AuditExportScope,
   type AuditLogsApiResponse,
+  type SourceOnboardingPrefill,
 } from '@/lib/admin/analytics-audit';
 import {
   AnalyticsAuditHeroArtwork,
@@ -40,6 +41,8 @@ interface AdminAnalyticsAuditWorkspaceProps {
   onOpenIngestionMonitoring?: () => void;
   onOpenOpportunitiesCms?: () => void;
   onOpenModeration?: () => void;
+  onOpenSources?: () => void;
+  onOnboardSourceCandidate?: (prefill: SourceOnboardingPrefill) => void;
 }
 
 const DEFAULT_AUDIT_FILTERS: AuditFilterState = {
@@ -72,9 +75,12 @@ export default function AdminAnalyticsAuditWorkspace({
   onOpenIngestionMonitoring,
   onOpenOpportunitiesCms,
   onOpenModeration,
+  onOpenSources,
+  onOnboardSourceCandidate,
 }: AdminAnalyticsAuditWorkspaceProps) {
   const canViewAnalytics = hasAdminPermission(actor.role, 'view_analytics');
   const canViewAuditLog = hasAdminPermission(actor.role, 'view_audit_log');
+  const canManageSources = hasAdminPermission(actor.role, 'manage_sources');
 
   const resolveAuthorizedTab = (requested: AnalyticsAuditTab): AnalyticsAuditTab => {
     if (requested === 'audit') {
@@ -575,8 +581,11 @@ export default function AdminAnalyticsAuditWorkspace({
               <CatalogueIntelligencePanel
                 catalogue={analyticsData.catalogue}
                 disclosures={analyticsData.disclosures}
+                canManageSources={canManageSources}
                 onOpenOpportunitiesCms={onOpenOpportunitiesCms}
                 onOpenModeration={onOpenModeration}
+                onOpenSources={onOpenSources}
+                onOnboardSourceCandidate={onOnboardSourceCandidate}
               />
             ) : activeTab === 'discovery' ? (
               <StudentDiscoveryPanel discovery={analyticsData.studentDiscovery} />

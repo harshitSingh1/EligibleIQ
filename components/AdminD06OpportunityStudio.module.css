@@ -967,3 +967,126 @@
     transition: none;
   }
 }
+
+/* C01.01 CMS Coverage & Metadata Hygiene Audit Strip */
+.auditCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  border: 1px solid var(--cms-border);
+  background: var(--cms-surface);
+}
+
+.auditHeaderBtn {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--cms-ink);
+}
+
+.auditTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.auditTitle {
+  font-size: 0.94rem;
+  font-weight: 750;
+  color: var(--cms-ink);
+  margin: 0;
+}
+
+.auditSub {
+  font-size: 0.79rem;
+  color: var(--cms-ink-muted);
+  margin: 0;
+}
+
+.auditBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cms-border);
+}
+
+.auditMetricsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.auditMetricTile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--cms-surface-soft);
+  border: 1px solid var(--cms-border);
+}
+
+.auditMetricLabel {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--cms-ink-muted);
+}
+
+.auditMetricValue {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--cms-ink);
+}
+
+.auditMetricValueCoral {
+  color: var(--cms-coral);
+}
+
+.auditGapTokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.auditGapChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(225, 62, 104, 0.28);
+  background: var(--cms-coral-soft);
+  color: var(--cms-coral);
+  font-size: 0.75rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.auditGapChip:hover {
+  border-color: var(--cms-coral);
+}
+
+@media (max-width: 960px) {
+  .auditMetricsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .auditMetricsGrid {
+    grid-template-columns: 1fr;
+  }
+}

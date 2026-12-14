@@ -9,7 +9,9 @@ import {
 } from '@/lib/backend';
 import {
   globalSourceRegistry,
+  SourceAcquisitionClassification,
   SourceAcquisitionMethod,
+  SourceEndpointConfidence,
   SourceLifecycleState,
   SourcePermissionStatus,
   SourceRegistryRecord,
@@ -29,6 +31,7 @@ import {
   upsertSourceInFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
 import {
+  onboardMasterCandidateDurableServer,
   registerDurableSourceServer,
   transitionDurableSourceLifecycleServer,
   updateDurableSourceServer,
@@ -114,6 +117,7 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBoundedJsonBody<{
     action?:
       | 'register_source'
+      | 'onboard_master_candidate'
       | 'update_durable_source'
       | 'verify_and_activate_source'
       | 'transition_source_lifecycle'
@@ -121,6 +125,13 @@ export async function POST(req: NextRequest) {
       | 'upsert_durable_source';
     mode?: 'durable' | 'legacy';
     persistToFirestore?: boolean;
+    candidateId?: string;
+    deterministicSourceId?: string;
+    masterCandidateId?: string | null;
+    candidateGroup?: string | null;
+    acquisitionClassification?: SourceAcquisitionClassification | null;
+    endpointConfidence?: SourceEndpointConfidence | null;
+    accessRestrictions?: string | null;
     durableSource?: DurableSourceDocument;
     sourceId?: string;
     name?: string;
@@ -254,6 +265,40 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (parsed.data.action === 'onboard_master_candidate') {
+    const candidateId = String(parsed.data.candidateId || '').trim();
+    if (!candidateId) {
+      return jsonError('VALIDATION_ERROR', 'candidateId is required.', { requestId });
+    }
+    try {
+      const result = await onboardMasterCandidateDurableServer(governanceActor, {
+        candidateId,
+        submitForVerificationImmediately: parsed.data.submitForVerificationImmediately,
+      });
+      return jsonSuccess(
+        {
+          mode: 'durable',
+          created: result.created,
+          alreadyRegistered: result.alreadyRegistered,
+          preservedExisting: result.preservedExisting,
+          matchBasis: result.matchBasis,
+          source: result.source,
+          auditEventId: result.auditEventId,
+        },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Failed to onboard Master Library candidate into Firestore.',
+        { requestId }
+      );
+    }
+  }
+
   if (parsed.data.action === 'register_source') {
     if (useDurable) {
       try {
@@ -285,6 +330,12 @@ export async function POST(req: NextRequest) {
           maxRecordsPerRun: parsed.data.maxRecordsPerRun,
           submitForVerificationImmediately:
             parsed.data.submitForVerificationImmediately,
+          deterministicSourceId: parsed.data.deterministicSourceId,
+          masterCandidateId: parsed.data.masterCandidateId,
+          candidateGroup: parsed.data.candidateGroup,
+          acquisitionClassification: parsed.data.acquisitionClassification,
+          endpointConfidence: parsed.data.endpointConfidence,
+          accessRestrictions: parsed.data.accessRestrictions,
           connectorConfig: parsed.data.connectorConfig,
         });
         return jsonSuccess(

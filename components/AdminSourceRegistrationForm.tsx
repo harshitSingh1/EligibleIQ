@@ -4,12 +4,17 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   Globe,
+  Info,
   PlusCircle,
   ShieldCheck,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
+import type { SourceOnboardingPrefill } from '@/lib/catalogue/coverage-audit';
 import type {
+  SourceAcquisitionClassification,
   SourceAcquisitionMethod,
+  SourceEndpointConfidence,
   SourcePermissionStatus,
   SourceRegistryRecord,
   SourceTaxonomyCategorySlug,
@@ -49,6 +54,12 @@ export interface RegisterSourceFormPayload {
   timeoutMs: number;
   maxRecordsPerRun: number;
   submitForVerificationImmediately: boolean;
+  deterministicSourceId?: string;
+  masterCandidateId?: string | null;
+  candidateGroup?: string | null;
+  acquisitionClassification?: SourceAcquisitionClassification | null;
+  endpointConfidence?: SourceEndpointConfidence | null;
+  accessRestrictions?: string | null;
   connectorConfig: {
     connectorType: ConnectorType;
     endpointUrl: string;
@@ -72,6 +83,8 @@ export interface RegisterSourceFormPayload {
 interface AdminSourceRegistrationFormProps {
   canManage: boolean;
   submitting: boolean;
+  initialDraft?: SourceOnboardingPrefill | null;
+  onClearInitialDraft?: () => void;
   onRegister: (payload: RegisterSourceFormPayload) => Promise<boolean>;
 }
 
@@ -85,6 +98,8 @@ function defaultConnectorType(method: SourceAcquisitionMethod): ConnectorType {
 export default function AdminSourceRegistrationForm({
   canManage,
   submitting,
+  initialDraft = null,
+  onClearInitialDraft,
   onRegister,
 }: AdminSourceRegistrationFormProps) {
   const [name, setName] = useState('');
@@ -128,6 +143,61 @@ export default function AdminSourceRegistrationForm({
   const [geminiExtractionEnabled, setGeminiExtractionEnabled] = useState(false);
 
   const [validationError, setValidationError] = useState<string | null>(null);
+  const draftKey = initialDraft
+    ? `${initialDraft.candidateId}:${initialDraft.sourceEndpointUrl}`
+    : '';
+  const [appliedDraftKey, setAppliedDraftKey] = useState('');
+
+  const resetFormFields = () => {
+    setName('');
+    setSourceCategory('official_government_ministry');
+    setIngestionMethod('official_api');
+    setOfficialWebsiteUrl('');
+    setSourceEndpointUrl('');
+    setAllowedDomainsText('');
+    setAllowedPathsText('');
+    setRegionScope('Pan-India');
+    setCategories(['Internships']);
+    setPermissionStatus('explicit_api_terms');
+    setPermissionBasis('');
+    setRobotsTxtStatus('not_applicable');
+    setEvidenceUrlsText('');
+    setTermsNotes('');
+    setAttributionRequirement('');
+    setAuthMode('none');
+    setSecretEnvVarName('');
+    setPaginationType('cursor');
+    setValidationError(null);
+  };
+
+  if (draftKey !== appliedDraftKey) {
+    setAppliedDraftKey(draftKey);
+    if (initialDraft) {
+      setName(initialDraft.name);
+      setSourceCategory(initialDraft.sourceCategory);
+      setIngestionMethod(initialDraft.ingestionMethod);
+      setOfficialWebsiteUrl(initialDraft.officialWebsiteUrl);
+      setSourceEndpointUrl(initialDraft.sourceEndpointUrl);
+      setAllowedDomainsText(initialDraft.allowedDomains.join(', '));
+      setAllowedPathsText(initialDraft.allowedPaths.join(', '));
+      setRegionScope(initialDraft.countryOrRegionScope);
+      setCategories(
+        initialDraft.opportunityCategoriesSupported.length > 0
+          ? initialDraft.opportunityCategoriesSupported
+          : ['Internships']
+      );
+      setPermissionStatus(initialDraft.permissionStatus);
+      setPermissionBasis(initialDraft.permissionBasis);
+      setRobotsTxtStatus(initialDraft.robotsTxtStatus);
+      setEvidenceUrlsText(initialDraft.evidenceUrls.join('\n'));
+      setTermsNotes(initialDraft.termsNotes);
+      setAttributionRequirement(initialDraft.attributionRequirement);
+      setAuthMode('none');
+      setSecretEnvVarName('');
+      setPaginationType('none');
+      setValidationError(null);
+    }
+  }
 
   const handleMethodChange = (nextMethod: SourceAcquisitionMethod) => {
     setIngestionMethod(nextMethod);
@@ -207,6 +277,20 @@ export default function AdminSourceRegistrationForm({
       timeoutMs,
       maxRecordsPerRun,
       submitForVerificationImmediately,
+      ...(initialDraft?.deterministicSourceId
+        ? { deterministicSourceId: initialDraft.deterministicSourceId }
+        : {}),
+      ...(initialDraft?.candidateId ? { masterCandidateId: initialDraft.candidateId } : {}),
+      ...(initialDraft?.candidateGroup ? { candidateGroup: initialDraft.candidateGroup } : {}),
+      ...(initialDraft?.acquisitionClassification
+        ? { acquisitionClassification: initialDraft.acquisitionClassification }
+        : {}),
+      ...(initialDraft?.endpointConfidence
+        ? { endpointConfidence: initialDraft.endpointConfidence }
+        : {}),
+      ...(initialDraft?.accessRestrictions
+        ? { accessRestrictions: initialDraft.accessRestrictions }
+        : {}),
       connectorConfig: {
         connectorType: defaultConnectorType(ingestionMethod),
         endpointUrl: sourceEndpointUrl.trim(),
@@ -230,16 +314,8 @@ export default function AdminSourceRegistrationForm({
     });
 
     if (ok) {
-      setName('');
-      setOfficialWebsiteUrl('');
-      setSourceEndpointUrl('');
-      setAllowedDomainsText('');
-      setAllowedPathsText('');
-      setPermissionBasis('');
-      setEvidenceUrlsText('');
-      setTermsNotes('');
-      setAttributionRequirement('');
-      setSecretEnvVarName('');
+      resetFormFields();
+      onClearInitialDraft?.();
     }
   };
 
@@ -259,6 +335,34 @@ export default function AdminSourceRegistrationForm({
   return (
     <div className={styles.registerLayout}>
       <div className={styles.formCard}>
+        {initialDraft && (
+          <div className={`${styles.noticeBanner} ${styles.noticeWarning}`}>
+            <div className="flex items-start justify-between gap-3 w-full">
+              <div className="flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Pre-filled editorial candidate: {initialDraft.name}</strong>
+                  <div className={styles.fieldHint}>
+                    {initialDraft.postureNote} Submitting creates a Draft or Pending Verification
+                    record only and never auto-activates crawling or scraping.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`${styles.btnGhost} ${styles.btnSmall}`}
+                onClick={() => {
+                  resetFormFields();
+                  onClearInitialDraft?.();
+                }}
+              >
+                <X className="w-3.5 h-3.5" />
+                Clear pre-fill
+              </button>
+            </div>
+          </div>
+        )}
+
         {validationError && (
           <div className={`${styles.noticeBanner} ${styles.noticeError}`} role="alert">
             <span>{validationError}</span>

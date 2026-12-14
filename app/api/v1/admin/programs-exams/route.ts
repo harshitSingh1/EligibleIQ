@@ -11,7 +11,12 @@ import {
 } from '@/lib/backend';
 import { hasAdminPermission, type AdminActorIdentity } from '@/lib/admin/admin-engine';
 import { loadAdminOpportunityCatalogue } from '@/lib/catalogue/server';
-import { PROGRAMS } from '@/lib/discovery/program-directory';
+import { type CareerHubId } from '@/lib/discovery/career-hubs';
+import {
+  PROGRAMS,
+  getProgramCondition,
+  getProgramOutcomeClassification,
+} from '@/lib/discovery/program-directory';
 import { EXAM_PASSPORT_PRESETS } from '@/lib/passport/exam-passport';
 import {
   ProgramExamStoreError,
@@ -20,6 +25,7 @@ import {
   listAdminExamsServer,
   listAdminProgramsServer,
   listProgramExamAuditLogsServer,
+  onboardCanonicalProgramsBatchServer,
   transitionAdminExamLifecycleServer,
   transitionAdminProgramLifecycleServer,
   upsertAdminExamDefinitionServer,
@@ -85,6 +91,9 @@ export async function GET(req: NextRequest) {
           organization: p.organization,
           hub: p.hub,
           categoryLabel: p.categoryLabel,
+          outcomeClassification: getProgramOutcomeClassification(p),
+          programCondition: getProgramCondition(p),
+          geography: p.geography || 'India',
         })),
         canonicalExams: EXAM_PASSPORT_PRESETS.map((e) => ({
           exam: e.exam,
@@ -281,6 +290,27 @@ export async function POST(req: NextRequest) {
         return jsonError('VALIDATION_ERROR', 'Provide a canonicalSlug.', { requestId });
       }
       const result = await adoptCanonicalProgramServer({ actor, canonicalSlug });
+      return jsonSuccess(result, { requestId });
+    }
+
+    if (action === 'onboard_canonical_programs') {
+      if (!canEdit) {
+        return jsonError('FORBIDDEN', 'Permission required to onboard canonical programs.', {
+          requestId,
+        });
+      }
+      const canonicalSlugs = Array.isArray(body.canonicalSlugs)
+        ? body.canonicalSlugs.filter((s): s is string => typeof s === 'string')
+        : undefined;
+      const hub =
+        typeof body.hub === 'string' && body.hub !== 'all'
+          ? (body.hub.trim() as CareerHubId)
+          : undefined;
+      const result = await onboardCanonicalProgramsBatchServer({
+        actor,
+        canonicalSlugs,
+        hub,
+      });
       return jsonSuccess(result, { requestId });
     }
 

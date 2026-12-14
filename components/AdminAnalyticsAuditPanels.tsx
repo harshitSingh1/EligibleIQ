@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -9,10 +9,13 @@ import {
   ChevronUp,
   Database,
   Download,
+  ExternalLink,
   FileJson,
   FileSpreadsheet,
   Info,
+  Layers,
   Lock,
+  PlusCircle,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -44,7 +47,11 @@ import {
   type AuthoritativeAuditRecord,
   type BoundedDatasetDisclosure,
   type CatalogueIntelligencePayload,
+  type CoverageRoadmapTrack,
+  type DataLayerClassificationItem,
   type OperationalHealthPayload,
+  type SourceOnboardingCandidateItem,
+  type SourceOnboardingPrefill,
   type StudentDiscoveryPayload,
 } from '@/lib/admin/analytics-audit';
 
@@ -86,18 +93,53 @@ function MetricKpiCard({
 export function CatalogueIntelligencePanel({
   catalogue,
   disclosures,
+  canManageSources = false,
   onOpenOpportunitiesCms,
   onOpenModeration,
+  onOpenSources,
+  onOnboardSourceCandidate,
 }: {
   catalogue: CatalogueIntelligencePayload;
   disclosures: BoundedDatasetDisclosure[];
+  canManageSources?: boolean;
   onOpenOpportunitiesCms?: () => void;
   onOpenModeration?: () => void;
+  onOpenSources?: () => void;
+  onOnboardSourceCandidate?: (prefill: SourceOnboardingPrefill) => void;
 }) {
   const [coverageTab, setCoverageTab] = useState<
-    'category' | 'degree' | 'stage' | 'qualification'
+    'category' | 'degree' | 'branch' | 'stage' | 'batch' | 'qualification'
   >('category');
   const [showDisclosures, setShowDisclosures] = useState(false);
+  const [showArchitecture, setShowArchitecture] = useState(false);
+  const [onboardingFilter, setOnboardingFilter] = useState<
+    'unregistered' | 'manual' | 'registered' | 'all'
+  >('unregistered');
+  const [onboardingGroup, setOnboardingGroup] = useState<string>('all');
+
+  const onboardingCandidates = catalogue.sourceOnboarding?.candidates || [];
+  const institutionGroups = useMemo(
+    () => Array.from(new Set(onboardingCandidates.map((c) => c.institutionGroup))),
+    [onboardingCandidates]
+  );
+
+  const filteredOnboardingCandidates = useMemo(() => {
+    return onboardingCandidates.filter((item) => {
+      if (onboardingFilter === 'unregistered' && item.registrationStatus !== 'unregistered_candidate') {
+        return false;
+      }
+      if (onboardingFilter === 'manual' && item.accessPosture !== 'manual_curator_only') {
+        return false;
+      }
+      if (onboardingFilter === 'registered' && item.registrationStatus === 'unregistered_candidate') {
+        return false;
+      }
+      if (onboardingGroup !== 'all' && item.institutionGroup !== onboardingGroup) {
+        return false;
+      }
+      return true;
+    });
+  }, [onboardingCandidates, onboardingFilter, onboardingGroup]);
 
   if (catalogue.availability === 'unavailable') {
     return (
@@ -117,6 +159,11 @@ export function CatalogueIntelligencePanel({
   }
 
   const s = catalogue.summary;
+  const audit = catalogue.coverageAudit;
+  const onboarding = catalogue.sourceOnboarding;
+  const roadmap = catalogue.expansionRoadmap || [];
+  const architectureLayers: readonly DataLayerClassificationItem[] =
+    catalogue.architectureClassification || [];
   const truncatedDisclosures = disclosures.filter((d) => d.possiblyTruncated);
 
   const categoryItems = catalogue.coverageByCategory.map((item) => ({
@@ -136,21 +183,37 @@ export function CatalogueIntelligencePanel({
           secondaryValue: d.publishedCount,
           sharePercent: d.sharePercent,
         }))
-      : coverageTab === 'stage'
-        ? catalogue.coverageByStage.map((d) => ({
+      : coverageTab === 'branch'
+        ? (audit?.branches || []).map((d) => ({
             key: d.label,
             label: d.label,
-            value: d.count,
+            value: d.total,
             secondaryValue: d.publishedCount,
             sharePercent: d.sharePercent,
           }))
-        : catalogue.coverageByQualification.map((d) => ({
-            key: d.label,
-            label: d.label,
-            value: d.count,
-            secondaryValue: d.publishedCount,
-            sharePercent: d.sharePercent,
-          }));
+        : coverageTab === 'stage'
+          ? catalogue.coverageByStage.map((d) => ({
+              key: d.label,
+              label: d.label,
+              value: d.count,
+              secondaryValue: d.publishedCount,
+              sharePercent: d.sharePercent,
+            }))
+          : coverageTab === 'batch'
+            ? (audit?.batches || []).map((d) => ({
+                key: d.label,
+                label: d.label,
+                value: d.total,
+                secondaryValue: d.publishedCount,
+                sharePercent: d.sharePercent,
+              }))
+            : catalogue.coverageByQualification.map((d) => ({
+                key: d.label,
+                label: d.label,
+                value: d.count,
+                secondaryValue: d.publishedCount,
+                sharePercent: d.sharePercent,
+              }));
 
   const freshnessSegments = catalogue.verificationFreshness
     ? [
@@ -294,7 +357,9 @@ export function CatalogueIntelligencePanel({
               [
                 ['category', 'Category (13)'],
                 ['degree', 'Degree'],
+                ['branch', 'Branch'],
                 ['stage', 'Academic stage'],
+                ['batch', 'Batch'],
                 ['qualification', 'Qualification'],
               ] as const
             ).map(([key, label]) => (
@@ -315,11 +380,19 @@ export function CatalogueIntelligencePanel({
         <CoverageBarChart
           title={`Coverage by ${coverageTab}`}
           items={coverageTab === 'category' ? categoryItems : dimensionItems}
-          accent={coverageTab === 'degree' ? 'blue' : 'iris'}
+          accent={coverageTab === 'degree' || coverageTab === 'branch' ? 'blue' : 'iris'}
           primarySeriesLabel="Total records"
           secondarySeriesLabel="Published"
           emptyMessage={`No opportunities currently record ${coverageTab} metadata in the bounded catalogue scan.`}
         />
+
+        {coverageTab === 'batch' && audit && (
+          <p className={styles.noticeBody}>
+            Records missing graduation batch tags:{' '}
+            <strong>{formatMetricNumber(audit.recordsWithoutBatches)}</strong> of{' '}
+            {formatMetricNumber(audit.scannedRecordsCount)} scanned catalogue records.
+          </p>
+        )}
 
         {catalogue.missingCategories.length > 0 && (
           <div className={styles.noticeBanner}>
@@ -347,6 +420,71 @@ export function CatalogueIntelligencePanel({
           </div>
         )}
       </div>
+
+      {/* Specialized Student Opportunity Segments (C01.01) */}
+      {audit && (
+        <div className={styles.surfaceCard}>
+          <div className={styles.cardHeader}>
+            <div className={styles.cardTitleGroup}>
+              <h3 className={styles.cardTitle}>
+                Specialized student opportunity coverage segments (C01.01)
+              </h3>
+              <p className={styles.cardSubtitle}>
+                Authoritative coverage across non-conventional career tracks, research labs,
+                simulations, apprenticeships, and exam pathways. Authoritative Firestore definitions:{' '}
+                <strong>
+                  {audit.authoritativeProgramsCount !== null
+                    ? formatMetricNumber(audit.authoritativeProgramsCount)
+                    : NOT_AVAILABLE_LABEL}
+                </strong>{' '}
+                programs ·{' '}
+                <strong>
+                  {audit.authoritativeExamsCount !== null
+                    ? formatMetricNumber(audit.authoritativeExamsCount)
+                    : NOT_AVAILABLE_LABEL}
+                </strong>{' '}
+                exams.
+              </p>
+            </div>
+          </div>
+
+          <div className={styles.segmentGrid}>
+            {audit.segments.map((seg) => {
+              const badgeClass =
+                seg.gapStatus === 'covered'
+                  ? styles.segmentBadgeCovered
+                  : seg.gapStatus === 'thin'
+                    ? styles.segmentBadgeThin
+                    : styles.segmentBadgeZero;
+              const badgeLabel =
+                seg.gapStatus === 'covered'
+                  ? 'Covered'
+                  : seg.gapStatus === 'thin'
+                    ? 'Thin coverage'
+                    : 'Zero published';
+
+              return (
+                <div key={seg.key} className={styles.segmentCard}>
+                  <div className={styles.segmentTopRow}>
+                    <span className={styles.segmentTitle}>{seg.label}</span>
+                    <span className={badgeClass}>{badgeLabel}</span>
+                  </div>
+                  <div className={styles.segmentCountRow}>
+                    <span className={styles.segmentPrimaryCount}>
+                      {formatMetricNumber(seg.published)}
+                    </span>
+                    <span className={styles.segmentSubCount}>
+                      published · {formatMetricNumber(seg.total)} total ·{' '}
+                      {formatMetricNumber(seg.officiallyVerified)} official
+                    </span>
+                  </div>
+                  <p className={styles.segmentDesc}>{seg.description}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Freshness & Deadline Coverage */}
       <div className={styles.sectionGridTwo}>
@@ -481,6 +619,343 @@ export function CatalogueIntelligencePanel({
         </div>
       </div>
 
+      {/* Detailed Missing Eligibility, Deadline, Compensation & Verification Hygiene (C01.01) */}
+      {audit && (
+        <div className={styles.surfaceCard}>
+          <div className={styles.cardHeader}>
+            <div className={styles.cardTitleGroup}>
+              <h3 className={styles.cardTitle}>
+                Eligibility, deadline, compensation &amp; evidence hygiene audit
+              </h3>
+              <p className={styles.cardSubtitle}>
+                Audits both published and pending/draft records. Verification evidence missing:{' '}
+                <strong>{formatMetricNumber(audit.verificationAndFreshness.missingVerificationEvidence)}</strong>{' '}
+                · Quarantined for review:{' '}
+                <strong>{formatMetricNumber(audit.verificationAndFreshness.quarantinedForReview)}</strong>{' '}
+                · Rejected:{' '}
+                <strong>{formatMetricNumber(audit.verificationAndFreshness.rejected)}</strong>.
+              </p>
+            </div>
+            {onOpenOpportunitiesCms && (
+              <button type="button" className={styles.secondaryCta} onClick={onOpenOpportunitiesCms}>
+                Resolve in Opportunity CMS
+                <ArrowUpRight size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className={styles.tableScroll}>
+            <table className={styles.dataTable}>
+              <caption className="sr-only">
+                C01.01 metadata hygiene gaps across published and total catalogue records
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Metadata / verification check</th>
+                  <th scope="col">Severity</th>
+                  <th scope="col" className={styles.numCell}>Published affected</th>
+                  <th scope="col" className={styles.numCell}>Total catalogue affected</th>
+                </tr>
+              </thead>
+              <tbody>
+                {audit.missingFields.map((row) => (
+                  <tr key={row.key}>
+                    <td>{row.label}</td>
+                    <td>
+                      <span
+                        className={`${styles.statusText} ${
+                          row.severity === 'high'
+                            ? styles.statusCoral
+                            : row.severity === 'medium'
+                              ? styles.statusBlue
+                              : styles.statusMuted
+                        }`}
+                      >
+                        {row.severity}
+                      </span>
+                    </td>
+                    <td className={styles.numCell}>{formatMetricNumber(row.publishedAffected)}</td>
+                    <td className={styles.numCell}>{formatMetricNumber(row.totalAffected)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Source Onboarding Intelligence (Editorial Discovery Resources vs Firestore /sources) */}
+      {onboarding && (
+        <div className={styles.surfaceCard}>
+          <div className={styles.cardHeader}>
+            <div className={styles.cardTitleGroup}>
+              <h3 className={styles.cardTitle}>
+                Source onboarding intelligence (editorial portals vs Firestore registry)
+              </h3>
+              <p className={styles.cardSubtitle}>
+                Cross-references official portals in program directory and career hubs against durable
+                Firestore sources. Editorial pointers never become live openings or auto-approved sources.
+              </p>
+            </div>
+            {onOpenSources && (
+              <button type="button" className={styles.secondaryCta} onClick={onOpenSources}>
+                Open Source Studio
+                <ArrowUpRight size={14} />
+              </button>
+            )}
+          </div>
+
+          {onboarding.sourcesAvailability === 'unavailable' ? (
+            <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`}>
+              <div className={styles.noticeLead}>
+                <AlertTriangle size={18} className={`${styles.noticeIcon} ${styles.noticeIconCoral}`} />
+                <div>
+                  <p className={styles.noticeTitle}>Source registry matching unavailable</p>
+                  <p className={styles.noticeBody}>
+                    Authoritative Firestore /sources could not be read, so registered vs unregistered
+                    source status is withheld instead of defaulting to unregistered.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className={styles.kpiStripFive}>
+                <MetricKpiCard
+                  label="Editorial portals audited"
+                  value={formatMetricNumber(onboarding.summary.totalResourcesEvaluated)}
+                  subtext="Deduplicated by canonical host & path"
+                />
+                <MetricKpiCard
+                  label="Registered in /sources"
+                  value={formatMetricNumber(onboarding.summary.registeredCount)}
+                  subtext={`Active: ${formatMetricNumber(onboarding.summary.registeredActiveCount)}`}
+                  accent="blue"
+                />
+                <MetricKpiCard
+                  label="Unregistered candidates"
+                  value={formatMetricNumber(onboarding.summary.unregisteredCount)}
+                  subtext="Not yet registered in durable registry"
+                  accent={onboarding.summary.unregisteredCount > 0 ? 'iris' : undefined}
+                />
+                <MetricKpiCard
+                  label="Manual curator only"
+                  value={formatMetricNumber(onboarding.summary.manualCuratorOnlyCount)}
+                  subtext="Account or portal gated (no crawling)"
+                />
+                <MetricKpiCard
+                  label="Public portal review"
+                  value={formatMetricNumber(onboarding.summary.publicReviewCandidateCount)}
+                  subtext="Require robots.txt & terms review"
+                />
+              </div>
+
+              <div className={styles.onboardingFilterRow}>
+                <div className={styles.subTabList} role="tablist" aria-label="Onboarding candidate filter">
+                  {(
+                    [
+                      ['unregistered', 'Unregistered only'],
+                      ['manual', 'Manual curator only'],
+                      ['registered', 'Already registered'],
+                      ['all', 'All portals'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={onboardingFilter === key}
+                      className={`${styles.subTabButton} ${
+                        onboardingFilter === key ? styles.subTabButtonActive : ''
+                      }`}
+                      onClick={() => setOnboardingFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className={styles.fieldGroup}>
+                  <span className="sr-only">Filter by institutional group</span>
+                  <select
+                    aria-label="Filter onboarding candidates by institutional group"
+                    className={styles.selectInput}
+                    value={onboardingGroup}
+                    onChange={(e) => setOnboardingGroup(e.target.value)}
+                  >
+                    <option value="all">All institutional groups ({onboardingCandidates.length})</option>
+                    {institutionGroups.map((grp) => (
+                      <option key={grp} value={grp}>
+                        {grp}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {filteredOnboardingCandidates.length === 0 ? (
+                <p className={styles.noticeBody}>
+                  No portal candidates match the selected registration and institutional filters.
+                </p>
+              ) : (
+                <div className={styles.tableScroll}>
+                  <table className={styles.dataTable}>
+                    <caption className="sr-only">
+                      Official portal onboarding candidates matched against Firestore sources
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Portal &amp; organization</th>
+                        <th scope="col">Group</th>
+                        <th scope="col">Access posture</th>
+                        <th scope="col">Firestore status</th>
+                        <th scope="col">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredOnboardingCandidates.map((cand: SourceOnboardingCandidateItem) => (
+                        <tr key={cand.id}>
+                          <td>
+                            <div>
+                              <strong>{cand.title}</strong>
+                            </div>
+                            <div className={styles.segmentSubCount}>
+                              {cand.organization} · {cand.canonicalDomain} ·{' '}
+                              {cand.originType === 'program_directory'
+                                ? 'Program directory'
+                                : 'Career hub guide'}
+                            </div>
+                          </td>
+                          <td>{cand.institutionGroup}</td>
+                          <td>
+                            <span
+                              className={`${styles.statusText} ${
+                                cand.accessPosture === 'manual_curator_only'
+                                  ? styles.statusMuted
+                                  : styles.statusBlue
+                              }`}
+                            >
+                              {cand.accessPosture === 'manual_curator_only'
+                                ? 'Manual curator only'
+                                : 'Public portal review'}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className={`${styles.statusText} ${
+                                cand.registrationStatus === 'registered_active'
+                                  ? styles.statusIris
+                                  : cand.registrationStatus === 'registered_inactive'
+                                    ? styles.statusBlue
+                                    : styles.statusCoral
+                              }`}
+                            >
+                              {cand.registrationStatus === 'registered_active'
+                                ? `Active (${cand.matchedLifecycleState})`
+                                : cand.registrationStatus === 'registered_inactive'
+                                  ? `${cand.matchedLifecycleState || 'Registered'}`
+                                  : 'Unregistered'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className={styles.gapList}>
+                              {cand.registrationStatus === 'unregistered_candidate' &&
+                                canManageSources &&
+                                onOnboardSourceCandidate && (
+                                  <button
+                                    type="button"
+                                    className={styles.secondaryCta}
+                                    onClick={() => onOnboardSourceCandidate(cand.prefill)}
+                                  >
+                                    <PlusCircle size={13} />
+                                    Pre-fill in Source Studio
+                                  </button>
+                                )}
+                              <a
+                                href={cand.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.secondaryCta}
+                              >
+                                Portal
+                                <ExternalLink size={12} />
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Actionable Coverage Expansion Roadmap */}
+      {roadmap.length > 0 && (
+        <div className={styles.surfaceCard}>
+          <div className={styles.cardHeader}>
+            <div className={styles.cardTitleGroup}>
+              <h3 className={styles.cardTitle}>Actionable catalogue expansion roadmap</h3>
+              <p className={styles.cardSubtitle}>
+                Prioritized tracks derived deterministically from live Firestore gaps and unregistered
+                official portals.
+              </p>
+            </div>
+          </div>
+
+          <div className={styles.roadmapList}>
+            {roadmap.map((track: CoverageRoadmapTrack) => {
+              const targetAction =
+                track.targetActionRoute === 'sources'
+                  ? { label: 'Open Source Studio', handler: onOpenSources }
+                  : track.targetActionRoute === 'moderation'
+                    ? { label: 'Open Moderation Inbox', handler: onOpenModeration }
+                    : { label: 'Open Opportunity CMS', handler: onOpenOpportunitiesCms };
+
+              return (
+                <div key={track.id} className={styles.roadmapCard}>
+                  <div className={styles.roadmapBody}>
+                    <div className={styles.segmentTopRow}>
+                      <span className={styles.segmentTitle}>{track.area}</span>
+                      <span
+                        className={
+                          track.priority === 'high'
+                            ? styles.segmentBadgeZero
+                            : track.priority === 'medium'
+                              ? styles.segmentBadgeThin
+                              : styles.segmentBadgeCovered
+                        }
+                      >
+                        {track.priority} priority
+                      </span>
+                    </div>
+                    <p className={styles.segmentDesc}>
+                      <strong>Observed gap:</strong> {track.gapSummary}
+                    </p>
+                    <p className={styles.segmentDesc}>
+                      <strong>Next action:</strong> {track.recommendedAction}
+                    </p>
+                  </div>
+                  {targetAction.handler && (
+                    <button
+                      type="button"
+                      className={styles.secondaryCta}
+                      onClick={targetAction.handler}
+                    >
+                      {targetAction.label}
+                      <ArrowUpRight size={14} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Moderation Backlog & Turnaround */}
       <div className={styles.surfaceCard}>
         <div className={styles.cardHeader}>
@@ -530,6 +1005,58 @@ export function CatalogueIntelligencePanel({
           />
         </div>
       </div>
+
+      {/* Data Architecture Layer Classification */}
+      {architectureLayers.length > 0 && (
+        <div className={styles.disclosureBox}>
+          <button
+            type="button"
+            className={styles.disclosureToggle}
+            aria-expanded={showArchitecture}
+            onClick={() => setShowArchitecture((prev) => !prev)}
+          >
+            <span className={styles.statusText}>
+              <Layers size={15} />
+              Data architecture classification ({architectureLayers.length} layers: durable vs
+              editorial vs fixtures)
+            </span>
+            {showArchitecture ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+
+          {showArchitecture && (
+            <div className={styles.disclosureBody}>
+              <div className={styles.architectureGrid}>
+                {architectureLayers.map((layer) => (
+                  <div key={layer.id} className={styles.architectureCard}>
+                    <div className={styles.segmentTopRow}>
+                      <span className={styles.segmentTitle}>{layer.name}</span>
+                      <span
+                        className={
+                          layer.layer === 'authoritative_durable'
+                            ? styles.segmentBadgeCovered
+                            : layer.layer === 'editorial_resource'
+                              ? styles.segmentBadgeThin
+                              : styles.segmentBadgeZero
+                        }
+                      >
+                        {layer.layerLabel}
+                      </span>
+                    </div>
+                    <span className={styles.segmentSubCount}>{layer.location}</span>
+                    <span className={styles.segmentSubCount}>
+                      {layer.recordCountNote} ·{' '}
+                      {layer.publishableToStudents
+                        ? 'Eligible for student publication when verified'
+                        : 'Never published directly as live openings'}
+                    </span>
+                    <p className={styles.segmentDesc}>{layer.purpose}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Dataset Disclosures & Metric Definitions */}
       <div className={styles.disclosureBox}>
