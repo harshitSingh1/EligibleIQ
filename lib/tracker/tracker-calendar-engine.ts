@@ -1176,7 +1176,7 @@ export function buildAllCalendarEvents(params: {
           applicationId: app.id,
           applicationStage: app.stage,
           description:
-            'Historically estimated program cycle window — official deadline not yet confirmed.',
+            'Historically estimated program cycle window; official deadline not yet confirmed.',
         });
       } else {
         events.push({
@@ -1198,7 +1198,7 @@ export function buildAllCalendarEvents(params: {
           opportunityId: app.opportunityId,
           applicationId: app.id,
           applicationStage: app.stage,
-          description: `Tracked application (${app.stage}) — official application deadline.`,
+          description: `Tracked application (${app.stage}): official application deadline.`,
         });
       }
     }
@@ -1333,7 +1333,7 @@ export function buildAllCalendarEvents(params: {
             temporalStatus: 'estimated_cycle',
             opportunityId: opp.id,
             description:
-              'Historically estimated program cycle window — check official notice when announced.',
+              'Historically estimated program cycle window; check official notice when announced.',
           });
         } else if (diff !== null && diff >= 0) {
           // Only include non-expired public deadlines in calendar (do not show expired public deadlines as upcoming)

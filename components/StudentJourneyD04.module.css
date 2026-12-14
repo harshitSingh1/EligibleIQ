@@ -192,7 +192,15 @@
 
   .choiceGrid,
   .choiceGridCompact {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr));
+  }
+
+  .disclosureSummary {
+    padding: 12px 14px;
+  }
+
+  .disclosureBody {
+    padding: 14px;
   }
 }
 

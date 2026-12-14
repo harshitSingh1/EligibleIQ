@@ -28,8 +28,8 @@ export async function generateMetadata({
   if (!resolved.available || !resolved.profile) {
     return {
       title: resolved.available
-        ? 'Organization Not Found — EligibleIQ'
-        : 'Organization Directory Unavailable — EligibleIQ',
+        ? 'Organization Not Found - EligibleIQ'
+        : 'Organization Directory Unavailable - EligibleIQ',
       description: resolved.available
         ? 'The requested organization is not available.'
         : 'The verified organization directory is temporarily unavailable.',
@@ -42,7 +42,7 @@ export async function generateMetadata({
 
   const org = resolved.profile;
   const baseUrl = configuredSiteOrigin();
-  const title = `${org.displayName} — Verified Opportunities & Profile | EligibleIQ`;
+  const title = `${org.displayName} - Verified Opportunities & Profile | EligibleIQ`;
   const description = org.description
     ? `${org.description.slice(0, 150)}... Explore verified opportunities from ${org.displayName} on EligibleIQ.`
     : `Explore verified student opportunities from ${org.displayName} on EligibleIQ.`;

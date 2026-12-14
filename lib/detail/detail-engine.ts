@@ -168,14 +168,14 @@ export function evaluateDetailedDeadlineStatus(
       sublabel:
         'This date is estimated from historical program cycles and is NOT a confirmed official deadline. Never rely on an estimated window without checking the official portal.',
       openingDateLabel,
-      deadlineDateLabel: `${opp.deadline} (Estimated window — not confirmed)`,
+      deadlineDateLabel: `${opp.deadline} (Estimated window: not confirmed)`,
       daysRemaining: null, // Never present a fabricated countdown for tentative dates
       isClosingSoon: false,
       isExpiredOrClosed: false,
       canApply: true,
       warningBanner:
         materialWarning ||
-        'Tentative timeline based on prior cycle — official dates for this cycle are not yet confirmed.',
+        'Tentative timeline based on prior cycle; official dates for this cycle are not yet confirmed.',
     };
   }
 
@@ -193,14 +193,14 @@ export function evaluateDetailedDeadlineStatus(
       canApply: true,
       warningBanner:
         materialWarning ||
-        'Exact closing date is unconfirmed — verify directly on the official portal.',
+        'Exact closing date is unconfirmed. Verify directly on the official portal.',
     };
   }
 
   if (isRolling) {
     return {
       kind: 'rolling',
-      headline: 'Rolling applications — open now',
+      headline: 'Rolling applications: open now',
       sublabel:
         'Applications are reviewed continuously as they arrive rather than on a single fixed cutoff date. Applying early is recommended.',
       openingDateLabel,
@@ -220,7 +220,7 @@ export function evaluateDetailedDeadlineStatus(
     kind: 'confirmed',
     headline:
       metrics.daysRemaining !== null
-        ? `${metrics.label} — Confirmed deadline ${opp.deadline}${extendedNote}`
+        ? `${metrics.label}: Confirmed deadline ${opp.deadline}${extendedNote}`
         : `Confirmed deadline: ${opp.deadline}${extendedNote}`,
     sublabel:
       metrics.daysRemaining !== null && metrics.daysRemaining <= 7
@@ -362,7 +362,7 @@ export function buildComprehensiveEligibilityBreakdown(
       opportunityRequirementText: 'Not explicitly specified in source notice',
       userProfileText: profile.degree || 'Not specified in profile',
       outcome: 'unknown_in_source',
-      outcomeLabel: 'Unknown — check official notice',
+      outcomeLabel: 'Unknown: check official notice',
       explanation:
         'The available source record does not list specific degree restrictions. Confirm eligible degrees in the official notification.',
       evidenceBasis: 'Needs human review',
@@ -415,7 +415,7 @@ export function buildComprehensiveEligibilityBreakdown(
       opportunityRequirementText: 'Not specified in source notice',
       userProfileText: profile.academicStage || 'Not specified in profile',
       outcome: 'unknown_in_source',
-      outcomeLabel: 'Unknown — check official notice',
+      outcomeLabel: 'Unknown: check official notice',
       explanation:
         'Academic year of study is not specified in the extracted criteria. Check the official circular.',
       evidenceBasis: 'Needs human review',
@@ -462,7 +462,7 @@ export function buildComprehensiveEligibilityBreakdown(
         ? String(profile.graduationYear)
         : 'Not specified in profile',
       outcome: 'unknown_in_source',
-      outcomeLabel: 'Unknown — check official notice',
+      outcomeLabel: 'Unknown: check official notice',
       explanation:
         'Specific graduation years are not listed in the structured record. Check the official notification.',
       evidenceBasis: 'Needs human review',
@@ -555,7 +555,7 @@ export function buildComprehensiveEligibilityBreakdown(
     explanation: branchExplanation,
     evidenceBasis: isAllDisciplines
       ? 'Explicitly stated by source'
-      : 'Inferred — verify on official notice',
+      : 'Inferred: verify on official notice',
     evidenceExcerpt: isAllDisciplines
       ? 'Source summary states open across undergraduate streams.'
       : `Derived from role domain and degree list (${oppDegrees.slice(0, 2).join(', ') || 'STEM'}).`,
@@ -856,7 +856,7 @@ export function buildComprehensiveEligibilityBreakdown(
   if (baseAssessment.passportState === 'Not evaluated') {
     overallStatus = 'Potential match / Needs confirmation';
     passportState = 'Not evaluated';
-    plainHeading = 'Not evaluated — check official eligibility rules';
+    plainHeading = 'Not evaluated: check official eligibility rules';
     plainSummary =
       'This opportunity does not have enough structured eligibility rules to evaluate automatically. Check the official eligibility rules before applying.';
   } else if (isCoreProfileMissing) {
@@ -869,7 +869,7 @@ export function buildComprehensiveEligibilityBreakdown(
     plainHeading = 'Eligible based on your profile';
   } else if (baseAssessment.status === 'Potential match / Needs confirmation') {
     passportState = 'More information needed';
-    plainHeading = 'Potential match — check one or more requirements';
+    plainHeading = 'Potential match: check one or more requirements';
   } else {
     passportState = 'Potential mismatch';
     plainHeading = 'Not eligible based on the available requirements';
@@ -932,7 +932,7 @@ export function resolveBenefitsOverview(
     : rawComp;
 
   const compensationTypeLabel = isCompensationUnspecified
-    ? 'Compensation not specified — check official notification'
+    ? 'Compensation not specified (check official notification)'
     : opp.compensationType;
 
   const nonMonetaryHighlights: string[] = [];

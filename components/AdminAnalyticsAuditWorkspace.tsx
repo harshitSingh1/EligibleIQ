@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { hasAdminPermission, type AdminActorIdentity } from '@/lib/admin/admin-engine';
 import {
   ANALYTICS_WINDOW_LABELS,
@@ -25,6 +25,10 @@ import {
   StudentDiscoveryPanel,
   type AuditFilterState,
 } from './AdminAnalyticsAuditPanels';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 import styles from './AdminD06AnalyticsAudit.module.css';
 
 export type AnalyticsAuditTab = 'catalogue' | 'discovery' | 'operations' | 'audit';
@@ -84,10 +88,28 @@ export default function AdminAnalyticsAuditWorkspace({
   );
   const [timeWindow, setTimeWindow] = useState<AnalyticsTimeWindow>('30d');
 
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   // Authoritative analytics state
   const [analyticsData, setAnalyticsData] = useState<AdminAnalyticsPayload | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [analyticsPermissionDenied, setAnalyticsPermissionDenied] = useState(false);
+  const [analyticsSyncedAt, setAnalyticsSyncedAt] = useState<string | null>(null);
+  const loadedAnalyticsWindowRef = useRef<AnalyticsTimeWindow | null>(null);
 
   // Authoritative audit log state
   const [auditFilters, setAuditFilters] = useState<AuditFilterState>(DEFAULT_AUDIT_FILTERS);
@@ -97,6 +119,9 @@ export default function AdminAnalyticsAuditWorkspace({
   const [auditData, setAuditData] = useState<AuditLogsApiResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditPermissionDenied, setAuditPermissionDenied] = useState(false);
+  const [auditSyncedAt, setAuditSyncedAt] = useState<string | null>(null);
+  const loadedAuditQueryRef = useRef<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'csv' | 'json' | null>(null);
   const [lastExportScope, setLastExportScope] = useState<AuditExportScope | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -123,10 +148,12 @@ export default function AdminAnalyticsAuditWorkspace({
 
     const controller = new AbortController();
     let cancelled = false;
+    const isSameWindowRefresh = loadedAnalyticsWindowRef.current === timeWindow;
 
     const loadAnalytics = async () => {
       setAnalyticsLoading(true);
       setAnalyticsError(null);
+      setAnalyticsPermissionDenied(false);
       try {
         const token = await getTokenRef.current();
         if (!token) {
@@ -142,6 +169,9 @@ export default function AdminAnalyticsAuditWorkspace({
             signal: controller.signal,
           }
         );
+        if (res.status === 403 && !cancelled) {
+          setAnalyticsPermissionDenied(true);
+        }
         const body = await res.json().catch(() => null);
         if (!res.ok || !body?.success) {
           throw new Error(
@@ -150,11 +180,20 @@ export default function AdminAnalyticsAuditWorkspace({
         }
         if (!cancelled) {
           setAnalyticsData(body.data as AdminAnalyticsPayload);
+          loadedAnalyticsWindowRef.current = timeWindow;
+          setAnalyticsSyncedAt(new Date().toISOString());
         }
       } catch (err) {
         if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+        if (!isSameWindowRefresh) {
+          setAnalyticsData(null);
+          loadedAnalyticsWindowRef.current = null;
+        }
         setAnalyticsError(
-          err instanceof Error ? err.message : 'Unable to load authoritative analytics.'
+          sanitizeUserFacingError(
+            err instanceof Error ? err.message : null,
+            'Unable to load authoritative analytics.'
+          )
         );
       } finally {
         if (!cancelled) {
@@ -213,16 +252,18 @@ export default function AdminAnalyticsAuditWorkspace({
 
     const controller = new AbortController();
     let cancelled = false;
+    const qs = buildAuditQueryParams();
+    const isSameQueryRefresh = loadedAuditQueryRef.current === qs;
 
     const loadAuditLogs = async () => {
       setAuditLoading(true);
       setAuditError(null);
+      setAuditPermissionDenied(false);
       try {
         const token = await getTokenRef.current();
         if (!token) {
           throw new Error('Authentication session is unavailable. Please sign in again.');
         }
-        const qs = buildAuditQueryParams();
         const res = await fetch(`/api/v1/admin/audit-logs?${qs}`, {
           method: 'GET',
           headers: {
@@ -230,6 +271,9 @@ export default function AdminAnalyticsAuditWorkspace({
           },
           signal: controller.signal,
         });
+        if (res.status === 403 && !cancelled) {
+          setAuditPermissionDenied(true);
+        }
         const body = await res.json().catch(() => null);
         if (!res.ok || !body?.success) {
           throw new Error(
@@ -238,11 +282,20 @@ export default function AdminAnalyticsAuditWorkspace({
         }
         if (!cancelled) {
           setAuditData(body.data as AuditLogsApiResponse);
+          loadedAuditQueryRef.current = qs;
+          setAuditSyncedAt(new Date().toISOString());
         }
       } catch (err) {
         if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+        if (!isSameQueryRefresh) {
+          setAuditData(null);
+          loadedAuditQueryRef.current = null;
+        }
         setAuditError(
-          err instanceof Error ? err.message : 'Unable to load authoritative audit logs.'
+          sanitizeUserFacingError(
+            err instanceof Error ? err.message : null,
+            'Unable to load authoritative audit logs.'
+          )
         );
       } finally {
         if (!cancelled) {
@@ -270,6 +323,7 @@ export default function AdminAnalyticsAuditWorkspace({
   };
 
   const handleExportAudit = async (format: 'csv' | 'json') => {
+    if (exportingFormat !== null) return;
     setExportingFormat(format);
     setAuditError(null);
     try {
@@ -316,7 +370,12 @@ export default function AdminAnalyticsAuditWorkspace({
         );
       }
     } catch (err) {
-      setAuditError(err instanceof Error ? err.message : 'Unable to generate audit export.');
+      setAuditError(
+        sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          'Unable to generate audit export.'
+        )
+      );
     } finally {
       setExportingFormat(null);
     }
@@ -324,18 +383,12 @@ export default function AdminAnalyticsAuditWorkspace({
 
   if (!canViewAnalytics && !canViewAuditLog) {
     return (
-      <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`}>
-        <div className={styles.noticeLead}>
-          <AlertTriangle size={18} className={`${styles.noticeIcon} ${styles.noticeIconCoral}`} />
-          <div>
-            <p className={styles.noticeTitle}>Access restricted</p>
-            <p className={styles.noticeBody}>
-              Your current administrative role ({actor.role}) does not include permissions to view
-              operational analytics or administrative audit logs.
-            </p>
-          </div>
-        </div>
-      </div>
+      <ExperienceState
+        kind="permission-denied"
+        variant="section"
+        title="Access restricted"
+        description={`Your current administrative role (${actor.role}) does not include permissions to view operational analytics or administrative audit logs.`}
+      />
     );
   }
 
@@ -461,6 +514,17 @@ export default function AdminAnalyticsAuditWorkspace({
         })}
       </nav>
 
+      {(isAnalyticsTab ? Boolean(analyticsData) : Boolean(auditData)) && (
+        <RefreshFreshnessBar
+          isRefreshing={isAnalyticsTab ? analyticsLoading : auditLoading}
+          isOffline={isOffline}
+          errorMessage={isAnalyticsTab ? analyticsError : auditError}
+          lastUpdatedAt={isAnalyticsTab ? analyticsSyncedAt : auditSyncedAt}
+          onRefresh={() => setRefreshTick((t) => t + 1)}
+          label={isAnalyticsTab ? 'Operational analytics' : 'Audit logs'}
+        />
+      )}
+
       {/* Active Workspace Panel */}
       <motion.div
         key={activeTab}
@@ -469,36 +533,43 @@ export default function AdminAnalyticsAuditWorkspace({
         transition={{ duration: 0.18, ease: 'easeOut' }}
       >
         {isAnalyticsTab ? (
-          analyticsError ? (
-            <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`}>
-              <div className={styles.noticeLead}>
-                <AlertTriangle
-                  size={18}
-                  className={`${styles.noticeIcon} ${styles.noticeIconCoral}`}
-                />
-                <div>
-                  <p className={styles.noticeTitle}>Unable to load operational analytics</p>
-                  <p className={styles.noticeBody}>{analyticsError}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={styles.secondaryCta}
-                onClick={() => setRefreshTick((t) => t + 1)}
-              >
-                Retry
-              </button>
-            </div>
-          ) : analyticsLoading && !analyticsData ? (
-            <div className={styles.panelStack}>
-              <div className={styles.kpiStrip}>
-                <div className={styles.skeletonCard} />
-                <div className={styles.skeletonCard} />
-                <div className={styles.skeletonCard} />
-                <div className={styles.skeletonCard} />
-              </div>
-              <div className={styles.skeletonCard} />
-            </div>
+          analyticsLoading && !analyticsData ? (
+            <ExperienceState
+              kind="loading"
+              variant="section"
+              skeleton="cards"
+              skeletonCount={4}
+              title="Loading operational analytics..."
+              description="Querying server-backed catalogue coverage, discovery cohorts, and ingestion health."
+            />
+          ) : analyticsError && !analyticsData ? (
+            <ExperienceState
+              kind={
+                analyticsPermissionDenied
+                  ? 'permission-denied'
+                  : isOffline
+                    ? 'offline'
+                    : 'unavailable'
+              }
+              variant="section"
+              title={
+                analyticsPermissionDenied
+                  ? 'Analytics permission denied'
+                  : isOffline
+                    ? 'You appear to be offline'
+                    : 'Unable to load operational analytics'
+              }
+              description={
+                isOffline
+                  ? 'Reconnect to load authoritative analytics.'
+                  : analyticsError
+              }
+              onRetry={
+                analyticsPermissionDenied
+                  ? undefined
+                  : () => setRefreshTick((t) => t + 1)
+              }
+            />
           ) : analyticsData ? (
             activeTab === 'catalogue' ? (
               <CatalogueIntelligencePanel
@@ -522,6 +593,9 @@ export default function AdminAnalyticsAuditWorkspace({
             data={auditData}
             loading={auditLoading}
             error={auditError}
+            isOffline={isOffline}
+            isPermissionDenied={auditPermissionDenied}
+            onRetry={() => setRefreshTick((t) => t + 1)}
             filters={auditFilters}
             onFiltersChange={handleAuditFiltersChange}
             onResetFilters={handleResetAuditFilters}

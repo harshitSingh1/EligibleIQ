@@ -388,13 +388,34 @@
 
   .mobileSelect {
     width: 100%;
-    padding: 0.62rem 0.8rem;
+    min-height: 44px;
+    padding: 0.65rem 0.85rem;
     border-radius: 0.65rem;
     border: 1px solid var(--eiq-border-strong);
     background: var(--eiq-canvas);
     color: var(--eiq-ink);
-    font-size: 0.9rem;
+    font-size: 1rem;
     font-weight: 600;
+  }
+}
+
+@media (max-width: 640px) {
+  .heroActionPrimary,
+  .heroActionSecondary,
+  .printBtn,
+  .crossLinkItem {
+    min-height: 44px;
+  }
+
+  .governanceBar,
+  .crossLinks {
+    padding: 1rem;
+  }
+
+  .dataTable {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 }
 

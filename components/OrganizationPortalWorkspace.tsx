@@ -5,6 +5,11 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import BrandLogo from '@/components/BrandLogo';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from '@/components/ExperienceState';
 import orgStyles from './OrganizationD05.module.css';
 import {
   OrgAudienceArtwork,
@@ -54,6 +59,7 @@ import {
   Search,
   Repeat,
   BookOpen,
+  Menu,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { useFirebase } from './FirebaseProvider';
@@ -275,6 +281,7 @@ export function OrganizationPortalWorkspace({
     isProfileIncomplete,
     authModalOptions,
     signOutUser,
+    isOffline,
   } = useFirebase();
 
   const prefersReducedMotion = useReducedMotion();
@@ -288,6 +295,11 @@ export function OrganizationPortalWorkspace({
   const privateMode = mode === 'dashboard' || mode === 'register';
   const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [isRefreshingWorkspace, setIsRefreshingWorkspace] = useState(false);
+  const [workspaceLastSyncedAt, setWorkspaceLastSyncedAt] = useState<
+    string | null
+  >(null);
+  const [teamActionBusyId, setTeamActionBusyId] = useState<string | null>(null);
   // Canonical state stores
   const [organizations, setOrganizations] = useState<OrganizationAccount[]>([]);
   const [memberships, setMemberships] = useState<OrganizationMemberRecord[]>([]);
@@ -308,37 +320,90 @@ export function OrganizationPortalWorkspace({
   const [activeOrgId, setActiveOrgId] = useState<string>('');
 
   // Private workspace state is obtained only from authenticated, tenant-scoped APIs.
-  const reloadWorkspace = useCallback(async (signal?: AbortSignal) => {
-    if (!privateMode || !isAuthReady || !user || !user.emailVerified) return false;
-    const uid = user.uid;
-    const isCurrent = () => !signal?.aborted && auth.currentUser?.uid === uid;
-    setWorkspaceOwnerUid(null);
-    setWorkspaceError(null);
-    try {
-      const token = await user.getIdToken();
-      const res = await fetch('/api/v1/organizations/workspace', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal });
-      const payload = await res.json();
-      if (!isCurrent()) return false;
-      if (!res.ok || !payload.success) throw new Error(payload.error?.message || 'Organization workspace unavailable.');
-      const data = payload.data;
-      if (!['organizations','memberships','invitations','submissions','campaigns'].every(key => Array.isArray(data[key]))) throw new Error('Invalid workspace response.');
-      setOrganizations(data.organizations);
-      setMemberships(data.memberships);
-      setInvitations(data.invitations);
-      setSubmissions(data.submissions);
-      setCampaigns(data.campaigns);
-      setVerificationDocs([]);
-      setNotifications([]);
-      setActivities([]);
-      setWorkspaceOwnerUid(uid);
-      return true;
-    } catch (error) {
-      if (!isCurrent()) return false;
-      setOrganizations([]); setMemberships([]); setInvitations([]); setSubmissions([]); setCampaigns([]);
-      setWorkspaceError(error instanceof Error ? error.message : 'Organization workspace unavailable.');
-      return false;
-    }
-  }, [privateMode, isAuthReady, user]);
+  const reloadWorkspace = useCallback(
+    async (signal?: AbortSignal, options?: { preserveLoaded?: boolean }) => {
+      if (!privateMode || !isAuthReady || !user || !user.emailVerified) {
+        return false;
+      }
+      const uid = user.uid;
+      const isCurrent = () => !signal?.aborted && auth.currentUser?.uid === uid;
+      const preserveLoaded = Boolean(
+        options?.preserveLoaded && workspaceOwnerUid === uid
+      );
+      if (preserveLoaded) {
+        setIsRefreshingWorkspace(true);
+      } else {
+        setWorkspaceOwnerUid(null);
+      }
+      setWorkspaceError(null);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setWorkspaceError(
+          'You appear to be offline. Reconnect to sync your organization workspace.'
+        );
+        setIsRefreshingWorkspace(false);
+        return false;
+      }
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/v1/organizations/workspace', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+          signal,
+        });
+        const payload = await res.json();
+        if (!isCurrent()) return false;
+        if (!res.ok || !payload.success) {
+          throw new Error(
+            payload.error?.message || 'Organization workspace unavailable.'
+          );
+        }
+        const data = payload.data;
+        if (
+          ![
+            'organizations',
+            'memberships',
+            'invitations',
+            'submissions',
+            'campaigns',
+          ].every((key) => Array.isArray(data[key]))
+        ) {
+          throw new Error('Invalid workspace response.');
+        }
+        setOrganizations(data.organizations);
+        setMemberships(data.memberships);
+        setInvitations(data.invitations);
+        setSubmissions(data.submissions);
+        setCampaigns(data.campaigns);
+        setVerificationDocs([]);
+        setNotifications([]);
+        setActivities([]);
+        setWorkspaceOwnerUid(uid);
+        setWorkspaceLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        if (!isCurrent()) return false;
+        if (!preserveLoaded) {
+          setOrganizations([]);
+          setMemberships([]);
+          setInvitations([]);
+          setSubmissions([]);
+          setCampaigns([]);
+        }
+        setWorkspaceError(
+          sanitizeUserFacingError(
+            error instanceof Error ? error.message : undefined,
+            'Organization workspace unavailable.'
+          )
+        );
+        return false;
+      } finally {
+        if (isCurrent()) {
+          setIsRefreshingWorkspace(false);
+        }
+      }
+    },
+    [privateMode, isAuthReady, user, workspaceOwnerUid]
+  );
 
   useEffect(() => {
     if (privateMode) queueMicrotask(() => setAllOpportunities(contextOpportunities || []));
@@ -399,13 +464,16 @@ export function OrganizationPortalWorkspace({
     const payload = await response.json();
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed before operation completed.');
     if (!response.ok || !payload.success) throw new Error(payload.error?.message || 'Operation could not be persisted.');
-    await reloadWorkspace();
+    await reloadWorkspace(undefined, { preserveLoaded: true });
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed.');
     return payload.data;
   }, [user, reloadWorkspace]);
 
   const showBanner = useCallback((type: 'success' | 'error', text: string) => {
-    setBanner({ type, text });
+    setBanner({
+      type,
+      text: type === 'error' ? sanitizeUserFacingError(text) : text,
+    });
   }, []);
 
   // ============================================================================
@@ -524,6 +592,10 @@ export function OrganizationPortalWorkspace({
   // ============================================================================
   const [showPublicProfilePreview, setShowPublicProfilePreview] =
     useState(false);
+  const [showMobileProfilePreview, setShowMobileProfilePreview] =
+    useState(false);
+  const [showMobileStudioPreview, setShowMobileStudioPreview] =
+    useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileDraft, setProfileDraft] = useState<OrganizationProfileDraft>({
     displayName: '',
@@ -548,6 +620,9 @@ export function OrganizationPortalWorkspace({
       if (controller.signal.aborted) return;
       setWorkspaceOwnerUid(null);
       setWorkspaceError(null);
+      setIsRefreshingWorkspace(false);
+      setWorkspaceLastSyncedAt(null);
+      setTeamActionBusyId(null);
       setOrganizations([]); setMemberships([]); setInvitations([]); setSubmissions([]); setCampaigns([]);
       setVerificationDocs([]); setNotifications([]); setActivities([]); setActiveOrgId(''); setBanner(null);
       setEditingSubmissionId(null);
@@ -626,7 +701,7 @@ export function OrganizationPortalWorkspace({
       if (user?.emailVerified) void reloadWorkspace(controller.signal);
     });
     return () => controller.abort();
-  }, [privateMode, mode, isAuthReady, user, reloadWorkspace]);
+  }, [privateMode, mode, isAuthReady, user?.uid, user?.email, user?.displayName, user?.emailVerified]);
 
   useEffect(() => {
     if (activeOrganization) {
@@ -911,6 +986,7 @@ export function OrganizationPortalWorkspace({
     submitImmediately: boolean
   ) => {
     e.preventDefault();
+    if (isSubmittingOrg) return;
     setRegErrors({});
     if (!user?.emailVerified) {
       openAuthModal({ mode: 'login' });
@@ -1329,7 +1405,7 @@ export function OrganizationPortalWorkspace({
   const handleCreateCampaign = async (
     targetAction: 'save_draft' | 'submit_for_review'
   ) => {
-    if (!activeOrganization || !user?.uid || !user?.email) return;
+    if (!activeOrganization || !user?.uid || !user?.email || isSavingCampaign) return;
     setCampaignErrors({});
 
     const existingCampaign = editingCampaignId
@@ -1405,7 +1481,7 @@ export function OrganizationPortalWorkspace({
   const handleQuickSubmitCampaignForReview = async (
     camp: OrganizationCampaignRecord
   ) => {
-    if (!activeOrganization || !user?.uid || !user?.email) return;
+    if (!activeOrganization || !user?.uid || !user?.email || submittingCampaignId !== null) return;
     const draft = createCampaignDraftFromRecord(camp);
     const res = createOrUpdateOrganizationCampaign({
       organization: activeOrganization,
@@ -1465,38 +1541,58 @@ export function OrganizationPortalWorkspace({
     overrideRole?: OrganizationMemberRole
   ) => {
     e.preventDefault();
-    if (!activeOrganization || !user?.emailVerified) return;
+    if (!activeOrganization || !user?.emailVerified || teamActionBusyId !== null) return;
     const roleToAssign = overrideRole || inviteRole;
+    setTeamActionBusyId('invite');
     try {
       await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'invite', invitedEmail: inviteEmail, assignedRole: roleToAssign });
       setInviteEmail('');
       showBanner('success', 'Invitation created. It will appear for the invited verified email when they sign in. No external email has been sent.');
-    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation failed.'); }
+    } catch (error) {
+      showBanner('error', error instanceof Error ? error.message : 'Invitation failed.');
+    } finally {
+      setTeamActionBusyId(null);
+    }
   };
 
   const handleAcceptInvitation = async (inv: OrganizationInvitationRecord) => {
-    if (!user?.emailVerified) return;
+    if (!user?.emailVerified || teamActionBusyId !== null) return;
+    setTeamActionBusyId(`accept_${inv.id}`);
     try {
       await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(inv.organizationId) + '/memberships', { action: 'accept', invitationId: inv.id });
       setActiveOrgId(inv.organizationId);
       showBanner('success', 'Organization membership confirmed.');
-    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation acceptance failed.'); }
+    } catch (error) {
+      showBanner('error', error instanceof Error ? error.message : 'Invitation acceptance failed.');
+    } finally {
+      setTeamActionBusyId(null);
+    }
   };
 
   const handleRevokeInvitation = async (inv: OrganizationInvitationRecord) => {
-    if (!activeOrganization || !user?.emailVerified) return;
+    if (!activeOrganization || !user?.emailVerified || teamActionBusyId !== null) return;
+    setTeamActionBusyId(`revoke_${inv.id}`);
     try {
       await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'revoke_invitation', invitationId: inv.id });
       showBanner('success', `Revoked pending invitation for ${inv.invitedEmail}.`);
-    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Invitation revocation failed.'); }
+    } catch (error) {
+      showBanner('error', error instanceof Error ? error.message : 'Invitation revocation failed.');
+    } finally {
+      setTeamActionBusyId(null);
+    }
   };
 
   const handleMemberRoleUpdate = async (memberId: string, newRoleOrRevoke: OrganizationMemberRole | 'revoke') => {
-    if (!activeOrganization || !user?.emailVerified) return;
+    if (!activeOrganization || !user?.emailVerified || teamActionBusyId !== null) return;
+    setTeamActionBusyId(`member_${memberId}`);
     try {
       await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/memberships', { action: 'update', memberId, newRole: newRoleOrRevoke });
       showBanner('success', 'Membership change saved.');
-    } catch (error) { showBanner('error', error instanceof Error ? error.message : 'Role change failed.'); }
+    } catch (error) {
+      showBanner('error', error instanceof Error ? error.message : 'Role change failed.');
+    } finally {
+      setTeamActionBusyId(null);
+    }
   };
 
   const handleAddVerificationDoc = (e: React.FormEvent) => {
@@ -1521,7 +1617,7 @@ export function OrganizationPortalWorkspace({
 
   const handleSubmitVerificationResponse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeOrganization || !user?.uid || !user?.email) return;
+    if (!activeOrganization || !user?.uid || !user?.email || teamActionBusyId !== null) return;
     const res = submitOrRespondOrganizationVerification({
       organization: activeOrganization,
       actorUser: { uid: user.uid, email: user.email },
@@ -1533,7 +1629,16 @@ export function OrganizationPortalWorkspace({
       showBanner('error', res.error || 'Could not submit verification update.');
       return;
     }
-    try {await mutateWorkspace('/api/v1/organizations/'+encodeURIComponent(activeOrganization.id)+'/profile',{action:'verification',authorityProofSummary:verifAuthorityText,responseNotes:verifResponseText});setVerifResponseText('');showBanner('success','Verification information submitted.');}catch(error){showBanner('error',error instanceof Error?error.message:'Verification update failed.');}
+    setTeamActionBusyId('verification_response');
+    try {
+      await mutateWorkspace('/api/v1/organizations/' + encodeURIComponent(activeOrganization.id) + '/profile', { action: 'verification', authorityProofSummary: verifAuthorityText, responseNotes: verifResponseText });
+      setVerifResponseText('');
+      showBanner('success', 'Verification information submitted.');
+    } catch (error) {
+      showBanner('error', error instanceof Error ? error.message : 'Verification update failed.');
+    } finally {
+      setTeamActionBusyId(null);
+    }
   };
 
   // ============================================================================
@@ -1560,56 +1665,75 @@ export function OrganizationPortalWorkspace({
 
     return (
       <div className="support-workspace min-h-screen flex flex-col">
-        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <a href="#main-content" className="eiq-skip-link">
+          Skip to main content
+        </a>
+        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Organizations Directory</span>
               <span className="sm:hidden">Directory</span>
             </Link>
             <span className="text-[var(--sw-border)]">|</span>
-            <Link href="/" className="flex items-center shrink-0">
+            <Link href="/" className="flex items-center min-h-[44px] shrink-0">
               <BrandLogo size="sm" showWordmark={true} />
             </Link>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <ThemeToggle />
             <Link
               href="/organization"
-              className="px-3.5 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold hover:opacity-95 whitespace-nowrap shrink-0"
+              className="px-3 sm:px-3.5 min-h-[44px] inline-flex items-center rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold hover:opacity-95 whitespace-nowrap shrink-0"
             >
-              Organization Portal
+              <span className="hidden min-[400px]:inline">Organization Portal</span>
+              <span className="min-[400px]:hidden">Portal</span>
             </Link>
           </div>
         </header>
 
         <main
-          className={orgStyles.publicOrgShell}
+          id="main-content"
+          tabIndex={-1}
+          className={`${orgStyles.publicOrgShell} focus:outline-none`}
           data-testid="d05-public-organization-profile"
         >
           {!publicView ? (
-            <div className="support-surface p-10 text-center space-y-4">
-              <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
-              <h1 className="font-display font-bold text-2xl">
-                {publicDataUnavailable
-                  ? 'Organization Directory Temporarily Unavailable'
-                  : 'Organization Profile Not Available'}
-              </h1>
-              <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto leading-relaxed">
-                {publicDataUnavailable
-                  ? 'The verified organization directory cannot be reached right now. Please try again later.'
-                  : 'This organization profile either does not exist or is not currently available for public viewing.'}
-              </p>
-              <Link
-                href="/organizations"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--sw-action)] text-white text-sm font-semibold whitespace-nowrap"
-              >
-                Browse Partner Organizations
-              </Link>
-            </div>
+            <ExperienceState
+              kind={
+                publicDataUnavailable
+                  ? isOffline
+                    ? 'offline'
+                    : 'unavailable'
+                  : 'not-found'
+              }
+              variant="page"
+              headingLevel="h1"
+              eyebrow="Verified Organizations"
+              title={
+                publicDataUnavailable
+                  ? isOffline
+                    ? 'Offline connection'
+                    : 'Organization Directory Temporarily Unavailable'
+                  : 'Organization Profile Not Available'
+              }
+              description={
+                publicDataUnavailable
+                  ? 'The verified organization directory cannot be reached right now. Please try again shortly.'
+                  : 'This organization profile either does not exist or is not currently available for public viewing.'
+              }
+              actionHref="/organizations"
+              actionLabel="Browse Partner Organizations"
+              onRetry={
+                publicDataUnavailable
+                  ? () => window.location.reload()
+                  : undefined
+              }
+              retryLabel="Retry"
+            />
           ) : (
             <>
               {/* Hero Banner & Authoritative Public Identity Card */}
@@ -1788,10 +1912,14 @@ export function OrganizationPortalWorkspace({
                 </div>
 
                 {publishedOpportunities.length === 0 ? (
-                  <div className={orgStyles.publicOrgEmptyBox}>
-                    No published opportunities are currently open for{' '}
-                    {publicView.displayName}.
-                  </div>
+                  <ExperienceState
+                    kind="empty"
+                    variant="inline"
+                    title="No published opportunities currently open"
+                    description={`No moderator-reviewed opportunities are currently open for ${publicView.displayName}.`}
+                    secondaryActionHref="/"
+                    secondaryActionLabel="Browse Student Catalogue"
+                  />
                 ) : (
                   <div className={orgStyles.publicOrgCardsGrid}>
                     {publishedOpportunities.map((opp) => (
@@ -1876,10 +2004,12 @@ export function OrganizationPortalWorkspace({
                 </div>
 
                 {approvedCampaigns.length === 0 ? (
-                  <div className={orgStyles.publicOrgEmptyBox}>
-                    No public programs or seasonal campaigns are currently
-                    active for {publicView.displayName}.
-                  </div>
+                  <ExperienceState
+                    kind="empty"
+                    variant="inline"
+                    title="No public programs or campaigns active"
+                    description={`No public programs or seasonal campaigns are currently active for ${publicView.displayName}.`}
+                  />
                 ) : (
                   <div className={orgStyles.publicOrgCardsGrid}>
                     {approvedCampaigns.map((camp) => (
@@ -1939,6 +2069,7 @@ export function OrganizationPortalWorkspace({
             </>
           )}
         </main>
+        <PublicSiteFooter />
       </div>
     );
   }
@@ -1965,11 +2096,14 @@ export function OrganizationPortalWorkspace({
 
     return (
       <div className="support-workspace min-h-screen flex flex-col">
-        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <a href="#main-content" className="eiq-skip-link">
+          Skip to main content
+        </a>
+        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">
@@ -1978,34 +2112,47 @@ export function OrganizationPortalWorkspace({
               <span className="sm:hidden">Organizations</span>
             </Link>
             <span className="text-[var(--sw-border)]">|</span>
-            <Link href="/" className="flex items-center shrink-0">
+            <Link href="/" className="flex items-center min-h-[44px] shrink-0">
               <BrandLogo size="sm" showWordmark={true} />
             </Link>
           </div>
           <ThemeToggle />
         </header>
 
-        <main className={orgStyles.publicCampaignShell}>
+        <main id="main-content" tabIndex={-1} className={`${orgStyles.publicCampaignShell} focus:outline-none`}>
           {!campaignPage ? (
-            <div className="support-surface p-8 sm:p-10 text-center space-y-4">
-              <Megaphone className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
-              <h1 className="font-display font-bold text-xl">
-                {publicDataUnavailable
-                  ? 'Campaign Directory Temporarily Unavailable'
-                  : 'Campaign Page Unavailable'}
-              </h1>
-              <p className="text-sm text-[var(--sw-muted)] max-w-md mx-auto">
-                {publicDataUnavailable
+            <ExperienceState
+              kind={
+                publicDataUnavailable
+                  ? isOffline
+                    ? 'offline'
+                    : 'unavailable'
+                  : 'not-found'
+              }
+              variant="page"
+              headingLevel="h1"
+              eyebrow="Partner Campaigns"
+              title={
+                publicDataUnavailable
+                  ? isOffline
+                    ? 'Offline connection'
+                    : 'Campaign Directory Temporarily Unavailable'
+                  : 'Campaign Page Unavailable'
+              }
+              description={
+                publicDataUnavailable
                   ? 'Published campaign listings are temporarily unavailable. Please try again shortly.'
-                  : 'This campaign is either not yet approved for public display or has been archived.'}
-              </p>
-              <Link
-                href="/organizations"
-                className={orgStyles.publicCampaignPrimaryCta}
-              >
-                Return to Organizations Portal
-              </Link>
-            </div>
+                  : 'This campaign is either not yet approved for public display or has been archived.'
+              }
+              actionHref="/organizations"
+              actionLabel="Return to Organizations Portal"
+              onRetry={
+                publicDataUnavailable
+                  ? () => window.location.reload()
+                  : undefined
+              }
+              retryLabel="Retry"
+            />
           ) : (
             <>
               <motion.section
@@ -2272,12 +2419,12 @@ export function OrganizationPortalWorkspace({
                 </div>
 
                 {campaignPage.publishedOpportunities.length === 0 ? (
-                  <div className={orgStyles.publicCampaignPanel}>
-                    <p className={orgStyles.publicCampaignPanelBody}>
-                      No published opportunities are currently linked to this
-                      campaign. Check the official campaign portal for updates.
-                    </p>
-                  </div>
+                  <ExperienceState
+                    kind="empty"
+                    variant="inline"
+                    title="No published opportunities linked yet"
+                    description="No published opportunities are currently linked to this campaign. Check the official campaign portal for updates."
+                  />
                 ) : (
                   <div className={orgStyles.publicCampaignOppGrid}>
                     {campaignPage.publishedOpportunities.map((opp) => {
@@ -2334,6 +2481,7 @@ export function OrganizationPortalWorkspace({
             </>
           )}
         </main>
+        <PublicSiteFooter />
       </div>
     );
   }
@@ -2402,10 +2550,10 @@ export function OrganizationPortalWorkspace({
         data-testid="organizations-landing-page"
       >
         {/* Top Bar Contract: Single-line wordmark | 4 concise links | Primary CTA */}
-        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
+        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-8">
           <Link
             href="/"
-            className="flex items-center shrink-0 whitespace-nowrap"
+            className="flex items-center min-h-[44px] shrink-0 whitespace-nowrap"
           >
             <BrandLogo size="sm" showWordmark={true} />
           </Link>
@@ -2440,18 +2588,40 @@ export function OrganizationPortalWorkspace({
             </Link>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <ThemeToggle />
             <Link
               href="/organizations/register"
-              className="px-4 py-2 min-h-[40px] inline-flex items-center rounded-xl bg-[var(--sw-action)] text-white text-xs sm:text-sm font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+              className="px-3 sm:px-4 min-h-[44px] inline-flex items-center rounded-xl bg-[var(--sw-action)] text-white text-xs sm:text-sm font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
             >
-              Register Organization
+              <span className="hidden min-[420px]:inline">
+                Register Organization
+              </span>
+              <span className="min-[420px]:hidden">Register</span>
             </Link>
+            <details className={`${orgStyles.mobileHeaderMenu} md:hidden`}>
+              <summary
+                className={orgStyles.mobileHeaderMenuBtn}
+                aria-label="Organizations navigation menu"
+              >
+                <Menu className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden min-[380px]:inline">Menu</span>
+              </summary>
+              <nav
+                aria-label="Mobile organizations navigation"
+                className={orgStyles.mobileHeaderDropdown}
+              >
+                <a href="#benefits">For Partners</a>
+                <a href="#verification-process">Verification</a>
+                <a href="#partner-directory">Directory</a>
+                <Link href="/organization">Organization Portal</Link>
+                <Link href="/help">Help Center</Link>
+              </nav>
+            </details>
           </div>
         </header>
 
-        <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 pb-16 space-y-16 sm:space-y-20">
+        <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto w-full px-4 sm:px-8 pb-16 space-y-16 sm:space-y-20 focus:outline-none">
           {/* Open-Canvas B2B Hero */}
           <section className={orgStyles.hero}>
             <div className="space-y-6">
@@ -2784,29 +2954,7 @@ export function OrganizationPortalWorkspace({
           </section>
         </main>
 
-        {/* Quiet Footer */}
-        <footer className="mt-auto border-t border-[var(--sw-border)] bg-[var(--sw-surface)]/70">
-          <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--sw-muted)]">
-            <span>
-              EligibleIQ Organization Portal · Official sources &amp; moderator
-              verification
-            </span>
-            <div className="flex items-center gap-5">
-              <Link href="/" className="hover:text-[var(--sw-ink)]">
-                Student Discovery
-              </Link>
-              <Link
-                href="/organizations/register"
-                className="hover:text-[var(--sw-ink)]"
-              >
-                Register
-              </Link>
-              <Link href="/organization" className="hover:text-[var(--sw-ink)]">
-                Organization Dashboard
-              </Link>
-            </div>
-          </div>
-        </footer>
+        <PublicSiteFooter />
 
         <AuthenticationModal
           isOpen={isAuthModalOpen}
@@ -2845,11 +2993,11 @@ export function OrganizationPortalWorkspace({
         className={`support-workspace ${orgStyles.landingCanvas} min-h-screen flex flex-col`}
         data-testid="organization-registration-wizard"
       >
-        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link
               href="/organizations"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs sm:text-sm font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">For Organizations</span>
@@ -2859,21 +3007,24 @@ export function OrganizationPortalWorkspace({
               /
             </span>
             <span className="font-display font-bold text-sm truncate">
-              Organization Registration
+              <span className="hidden min-[380px]:inline">
+                Organization Registration
+              </span>
+              <span className="min-[380px]:hidden">Register Org</span>
             </span>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <ThemeToggle />
             <Link
               href="/organization"
-              className="px-3.5 py-2 min-h-[40px] inline-flex items-center rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
+              className="px-3 sm:px-3.5 min-h-[44px] inline-flex items-center rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
             >
               Workspace
             </Link>
           </div>
         </header>
 
-        <main className="max-w-4xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-6">
+        <main id="main-content" tabIndex={-1} className="max-w-4xl mx-auto w-full px-4 sm:px-8 py-8 sm:py-10 space-y-6 focus:outline-none">
           {banner && (
             <div
               role="status"
@@ -3798,12 +3949,27 @@ export function OrganizationPortalWorkspace({
   if (user?.emailVerified && workspaceOwnerUid !== user.uid && workspaceError) {
     return (
       <div className="support-workspace min-h-screen flex items-center justify-center p-6">
-        <div className="support-surface p-8 max-w-md w-full space-y-4 text-center">
-          <h1 className="font-display font-bold text-xl">
-            Organization workspace unavailable
-          </h1>
-          <p className="text-xs text-[var(--sw-muted)]">{workspaceError}</p>
-          <Button onClick={() => void reloadWorkspace()}>Retry</Button>
+        <div className="max-w-lg w-full">
+          <ExperienceState
+            kind={isOffline ? 'offline' : 'unavailable'}
+            variant="page"
+            headingLevel="h1"
+            eyebrow="Organization Dashboard"
+            title={
+              isOffline
+                ? 'Offline connection'
+                : 'Organization workspace unavailable'
+            }
+            description={sanitizeUserFacingError(
+              workspaceError,
+              'Your organization workspace could not be loaded right now.'
+            )}
+            onRetry={() => void reloadWorkspace()}
+            retryLabel="Retry loading workspace"
+            retryDisabled={isOffline}
+            secondaryActionHref="/organizations"
+            secondaryActionLabel="Organizations Overview"
+          />
         </div>
       </div>
     );
@@ -3811,11 +3977,16 @@ export function OrganizationPortalWorkspace({
   if (!isAuthReady || (user?.emailVerified && workspaceOwnerUid !== user.uid)) {
     return (
       <div className="support-workspace min-h-screen flex items-center justify-center p-6">
-        <div className="support-surface p-8 text-center space-y-3 max-w-md w-full">
-          <div className="w-8 h-8 rounded-full border-2 border-[var(--sw-action)] border-t-transparent animate-spin mx-auto" />
-          <div className="font-display font-bold text-base">
-            Verifying Organization Dashboard Session...
-          </div>
+        <div className="max-w-lg w-full">
+          <ExperienceState
+            kind="loading"
+            variant="page"
+            skeleton="detail"
+            skeletonCount={2}
+            eyebrow="Organization Dashboard"
+            title="Verifying Organization Dashboard Session..."
+            description="Checking tenant memberships, invitations, and verified organization permissions."
+          />
         </div>
       </div>
     );
@@ -3824,30 +3995,19 @@ export function OrganizationPortalWorkspace({
   if (!user) {
     return (
       <div className="support-workspace min-h-screen flex items-center justify-center p-6">
-        <div className="support-surface p-8 max-w-lg w-full space-y-5 text-center">
-          <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
-          <h1 className="font-display font-bold text-2xl">
-            Organization Dashboard Sign-In Required
-          </h1>
-          <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-            Sign in with your authorized account to access your employer,
-            university, or organization dashboard, manage opportunity
-            submissions, or accept a team invitation.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <Button
-              variant="primary"
-              onClick={() => openAuthModal({ mode: 'login' })}
-            >
-              Sign In to Organization Portal
-            </Button>
-            <Link
-              href="/organizations"
-              className="px-4 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap"
-            >
-              Public Organizations Overview
-            </Link>
-          </div>
+        <div className="max-w-xl w-full">
+          <ExperienceState
+            kind="auth-required"
+            variant="page"
+            headingLevel="h1"
+            eyebrow="Organization Portal"
+            title="Organization Dashboard Sign-In Required"
+            description="Sign in with your authorized account to access your employer, university, or organization dashboard, manage opportunity submissions, or accept a team invitation."
+            secondaryActionLabel="Sign In to Organization Portal"
+            onSecondaryAction={() => openAuthModal({ mode: 'login' })}
+            actionHref="/organizations"
+            actionLabel="Public Organizations Overview"
+          />
         </div>
         <AuthenticationModal
           isOpen={isAuthModalOpen}
@@ -3870,30 +4030,19 @@ export function OrganizationPortalWorkspace({
   if (!user.emailVerified) {
     return (
       <div className="support-workspace min-h-screen flex items-center justify-center p-6">
-        <div className="support-surface border-[var(--sw-amber-border)] p-8 max-w-lg w-full space-y-5 text-center">
-          <ShieldAlert className="w-10 h-10 text-[var(--sw-amber)] mx-auto" />
-          <h1 className="font-display font-bold text-2xl">
-            Verified Email Required for Organization Dashboard
-          </h1>
-          <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-            Your account ({user.email || user.uid}) does not have a verified
-            email address. Organization workspace loading, invitations, and
-            membership actions fail closed until email verification is complete.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/organizations"
-              className="px-4 py-2 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
-            >
-              Public Organizations Overview
-            </Link>
-            <Link
-              href="/"
-              className="px-4 py-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap"
-            >
-              Return to Student Radar
-            </Link>
-          </div>
+        <div className="max-w-xl w-full">
+          <ExperienceState
+            kind="restricted"
+            variant="page"
+            headingLevel="h1"
+            eyebrow="Verification Gate"
+            title="Verified Email Required for Organization Dashboard"
+            description={`Your account (${user.email || user.uid}) does not have a verified email address. Organization workspace loading, invitations, and membership actions fail closed until email verification is complete.`}
+            actionHref="/organizations"
+            actionLabel="Public Organizations Overview"
+            secondaryActionHref="/"
+            secondaryActionLabel="Return to Student Radar"
+          />
         </div>
       </div>
     );
@@ -3933,39 +4082,30 @@ export function OrganizationPortalWorkspace({
                   <Button
                     variant="primary"
                     size="sm"
+                    disabled={teamActionBusyId !== null}
                     onClick={() => handleAcceptInvitation(inv)}
                   >
-                    Accept Invitation
+                    {teamActionBusyId === `accept_${inv.id}`
+                      ? 'Confirming...'
+                      : 'Accept Invitation'}
                   </Button>
                 </div>
               ))}
             </div>
           )}
 
-          <div className="support-surface p-8 text-center space-y-4">
-            <Building2 className="w-10 h-10 text-[var(--sw-accent)] mx-auto" />
-            <h1 className="font-display font-bold text-xl">
-              No Organization Dashboard Linked to {user.email}
-            </h1>
-            <p className="text-xs text-[var(--sw-muted)] max-w-md mx-auto leading-relaxed">
-              Your personal account is active, but you are not yet a member of
-              an employer, university, or nonprofit organization workspace.
-            </p>
-            <div className="flex flex-wrap justify-center gap-3 pt-2">
-              <Link
-                href="/organizations/register"
-                className="px-4 py-2.5 rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold whitespace-nowrap"
-              >
-                Register New Organization
-              </Link>
-              <Link
-                href="/"
-                className="px-4 py-2.5 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap"
-              >
-                Return to Student Radar
-              </Link>
-            </div>
-          </div>
+          <ExperienceState
+            kind="empty"
+            variant="section"
+            headingLevel="h1"
+            eyebrow="Organization Membership"
+            title={`No Organization Dashboard Linked to ${user.email}`}
+            description="Your personal account is active, but you are not yet a member of an employer, university, or nonprofit organization workspace."
+            actionHref="/organizations/register"
+            actionLabel="Register New Organization"
+            secondaryActionHref="/"
+            secondaryActionLabel="Return to Student Radar"
+          />
         </main>
       </div>
     );
@@ -4097,12 +4237,15 @@ export function OrganizationPortalWorkspace({
 
   return (
     <div className="support-workspace min-h-screen flex flex-col">
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       {/* Top Organization Dashboard Header */}
-      <header className="support-header sticky top-0 z-30 eiq-glass-nav px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="support-header sticky top-0 z-30 eiq-glass-nav px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-2 min-h-[44px] text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] shrink-0 whitespace-nowrap"
           >
             <BrandLogo size="sm" showWordmark={false} />
             <span className="hidden sm:inline">Discover</span>
@@ -4119,13 +4262,13 @@ export function OrganizationPortalWorkspace({
         </div>
 
         {/* Multi-Organization Switcher + Role Indicator + ThemeToggle */}
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
           {userOrganizations.length > 1 && (
             <select
               aria-label="Switch active organization workspace"
               value={activeOrganization.id}
               onChange={(e) => handleSwitchOrganization(e.target.value)}
-              className="max-w-[min(100%,240px)] px-2.5 py-1.5 rounded-xl border border-[var(--sw-border)] text-xs font-semibold"
+              className="hidden sm:block max-w-[240px] min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[var(--sw-border)] text-xs font-semibold"
             >
               {userOrganizations.map((org) => (
                 <option key={org.id} value={org.id}>
@@ -4145,9 +4288,10 @@ export function OrganizationPortalWorkspace({
           {isAdmin && (
             <Link
               href="/admin/organizations"
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--sw-violet-bg)] text-[var(--sw-accent)] border border-[var(--sw-violet-border)] text-xs font-semibold whitespace-nowrap shrink-0"
+              className="px-2.5 min-h-[40px] sm:min-h-[36px] inline-flex items-center rounded-lg bg-[var(--sw-violet-bg)] text-[var(--sw-accent)] border border-[var(--sw-violet-border)] text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              Admin Console
+              <span className="hidden min-[400px]:inline">Admin Console</span>
+              <span className="min-[400px]:hidden">Admin</span>
             </Link>
           )}
 
@@ -4155,9 +4299,29 @@ export function OrganizationPortalWorkspace({
         </div>
       </header>
 
-      <div className="flex-1 max-w-[1440px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 px-4 sm:px-6 py-6">
+      <div className="flex-1 max-w-[1440px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 px-3 sm:px-6 py-4 sm:py-6">
         {/* Sidebar */}
-        <aside className="lg:col-span-3 xl:col-span-2 space-y-4">
+        <aside className="lg:col-span-3 xl:col-span-2 space-y-3 sm:space-y-4 min-w-0">
+          {userOrganizations.length > 1 && (
+            <div className="sm:hidden">
+              <label className="block text-xs font-semibold text-[var(--sw-muted)] mb-1">
+                Active Organization
+              </label>
+              <select
+                aria-label="Switch active organization workspace"
+                value={activeOrganization.id}
+                onChange={(e) => handleSwitchOrganization(e.target.value)}
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-base font-semibold"
+              >
+                {userOrganizations.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.displayName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <nav
             aria-label="Organization workspace navigation"
             className="support-sidebar support-org-nav"
@@ -4201,7 +4365,7 @@ export function OrganizationPortalWorkspace({
           ) && (
             <Button
               variant="primary"
-              className="w-full justify-center"
+              className="w-full justify-center min-h-[44px]"
               onClick={handleStartNewOpportunity}
               iconLeft={<Plus className="w-4 h-4" />}
             >
@@ -4209,17 +4373,17 @@ export function OrganizationPortalWorkspace({
             </Button>
           )}
 
-          <div className="support-secondary-links space-y-2 text-xs">
-            <div className="font-semibold">Public profile</div>
+          <div className="support-secondary-links flex flex-wrap lg:flex-col items-center lg:items-stretch justify-between gap-2 text-xs">
+            <div className="font-semibold hidden lg:block">Public profile</div>
             <Link
               href={`/organizations/${activeOrganization.slug}`}
-              className="block text-[var(--sw-accent)] hover:underline truncate"
+              className="inline-flex items-center min-h-[36px] text-[var(--sw-accent)] hover:underline truncate max-w-full"
             >
               /organizations/{activeOrganization.slug}
             </Link>
             <Link
               href="/organizations/register"
-              className="block text-[var(--sw-muted)] hover:underline"
+              className="inline-flex items-center min-h-[36px] text-[var(--sw-muted)] hover:underline"
             >
               + Register Another Organization
             </Link>
@@ -4227,7 +4391,16 @@ export function OrganizationPortalWorkspace({
         </aside>
 
         {/* Main Workspace Viewport */}
-        <main className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0">
+        <main id="main-content" tabIndex={-1} className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0 focus:outline-none">
+          <RefreshFreshnessBar
+            isRefreshing={isRefreshingWorkspace}
+            isOffline={isOffline}
+            errorMessage={workspaceError}
+            lastUpdatedAt={workspaceLastSyncedAt}
+            onRefresh={() => void reloadWorkspace(undefined, { preserveLoaded: true })}
+            label="Organization Workspace"
+          />
+
           {banner && (
             <div
               role="status"
@@ -4594,26 +4767,18 @@ export function OrganizationPortalWorkspace({
                     </div>
 
                     {orgSubmissions.length === 0 ? (
-                      <div className="support-soft-panel p-6 text-center space-y-3">
-                        <div className="font-semibold text-sm text-[var(--sw-ink)]">
-                          No opportunities submitted yet
-                        </div>
-                        <p className="text-xs text-[var(--sw-muted)] max-w-md mx-auto">
-                          Create your first opportunity in the studio to preview
-                          how students will see it and submit it to our editorial
-                          moderation queue.
-                        </p>
-                        {canCreateEditOpportunity && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={handleStartNewOpportunity}
-                            iconLeft={<Plus className="w-4 h-4" />}
-                          >
-                            Create Opportunity
-                          </Button>
-                        )}
-                      </div>
+                      <ExperienceState
+                        kind="empty"
+                        variant="inline"
+                        title="No opportunities submitted yet"
+                        description="Create your first opportunity in the studio to preview how students will see it and submit it to our editorial moderation queue."
+                        secondaryActionLabel={
+                          canCreateEditOpportunity ? 'Create Opportunity' : undefined
+                        }
+                        onSecondaryAction={
+                          canCreateEditOpportunity ? handleStartNewOpportunity : undefined
+                        }
+                      />
                     ) : (
                       <div className="space-y-2.5">
                         {orgSubmissions.slice(0, 6).map((sub) => (
@@ -4919,6 +5084,29 @@ export function OrganizationPortalWorkspace({
                       </Button>
                     </div>
                   </header>
+
+                  <div
+                    className={`${orgStyles.mobilePreviewToggleBar} ${orgStyles.mobilePreviewToggleBarProfile}`}
+                  >
+                    <span className="text-xs font-semibold text-[var(--sw-ink)]">
+                      Live Student-Facing Profile Preview
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="min-h-[44px]"
+                      aria-expanded={showMobileProfilePreview}
+                      onClick={() =>
+                        setShowMobileProfilePreview((prev) => !prev)
+                      }
+                      iconLeft={<Eye className="w-4 h-4" />}
+                    >
+                      {showMobileProfilePreview
+                        ? 'Hide Live Preview'
+                        : 'Show Live Preview'}
+                    </Button>
+                  </div>
 
                   <div className={orgStyles.profileStudioGrid}>
                     {/* Left Column: Structured Profile Editor Form */}
@@ -5237,7 +5425,7 @@ export function OrganizationPortalWorkspace({
                                 className="w-3.5 h-3.5 shrink-0"
                                 aria-hidden="true"
                               />
-                              Private verification record — never shown on your
+                              Private verification record - never shown on your
                               public page.
                             </span>
                           </div>
@@ -5333,7 +5521,11 @@ export function OrganizationPortalWorkspace({
                     {/* Right Column: Responsive Live Public Preview */}
                     <aside
                       aria-label="Live public organization profile preview"
-                      className={orgStyles.profilePreviewColumn}
+                      className={`${orgStyles.profilePreviewColumn} ${
+                        showMobileProfilePreview
+                          ? ''
+                          : orgStyles.profilePreviewCollapsed
+                      }`}
                     >
                       <div
                         className={orgStyles.profilePreviewFrame}
@@ -5699,52 +5891,39 @@ export function OrganizationPortalWorkspace({
 
               {/* Compact Visual Opportunity Listings */}
               {filteredSubmissions.length === 0 ? (
-                <div className={orgStyles.manageEmptyState}>
-                  <OrgOpportunityCategoryArtwork
-                    category={
-                      submissionCategoryFilter === 'all'
-                        ? 'Internships'
-                        : submissionCategoryFilter
-                    }
-                    className="w-16 h-16"
-                  />
-                  <h2 className={orgStyles.manageEmptyTitle}>
-                    {lifecycleCounts.all === 0
+                <ExperienceState
+                  kind={lifecycleCounts.all === 0 ? 'empty' : 'no-search-results'}
+                  variant="section"
+                  title={
+                    lifecycleCounts.all === 0
                       ? 'No opportunities created yet'
-                      : 'No opportunities match these filters'}
-                  </h2>
-                  <p className={orgStyles.manageEmptyCopy}>
-                    {lifecycleCounts.all === 0
+                      : 'No opportunities match these filters'
+                  }
+                  description={
+                    lifecycleCounts.all === 0
                       ? 'Prepare your first student opportunity in the publishing studio. Drafts stay private to your organization until submitted and approved by moderators.'
-                      : 'Try clearing your search query or switching to All Listings to view every stage of your submission lifecycle.'}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                    {hasActiveManagementFilters && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
+                      : 'Try clearing your search query or switching to All Listings to view every stage of your submission lifecycle.'
+                  }
+                  secondaryActionLabel={
+                    hasActiveManagementFilters
+                      ? 'Show All Listings'
+                      : canCreateEditOpportunity
+                        ? 'Create Opportunity'
+                        : undefined
+                  }
+                  onSecondaryAction={
+                    hasActiveManagementFilters
+                      ? () => {
                           setSubmissionFilter('all');
                           setSubmissionCategoryFilter('all');
                           setSubmissionQuery('');
                           setSubmissionSort('status_priority');
-                        }}
-                      >
-                        Show All Listings
-                      </Button>
-                    )}
-                    {canCreateEditOpportunity && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={handleStartNewOpportunity}
-                        iconLeft={<Plus className="w-4 h-4" />}
-                      >
-                        Create Opportunity
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                        }
+                      : canCreateEditOpportunity
+                        ? handleStartNewOpportunity
+                        : undefined
+                  }
+                />
               ) : (
                 <div className={orgStyles.manageList}>
                   {filteredSubmissions.map((sub) => {
@@ -6357,6 +6536,27 @@ export function OrganizationPortalWorkspace({
                   </div>
                 </div>
               )}
+
+              <div
+                className={`${orgStyles.mobilePreviewToggleBar} ${orgStyles.mobilePreviewToggleBarStudio}`}
+              >
+                <span className="text-xs font-semibold text-[var(--sw-ink)]">
+                  Student-Facing Opportunity Preview
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-[44px]"
+                  aria-expanded={showMobileStudioPreview}
+                  onClick={() => setShowMobileStudioPreview((prev) => !prev)}
+                  iconLeft={<Eye className="w-4 h-4" />}
+                >
+                  {showMobileStudioPreview
+                    ? 'Hide Student Preview'
+                    : 'Show Student Preview'}
+                </Button>
+              </div>
 
               {/* Responsive 2-Column Studio Grid: Active Step Form + Live Sanitized Preview */}
               <div className={orgStyles.studioWorkspaceGrid}>
@@ -7358,7 +7558,11 @@ export function OrganizationPortalWorkspace({
 
                 {/* Live Student-Facing Sanitized Preview Column */}
                 <aside
-                  className={orgStyles.studioPreviewColumn}
+                  className={`${orgStyles.studioPreviewColumn} ${
+                    showMobileStudioPreview
+                      ? ''
+                      : orgStyles.studioPreviewCollapsed
+                  }`}
                   aria-label="Live student-facing preview"
                 >
                   <section
@@ -7622,6 +7826,22 @@ export function OrganizationPortalWorkspace({
                       className={orgStyles.campaignStepsBar}
                       role="tablist"
                       aria-label="Campaign studio steps"
+                      onKeyDown={(e) => {
+                        const idx = CAMPAIGN_STUDIO_STEPS.findIndex(
+                          (m) => m.step === campaignStudioStep
+                        );
+                        if (idx < 0) return;
+                        let nextIdx: number | null = null;
+                        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % CAMPAIGN_STUDIO_STEPS.length;
+                        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + CAMPAIGN_STUDIO_STEPS.length) % CAMPAIGN_STUDIO_STEPS.length;
+                        else if (e.key === 'Home') nextIdx = 0;
+                        else if (e.key === 'End') nextIdx = CAMPAIGN_STUDIO_STEPS.length - 1;
+                        if (nextIdx === null) return;
+                        e.preventDefault();
+                        setCampaignStudioStep(CAMPAIGN_STUDIO_STEPS[nextIdx].step);
+                        const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                        buttons[nextIdx]?.focus();
+                      }}
                     >
                       {CAMPAIGN_STUDIO_STEPS.map((meta) => {
                         const isActive = campaignStudioStep === meta.step;
@@ -7632,6 +7852,7 @@ export function OrganizationPortalWorkspace({
                             type="button"
                             role="tab"
                             aria-selected={isActive}
+                            tabIndex={isActive ? 0 : -1}
                             onClick={() => setCampaignStudioStep(meta.step)}
                             className={`${orgStyles.campaignStepBtn} ${
                               isActive ? orgStyles.campaignStepBtnActive : ''
@@ -8452,43 +8673,35 @@ export function OrganizationPortalWorkspace({
                 {/* Filtered Campaign Library List */}
                 <div className={orgStyles.campaignLibraryList}>
                   {orgCampaigns.length === 0 ? (
-                    <div className={orgStyles.campaignCard}>
-                      <p role="status" className="text-sm text-[var(--sw-muted)] m-0">
-                        No campaigns created yet for{' '}
-                        {activeOrganization.displayName}.
-                      </p>
-                      {canEditCampaign && !showCampaignStudio && (
-                        <div>
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={handleStartNewCampaign}
-                          >
-                            <Plus className="w-4 h-4" />
-                            <span>Create Your First Campaign</span>
-                          </Button>
-                        </div>
-                      )}
-                    </div>
+                    <ExperienceState
+                      kind="empty"
+                      variant="section"
+                      title={`No campaigns created yet for ${activeOrganization.displayName}`}
+                      description="Organize multi-role hiring drives, annual fellowships, or recurring scholarship seasons and link approved opportunities together."
+                      secondaryActionLabel={
+                        canEditCampaign && !showCampaignStudio
+                          ? 'Create Your First Campaign'
+                          : undefined
+                      }
+                      onSecondaryAction={
+                        canEditCampaign && !showCampaignStudio
+                          ? handleStartNewCampaign
+                          : undefined
+                      }
+                    />
                   ) : filteredCampaigns.length === 0 ? (
-                    <div className={orgStyles.campaignCard}>
-                      <p role="status" className="text-sm text-[var(--sw-muted)] m-0">
-                        No campaigns match the active search or status filter.
-                      </p>
-                      <div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setCampaignQuery('');
-                            setCampaignStatusFilter('all');
-                            setCampaignRecurringOnly(false);
-                          }}
-                        >
-                          Reset Filters
-                        </Button>
-                      </div>
-                    </div>
+                    <ExperienceState
+                      kind="no-search-results"
+                      variant="section"
+                      title="No campaigns match these filters"
+                      description="Clear the search query, status tab, or recurring filter to view your organization campaigns."
+                      secondaryActionLabel="Reset Filters"
+                      onSecondaryAction={() => {
+                        setCampaignQuery('');
+                        setCampaignStatusFilter('all');
+                        setCampaignRecurringOnly(false);
+                      }}
+                    />
                   ) : (
                     filteredCampaigns.map((camp) => {
                       const statusMeta = CAMPAIGN_STATUS_META[camp.status];
@@ -8990,6 +9203,22 @@ export function OrganizationPortalWorkspace({
                     className={orgStyles.settingsNavRail}
                     aria-label="Organization settings sections"
                     role="tablist"
+                    onKeyDown={(e) => {
+                      const idx = visibleSections.findIndex(
+                        (s) => s.id === activeSettingsSection
+                      );
+                      if (idx < 0) return;
+                      let nextIdx: number | null = null;
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % visibleSections.length;
+                      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + visibleSections.length) % visibleSections.length;
+                      else if (e.key === 'Home') nextIdx = 0;
+                      else if (e.key === 'End') nextIdx = visibleSections.length - 1;
+                      if (nextIdx === null) return;
+                      e.preventDefault();
+                      handleSelectSettingsSection(visibleSections[nextIdx].id);
+                      const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                      buttons[nextIdx]?.focus();
+                    }}
                   >
                     {visibleSections.map((sec) => {
                       const isActive = activeSettingsSection === sec.id;
@@ -9000,6 +9229,7 @@ export function OrganizationPortalWorkspace({
                           type="button"
                           role="tab"
                           aria-selected={isActive}
+                          tabIndex={isActive ? 0 : -1}
                           onClick={() => handleSelectSettingsSection(sec.id)}
                           className={`${orgStyles.settingsNavBtn} ${
                             isActive ? orgStyles.settingsNavBtnActive : ''
@@ -9304,12 +9534,12 @@ export function OrganizationPortalWorkspace({
                         </div>
 
                         {orgInvitations.length === 0 ? (
-                          <p
-                            role="status"
-                            className="text-sm text-[var(--sw-muted)] m-0"
-                          >
-                            No invitations recorded yet.
-                          </p>
+                          <ExperienceState
+                            kind="empty"
+                            variant="inline"
+                            title="No invitations recorded yet"
+                            description={`Pending, accepted, and revoked team invitations scoped to ${activeOrganization.displayName} will appear here.`}
+                          />
                         ) : (
                           <div className={orgStyles.memberCardList}>
                             {orgInvitations.map((inv) => {
@@ -9469,6 +9699,10 @@ export function OrganizationPortalWorkspace({
                         })}
                       </div>
 
+                      <p className={orgStyles.tableScrollHint}>
+                        Swipe horizontally to inspect permissions across all
+                        organization roles.
+                      </p>
                       <div className={orgStyles.settingsMatrixWrap}>
                         <table
                           className={orgStyles.settingsMatrixTable}
@@ -9553,7 +9787,7 @@ export function OrganizationPortalWorkspace({
                                                 aria-label={`${ORGANIZATION_ROLE_LABELS[roleKey]}: not allowed`}
                                                 title="Not allowed"
                                               >
-                                                —
+                                                -
                                               </span>
                                             )}
                                           </td>
@@ -10181,8 +10415,8 @@ export function OrganizationPortalWorkspace({
                               <span className={orgStyles.settingsFactValue}>
                                 {activeOwnersCount}{' '}
                                 {activeOwnersCount <= 1
-                                  ? '— Last Owner Protected'
-                                  : '— Continuity Redundancy Active'}
+                                  ? '- Last Owner Protected'
+                                  : '- Continuity Redundancy Active'}
                               </span>
                             </div>
                             <div className={orgStyles.settingsFactBox}>
@@ -10287,7 +10521,7 @@ export function OrganizationPortalWorkspace({
                                   <strong className="text-[var(--sw-ink)]">
                                     Private Verification Boundary:{' '}
                                   </strong>
-                                  {storageCapability.storageModeLabel} —
+                                  {storageCapability.storageModeLabel} -
                                   verification evidence is never exposed on
                                   public organization or campaign routes.
                                 </p>

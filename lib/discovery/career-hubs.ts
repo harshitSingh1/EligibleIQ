@@ -199,7 +199,7 @@ export const CAREER_HUBS: Record<
     lead: 'Make something',
     accent: 'matter.',
     intro:
-      'Start from the outcome you want—direct hiring, Pre-Placement Offers, internships, or verified prize pools.',
+      'Start from the outcome you want: direct hiring, Pre-Placement Offers, internships, or verified prize pools.',
     category: 'Hackathons',
     guides: [
       {
@@ -257,7 +257,7 @@ export const CAREER_HUBS: Record<
       },
       {
         title: 'Learning challenges',
-        subtitle: 'Structured technical learning tracks built for skills—not guaranteed hiring.',
+        subtitle: 'Structured technical learning tracks built for skills, not guaranteed hiring.',
         url: 'https://learn.microsoft.com/training/',
         tag: 'Skills',
       },
@@ -274,7 +274,7 @@ export const CAREER_HUBS: Record<
     guides: [
       {
         title: 'Job simulations',
-        subtitle: 'Self-paced sample role tasks for practice—never employment or a real internship.',
+        subtitle: 'Self-paced sample role tasks for practice, never employment or a real internship.',
         url: 'https://www.theforage.com/',
         tag: 'Practice only',
       },
@@ -339,30 +339,30 @@ export const CAREER_HUBS: Record<
     lead: 'Fund your',
     accent: 'future.',
     intro:
-      'Compare national, state, merit, and income-based education funding—with clear official rules and zero assumed financial eligibility.',
+      'Compare national, state, merit, and income-based education funding, with clear official rules and zero assumed financial eligibility.',
     category: 'Scholarships',
     guides: [
       {
         title: 'National Scholarship Portal',
-        subtitle: 'Central ministry, UGC, and AICTE-linked schemes—check scheme-specific income, course, and domicile criteria.',
+        subtitle: 'Central ministry, UGC, and AICTE-linked schemes; check scheme-specific income, course, and domicile criteria.',
         url: 'https://scholarships.gov.in/',
         tag: 'National schemes',
       },
       {
         title: 'State & Domicile Portals',
-        subtitle: 'State-administered post-matric and technical scholarships—confirm residency, college nodal, and renewal norms.',
+        subtitle: 'State-administered post-matric and technical scholarships; confirm residency, college nodal, and renewal norms.',
         url: 'https://scholarships.gov.in/',
         tag: 'State funding',
       },
       {
         title: 'AICTE Student Schemes',
-        subtitle: 'Pragati, Saksham, and Swanath technical education awards—verify institutional approval and academic benchmarks.',
+        subtitle: 'Pragati, Saksham, and Swanath technical education awards; verify institutional approval and academic benchmarks.',
         url: 'https://www.aicte-india.org/schemes/students-development-schemes',
         tag: 'Merit & technical',
       },
       {
         title: 'Income & Need-Based Aid',
-        subtitle: 'Means-tested and merit-cum-means grants—confirm annual family income ceilings and valid certificate formats directly.',
+        subtitle: 'Means-tested and merit-cum-means grants; confirm annual family income ceilings and valid certificate formats directly.',
         url: 'https://scholarships.gov.in/',
         tag: 'Income-verified',
       },
@@ -391,7 +391,7 @@ export const CAREER_HUBS: Record<
       },
       {
         title: 'Graduate Apprenticeship Track',
-        subtitle: 'Supervised 1-year workplace training for engineering and non-engineering degree holders—confirm accepted disciplines per notice.',
+        subtitle: 'Supervised 1-year workplace training for engineering and non-engineering degree holders; confirm accepted disciplines per notice.',
         url: 'https://nats.education.gov.in/',
         tag: 'Graduate route',
       },
@@ -992,7 +992,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Focused winter internships, industrial sprints, and final-semester cohorts aligned with year-end breaks.',
       distinction:
-        'Confirm minimum tenure—some winter listings span 4–8 weeks while 6-month tracks target final-semester students.',
+        'Confirm minimum tenure: some winter listings span 4–8 weeks while 6-month tracks target final-semester students.',
       basis: '4–8 weeks / 6m',
       portalUrl: 'https://nptel.ac.in/internship',
       portalLabel: 'Academic Internships',
@@ -1025,7 +1025,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Structured software, analytics, hardware, and product internships embedded within industry engineering teams.',
       distinction:
-        'Selection depends on online assessments, technical interviews, and verified role eligibility—never inferred.',
+        'Selection depends on online assessments, technical interviews, and verified role eligibility, never inferred.',
       basis: 'Role screening',
       portalUrl: 'https://careers.microsoft.com/v2/global/en/students',
       portalLabel: 'Corporate Student Roles',
@@ -1192,7 +1192,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Flagship corporate competitions offering verified Pre-Placement Offer or PPI evaluation tracks to top finalists.',
       distinction:
-        'Shown strictly when verified catalogue records explicitly record Pre-Placement Offer availability—never assumed.',
+        'Shown strictly when verified catalogue records explicitly record Pre-Placement Offer availability, never assumed.',
       basis: 'Verified PPO',
       portalUrl: 'https://unstop.com/',
       portalLabel: 'Verify PPO Rules',
@@ -1326,7 +1326,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Campus developer clubs, study jams, and local engineering chapters hosting workshops, code-alongs, and demo days.',
       distinction:
-        'Communities build peer momentum and public technical craft—open participation, not formal employment.',
+        'Communities build peer momentum and public technical craft; open participation, not formal employment.',
       basis: 'Peer chapters',
       portalUrl: 'https://developers.google.com/community/gdg',
       portalLabel: 'Google Developer Groups',
@@ -1359,7 +1359,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Student leadership tracks where learners run technical workshops, mentor peers, and host campus developer events.',
       distinction:
-        'Ambassador cohorts open on set academic cycles with specific enrollment criteria—never an employment contract.',
+        'Ambassador cohorts open on set academic cycles with specific enrollment criteria, never an employment contract.',
       basis: 'Campus lead',
       portalUrl: 'https://studentambassadors.microsoft.com/',
       portalLabel: 'Student Ambassadors',
@@ -1392,7 +1392,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Time-bound cloud, security, and software engineering challenges pairing guided modules with practical sandbox labs.',
       distinction:
-        'Built to accelerate applied fundamentals and verified completion records—never implies guaranteed placement.',
+        'Built to accelerate applied fundamentals and verified completion records; never implies guaranteed placement.',
       basis: 'Skill modules',
       portalUrl: 'https://learn.microsoft.com/training/',
       portalLabel: 'Microsoft Learn',
@@ -1427,7 +1427,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Short, self-paced sample briefs modeled on real team deliverables so you can test a role before applying.',
       distinction:
-        'Job simulations are self-paced practice exercises—never employment, never a real internship, and never a hiring offer.',
+        'Job simulations are self-paced practice exercises, never employment, never a real internship, and never a hiring offer.',
       basis: 'Not employment',
       employmentStatus: 'Self-paced simulation · Not employment',
       portalUrl: 'https://www.theforage.com/',
@@ -1448,7 +1448,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
         },
         {
           label: 'Reflect on skills',
-          detail: 'List accurately under projects or coursework—never as employment.',
+          detail: 'List accurately under projects or coursework, never as employment.',
         },
       ],
     },
@@ -1461,7 +1461,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Genuine remote internships hosted by an identifiable organization with clear mentor review, duration, and deliverables.',
       distinction:
-        'Strictly separated from simulations—always verify the host organization, named supervision, and official offer letter.',
+        'Strictly separated from simulations: always verify the host organization, named supervision, and official offer letter.',
       basis: 'Verify sponsor',
       employmentStatus: 'Mentored internship · Verify provider',
       portalUrl: 'https://internship.aicte-india.org/',
@@ -1529,7 +1529,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Scoped step-by-step project briefs turning coursework into inspectable source repositories, demos, and documentation.',
       distinction:
-        'Guided projects demonstrate practical execution—present them transparently as projects rather than jobs.',
+        'Guided projects demonstrate practical execution; present them transparently as projects rather than jobs.',
       basis: 'Ship artifact',
       employmentStatus: 'Guided project · Portfolio proof',
       portalUrl: 'https://www.skillsbuild.org/',
@@ -1565,7 +1565,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Summer or semester laboratory placements under faculty investigators at IITs, IISc, IISERs, and national labs.',
       distinction:
-        'Lab seats depend on semester standing, academic transcripts, and supervisor availability—verify each institute circular.',
+        'Lab seats depend on semester standing, academic transcripts, and supervisor availability; verify each institute circular.',
       basis: 'Faculty lab',
       referencedDegrees: ['B.Tech / B.E.', 'B.Sc.', 'MCA', 'M.Sc.', 'M.Tech / M.E.'],
       portalUrl: 'https://www.ias.ac.in/',
@@ -1599,7 +1599,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Institute-hosted research schools, reading tracks, and structured undergraduate or postgraduate research cohorts.',
       distinction:
-        'Curricula and accepted qualifications vary widely across departments—never assume cross-branch eligibility.',
+        'Curricula and accepted qualifications vary widely across departments; never assume cross-branch eligibility.',
       basis: 'Cohort track',
       referencedDegrees: ['B.Tech / B.E.', 'BCA', 'B.Sc.', 'M.Sc.', 'M.Tech / M.E.'],
       portalUrl: 'https://www.iisc.ac.in/',
@@ -1633,7 +1633,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'National and institutional fellowships supporting independent study, thesis work, or early-stage doctoral research.',
       distinction:
-        'Award rules vary by degree level, qualifying exams (GATE/NET), and host endorsement—check the official scheme brief.',
+        'Award rules vary by degree level, qualifying exams (GATE/NET), and host endorsement; check the official scheme brief.',
       basis: 'Award terms',
       referencedDegrees: ['B.Tech / B.E.', 'MCA', 'M.Sc.', 'M.Tech / M.E.'],
       portalUrl: 'https://www.anrf.gov.in/',
@@ -1667,7 +1667,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       summary:
         'Filters strictly for verified research placements and fellowships displaying a documented monetary stipend or grant.',
       distinction:
-        'Funding is never inferred—listings marked unpaid, unspecified, TBD, or without a numeric amount are strictly excluded.',
+        'Funding is never inferred: listings marked unpaid, unspecified, TBD, or without a numeric amount are strictly excluded.',
       basis: 'Verified grant',
       referencedDegrees: ['B.Tech / B.E.', 'B.Sc.', 'M.Sc.', 'M.Tech / M.E.'],
       portalUrl: 'https://www.csir.res.in/',
@@ -1702,7 +1702,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       detail: 'Awarded against published board, university, or national exam benchmarks.',
       summary: 'Recognizes strong academic scores, institutional rank, or approved technical stream performance.',
       distinction:
-        'Merit awards evaluate published marks, percentile thresholds, or course accreditation—some schemes still include an income ceiling, so always confirm both academic and financial clauses.',
+        'Merit awards evaluate published marks, percentile thresholds, or course accreditation, and some schemes still include an income ceiling, so always confirm both academic and financial clauses.',
       basis: 'Published academic cutoffs',
       employmentStatus: 'Academic criteria · Verify notice rules',
       portalUrl: 'https://www.aicte-india.org/schemes/students-development-schemes',
@@ -1788,7 +1788,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       detail: 'National Apprenticeship Training Scheme for degree and diploma graduates.',
       summary: 'Ministry of Education portal connecting graduates and diploma holders with PSU and industry hosts.',
       distinction:
-        'NATS is governed by the Ministry of Education through regional Boards of Apprenticeship Training (BoAT) and serves engineering/general graduates and diploma holders—distinct from NAPS.',
+        'NATS is governed by the Ministry of Education through regional Boards of Apprenticeship Training (BoAT) and serves engineering/general graduates and diploma holders, distinct from NAPS.',
       basis: 'MoE / BoAT governance',
       employmentStatus: 'Supervised training · Not permanent employment',
       referencedDegrees: ['B.Tech / B.E.', 'B.Sc.', 'BCA'],
@@ -1853,7 +1853,7 @@ export const EXPERIENCE_TRACKS: Partial<Record<CareerHubId, readonly ExperienceT
       detail: 'Applied technical and shop-floor apprenticeships for diploma, vocational, and ITI holders.',
       summary: 'Hands-on equipment, systems maintenance, and industrial operations training routes.',
       distinction:
-        'Technician and trade apprenticeships target polytechnic diploma, vocational, and ITI qualifications—always check whether a host advertises under NATS (diploma) or NAPS (trade).',
+        'Technician and trade apprenticeships target polytechnic diploma, vocational, and ITI qualifications; always check whether a host advertises under NATS (diploma) or NAPS (trade).',
       basis: 'Diploma / ITI / vocational',
       employmentStatus: 'Technical training · Distinct from graduate route',
       portalUrl: 'https://www.apprenticeshipindia.gov.in/',

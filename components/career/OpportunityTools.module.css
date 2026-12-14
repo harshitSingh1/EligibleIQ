@@ -51,6 +51,8 @@
 }
 
 .shell {
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
   background: var(--eiq-canvas);
 }
@@ -204,23 +206,85 @@
 .headerRight {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.mobileMenu {
+  position: relative;
+  display: none;
+}
+
+.mobileMenuSummary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+  color: var(--eiq-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mobileMenuSummary::-webkit-details-marker {
+  display: none;
+}
+
+.mobileMenuPanel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 210px;
+  padding: 8px;
+  border-radius: 18px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+  box-shadow: 0 18px 36px rgba(15, 19, 38, 0.16);
+  display: grid;
+  gap: 4px;
+  z-index: 50;
+}
+
+.mobileMenuLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: var(--eiq-ink);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.mobileMenuLink:hover,
+.mobileMenuLink[aria-current="page"] {
+  background: var(--opp-chip-bg);
+  color: var(--opp-accent);
 }
 
 /* ---------- Main Container & Hero ---------- */
 .main {
+  width: 100%;
+  flex: 1 0 auto;
   max-width: 1320px;
   margin: 0 auto;
-  padding: clamp(28px, 4.5vw, 58px) clamp(16px, 4.5vw, 64px) clamp(64px, 8vw, 112px);
+  padding: clamp(24px, 4.5vw, 58px) clamp(16px, 4.5vw, 64px) clamp(64px, 8vw, 112px);
 }
 
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: clamp(28px, 4.5vw, 60px);
+  grid-template-columns: minmax(0, 1.15fr) minmax(min(100%, 300px), 0.85fr);
+  gap: clamp(24px, 4.5vw, 60px);
   align-items: center;
-  margin-bottom: clamp(40px, 5.5vw, 72px);
+  margin-bottom: clamp(36px, 5.5vw, 72px);
 }
 
 .eyebrow {
@@ -567,7 +631,7 @@
 
 .calendarLayout {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.9fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(min(100%, 300px), 0.9fr);
   gap: 24px;
   align-items: start;
 }
@@ -1108,7 +1172,8 @@
 }
 
 .searchField {
-  flex: 1 1 280px;
+  flex: 1 1 min(100%, 240px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -1134,13 +1199,14 @@
 
 .searchInput {
   width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 10px 14px 10px 40px;
   border-radius: 14px;
   border: 1px solid var(--opp-border);
   background: var(--eiq-canvas);
   color: var(--eiq-ink);
-  font-size: 0.94rem;
+  font-size: 1rem;
   font-weight: 500;
 }
 
@@ -1296,9 +1362,22 @@
 }
 
 /* ---------- Sticky Comparison Matrix Table ---------- */
+.tableScrollHint {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--eiq-muted);
+}
+
 .tableWrap {
   position: relative;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   max-height: 76vh;
   margin: 26px 0;
   border: 1px solid var(--opp-border);
@@ -1578,29 +1657,38 @@
 
 @media (max-width: 768px) {
   .header {
-    flex-wrap: wrap;
-    row-gap: 10px;
     gap: 8px;
-    padding: 10px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
+    padding-top: max(8px, env(safe-area-inset-top));
   }
 
   .headerNav {
-    order: 3;
-    width: 100%;
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 8px;
-    padding-bottom: 2px;
+    display: none;
   }
 
-  .headerLink {
-    min-height: 36px;
-    padding: 0 12px;
-    font-size: 0.82rem;
+  .mobileMenu {
+    display: inline-block;
+  }
+
+  .kindBtn,
+  .diffToggleBtn,
+  .clearBtn,
+  .monthArrow,
+  .jumpBtn,
+  .clearDayBtn,
+  .inlineAction {
+    min-height: 44px;
+  }
+
+  .removeSlotBtn {
+    width: 38px;
+    height: 38px;
   }
 
   .mobileViewToggle {
     display: flex;
+    flex-wrap: wrap;
   }
 
   .mobileHiddenPanel {
@@ -1614,6 +1702,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .tableScrollHint {
+    display: flex;
+  }
+
+  .tableWrap {
+    margin-top: 8px;
+  }
+
   .dayCell,
   .dayBlank {
     min-height: 54px;
@@ -1621,12 +1717,72 @@
   }
 
   .monthHeading {
-    min-width: 140px;
+    min-width: 0;
     font-size: 1.15rem;
   }
 
   .tableWrap thead th:first-child {
-    width: 140px;
+    width: 132px;
+  }
+}
+
+@media (max-width: 480px) {
+  .heroTitle {
+    font-size: clamp(1.95rem, 9vw, 2.7rem);
+  }
+
+  .heroActions {
+    width: 100%;
+  }
+
+  .primaryCta,
+  .secondaryCta {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .calendarToolbar,
+  .timelinePanel,
+  .pickerBoard,
+  .activeCollectionPanel {
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  .calendarCard {
+    padding: 14px 10px;
+    border-radius: 20px;
+  }
+
+  .calendarGridHeader,
+  .calendarGrid {
+    gap: 4px;
+  }
+
+  .calendarWeekday {
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+  }
+
+  .dayNumber {
+    min-width: 22px;
+    height: 22px;
+    font-size: 0.78rem;
+  }
+
+  .tableWrap table {
+    min-width: 540px;
+  }
+
+  .tableWrap thead th:first-child {
+    width: 112px;
+    padding: 12px 10px;
+  }
+
+  .tableWrap tbody th[scope="row"],
+  .tableWrap tbody td {
+    padding: 12px 10px;
+    font-size: 0.85rem;
   }
 }
 

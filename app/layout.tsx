@@ -1,10 +1,16 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { configuredSiteOrigin } from '@/lib/seo/site-origin';
 import { FirebaseProvider } from '@/components/FirebaseProvider';
 import { getThemeInitScript } from '@/lib/theme/theme-manager';
 
 const siteOrigin = configuredSiteOrigin();
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   ...(siteOrigin ? { metadataBase: new URL(siteOrigin) } : {}),

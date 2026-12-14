@@ -29,6 +29,10 @@ const StudentPlanUpgradeModal = dynamic(
 );
 import { EmptyStateHorizonArtwork } from '@/components/D04Illustrations';
 import styles from '@/components/StudentJourneyD04.module.css';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from '@/components/ExperienceState';
 import {
   OpportunityRecord,
   StudentProfile,
@@ -60,6 +64,12 @@ import { buildDeadlineAttentionSummary } from '@/lib/tracker/deadline-notificati
 
 export interface StudentDashboardWorkspaceProps {
   opportunities: OpportunityRecord[];
+  isCatalogueLoading?: boolean;
+  isCatalogueRefreshing?: boolean;
+  catalogueLastUpdatedAt?: string | null;
+  catalogueError?: string | null;
+  isOffline?: boolean;
+  onRetryCatalogue?: () => void;
   profile: StudentProfile;
   applications: TrackedApplication[];
   reminders?: PersonalReminder[];
@@ -76,6 +86,12 @@ export interface StudentDashboardWorkspaceProps {
 
 export function StudentDashboardWorkspace({
   opportunities,
+  isCatalogueLoading = false,
+  isCatalogueRefreshing = false,
+  catalogueLastUpdatedAt = null,
+  catalogueError = null,
+  isOffline = false,
+  onRetryCatalogue,
   profile,
   applications,
   reminders = [],
@@ -227,6 +243,18 @@ export function StudentDashboardWorkspace({
         aria-labelledby="dashboard-welcome-heading"
         className={`eiq-dashboard-welcome ${styles.dashboardHeroSurface}`}
       >
+        {opportunities.length > 0 && (isCatalogueRefreshing || catalogueError || isOffline) ? (
+          <div className="mb-4">
+            <RefreshFreshnessBar
+              isRefreshing={isCatalogueRefreshing}
+              isOffline={isOffline}
+              errorMessage={catalogueError}
+              lastUpdatedAt={catalogueLastUpdatedAt}
+              onRefresh={onRetryCatalogue}
+              label="Verified catalogue"
+            />
+          </div>
+        ) : null}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--eiq-muted)]">
@@ -266,7 +294,7 @@ export function StudentDashboardWorkspace({
           </div>
 
           {/* Compact Eligibility Passport Pill Card */}
-          <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-5 lg:min-w-[340px] space-y-3 shadow-[var(--eiq-shadow-sm)]">
+          <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 sm:p-5 w-full lg:w-auto lg:min-w-[340px] space-y-3 shadow-[var(--eiq-shadow-sm)]">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
@@ -327,7 +355,7 @@ export function StudentDashboardWorkspace({
               <AlertCircle className="w-4 h-4 text-[var(--color-warning-text)] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <span>
                 {recommendationsResult.personalizationStatusMessage ||
-                  'Personalization improves once your Passport has your degree and skills—browse anytime meanwhile.'}
+                  'Personalization improves once your Passport has your degree and skills - browse anytime meanwhile.'}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -509,47 +537,71 @@ export function StudentDashboardWorkspace({
           </Button>
         </div>
 
-        {recommendationsResult.items.length === 0 ? (
-          <div className={styles.dashboardEmptyBox}>
-            <EmptyStateHorizonArtwork className="w-44" />
-            <div className="space-y-1.5 max-w-lg">
-              <h3 className="font-display font-bold text-lg text-[var(--eiq-ink)]">
-                {opportunities.length === 0
-                  ? 'No active catalogue matches published right now'
-                  : 'Complete your Passport for tailored recommendations'}
-              </h3>
-              <p className="text-sm text-[var(--eiq-muted)]">
-                {opportunities.length === 0
-                  ? 'Verified opportunities appear here as live listings are published. Explore recurring annual cohorts or career pathways meanwhile.'
-                  : 'Add your degree and interests in two minutes, or explore recurring annual cohorts and career pathways right away.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-              {opportunities.length === 0 ? (
-                <Button variant="primary" size="sm" onClick={() => onOpenRadar({ sortBy: 'relevance' })}>
-                  Explore Radar
-                </Button>
-              ) : (
-                <Button variant="primary" size="sm" onClick={() => onOpenPassport('education')}>
-                  Complete Passport
-                </Button>
-              )}
-              <Link
-                href="/programs"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] transition-colors"
-              >
-                <span>Recurring Programs</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </Link>
-              <Link
-                href="/career-pathways"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] transition-colors"
-              >
-                <span>Career Pathways</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
+        {isCatalogueLoading && opportunities.length === 0 ? (
+          <ExperienceState
+            kind="loading"
+            variant="section"
+            headingLevel="h3"
+            skeleton="cards"
+            skeletonCount={3}
+            title="Loading verified matches"
+            description="Evaluating live published opportunities against your Eligibility Passport."
+          />
+        ) : (isOffline || catalogueError) && opportunities.length === 0 ? (
+          <ExperienceState
+            kind={isOffline ? 'offline' : 'unavailable'}
+            variant="section"
+            headingLevel="h3"
+            title={
+              isOffline
+                ? 'Offline connection'
+                : 'Verified catalogue temporarily unavailable'
+            }
+            description={sanitizeUserFacingError(
+              catalogueError,
+              'Your Eligibility Passport and saved applications are intact. Retry when connected to refresh live matches.'
+            )}
+            onRetry={onRetryCatalogue}
+            retryLabel="Retry catalogue"
+            secondaryActionHref="/programs"
+            secondaryActionLabel="Recurring programs"
+          />
+        ) : recommendationsResult.items.length === 0 ? (
+          <ExperienceState
+            kind={
+              opportunities.length === 0
+                ? 'empty'
+                : completeness.percentage < 60
+                  ? 'missing-profile'
+                  : 'no-matches'
+            }
+            variant="section"
+            headingLevel="h3"
+            title={
+              opportunities.length === 0
+                ? 'No active catalogue matches published right now'
+                : completeness.percentage < 60
+                  ? 'Complete your Passport for tailored matches'
+                  : 'No direct match openings under current filters'
+            }
+            description={
+              opportunities.length === 0
+                ? 'Verified opportunities appear here as live listings are published. Explore recurring annual cohorts or career pathways meanwhile.'
+                : completeness.percentage < 60
+                  ? 'Add your degree, graduation year, and skills in your Passport to evaluate eligibility accurately.'
+                  : 'Broaden your goals in Passport or explore full Discover filters and recurring annual cohorts.'
+            }
+            onSecondaryAction={
+              opportunities.length === 0
+                ? () => onOpenRadar({ sortBy: 'relevance' })
+                : () => onOpenPassport('education')
+            }
+            secondaryActionLabel={
+              opportunities.length === 0 ? 'Explore Radar' : 'Update Passport'
+            }
+            actionHref="/programs"
+            actionLabel="Recurring programs"
+          />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {recommendationsResult.items.map(
@@ -585,7 +637,7 @@ export function StudentDashboardWorkspace({
                           type="button"
                           onClick={() => onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')}
                           aria-label={`Save ${opp.title}`}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] shrink-0 cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] shrink-0 cursor-pointer"
                         >
                           <Bookmark
                             className={`w-3.5 h-3.5 ${
@@ -652,7 +704,7 @@ export function StudentDashboardWorkspace({
                       )}
                     </div>
 
-                    <div className="pt-3 border-t border-[var(--eiq-border)] flex items-center justify-between gap-2">
+                    <div className="pt-3 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs text-[var(--eiq-muted)]">
                         {passportState === 'Likely eligible'
                           ? 'Verify official rules before applying'
@@ -886,7 +938,7 @@ export function StudentDashboardWorkspace({
                         <button
                           type="button"
                           onClick={() => onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')}
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] transition-colors cursor-pointer"
                         >
                           <Bookmark
                             className={`w-3.5 h-3.5 ${
@@ -897,13 +949,13 @@ export function StudentDashboardWorkspace({
                           <span>{savedStage ? `Saved (${savedStage})` : 'Save'}</span>
                         </button>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {opp.officialUrl && (
                             <a
                               href={opp.officialUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-3 py-1.5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1 transition-colors"
+                              className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1 transition-colors"
                             >
                               <span>Official Link</span>
                               <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1301,17 +1353,17 @@ export function StudentDashboardWorkspace({
                   {trackerSummary.recentApplications.map((app) => (
                     <div
                       key={app.id}
-                      className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                      className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <button
                           type="button"
                           onClick={() => onInspectOpportunity(app.opportunityId)}
-                          className="font-display font-semibold text-sm text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left truncate block cursor-pointer"
+                          className="font-display font-semibold text-sm text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] text-left break-words block cursor-pointer"
                         >
                           {app.opportunityTitle}
                         </button>
-                        <div className="flex items-center gap-2 text-xs text-[var(--eiq-muted)]">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--eiq-muted)]">
                           <span className="truncate">{app.organization}</span>
                           <span aria-hidden="true">·</span>
                           <DeadlineIndicator deadline={app.deadline} />
@@ -1324,7 +1376,7 @@ export function StudentDashboardWorkspace({
                         onChange={(e) =>
                           onUpdateStage(app.opportunityId, e.target.value as ApplicationStage)
                         }
-                        className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--eiq-ink)] shrink-0 cursor-pointer"
+                        className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-lg px-3 py-2 sm:py-1.5 text-base sm:text-xs font-semibold text-[var(--eiq-ink)] shrink-0 cursor-pointer"
                       >
                         {APPLICATION_STAGES.map((st) => (
                           <option key={st} value={st}>
@@ -1413,11 +1465,11 @@ export function StudentDashboardWorkspace({
                           </div>
                         </div>
 
-                        <div className="pt-2.5 border-t border-[var(--eiq-border)] flex items-center justify-between gap-2">
+                        <div className="pt-2.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => onUpdateStage(opp.id, savedStage ? 'Remove' : 'Saved')}
-                            className="text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] inline-flex items-center gap-1 cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[34px] text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Bookmark
                               className={`w-3.5 h-3.5 ${

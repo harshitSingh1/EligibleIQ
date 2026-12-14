@@ -38,6 +38,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         <img
           src="/eligibleiq-logo.png"
           alt="EligibleIQ Official Logo"
+          width={48}
+          height={48}
           className="h-full w-full object-contain filter drop-shadow-sm transition-transform duration-200 hover:scale-105"
           referrerPolicy="no-referrer"
         />

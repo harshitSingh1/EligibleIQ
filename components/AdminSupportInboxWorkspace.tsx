@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   CheckCircle2,
   Inbox,
   Lock,
@@ -26,6 +25,10 @@ import {
   type SupportEmailDispatchOutcome,
   type SupportTicketStatus,
 } from '@/lib/support/support-ticket-types';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 
 interface AdminSupportInboxWorkspaceProps {
   actor: AdminActorIdentity;
@@ -72,10 +75,27 @@ export default function AdminSupportInboxWorkspace({
   const [tickets, setTickets] = useState<AdminSupportTicketView[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [permissionDeniedError, setPermissionDeniedError] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
   const [statusFilter, setStatusFilter] = useState<SupportTicketStatus | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState<SupportCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const [draftStatus, setDraftStatus] = useState<SupportTicketStatus>('Open');
   const [draftCategory, setDraftCategory] = useState<SupportCategory>('General question');
@@ -92,6 +112,7 @@ export default function AdminSupportInboxWorkspace({
     if (!canView) return;
     setLoading(true);
     setError(null);
+    setPermissionDeniedError(false);
     try {
       const token = await getTokenRef.current();
       if (!token) {
@@ -109,6 +130,10 @@ export default function AdminSupportInboxWorkspace({
         error?: { message?: string };
       } | null;
 
+      if (res.status === 403) {
+        setPermissionDeniedError(true);
+      }
+
       if (!res.ok || !json?.success) {
         throw new Error(
           json?.error?.message || 'Unable to load support inbox from Firestore.'
@@ -116,15 +141,17 @@ export default function AdminSupportInboxWorkspace({
       }
       const list = json.data?.tickets || [];
       setTickets(list);
+      setLastSyncedAt(new Date().toISOString());
       setSelectedId((prev) => {
         if (prev && list.some((t) => t.id === prev)) return prev;
         return list[0]?.id ?? null;
       });
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Support inbox is temporarily unavailable.'
+        sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          'Support inbox is temporarily unavailable.'
+        )
       );
     } finally {
       setLoading(false);
@@ -267,8 +294,10 @@ export default function AdminSupportInboxWorkspace({
     } catch (err) {
       setActionFeedback({
         type: 'error',
-        text:
-          err instanceof Error ? err.message : 'Failed to update support ticket.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          'Failed to update support ticket.'
+        ),
       });
     } finally {
       setSubmitting(false);
@@ -277,16 +306,12 @@ export default function AdminSupportInboxWorkspace({
 
   if (!canView) {
     return (
-      <div className="support-surface p-6 text-sm text-[var(--sw-muted)] flex items-center gap-3">
-        <Lock className="w-5 h-5 text-[var(--sw-accent)] shrink-0" />
-        <div>
-          Your administrative role (
-          <strong className="text-[var(--sw-ink)]">
-            {ADMIN_ROLE_LABELS[actor.role]}
-          </strong>
-          ) does not include support inbox permissions.
-        </div>
-      </div>
+      <ExperienceState
+        kind="permission-denied"
+        variant="section"
+        title="Support inbox access restricted"
+        description={`Your administrative role (${ADMIN_ROLE_LABELS[actor.role]}) does not include support inbox permissions.`}
+      />
     );
   }
 
@@ -318,60 +343,63 @@ export default function AdminSupportInboxWorkspace({
       </div>
 
       {/* Summary Metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="support-surface p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sw-muted)]">
-            Total recorded
-          </p>
-          <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
-            {summaryCounts.total}
-          </p>
-        </div>
-        <div className="support-surface p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C4254D] dark:text-[#FF85A3]">
-            Open
-          </p>
-          <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
-            {summaryCounts.open}
-          </p>
-        </div>
-        <div className="support-surface p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sw-accent)]">
-            In Review
-          </p>
-          <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
-            {summaryCounts.inReview}
-          </p>
-        </div>
-        <div className="support-surface p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9A6700] dark:text-[#FFC857]">
-            Awaiting Response
-          </p>
-          <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
-            {summaryCounts.awaiting}
-          </p>
-        </div>
-        <div className="support-surface p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#2944BF] dark:text-[#98ACFF]">
-            Resolved / Closed
-          </p>
-          <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
-            {summaryCounts.resolved}
-          </p>
-        </div>
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="support-surface p-4 border border-[#FF527D]/40 bg-[#FF527D]/10 text-sm text-[var(--sw-ink)] flex items-start gap-3"
-        >
-          <AlertTriangle className="w-5 h-5 text-[#FF527D] shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">Support inbox unavailable</p>
-            <p className="text-xs text-[var(--sw-muted)] mt-0.5">{error}</p>
+      {(() => {
+        const countsUnavailable = tickets.length === 0 && (loading || Boolean(error) || !lastSyncedAt);
+        return (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="support-surface p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sw-muted)]">
+                Total recorded
+              </p>
+              <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
+                {countsUnavailable ? '--' : summaryCounts.total}
+              </p>
+            </div>
+            <div className="support-surface p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C4254D] dark:text-[#FF85A3]">
+                Open
+              </p>
+              <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
+                {countsUnavailable ? '--' : summaryCounts.open}
+              </p>
+            </div>
+            <div className="support-surface p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sw-accent)]">
+                In Review
+              </p>
+              <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
+                {countsUnavailable ? '--' : summaryCounts.inReview}
+              </p>
+            </div>
+            <div className="support-surface p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9A6700] dark:text-[#FFC857]">
+                Awaiting Response
+              </p>
+              <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
+                {countsUnavailable ? '--' : summaryCounts.awaiting}
+              </p>
+            </div>
+            <div className="support-surface p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#2944BF] dark:text-[#98ACFF]">
+                Resolved / Closed
+              </p>
+              <p className="font-display font-bold text-2xl text-[var(--sw-ink)] mt-1 tabular-nums">
+                {countsUnavailable ? '--' : summaryCounts.resolved}
+              </p>
+            </div>
           </div>
-        </div>
+        );
+      })()}
+
+      {tickets.length > 0 && (
+        <RefreshFreshnessBar
+          isRefreshing={loading}
+          isOffline={isOffline}
+          errorMessage={error}
+          lastUpdatedAt={lastSyncedAt}
+          onRefresh={() => void loadTickets()}
+          label="Support inbox"
+        />
       )}
 
       {actionFeedback && (
@@ -451,13 +479,66 @@ export default function AdminSupportInboxWorkspace({
         {/* Left Queue */}
         <div className="lg:col-span-5 space-y-2.5">
           {loading && tickets.length === 0 ? (
-            <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
-              Loading authoritative support queue...
-            </div>
+            <ExperienceState
+              kind="loading"
+              variant="section"
+              skeleton="list"
+              skeletonCount={4}
+              title="Loading authoritative support queue..."
+              description="Retrieving student and guest support inquiries."
+            />
+          ) : error && tickets.length === 0 ? (
+            <ExperienceState
+              kind={permissionDeniedError ? 'permission-denied' : isOffline ? 'offline' : 'unavailable'}
+              variant="section"
+              title={
+                permissionDeniedError
+                  ? 'Support inbox permission denied'
+                  : isOffline
+                    ? 'You appear to be offline'
+                    : 'Support inbox unavailable'
+              }
+              description={
+                isOffline
+                  ? 'Reconnect to load support tickets.'
+                  : error
+              }
+              onRetry={permissionDeniedError ? undefined : () => void loadTickets()}
+            />
           ) : filteredTickets.length === 0 ? (
-            <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
-              No support tickets match the current filter.
-            </div>
+            (() => {
+              const hasActiveFilters =
+                Boolean(searchQuery.trim()) ||
+                statusFilter !== 'all' ||
+                categoryFilter !== 'all';
+              return (
+                <ExperienceState
+                  kind={hasActiveFilters ? 'no-search-results' : 'empty'}
+                  variant="section"
+                  compact
+                  title={
+                    hasActiveFilters
+                      ? 'No support tickets match the current filter'
+                      : 'No support tickets recorded yet'
+                  }
+                  description={
+                    hasActiveFilters
+                      ? 'Reset search or status/category filters to view recorded support requests.'
+                      : 'Support inquiries submitted from the Help Center will appear here.'
+                  }
+                  onSecondaryAction={
+                    hasActiveFilters
+                      ? () => {
+                          setSearchQuery('');
+                          setStatusFilter('all');
+                          setCategoryFilter('all');
+                        }
+                      : undefined
+                  }
+                  secondaryActionLabel={hasActiveFilters ? 'Reset filters' : undefined}
+                />
+              );
+            })()
           ) : (
             filteredTickets.map((ticket) => {
               const active = selectedTicket?.id === ticket.id;
@@ -503,10 +584,21 @@ export default function AdminSupportInboxWorkspace({
         {/* Right Detail Inspector */}
         <div className="lg:col-span-7">
           {!selectedTicket ? (
-            <div className="support-surface p-8 text-center text-sm text-[var(--sw-muted)]">
-              Select a support ticket from the queue to inspect messages, internal notes,
-              and resolution controls.
-            </div>
+            <ExperienceState
+              kind={error && tickets.length === 0 ? (isOffline ? 'offline' : 'unavailable') : 'empty'}
+              variant="section"
+              compact
+              title={
+                error && tickets.length === 0
+                  ? 'Ticket inspector unavailable'
+                  : 'Select a support ticket'
+              }
+              description={
+                error && tickets.length === 0
+                  ? 'Retry loading the support queue to inspect ticket conversations.'
+                  : 'Choose a support ticket from the queue to inspect messages, internal notes, and resolution controls.'
+              }
+            />
           ) : (
             <div className="support-surface p-6 space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--sw-border)] pb-4">

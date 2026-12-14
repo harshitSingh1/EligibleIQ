@@ -40,55 +40,72 @@ import {
   type UnifiedAccessHistoryEvent,
 } from '@/lib/admin/people-orgs';
 import { isSafePublicHttpUrl } from '@/lib/catalogue/records';
-import { PeopleDomainEmblem } from './AdminD06Artwork';
+import ExperienceState, { sanitizeUserFacingError } from './ExperienceState';
 import styles from './AdminD06PeopleOrgs.module.css';
 
 function DirectoryStateGate({
   feed,
-  kind,
+  hasRecords = false,
+  isOffline = false,
+  isPermissionDenied = false,
+  onRetry,
   storageTitle,
   unavailableTitle,
   children,
 }: {
   feed: DirectoryFeedState;
-  kind: 'students' | 'organizations' | 'admins' | 'history';
+  hasRecords?: boolean;
+  isOffline?: boolean;
+  isPermissionDenied?: boolean;
+  onRetry?: () => void;
   storageTitle: string;
   unavailableTitle: string;
   children: React.ReactNode;
 }) {
-  if (feed.status === 'loading') {
+  if (feed.status === 'loading' && !hasRecords) {
     return (
-      <div className={styles.skeletonStack} aria-busy="true" aria-label="Loading records">
-        <div className={styles.skeletonRow} />
-        <div className={styles.skeletonRow} />
-        <div className={styles.skeletonRow} />
-        <div className={styles.skeletonRow} />
-      </div>
+      <ExperienceState
+        kind="loading"
+        variant="section"
+        skeleton="table"
+        skeletonCount={4}
+        title="Loading authoritative records..."
+        description="Retrieving bounded directory pages from verified server endpoints."
+      />
     );
   }
 
-  if (feed.status === 'storage_unavailable') {
+  if (feed.status === 'storage_unavailable' && !hasRecords) {
     return (
-      <div className={styles.emptyState}>
-        <PeopleDomainEmblem kind={kind} className={styles.emptyArtwork} />
-        <h3 className={styles.emptyTitle}>{storageTitle}</h3>
-        <p className={styles.emptyBody}>
-          {feed.message ||
-            'Authoritative server storage is not configured in this environment. No synthetic records are displayed.'}
-        </p>
-      </div>
+      <ExperienceState
+        kind="unavailable"
+        variant="section"
+        title={storageTitle}
+        description={sanitizeUserFacingError(
+          feed.message,
+          'Authoritative server storage is not configured in this environment. No synthetic records are displayed.'
+        )}
+        onRetry={onRetry}
+      />
     );
   }
 
-  if (feed.status === 'unavailable') {
+  if (feed.status === 'unavailable' && !hasRecords) {
     return (
-      <div className={styles.emptyState}>
-        <PeopleDomainEmblem kind={kind} className={styles.emptyArtwork} />
-        <h3 className={styles.emptyTitle}>{unavailableTitle}</h3>
-        <p className={styles.emptyBody}>
-          {feed.message || 'Unable to load authoritative records right now. Try refreshing.'}
-        </p>
-      </div>
+      <ExperienceState
+        kind={isPermissionDenied ? 'permission-denied' : isOffline ? 'offline' : 'unavailable'}
+        variant="section"
+        title={isOffline ? 'You appear to be offline' : unavailableTitle}
+        description={
+          isOffline
+            ? 'Reconnect to load authoritative server records.'
+            : sanitizeUserFacingError(
+                feed.message,
+                'Unable to load authoritative records right now. Try refreshing.'
+              )
+        }
+        onRetry={isPermissionDenied ? undefined : onRetry}
+      />
     );
   }
 
@@ -148,6 +165,10 @@ export function StudentDirectoryPanel({
   authProviderAvailable,
   canManageLifecycle,
   busyActionUid,
+  isOffline = false,
+  hasActiveFilters = false,
+  onRetry,
+  onResetFilters,
   onExecuteLifecycleAction,
 }: {
   actor: AdminActorIdentity;
@@ -166,6 +187,10 @@ export function StudentDirectoryPanel({
   authProviderAvailable: boolean;
   canManageLifecycle: boolean;
   busyActionUid: string | null;
+  isOffline?: boolean;
+  hasActiveFilters?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
   onExecuteLifecycleAction: (payload: {
     action: 'restrict_account' | 'restore_account' | 'review_deletion_request';
     targetUid: string;
@@ -199,7 +224,15 @@ export function StudentDirectoryPanel({
   };
 
   const handleConfirmAction = async () => {
-    if (!selected || !pendingAction || !confirmed || actionReason.trim().length < 8) return;
+    if (
+      !selected ||
+      !pendingAction ||
+      !confirmed ||
+      actionReason.trim().length < 8 ||
+      busyActionUid === selected.uid
+    ) {
+      return;
+    }
     const ok = await onExecuteLifecycleAction({
       action: pendingAction,
       targetUid: selected.uid,
@@ -264,18 +297,29 @@ export function StudentDirectoryPanel({
 
       <DirectoryStateGate
         feed={feed}
-        kind="students"
+        hasRecords={users.length > 0}
+        isOffline={isOffline}
+        onRetry={onRetry}
         storageTitle="Student directory storage is not configured"
         unavailableTitle="Student account directory is temporarily unavailable"
       >
         {users.length === 0 ? (
-          <div className={styles.emptyState}>
-            <PeopleDomainEmblem kind="students" className={styles.emptyArtwork} />
-            <h3 className={styles.emptyTitle}>No matching student accounts on this page</h3>
-            <p className={styles.emptyBody}>
-              Try searching by exact verified email or Firebase UID, or adjust the lifecycle filter.
-            </p>
-          </div>
+          <ExperienceState
+            kind={hasActiveFilters ? 'no-search-results' : 'empty'}
+            variant="section"
+            title={
+              hasActiveFilters
+                ? 'No matching student accounts on this page'
+                : 'No student accounts recorded yet'
+            }
+            description={
+              hasActiveFilters
+                ? 'Try searching by exact verified email or Firebase UID, or reset the lifecycle filter.'
+                : 'Registered student accounts will appear here from authoritative directory records.'
+            }
+            onSecondaryAction={hasActiveFilters && onResetFilters ? onResetFilters : undefined}
+            secondaryActionLabel={hasActiveFilters && onResetFilters ? 'Reset filters' : undefined}
+          />
         ) : (
           <div className={styles.masterDetailGrid}>
             <div className={styles.directoryPane}>
@@ -655,6 +699,11 @@ export function OrganizationDirectoryPanel({
   inspectorError,
   canManageLifecycle,
   busyOrgId,
+  isOffline = false,
+  hasActiveFilters = false,
+  onRetry,
+  onRetryInspector,
+  onResetFilters,
   onExecuteOrgLifecycle,
   onOpenVerificationWorkspace,
 }: {
@@ -678,6 +727,11 @@ export function OrganizationDirectoryPanel({
   inspectorError: string | null;
   canManageLifecycle: boolean;
   busyOrgId: string | null;
+  isOffline?: boolean;
+  hasActiveFilters?: boolean;
+  onRetry?: () => void;
+  onRetryInspector?: () => void;
+  onResetFilters?: () => void;
   onExecuteOrgLifecycle: (payload: {
     action: 'suspend_organization' | 'archive_organization' | 'restore_to_review';
     organizationId: string;
@@ -698,7 +752,15 @@ export function OrganizationDirectoryPanel({
   };
 
   const handleConfirm = async () => {
-    if (!inspectorDetail || !pendingAction || !confirmed || reason.trim().length < 10) return;
+    if (
+      !inspectorDetail ||
+      !pendingAction ||
+      !confirmed ||
+      reason.trim().length < 10 ||
+      busyOrgId === inspectorDetail.organization.id
+    ) {
+      return;
+    }
     const ok = await onExecuteOrgLifecycle({
       action: pendingAction,
       organizationId: inspectorDetail.organization.id,
@@ -767,19 +829,29 @@ export function OrganizationDirectoryPanel({
 
       <DirectoryStateGate
         feed={feed}
-        kind="organizations"
+        hasRecords={organizations.length > 0}
+        isOffline={isOffline}
+        onRetry={onRetry}
         storageTitle="Organization directory storage is not configured"
         unavailableTitle="Organization directory is temporarily unavailable"
       >
         {organizations.length === 0 ? (
-          <div className={styles.emptyState}>
-            <PeopleDomainEmblem kind="organizations" className={styles.emptyArtwork} />
-            <h3 className={styles.emptyTitle}>No matching organizations found</h3>
-            <p className={styles.emptyBody}>
-              Registered partner organizations will appear here from authoritative Firestore
-              records. Adjust filters or search terms to broaden results.
-            </p>
-          </div>
+          <ExperienceState
+            kind={hasActiveFilters ? 'no-search-results' : 'empty'}
+            variant="section"
+            title={
+              hasActiveFilters
+                ? 'No matching organizations found'
+                : 'No organizations registered yet'
+            }
+            description={
+              hasActiveFilters
+                ? 'Adjust filters or search terms to broaden your organization query.'
+                : 'Registered partner organizations will appear here from authoritative Firestore records.'
+            }
+            onSecondaryAction={hasActiveFilters && onResetFilters ? onResetFilters : undefined}
+            secondaryActionLabel={hasActiveFilters && onResetFilters ? 'Reset filters' : undefined}
+          />
         ) : (
           <div className={styles.masterDetailGrid}>
             <div className={styles.directoryPane}>
@@ -856,24 +928,37 @@ export function OrganizationDirectoryPanel({
 
             <aside className={styles.inspectorPane} aria-label="Organization inspector">
               {inspectorLoading ? (
-                <div className={styles.skeletonStack} aria-busy="true">
-                  <div className={styles.skeletonRow} />
-                  <div className={styles.skeletonRow} />
-                  <div className={styles.skeletonRow} />
-                </div>
+                <ExperienceState
+                  kind="loading"
+                  variant="inline"
+                  skeleton="detail"
+                  skeletonCount={2}
+                  title="Loading organization details..."
+                  description="Retrieving memberships, listings, and campaigns."
+                />
               ) : inspectorError ? (
-                <div className={`${styles.noticeStrip} ${styles.noticeCoral}`}>
-                  <span>{inspectorError}</span>
-                </div>
+                <ExperienceState
+                  kind={isOffline ? 'offline' : 'unavailable'}
+                  variant="inline"
+                  title={isOffline ? 'Offline connection' : 'Organization details unavailable'}
+                  description={
+                    isOffline
+                      ? 'Reconnect to inspect this organization profile.'
+                      : sanitizeUserFacingError(
+                          inspectorError,
+                          'Unable to load authorized details for this organization.'
+                        )
+                  }
+                  onRetry={onRetryInspector}
+                />
               ) : !inspectorDetail ? (
-                <div className={styles.emptyState}>
-                  <PeopleDomainEmblem kind="organizations" className={styles.emptyArtwork} />
-                  <h3 className={styles.emptyTitle}>Select an organization</h3>
-                  <p className={styles.emptyBody}>
-                    Inspect public identity, active memberships, listings, campaigns, and
-                    authorized lifecycle controls.
-                  </p>
-                </div>
+                <ExperienceState
+                  kind="empty"
+                  variant="section"
+                  compact
+                  title="Select an organization"
+                  description="Inspect public identity, active memberships, listings, campaigns, and authorized lifecycle controls."
+                />
               ) : (
                 <>
                   <div className={styles.inspectorHeader}>
@@ -1205,6 +1290,8 @@ export function AdminAccountsPanel({
   roles,
   canManageAdminRoles,
   busyMutation,
+  isOffline = false,
+  onRetry,
   onMutateRole,
 }: {
   actor: AdminActorIdentity;
@@ -1213,6 +1300,8 @@ export function AdminAccountsPanel({
   roles: DurableAdminRoleRecord[];
   canManageAdminRoles: boolean;
   busyMutation: boolean;
+  isOffline?: boolean;
+  onRetry?: () => void;
   onMutateRole: (payload: {
     targetUid: string;
     targetEmail: string;
@@ -1258,6 +1347,7 @@ export function AdminAccountsPanel({
   const handleAssignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
+      busyMutation ||
       !assignConfirmed ||
       !assignUid.trim() ||
       !assignEmail.trim() ||
@@ -1283,7 +1373,13 @@ export function AdminAccountsPanel({
   };
 
   const handleRoleChangeSubmit = async () => {
-    if (!selected || !pendingRoleChange || !changeConfirmed || changeReason.trim().length < 5) {
+    if (
+      busyMutation ||
+      !selected ||
+      !pendingRoleChange ||
+      !changeConfirmed ||
+      changeReason.trim().length < 5
+    ) {
       return;
     }
     const ok = await onMutateRole({
@@ -1334,13 +1430,16 @@ export function AdminAccountsPanel({
       {showMatrix && (
         <div className={styles.matrixWrap}>
           <table className={styles.matrixTable}>
+            <caption className="sr-only">
+              Administrative capability permissions across roles
+            </caption>
             <thead>
               <tr>
-                <th>Authoritative Capability</th>
+                <th scope="col">Authoritative Capability</th>
                 {CANONICAL_ADMIN_ROLE_ORDER.map((r) => {
                   const summary = getCanonicalAdminRoleSummary(r);
                   return (
-                    <th key={r} className={styles.matrixCellCenter}>
+                    <th scope="col" key={r} className={styles.matrixCellCenter}>
                       <div>{summary.label}</div>
                       <div className={styles.detailLabel}>{summary.permissionCount} perms</div>
                     </th>
@@ -1513,19 +1612,36 @@ export function AdminAccountsPanel({
 
       <DirectoryStateGate
         feed={feed}
-        kind="admins"
+        hasRecords={roles.length > 0}
+        isOffline={isOffline}
+        onRetry={onRetry}
         storageTitle="Administrative role registry storage is not configured"
         unavailableTitle="Administrative role registry is temporarily unavailable"
       >
         {filteredRoles.length === 0 ? (
-          <div className={styles.emptyState}>
-            <PeopleDomainEmblem kind="admins" className={styles.emptyArtwork} />
-            <h3 className={styles.emptyTitle}>No administrative accounts match your filter</h3>
-            <p className={styles.emptyBody}>
-              Adjust the search query or status filter to inspect provisioned administrative
-              records.
-            </p>
-          </div>
+          <ExperienceState
+            kind={roles.length === 0 ? 'empty' : 'no-search-results'}
+            variant="section"
+            title={
+              roles.length === 0
+                ? 'No administrative accounts provisioned'
+                : 'No administrative accounts match your filter'
+            }
+            description={
+              roles.length === 0
+                ? 'Active administrative role assignments stored in Firestore will appear here.'
+                : 'Adjust the search query or status filter to inspect provisioned administrative records.'
+            }
+            onSecondaryAction={
+              roles.length > 0
+                ? () => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }
+                : undefined
+            }
+            secondaryActionLabel={roles.length > 0 ? 'Clear filters' : undefined}
+          />
         ) : (
           <div className={styles.masterDetailGrid}>
             <div className={styles.directoryPane}>
@@ -1792,6 +1908,11 @@ export function AccessHistoryPanel({
   hasMore,
   boundedTotalLoaded,
   availability,
+  isOffline = false,
+  isPermissionDenied = false,
+  hasActiveFilters = false,
+  onRetry,
+  onResetFilters,
   onPrevPage,
   onNextPage,
 }: {
@@ -1810,6 +1931,11 @@ export function AccessHistoryPanel({
     adminAuditLogs: boolean;
     organizationAuditEvents: boolean;
   } | null;
+  isOffline?: boolean;
+  isPermissionDenied?: boolean;
+  hasActiveFilters?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
   onPrevPage: () => void;
   onNextPage: () => void;
 }) {
@@ -1875,19 +2001,30 @@ export function AccessHistoryPanel({
 
       <DirectoryStateGate
         feed={feed}
-        kind="history"
+        hasRecords={events.length > 0}
+        isOffline={isOffline}
+        isPermissionDenied={isPermissionDenied}
+        onRetry={onRetry}
         storageTitle="Access and membership history storage is not configured"
         unavailableTitle="Access and membership history is temporarily unavailable"
       >
         {events.length === 0 ? (
-          <div className={styles.emptyState}>
-            <PeopleDomainEmblem kind="history" className={styles.emptyArtwork} />
-            <h3 className={styles.emptyTitle}>No matching access or membership events</h3>
-            <p className={styles.emptyBody}>
-              Role changes, student account restrictions, organization lifecycle updates, and
-              membership invitations appear here as they are recorded on the server.
-            </p>
-          </div>
+          <ExperienceState
+            kind={hasActiveFilters ? 'no-search-results' : 'empty'}
+            variant="section"
+            title={
+              hasActiveFilters
+                ? 'No matching access or membership events'
+                : 'No access or membership events recorded yet'
+            }
+            description={
+              hasActiveFilters
+                ? 'Broaden your search query or select a different event category filter.'
+                : 'Role changes, student account restrictions, organization lifecycle updates, and membership invitations appear here as they are recorded on the server.'
+            }
+            onSecondaryAction={hasActiveFilters && onResetFilters ? onResetFilters : undefined}
+            secondaryActionLabel={hasActiveFilters && onResetFilters ? 'Reset filters' : undefined}
+          />
         ) : (
           <div className={styles.historyList}>
             {events.map((ev) => (

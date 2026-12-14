@@ -565,6 +565,9 @@ export function OrgLogoEmblem({
         <img
           src={logoUrl}
           alt={`${displayName} official logo`}
+          width={64}
+          height={64}
+          loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setFailedUrl(logoUrl)}
           className="w-full h-full object-contain rounded-[inherit]"

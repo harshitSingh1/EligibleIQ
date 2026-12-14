@@ -42,55 +42,70 @@ import {
   type SourceFreshnessRow,
 } from '@/lib/admin/worker-monitoring';
 import { isSafePublicHttpUrl } from '@/lib/catalogue/records';
-import { MonitoringDomainArtwork } from './AdminD06Artwork';
+import ExperienceState, { sanitizeUserFacingError } from './ExperienceState';
 import styles from './AdminD06WorkerMonitoring.module.css';
 
 function FeedStateGate({
   feed,
-  kind,
+  hasRecords = false,
+  isOffline = false,
+  onRetry,
   unavailableTitle,
   storageUnavailableTitle,
   children,
 }: {
   feed: MonitoringFeedState;
-  kind: 'ingestion' | 'workers' | 'dead_letter' | 'freshness' | 'duplicates' | 'material_changes';
+  hasRecords?: boolean;
+  isOffline?: boolean;
+  onRetry?: () => void;
   unavailableTitle: string;
   storageUnavailableTitle: string;
   children: React.ReactNode;
 }) {
-  if (feed.status === 'loading') {
+  if (feed.status === 'loading' && !hasRecords) {
     return (
-      <div className={styles.skeletonList} aria-busy="true" aria-label="Loading monitoring records">
-        <div className={styles.skeletonCard} />
-        <div className={styles.skeletonCard} />
-        <div className={styles.skeletonCard} />
-      </div>
+      <ExperienceState
+        kind="loading"
+        variant="section"
+        skeleton="list"
+        skeletonCount={3}
+        title="Loading monitoring telemetry..."
+        description="Retrieving durable runs, worker checkpoints, and source sync metrics."
+      />
     );
   }
 
-  if (feed.status === 'storage_unavailable') {
+  if (feed.status === 'storage_unavailable' && !hasRecords) {
     return (
-      <div className={styles.emptyState}>
-        <MonitoringDomainArtwork kind={kind} className={styles.emptyArtwork} />
-        <h3 className={styles.emptyTitle}>{storageUnavailableTitle}</h3>
-        <p className={styles.emptyBody}>
-          {feed.message ||
-            'Durable server-side Firestore credentials are not configured in this environment. No synthetic records are shown.'}
-        </p>
-      </div>
+      <ExperienceState
+        kind="unavailable"
+        variant="section"
+        title={storageUnavailableTitle}
+        description={sanitizeUserFacingError(
+          feed.message,
+          'Durable server-side Firestore credentials are not configured in this environment. No synthetic records are shown.'
+        )}
+        onRetry={onRetry}
+      />
     );
   }
 
-  if (feed.status === 'unavailable') {
+  if (feed.status === 'unavailable' && !hasRecords) {
     return (
-      <div className={styles.emptyState}>
-        <MonitoringDomainArtwork kind={kind} className={styles.emptyArtwork} />
-        <h3 className={styles.emptyTitle}>{unavailableTitle}</h3>
-        <p className={styles.emptyBody}>
-          {feed.message ||
-            'Unable to retrieve authoritative records right now. Try refreshing to reconnect.'}
-        </p>
-      </div>
+      <ExperienceState
+        kind={isOffline ? 'offline' : 'unavailable'}
+        variant="section"
+        title={isOffline ? 'You appear to be offline' : unavailableTitle}
+        description={
+          isOffline
+            ? 'Reconnect to load authoritative monitoring records.'
+            : sanitizeUserFacingError(
+                feed.message,
+                'Unable to retrieve authoritative records right now. Try refreshing to reconnect.'
+              )
+        }
+        onRetry={onRetry}
+      />
     );
   }
 
@@ -167,11 +182,17 @@ export function IngestionRunHistoryPanel({
   feed,
   runs,
   totalRecordedCount,
+  isOffline = false,
+  onRetry,
+  onResetFilters,
   onOpenSources,
 }: {
   feed: MonitoringFeedState;
   runs: DurableIngestionRunRecord[];
   totalRecordedCount: number;
+  isOffline?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
   onOpenSources: () => void;
 }) {
   const [expandedRunIds, setExpandedRunIds] = useState<Record<string, boolean>>({});
@@ -183,30 +204,39 @@ export function IngestionRunHistoryPanel({
   return (
     <FeedStateGate
       feed={feed}
-      kind="ingestion"
+      hasRecords={totalRecordedCount > 0}
+      isOffline={isOffline}
+      onRetry={onRetry}
       unavailableTitle="Ingestion run history is temporarily unavailable"
       storageUnavailableTitle="Durable ingestion storage is not configured"
     >
       {runs.length === 0 ? (
-        <div className={styles.emptyState}>
-          <MonitoringDomainArtwork kind="ingestion" className={styles.emptyArtwork} />
-          <h3 className={styles.emptyTitle}>
-            {totalRecordedCount === 0
+        <ExperienceState
+          kind={totalRecordedCount === 0 ? 'empty' : 'no-search-results'}
+          variant="section"
+          title={
+            totalRecordedCount === 0
               ? 'No durable ingestion runs recorded yet'
-              : 'No ingestion runs match your current filters'}
-          </h3>
-          <p className={styles.emptyBody}>
-            {totalRecordedCount === 0
+              : 'No ingestion runs match your current filters'
+          }
+          description={
+            totalRecordedCount === 0
               ? 'Approved sources run through bounded, DNS-pinned batches and record every source outcome here. No synthetic runs are generated.'
-              : 'Adjust your search query or status filter to inspect recorded ingestion batches.'}
-          </p>
-          {totalRecordedCount === 0 && (
-            <button type="button" className={styles.btnSecondary} onClick={onOpenSources}>
-              Open Source Management Studio
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+              : 'Adjust your search query or status filter to inspect recorded ingestion batches.'
+          }
+          onSecondaryAction={
+            totalRecordedCount === 0
+              ? onOpenSources
+              : onResetFilters
+          }
+          secondaryActionLabel={
+            totalRecordedCount === 0
+              ? 'Open Source Management Studio'
+              : onResetFilters
+                ? 'Reset filters'
+                : undefined
+          }
+        />
       ) : (
         <div className={styles.recordList}>
           {runs.map((run) => {
@@ -398,12 +428,18 @@ export function WorkerExecutionHistoryPanel({
   totalRecordedCount,
   activeLeases,
   checkpoints,
+  isOffline = false,
+  onRetry,
+  onResetFilters,
 }: {
   feed: MonitoringFeedState;
   runs: DurableWorkerRunDocument[];
   totalRecordedCount: number;
   activeLeases: DurableWorkerActiveLeaseDocument[];
   checkpoints: DurableWorkerCheckpointDocument[];
+  isOffline?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
 }) {
   const [expandedRunIds, setExpandedRunIds] = useState<Record<string, boolean>>({});
 
@@ -414,7 +450,9 @@ export function WorkerExecutionHistoryPanel({
   return (
     <FeedStateGate
       feed={feed}
-      kind="workers"
+      hasRecords={totalRecordedCount > 0}
+      isOffline={isOffline}
+      onRetry={onRetry}
       unavailableTitle="Worker execution records are temporarily unavailable"
       storageUnavailableTitle="Durable worker storage is not configured"
     >
@@ -500,19 +538,22 @@ export function WorkerExecutionHistoryPanel({
       )}
 
       {runs.length === 0 ? (
-        <div className={styles.emptyState}>
-          <MonitoringDomainArtwork kind="workers" className={styles.emptyArtwork} />
-          <h3 className={styles.emptyTitle}>
-            {totalRecordedCount === 0
+        <ExperienceState
+          kind={totalRecordedCount === 0 ? 'empty' : 'no-search-results'}
+          variant="section"
+          title={
+            totalRecordedCount === 0
               ? 'No durable worker executions recorded yet'
-              : 'No worker runs match your current filters'}
-          </h3>
-          <p className={styles.emptyBody}>
-            {totalRecordedCount === 0
+              : 'No worker runs match your current filters'
+          }
+          description={
+            totalRecordedCount === 0
               ? 'Scheduled background jobs record their execution windows, attempts, retry eligibility, and resumable checkpoints in Firestore. No synthetic worker runs are generated.'
-              : 'Adjust your search query, job filter, or status filter to inspect recorded worker executions.'}
-          </p>
-        </div>
+              : 'Adjust your search query, job filter, or status filter to inspect recorded worker executions.'
+          }
+          onSecondaryAction={totalRecordedCount > 0 ? onResetFilters : undefined}
+          secondaryActionLabel={totalRecordedCount > 0 && onResetFilters ? 'Reset filters' : undefined}
+        />
       ) : (
         <div className={styles.recordList}>
           {runs.map((run) => {
@@ -668,6 +709,9 @@ export function DeadLetterQueuePanel({
   activeLeases,
   canManageSources,
   busyDeadLetterId,
+  isOffline = false,
+  onRetry,
+  onResetFilters,
   onRecoverDeadLetter,
 }: {
   feed: MonitoringFeedState;
@@ -676,6 +720,9 @@ export function DeadLetterQueuePanel({
   activeLeases: DurableWorkerActiveLeaseDocument[];
   canManageSources: boolean;
   busyDeadLetterId: string | null;
+  isOffline?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
   onRecoverDeadLetter: (payload: {
     deadLetterId: string;
     action: 'acknowledge_dead_letter' | 'requeue_dead_letter_item';
@@ -693,24 +740,29 @@ export function DeadLetterQueuePanel({
   return (
     <FeedStateGate
       feed={feed}
-      kind="dead_letter"
+      hasRecords={totalRecordedCount > 0}
+      isOffline={isOffline}
+      onRetry={onRetry}
       unavailableTitle="Dead-letter queue is temporarily unavailable"
       storageUnavailableTitle="Durable worker storage is not configured"
     >
       {deadLetters.length === 0 ? (
-        <div className={styles.emptyState}>
-          <MonitoringDomainArtwork kind="dead_letter" className={styles.emptyArtwork} />
-          <h3 className={styles.emptyTitle}>
-            {totalRecordedCount === 0
+        <ExperienceState
+          kind={totalRecordedCount === 0 ? 'empty' : 'no-search-results'}
+          variant="section"
+          title={
+            totalRecordedCount === 0
               ? 'No worker dead-letter records in queue'
-              : 'No dead-letter items match your current filters'}
-          </h3>
-          <p className={styles.emptyBody}>
-            {totalRecordedCount === 0
+              : 'No dead-letter items match your current filters'
+          }
+          description={
+            totalRecordedCount === 0
               ? 'Items that exhaust their bounded worker retry budget are isolated here with full error diagnostics and idempotency keys.'
-              : 'Adjust your search or recovery-status filter to inspect recorded dead-letter entries.'}
-          </p>
-        </div>
+              : 'Adjust your search or recovery-status filter to inspect recorded dead-letter entries.'
+          }
+          onSecondaryAction={totalRecordedCount > 0 ? onResetFilters : undefined}
+          secondaryActionLabel={totalRecordedCount > 0 && onResetFilters ? 'Reset filters' : undefined}
+        />
       ) : (
         <div className={styles.recordList}>
           {deadLetters.map((item) => {
@@ -925,11 +977,17 @@ export function SourceFreshnessPanel({
   feed,
   rows,
   totalRecordedCount,
+  isOffline = false,
+  onRetry,
+  onResetFilters,
   onOpenSources,
 }: {
   feed: MonitoringFeedState;
   rows: SourceFreshnessRow[];
   totalRecordedCount: number;
+  isOffline?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
   onOpenSources: () => void;
 }) {
   const [expandedSourceIds, setExpandedSourceIds] = useState<Record<string, boolean>>({});
@@ -937,30 +995,37 @@ export function SourceFreshnessPanel({
   return (
     <FeedStateGate
       feed={feed}
-      kind="freshness"
+      hasRecords={totalRecordedCount > 0}
+      isOffline={isOffline}
+      onRetry={onRetry}
       unavailableTitle="Source freshness records are temporarily unavailable"
       storageUnavailableTitle="Durable source registry storage is not configured"
     >
       {rows.length === 0 ? (
-        <div className={styles.emptyState}>
-          <MonitoringDomainArtwork kind="freshness" className={styles.emptyArtwork} />
-          <h3 className={styles.emptyTitle}>
-            {totalRecordedCount === 0
+        <ExperienceState
+          kind={totalRecordedCount === 0 ? 'empty' : 'no-search-results'}
+          variant="section"
+          title={
+            totalRecordedCount === 0
               ? 'No durable sources registered yet'
-              : 'No sources match your current freshness filter'}
-          </h3>
-          <p className={styles.emptyBody}>
-            {totalRecordedCount === 0
+              : 'No sources match your current freshness filter'
+          }
+          description={
+            totalRecordedCount === 0
               ? 'Register approved official sources in the Source Management Studio to monitor last successful sync, consecutive failures, exponential backoff, and staleness.'
-              : 'Adjust your search or freshness classification filter to view registered sources.'}
-          </p>
-          {totalRecordedCount === 0 && (
-            <button type="button" className={styles.btnSecondary} onClick={onOpenSources}>
-              Open Source Management Studio
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+              : 'Adjust your search or freshness classification filter to view registered sources.'
+          }
+          onSecondaryAction={
+            totalRecordedCount === 0 ? onOpenSources : onResetFilters
+          }
+          secondaryActionLabel={
+            totalRecordedCount === 0
+              ? 'Open Source Management Studio'
+              : onResetFilters
+                ? 'Reset filters'
+                : undefined
+          }
+        />
       ) : (
         <div className={styles.recordList}>
           {rows.map((row) => {
@@ -1084,6 +1149,8 @@ export function DuplicateDetectionPanel({
   duplicateOpportunities,
   duplicateWorkerExecutions,
   query,
+  isOffline = false,
+  onRetry,
   onOpenModeration,
 }: {
   ingestionFeed: MonitoringFeedState;
@@ -1091,6 +1158,8 @@ export function DuplicateDetectionPanel({
   duplicateOpportunities: DuplicateOpportunityRecordItem[];
   duplicateWorkerExecutions: DuplicateWorkerExecutionItem[];
   query: string;
+  isOffline?: boolean;
+  onRetry?: () => void;
   onOpenModeration: () => void;
 }) {
   const normalizedQuery = query.trim().toLowerCase();
@@ -1136,25 +1205,30 @@ export function DuplicateDetectionPanel({
             <CopyCheck className="w-3.5 h-3.5" />
             {ingestionFeed.status === 'available'
               ? filteredOpportunityDuplicates.length
-              : 'N/A'}
+              : '--'}
           </span>
         </div>
 
         <FeedStateGate
           feed={ingestionFeed}
-          kind="duplicates"
+          hasRecords={duplicateOpportunities.length > 0}
+          isOffline={isOffline}
+          onRetry={onRetry}
           unavailableTitle="Ingestion duplicate records unavailable"
           storageUnavailableTitle="Durable ingestion storage not configured"
         >
           {filteredOpportunityDuplicates.length === 0 ? (
-            <div className={styles.emptyState}>
-              <MonitoringDomainArtwork kind="duplicates" className={styles.emptyArtwork} />
-              <h4 className={styles.emptyTitle}>No duplicate opportunity matches recorded</h4>
-              <p className={styles.emptyBody}>
-                Matching canonical URLs, repeated raw captures, and high-similarity staging
-                candidates appear here when observed.
-              </p>
-            </div>
+            <ExperienceState
+              kind={duplicateOpportunities.length === 0 ? 'empty' : 'no-search-results'}
+              variant="section"
+              compact
+              title={
+                duplicateOpportunities.length === 0
+                  ? 'No duplicate opportunity matches recorded'
+                  : 'No duplicate opportunity matches for this query'
+              }
+              description="Matching canonical URLs, repeated raw captures, and high-similarity staging candidates appear here when observed."
+            />
           ) : (
             <div className={styles.recordList}>
               {filteredOpportunityDuplicates.map((item) => (
@@ -1231,25 +1305,30 @@ export function DuplicateDetectionPanel({
           </div>
           <span className={`${styles.statusTag} ${styles.toneCobalt}`}>
             <RefreshCw className="w-3.5 h-3.5" />
-            {workersFeed.status === 'available' ? filteredWorkerDuplicates.length : 'N/A'}
+            {workersFeed.status === 'available' ? filteredWorkerDuplicates.length : '--'}
           </span>
         </div>
 
         <FeedStateGate
           feed={workersFeed}
-          kind="workers"
+          hasRecords={duplicateWorkerExecutions.length > 0}
+          isOffline={isOffline}
+          onRetry={onRetry}
           unavailableTitle="Worker execution records unavailable"
           storageUnavailableTitle="Durable worker storage not configured"
         >
           {filteredWorkerDuplicates.length === 0 ? (
-            <div className={styles.emptyState}>
-              <MonitoringDomainArtwork kind="workers" className={styles.emptyArtwork} />
-              <h4 className={styles.emptyTitle}>No duplicate worker executions recorded</h4>
-              <p className={styles.emptyBody}>
-                Replayed execution windows, multi-attempt item deliveries, and recovered leases
-                will appear here with their idempotency keys.
-              </p>
-            </div>
+            <ExperienceState
+              kind={duplicateWorkerExecutions.length === 0 ? 'empty' : 'no-search-results'}
+              variant="section"
+              compact
+              title={
+                duplicateWorkerExecutions.length === 0
+                  ? 'No duplicate worker executions recorded'
+                  : 'No duplicate worker executions match this query'
+              }
+              description="Replayed execution windows, multi-attempt item deliveries, and recovered leases will appear here with their idempotency keys."
+            />
           ) : (
             <div className={styles.recordList}>
               {filteredWorkerDuplicates.map((item) => (
@@ -1304,34 +1383,45 @@ export function MaterialChangesPanel({
   feed,
   items,
   totalRecordedCount,
+  isOffline = false,
+  onRetry,
+  onResetFilters,
   onOpenModeration,
 }: {
   feed: MonitoringFeedState;
   items: MaterialChangeMonitoringItem[];
   totalRecordedCount: number;
+  isOffline?: boolean;
+  onRetry?: () => void;
+  onResetFilters?: () => void;
   onOpenModeration: () => void;
 }) {
   return (
     <FeedStateGate
       feed={feed}
-      kind="material_changes"
+      hasRecords={totalRecordedCount > 0}
+      isOffline={isOffline}
+      onRetry={onRetry}
       unavailableTitle="Material-change staging records are temporarily unavailable"
       storageUnavailableTitle="Durable ingestion storage is not configured"
     >
       {items.length === 0 ? (
-        <div className={styles.emptyState}>
-          <MonitoringDomainArtwork kind="material_changes" className={styles.emptyArtwork} />
-          <h3 className={styles.emptyTitle}>
-            {totalRecordedCount === 0
+        <ExperienceState
+          kind={totalRecordedCount === 0 ? 'empty' : 'no-search-results'}
+          variant="section"
+          title={
+            totalRecordedCount === 0
               ? 'No material-change proposals staged'
-              : 'No material changes match your current filters'}
-          </h3>
-          <p className={styles.emptyBody}>
-            {totalRecordedCount === 0
+              : 'No material changes match your current filters'
+          }
+          description={
+            totalRecordedCount === 0
               ? 'When an approved source changes deadlines, compensation, eligibility, application links, or posts closure notices, diffs are staged here for moderator review without silently altering live listings.'
-              : 'Adjust your search query, change category, or review status filter to inspect staged diffs.'}
-          </p>
-        </div>
+              : 'Adjust your search query, change category, or review status filter to inspect staged diffs.'
+          }
+          onSecondaryAction={totalRecordedCount > 0 ? onResetFilters : undefined}
+          secondaryActionLabel={totalRecordedCount > 0 && onResetFilters ? 'Reset filters' : undefined}
+        />
       ) : (
         <div className={styles.recordList}>
           {items.map((item) => (

@@ -20,8 +20,8 @@ export async function generateMetadata({
   if (!resolved.available || !resolved.campaignView) {
     return {
       title: resolved.available
-        ? 'Campaign Unavailable — EligibleIQ'
-        : 'Campaign Directory Unavailable — EligibleIQ',
+        ? 'Campaign Unavailable - EligibleIQ'
+        : 'Campaign Directory Unavailable - EligibleIQ',
       description: 'The requested campaign page is not currently available.',
       robots: { index: false, follow: false },
     };
@@ -29,7 +29,7 @@ export async function generateMetadata({
 
   const { campaign } = resolved.campaignView;
   const origin = configuredSiteOrigin();
-  const title = `${campaign.title} — ${campaign.organizationName} | EligibleIQ`;
+  const title = `${campaign.title} - ${campaign.organizationName} | EligibleIQ`;
   const description = campaign.description
     ? `${campaign.description.slice(0, 150)}...`
     : `Explore verified opportunities in ${campaign.title} on EligibleIQ.`;

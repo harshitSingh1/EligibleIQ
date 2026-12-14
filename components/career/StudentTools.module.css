@@ -26,6 +26,8 @@
   --tool-mismatch-ink: #b91c1c;
   --tool-mismatch-border: rgba(220, 38, 38, 0.28);
 
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
   background: var(--eiq-canvas);
   color: var(--eiq-ink);
@@ -160,23 +162,85 @@
 .headerRight {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.mobileMenu {
+  position: relative;
+  display: none;
+}
+
+.mobileMenuSummary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+  color: var(--eiq-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mobileMenuSummary::-webkit-details-marker {
+  display: none;
+}
+
+.mobileMenuPanel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 210px;
+  padding: 8px;
+  border-radius: 18px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+  box-shadow: 0 18px 36px rgba(15, 19, 38, 0.16);
+  display: grid;
+  gap: 4px;
+  z-index: 50;
+}
+
+.mobileMenuLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: var(--eiq-ink);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.mobileMenuLink:hover,
+.mobileMenuLink[aria-current="page"] {
+  background: var(--tool-chip-bg);
+  color: var(--tool-accent);
 }
 
 /* ---------- Main Container & Hero ---------- */
 .main {
+  width: 100%;
+  flex: 1 0 auto;
   max-width: 1320px;
   margin: 0 auto;
-  padding: clamp(28px, 4.5vw, 60px) clamp(16px, 4.5vw, 64px) clamp(64px, 8vw, 112px);
+  padding: clamp(24px, 4.5vw, 60px) clamp(16px, 4.5vw, 64px) clamp(64px, 8vw, 112px);
 }
 
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: clamp(28px, 4.5vw, 64px);
+  grid-template-columns: minmax(0, 1.15fr) minmax(min(100%, 300px), 0.85fr);
+  gap: clamp(24px, 4.5vw, 60px);
   align-items: center;
-  margin-bottom: clamp(44px, 6vw, 76px);
+  margin-bottom: clamp(40px, 6vw, 76px);
 }
 
 .eyebrow {
@@ -520,19 +584,8 @@
   inset: -6px;
   border-radius: 24px;
   border: 2px solid var(--tool-accent);
-  opacity: 0.35;
-  animation: nexusPulse 3.2s ease-in-out infinite;
-}
-
-@keyframes nexusPulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.35;
-  }
-  50% {
-    transform: scale(1.08);
-    opacity: 0.1;
-  }
+  opacity: 0.28;
+  pointer-events: none;
 }
 
 .originBody {
@@ -587,17 +640,8 @@
   stroke-width: 3;
   stroke-dasharray: 10 14;
   fill: none;
-  opacity: 0.75;
-  animation: branchFlow 2.6s linear infinite;
-}
-
-@keyframes branchFlow {
-  from {
-    stroke-dashoffset: 48;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+  opacity: 0.65;
+  transition: opacity 220ms ease;
 }
 
 .branchColumns {
@@ -1217,23 +1261,29 @@
 
 @media (max-width: 768px) {
   .header {
-    flex-wrap: wrap;
-    row-gap: 10px;
+    min-height: 54px;
+    padding: 8px 14px;
+    padding-top: max(8px, env(safe-area-inset-top));
   }
 
   .headerNav {
-    order: 3;
-    width: 100%;
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 8px;
-    padding-bottom: 2px;
+    display: none;
   }
 
-  .headerLink {
-    min-height: 36px;
-    padding: 0 12px;
-    font-size: 0.82rem;
+  .mobileMenu {
+    display: inline-block;
+  }
+
+  .selectorButton,
+  .resetBtn,
+  .cardLink {
+    min-height: 44px;
+  }
+
+  .compactInput {
+    min-height: 44px;
+    font-size: 1rem;
+    width: 100%;
   }
 
   .stepBlocks {
@@ -1251,6 +1301,37 @@
 
   .criteriaRow {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .heroTitle {
+    font-size: clamp(2rem, 9.2vw, 2.75rem);
+  }
+
+  .heroActions {
+    width: 100%;
+  }
+
+  .primaryCta,
+  .secondaryCta {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .questionnaireCard,
+  .controlBoard,
+  .branchColumn,
+  .comparisonCard,
+  .stepBlock,
+  .originHub {
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  .stage {
+    padding: 16px 16px 52px;
+    border-radius: 24px;
   }
 }
 

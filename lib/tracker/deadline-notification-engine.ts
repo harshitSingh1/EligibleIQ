@@ -463,7 +463,7 @@ export function evaluateCanonicalDeadlineIntelligence(
       exactTimestampIso: null,
       sourceTimezone,
       istDisplayLabel: isHistoricalOrTentative
-        ? `Estimated cycle window (${rawDeadline || 'Unconfirmed'}) — not an active confirmed deadline`
+        ? `Estimated cycle window (${rawDeadline || 'Unconfirmed'}); not an active confirmed deadline`
         : 'Official deadline not published by source',
       countdownLabel: isHistoricalOrTentative
         ? 'Unconfirmed cycle'
@@ -2241,7 +2241,7 @@ export function generatePersonalizedStudentDigest(params: {
         section: 'upcoming_deadlines',
         title: targetOpp.title,
         organization: targetOpp.organization,
-        summaryLine: `Tracked (${app.stage}) — closes in ${intel.daysRemaining} day(s).`,
+        summaryLine: `Tracked (${app.stage}): closes in ${intel.daysRemaining} day(s).`,
         deadlineOrDateLabel: intel.istDisplayLabel,
         deepLinkPath: `/?tab=discover&opportunityId=${encodeURIComponent(targetOpp.id)}`,
         opportunityId: targetOpp.id,
@@ -2664,7 +2664,7 @@ export function getHonestDeliveryCapabilitiesReport(params?: {
       operationalStatus: 'queued_in_outbox_awaiting_provider',
       badgeLabel: emailConfigured
         ? 'Provider Configured'
-        : 'Outbox Queued — Awaiting Provider Credentials',
+        : 'Outbox Queued: Awaiting Provider Credentials',
       description:
         'Digests and critical alerts are deterministically generated and enqueued in the transactional outbox. Never marked "sent" unless a configured email provider (Resend/SendGrid) confirms delivery.',
     },

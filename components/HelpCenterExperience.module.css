@@ -61,6 +61,8 @@
 .heroActionPrimary {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 44px;
   gap: 0.5rem;
   padding: 0.82rem 1.35rem;
   border-radius: 0.9rem;
@@ -80,6 +82,8 @@
 .heroActionSecondary {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 44px;
   gap: 0.5rem;
   padding: 0.82rem 1.35rem;
   border-radius: 0.9rem;
@@ -99,8 +103,8 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 3rem;
-  padding-top: 2.25rem;
+  gap: 2.5rem;
+  padding-top: 2rem;
 }
 
 .searchSection {
@@ -110,7 +114,7 @@
 }
 
 .searchPanel {
-  padding: clamp(1.35rem, 2.8vw, 2rem);
+  padding: clamp(1.1rem, 2.8vw, 2rem);
   border-radius: 1.35rem;
   background: var(--eiq-surface);
   border: 1px solid var(--eiq-border);
@@ -154,7 +158,8 @@
 
 .searchInput {
   width: 100%;
-  padding: 0.95rem 6.25rem 0.95rem 2.85rem;
+  min-height: 48px;
+  padding: 0.95rem 5.5rem 0.95rem 2.85rem;
   border-radius: 0.95rem;
   background: var(--eiq-canvas);
   border: 1.5px solid var(--eiq-border-strong);
@@ -171,8 +176,9 @@
 
 .clearBtn {
   position: absolute;
-  right: 0.75rem;
-  padding: 0.35rem 0.7rem;
+  right: 0.5rem;
+  min-height: 38px;
+  padding: 0.35rem 0.75rem;
   border-radius: 0.6rem;
   border: 1px solid var(--eiq-border);
   background: var(--eiq-surface);
@@ -184,7 +190,7 @@
 
 .topicGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   gap: 0.75rem;
 }
 
@@ -568,7 +574,7 @@
 
 .ticketList {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
   gap: 1rem;
 }
 
@@ -580,6 +586,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ticketMetaRow {
@@ -631,6 +639,7 @@
 
 .threadAuthor {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.72rem;
@@ -645,12 +654,13 @@
 }
 
 .replyButton {
-  padding: 0.55rem 0.85rem;
+  min-height: 44px;
+  padding: 0.55rem 0.95rem;
   border-radius: 0.7rem;
   border: 0;
   background: var(--eiq-primary);
   color: #ffffff;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -664,6 +674,38 @@
 @media (max-width: 960px) {
   .faqSection {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .inputControl,
+  .selectControl,
+  .textareaControl {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+
+  .submitButton,
+  .faqRouteLink,
+  .topicCard,
+  .faqTrigger {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .heroTag {
+    display: none;
+  }
+
+  .replyRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ticketsSection,
+  .supportCard {
+    padding: 1.1rem;
   }
 }
 

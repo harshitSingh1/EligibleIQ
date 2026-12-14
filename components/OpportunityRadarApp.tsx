@@ -1,9 +1,10 @@
 'use client';
 
 import PublicSiteFooter from '@/components/PublicSiteFooter';
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   CheckCircle2,
   Layers,
@@ -49,7 +50,6 @@ import {
   ReportReason,
   WorkMode,
   SourceCategory,
-  evaluateEligibility,
   getIstCalendarDateKey,
 } from '@/lib/opportunities-data';
 import {
@@ -67,7 +67,6 @@ import {
 } from '@/lib/ingestion/ingestion-data';
 import {
   Button,
-  OpportunityCard,
   AccessibleModal,
   FormField,
   TextInput,
@@ -182,6 +181,60 @@ const LOCAL_STORAGE_KEYS = {
   REPORTS: 'maukaloop_v2_reports',
 };
 
+function QueryNavigationObserver({
+  onQuerySync,
+}: {
+  onQuerySync: (queryString: string, pathname: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const queryString = searchParams?.toString() ?? '';
+
+  useEffect(() => {
+    onQuerySync(queryString, pathname || '/');
+  }, [queryString, pathname, onQuerySync]);
+
+  return null;
+}
+
+function scrollWindowTop(): void {
+  if (typeof window === 'undefined') return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+}
+
+function handleDropdownMenuKeyDown(
+  event: React.KeyboardEvent<HTMLElement>,
+  onClose: () => void,
+  triggerEl: HTMLButtonElement | null
+): void {
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')
+  );
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
+    triggerEl?.focus();
+    return;
+  }
+  if (items.length === 0) return;
+  const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    items[currentIdx >= 0 ? (currentIdx + 1) % items.length : 0]?.focus();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    items[currentIdx >= 0 ? (currentIdx - 1 + items.length) % items.length : items.length - 1]?.focus();
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    items[0]?.focus();
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    items[items.length - 1]?.focus();
+  }
+}
+
 export default function OpportunityRadarApp({
   initialTab = 'home',
 }: {
@@ -200,7 +253,12 @@ export default function OpportunityRadarApp({
     migrationReport,
     opportunities,
     isCatalogueLoading,
+    isCatalogueRefreshing,
+    catalogueLastUpdatedAt,
     catalogueError,
+    isOffline,
+    refreshCatalogue,
+    retryStudentSync,
     profile: contextProfile,
     applications: contextApplications,
     workspace: contextWorkspace,
@@ -220,7 +278,9 @@ export default function OpportunityRadarApp({
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [globalSearchActiveIdx, setGlobalSearchActiveIdx] = useState(-1);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
   const pathsDetailsRef = useRef<HTMLDetailsElement>(null);
   const globalSearchInputRef = useRef<HTMLInputElement>(null);
@@ -254,11 +314,15 @@ export default function OpportunityRadarApp({
     useState<ReportReason>('Broken link');
   const [reportDescription, setReportDescription] = useState('');
   const [reportErrors, setReportErrors] = useState<Record<string, string>>({});
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+  const [reportSubmitError, setReportSubmitError] = useState<string | null>(null);
 
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submitFormErrors, setSubmitFormErrors] = useState<
     Record<string, string>
   >({});
+  const [isSubmittingOpportunity, setIsSubmittingOpportunity] = useState(false);
+  const [submitOppError, setSubmitOppError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Unified Authentication Modal State
@@ -593,6 +657,134 @@ export default function OpportunityRadarApp({
     }, 4000);
   }, []);
 
+  const hasMountedQuerySyncRef = useRef(false);
+  const lastAppliedQueryKeyRef = useRef<string | null>(null);
+
+  const buildQueryViewKey = useCallback((params: URLSearchParams, pathname: string) => {
+    const viewParam = params.get('view') || params.get('tab') || '';
+    const sectionParam = params.get('section') || '';
+    const pillarParam = params.get('pillar') || '';
+    const qParam = params.get('q') || '';
+    const hasDiscoveryFilter = [
+      'q',
+      'pillar',
+      'category',
+      'stage',
+      'degree',
+      'mode',
+      'city',
+      'compensation',
+      'verified',
+      'eligibility',
+      'skill',
+      'org',
+      'saved',
+      'sort',
+    ].some((k) => {
+      const v = params.get(k);
+      return Boolean(v && v.trim().length > 0);
+    });
+    return `${pathname}|${viewParam}|${sectionParam}|${pillarParam}|${qParam}|${hasDiscoveryFilter ? '1' : '0'}`;
+  }, []);
+
+  const selectWorkspaceTab = useCallback(
+    (nextTab: NavTab, nextSubTab?: TrackerWorkspaceSubTab) => {
+      if (nextSubTab) {
+        setTrackerSubTab(nextSubTab);
+      }
+      setActiveTab(nextTab);
+      setShowStudioNav(false);
+      if (typeof window === 'undefined') return;
+      if (window.location.pathname === '/settings' && nextTab === 'settings') {
+        return;
+      }
+      const targetPath =
+        window.location.pathname === '/settings' ? '/' : window.location.pathname;
+      const params = new URLSearchParams(window.location.search);
+      params.delete('view');
+      params.delete('q');
+      params.delete('pillar');
+      params.delete('saved');
+      params.delete('sort');
+      if (nextTab !== 'passport') {
+        params.delete('section');
+      }
+      if (nextTab === 'home') {
+        params.delete('tab');
+      } else if (nextTab === 'tracker' && nextSubTab && nextSubTab !== 'applications') {
+        params.set('tab', nextSubTab);
+      } else {
+        params.set('tab', nextTab);
+      }
+      lastAppliedQueryKeyRef.current = buildQueryViewKey(params, targetPath);
+      const qs = params.toString();
+      window.history.replaceState(null, '', qs ? `${targetPath}?${qs}` : targetPath);
+    },
+    [buildQueryViewKey]
+  );
+
+  const handleQueryNavigationSync = useCallback(
+    (queryString: string, pathname: string) => {
+      const params = new URLSearchParams(queryString);
+      const viewKey = buildQueryViewKey(params, pathname);
+      if (!hasMountedQuerySyncRef.current) {
+        hasMountedQuerySyncRef.current = true;
+        lastAppliedQueryKeyRef.current = viewKey;
+        return;
+      }
+      if (lastAppliedQueryKeyRef.current === viewKey) {
+        return;
+      }
+      lastAppliedQueryKeyRef.current = viewKey;
+
+      const viewParam = params.get('view') || params.get('tab');
+      const hasDiscoveryFilter = viewKey.endsWith('|1');
+
+      if (pathname === '/settings' || initialTab === 'settings' && pathname === '/settings' || viewParam === 'settings') {
+        setActiveTab('settings');
+      } else if (viewParam === 'dashboard') {
+        setActiveTab('dashboard');
+      } else if (viewParam === 'matches') {
+        setActiveTab('matches');
+      } else if (viewParam === 'discover' || hasDiscoveryFilter) {
+        setInitialSearchQueryForRadar(params.get('q') || undefined);
+        const pillarParam = params.get('pillar');
+        setInitialPillarForRadar((pillarParam as CategoryPillarId) || 'all');
+        setActiveTab('discover');
+      } else if (viewParam === 'collections') {
+        setActiveTab('collections');
+      } else if (viewParam === 'admin') {
+        setActiveTab('admin');
+      } else if (viewParam === 'saved') {
+        setTrackerSubTab('saved');
+        setActiveTab('tracker');
+      } else if (viewParam === 'tracker') {
+        setTrackerSubTab('applications');
+        setActiveTab('tracker');
+      } else if (viewParam === 'calendar') {
+        setTrackerSubTab('calendar');
+        setActiveTab('tracker');
+      } else if (viewParam === 'reminders') {
+        setTrackerSubTab('reminders');
+        setActiveTab('tracker');
+      } else if (viewParam === 'passport') {
+        setFocusedPassportSection(params.get('section') === 'skills' ? 'skills' : null);
+        setActiveTab('passport');
+      } else if (!viewParam) {
+        setActiveTab('home');
+      }
+
+      setIsMobileMenuOpen(false);
+      setIsMoreMenuOpen(false);
+      setIsAccountMenuOpen(false);
+      setShowStudioNav(false);
+      if (typeof window !== 'undefined') {
+        scrollWindowTop();
+      }
+    },
+    [buildQueryViewKey, initialTab]
+  );
+
   const navigateToHome = useCallback(() => {
     setActiveTab('home');
     setShowStudioNav(false);
@@ -603,13 +795,16 @@ export default function OpportunityRadarApp({
         window.location.pathname === '/settings'
           ? '/'
           : window.location.pathname;
+      const nextParams = new URLSearchParams();
+      if (currentOpp) nextParams.set('opp', currentOpp);
+      lastAppliedQueryKeyRef.current = buildQueryViewKey(nextParams, basePath);
       const nextUrl = currentOpp
         ? `${basePath}?opp=${encodeURIComponent(currentOpp)}`
         : basePath;
       window.history.pushState(null, '', nextUrl);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollWindowTop();
     }
-  }, []);
+  }, [buildQueryViewKey]);
 
   // Sync Opportunity Detail Drawer state (`?opp=<id>`) with URL query parameter
   useEffect(() => {
@@ -636,16 +831,17 @@ export default function OpportunityRadarApp({
     }
   }, [inspectedOppId, hasHydratedClient]);
 
-  // Listen to browser Back/Forward navigation for `?opp=` deep link
+  // Listen to browser Back/Forward navigation for `?opp=` deep link and tab queries
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
       setInspectedOppId(params.get('opp'));
+      handleQueryNavigationSync(params.toString(), window.location.pathname || '/');
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [handleQueryNavigationSync]);
 
   // Reset account-scoped React state immediately when canonical identity signs out or switches accounts
   useEffect(() => {
@@ -1269,10 +1465,15 @@ export default function OpportunityRadarApp({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        const activeEl = document.activeElement;
+        const wasInMore = Boolean(activeEl && moreMenuRef.current?.contains(activeEl));
+        const wasInAccount = Boolean(activeEl && accountMenuRef.current?.contains(activeEl));
         setIsMoreMenuOpen(false);
         setIsAccountMenuOpen(false);
         setIsMobileMenuOpen(false);
         pathsDetailsRef.current?.removeAttribute('open');
+        if (wasInMore) moreMenuTriggerRef.current?.focus();
+        else if (wasInAccount) accountMenuTriggerRef.current?.focus();
       }
     };
 
@@ -1619,7 +1820,7 @@ export default function OpportunityRadarApp({
     setActiveTab('home');
     if (typeof window !== 'undefined') {
       window.history.pushState(null, '', '/');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollWindowTop();
     }
     showToast('Your account and personal data have been permanently deleted.');
   }, [
@@ -1630,10 +1831,28 @@ export default function OpportunityRadarApp({
     showToast,
   ]);
 
+  const handleRetryTrackerPersistence = useCallback(async () => {
+    setTrackerPersistenceError(null);
+    retryStudentSync();
+    await persistWorkspaceToCloud({
+      personalReminders: reminders,
+      scheduledReminders,
+      savedCollections,
+      notificationReadState,
+    });
+  }, [
+    retryStudentSync,
+    persistWorkspaceToCloud,
+    reminders,
+    scheduledReminders,
+    savedCollections,
+    notificationReadState,
+  ]);
+
   // Report Inaccurate / Expired Opportunity
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reportingOpp) return;
+    if (!reportingOpp || isSubmittingReport) return;
 
     const errors: Record<string, string> = {};
     if (reportDescription.trim().length < 5) {
@@ -1646,25 +1865,35 @@ export default function OpportunityRadarApp({
     }
 
     if (!user?.emailVerified || auth.currentUser?.uid !== user.uid) {
-      showToast('Sign in with a verified Firebase account to submit a report.');
+      setReportSubmitError('Sign in with a verified account to submit a report.');
       return;
     }
+    setIsSubmittingReport(true);
+    setReportSubmitError(null);
     try {
       await submitIssueReport(reportingOpp, reportIssueReason, reportDescription.trim());
     } catch {
-      showToast('Report could not be saved. Please try again.');
+      setReportSubmitError(
+        isOffline
+          ? 'You appear to be offline. Your details are still here; try submitting again once connected.'
+          : 'Report could not be saved right now. Your details are preserved; please try again.'
+      );
+      setIsSubmittingReport(false);
       return;
     }
 
+    setIsSubmittingReport(false);
     setReportingOpp(null);
     setReportDescription('');
     setReportErrors({});
+    setReportSubmitError(null);
     showToast('Report submitted for review.');
   };
 
   // Submit New Opportunity to Verification Queue
   const handleCreateOpportunity = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingOpportunity) return;
     const errors: Record<string, string> = {};
     if (newOppForm.title.trim().length < 5) {
       errors.title = 'Title must be at least 5 characters.';
@@ -1682,7 +1911,7 @@ export default function OpportunityRadarApp({
     }
 
     if (!user?.emailVerified || auth.currentUser?.uid !== user.uid) {
-      showToast('Sign in with a verified Firebase account to submit an opportunity.');
+      setSubmitOppError('Sign in with a verified account to submit an opportunity.');
       return;
     }
     const createdOpp: Parameters<typeof submitOpportunity>[0] = {
@@ -1711,14 +1940,23 @@ export default function OpportunityRadarApp({
       sourceName: newOppForm.sourceName.trim() || newOppForm.organization.trim(),
     };
 
+    setIsSubmittingOpportunity(true);
+    setSubmitOppError(null);
     try {
       await submitOpportunity(createdOpp, false);
     } catch {
-      showToast('Opportunity could not be saved. Please try again.');
+      setSubmitOppError(
+        isOffline
+          ? 'You appear to be offline. Your form entries remain preserved; retry once connected.'
+          : 'Submission status could not be confirmed. Your entries remain preserved; check submissions or try again.'
+      );
+      setIsSubmittingOpportunity(false);
       return;
     }
+    setIsSubmittingOpportunity(false);
     setShowSubmitModal(false);
     setSubmitFormErrors({});
+    setSubmitOppError(null);
     showToast('Opportunity submitted for review.');
   };
 
@@ -1757,9 +1995,17 @@ export default function OpportunityRadarApp({
         activeTab === 'home' ? 'eiq-home-shell' : ''
       }`}
     >
+      <Suspense fallback={null}>
+        <QueryNavigationObserver onQuerySync={handleQueryNavigationSync} />
+      </Suspense>
       <a
         href="#main-workspace"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:rounded-full focus:bg-[#5835dc] focus:text-white focus:font-bold focus:text-xs focus:shadow-lg"
+        onClick={() => {
+          window.requestAnimationFrame(() => {
+            document.getElementById('main-workspace')?.focus();
+          });
+        }}
+        className="eiq-skip-link"
       >
         Skip to main content
       </a>
@@ -1781,8 +2027,8 @@ export default function OpportunityRadarApp({
                 setIsMobileMenuOpen(false);
                 navigateToHome();
               }}
-              aria-label="EligibleIQ — Return to Homepage"
-              className="flex items-center gap-2.5 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff] rounded-full py-1 px-2 -ml-2 transition-transform active:scale-[0.99]"
+              aria-label="EligibleIQ - Return to Homepage"
+              className="flex items-center gap-2.5 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] rounded-full py-1 px-2 -ml-2 transition-transform active:scale-[0.99]"
             >
               <BrandLogo size="md" showWordmark={true} />
             </button>
@@ -1827,16 +2073,14 @@ export default function OpportunityRadarApp({
                     aria-current={active ? 'page' : undefined}
                     onClick={() => {
                       if (item.id === 'tracker') {
-                        if (trackerSubTab === 'calendar') {
-                          setTrackerSubTab('applications');
-                        }
-                        setActiveTab('tracker');
+                        const nextSub =
+                          trackerSubTab === 'calendar' ? 'applications' : trackerSubTab;
+                        selectWorkspaceTab('tracker', nextSub);
                       } else {
-                        setActiveTab(item.id);
+                        selectWorkspaceTab(item.id);
                       }
                       setIsMoreMenuOpen(false);
                       setIsAccountMenuOpen(false);
-                      setShowStudioNav(false);
                     }}
                     className={`${
                       item.hideOnTablet ? 'hidden lg:inline-flex' : 'inline-flex'
@@ -1865,6 +2109,7 @@ export default function OpportunityRadarApp({
               {/* Secondary Destinations Dropdown: "More" */}
               <div ref={moreMenuRef} className="relative">
                 <button
+                  ref={moreMenuTriggerRef}
                   type="button"
                   data-testid="nav-more-dropdown-trigger"
                   aria-expanded={isMoreMenuOpen}
@@ -1896,9 +2141,16 @@ export default function OpportunityRadarApp({
                     role="menu"
                     aria-label="Additional student tools"
                     data-testid="nav-more-dropdown-menu"
+                    onKeyDown={(e) =>
+                      handleDropdownMenuKeyDown(
+                        e,
+                        () => setIsMoreMenuOpen(false),
+                        moreMenuTriggerRef.current
+                      )
+                    }
                     className="absolute left-0 mt-2.5 w-64 rounded-2xl eiq-glass-popover p-2 z-50 space-y-1"
                   >
-                    <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
+                    <div className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
                       Student Workspace Tools
                     </div>
 
@@ -1906,22 +2158,20 @@ export default function OpportunityRadarApp({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setTrackerSubTab('calendar');
-                        setActiveTab('tracker');
+                        selectWorkspaceTab('tracker', 'calendar');
                         setIsMoreMenuOpen(false);
-                        setShowStudioNav(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'tracker' && trackerSubTab === 'calendar'
-                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Calendar className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Calendar className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Calendar</span>
                       </span>
-                      <span className="text-[10px] font-mono text-[#625c76] dark:text-[#bdb3cf]">
+                      <span className="text-[11px] font-mono text-[var(--eiq-muted)]">
                         Deadlines
                       </span>
                     </button>
@@ -1930,18 +2180,17 @@ export default function OpportunityRadarApp({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setActiveTab('dashboard');
+                        selectWorkspaceTab('dashboard');
                         setIsMoreMenuOpen(false);
-                        setShowStudioNav(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'dashboard'
-                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <LayoutDashboard className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <LayoutDashboard className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Student Dashboard</span>
                       </span>
                     </button>
@@ -1951,18 +2200,17 @@ export default function OpportunityRadarApp({
                       role="menuitem"
                       data-testid="nav-more-my-matches"
                       onClick={() => {
-                        setActiveTab('matches');
+                        selectWorkspaceTab('matches');
                         setIsMoreMenuOpen(false);
-                        setShowStudioNav(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'matches'
-                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Sparkles className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>My Matches</span>
                       </span>
                     </button>
@@ -1971,24 +2219,22 @@ export default function OpportunityRadarApp({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setTrackerSubTab('saved');
-                        setActiveTab('tracker');
+                        selectWorkspaceTab('tracker', 'saved');
                         setIsMoreMenuOpen(false);
-                        setShowStudioNav(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'tracker' && trackerSubTab === 'saved'
-                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Bookmark className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Bookmark className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Saved Bookmarks</span>
                       </span>
                       {applications.filter((a) => a.isSavedBookmark !== false)
                         .length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[#f5f0ff] dark:bg-[#100d20] text-[#5835dc] dark:text-[#b7a2ff]">
+                        <span className="px-1.5 py-0.5 rounded-md text-[11px] font-mono bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border border-[var(--eiq-border)]">
                           {
                             applications.filter(
                               (a) => a.isSavedBookmark !== false
@@ -2002,19 +2248,17 @@ export default function OpportunityRadarApp({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setTrackerSubTab('reminders');
-                        setActiveTab('tracker');
+                        selectWorkspaceTab('tracker', 'reminders');
                         setIsMoreMenuOpen(false);
-                        setShowStudioNav(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'tracker' && trackerSubTab === 'reminders'
-                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Clock className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Clock className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Deadline Reminders</span>
                       </span>
                     </button>
@@ -2023,61 +2267,60 @@ export default function OpportunityRadarApp({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setActiveTab('passport');
+                        selectWorkspaceTab('passport');
                         setIsMoreMenuOpen(false);
-                        setShowStudioNav(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         activeTab === 'passport'
-                          ? 'bg-[#f5f0ff] text-[#5835dc] dark:bg-[#27203e] dark:text-[#b7a2ff]'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e]'
+                          ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)]'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <User className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <User className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Opportunity Passport</span>
                       </span>
                     </button>
 
-                    <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
+                    <div className="my-1 border-t border-[var(--eiq-border)]" />
 
                     <Link
                       href="/opportunity-calendar"
                       role="menuitem"
                       onClick={() => setIsMoreMenuOpen(false)}
-                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Calendar className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Calendar className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Public Opportunity Calendar</span>
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--eiq-muted)]" aria-hidden="true" />
                     </Link>
 
                     <Link
                       href="/opportunity-comparison"
                       role="menuitem"
                       onClick={() => setIsMoreMenuOpen(false)}
-                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Layers className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Layers className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Compare Opportunities</span>
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--eiq-muted)]" aria-hidden="true" />
                     </Link>
 
                     <Link
                       href="/organizations"
                       role="menuitem"
                       onClick={() => setIsMoreMenuOpen(false)}
-                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                      className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
+                        <Building2 className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>For Organizations</span>
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--eiq-muted)]" aria-hidden="true" />
                     </Link>
                   </div>
                 )}
@@ -2093,8 +2336,7 @@ export default function OpportunityRadarApp({
                 type="button"
                 aria-current={activeTab === 'discover' ? 'page' : undefined}
                 onClick={() => {
-                  setActiveTab('discover');
-                  setShowStudioNav(false);
+                  selectWorkspaceTab('discover');
                 }}
                 className={`px-3.5 lg:px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                   activeTab === 'discover'
@@ -2109,8 +2351,7 @@ export default function OpportunityRadarApp({
                 type="button"
                 aria-current={activeTab === 'passport' ? 'page' : undefined}
                 onClick={() => {
-                  setActiveTab('passport');
-                  setShowStudioNav(false);
+                  selectWorkspaceTab('passport');
                 }}
                 className={`px-3.5 lg:px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] ${
                   activeTab === 'passport'
@@ -2168,16 +2409,16 @@ export default function OpportunityRadarApp({
                       : 'Open Notification Center'
                   }
                   data-testid="header-notification-bell-button"
-                  className="relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[38px] min-w-[38px] rounded-full text-xs font-semibold border bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f9f6ff] border-[#e9e2f5] dark:border-[#403653] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
+                  className="relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-full text-xs font-semibold border bg-[var(--eiq-surface)] text-[var(--eiq-ink)] border-[var(--eiq-border)] hover:bg-[var(--eiq-soft)] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
                 >
                   <Bell
-                    className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]"
+                    className="w-4 h-4 text-[var(--eiq-primary)]"
                     aria-hidden="true"
                   />
                   {prioritizedNotificationResult.unreadCount > 0 && (
                     <span
                       data-testid="header-notification-unread-badge"
-                      className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold tabular-nums bg-[#ff6686] text-white shadow-xs"
+                      className="px-1.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums bg-[var(--color-error)] text-white shadow-xs"
                     >
                       {prioritizedNotificationResult.unreadCount}
                     </span>
@@ -2187,6 +2428,7 @@ export default function OpportunityRadarApp({
                 {/* Authenticated Account Menu Dropdown */}
                 <div ref={accountMenuRef} className="relative hidden md:block">
                   <button
+                    ref={accountMenuTriggerRef}
                     type="button"
                     data-testid="header-account-menu-button"
                     aria-expanded={isAccountMenuOpen}
@@ -2195,7 +2437,7 @@ export default function OpportunityRadarApp({
                       setIsAccountMenuOpen((prev) => !prev);
                       setIsMoreMenuOpen(false);
                     }}
-                    className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 min-h-[38px] rounded-full text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] bg-[#fffcf8] dark:bg-[#1b1630] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] border border-[#e9e2f5] dark:border-[#403653] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
+                    className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 min-h-[44px] rounded-full text-xs font-semibold text-[var(--eiq-ink)] bg-[var(--eiq-surface)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
                   >
                     <span
                       className="w-6 h-6 rounded-full bg-gradient-to-br from-[#5835dc] to-[#68c7ff] text-white font-display font-bold text-[11px] flex items-center justify-center shrink-0"
@@ -2215,7 +2457,7 @@ export default function OpportunityRadarApp({
                         'Account'}
                     </span>
                     <ChevronDown
-                      className={`w-3.5 h-3.5 text-[#625c76] dark:text-[#bdb3cf] transition-transform duration-150 ${
+                      className={`w-3.5 h-3.5 text-[var(--eiq-muted)] transition-transform duration-150 ${
                         isAccountMenuOpen ? 'rotate-180' : ''
                       }`}
                       aria-hidden="true"
@@ -2227,15 +2469,22 @@ export default function OpportunityRadarApp({
                       role="menu"
                       aria-label="Account menu"
                       data-testid="header-account-dropdown-menu"
+                      onKeyDown={(e) =>
+                        handleDropdownMenuKeyDown(
+                          e,
+                          () => setIsAccountMenuOpen(false),
+                          accountMenuTriggerRef.current
+                        )
+                      }
                       className="absolute right-0 mt-2.5 w-64 rounded-2xl eiq-glass-popover p-2 z-50 space-y-1"
                     >
-                      <div className="px-3 py-2 border-b border-[#e9e2f5] dark:border-[#403653]">
-                        <div className="text-xs font-bold text-[#17132d] dark:text-[#f9f6ff] truncate">
+                      <div className="px-3 py-2 border-b border-[var(--eiq-border)]">
+                        <div className="text-xs font-bold text-[var(--eiq-ink)] truncate">
                           {authenticatedUserSummary?.displayName ||
                             profile.displayName ||
                             'EligibleIQ Student'}
                         </div>
-                        <div className="text-[11px] text-[#625c76] dark:text-[#bdb3cf] truncate">
+                        <div className="text-[11px] text-[var(--eiq-muted)] truncate">
                           {authenticatedUserSummary?.email ||
                             profile.email ||
                             'Verified session'}
@@ -2246,13 +2495,12 @@ export default function OpportunityRadarApp({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          setActiveTab('passport');
+                          selectWorkspaceTab('passport');
                           setIsAccountMenuOpen(false);
-                          setShowStudioNav(false);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors cursor-pointer"
                       >
-                        <User className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <User className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>My Profile &amp; Passport</span>
                       </button>
 
@@ -2260,13 +2508,12 @@ export default function OpportunityRadarApp({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          setActiveTab('settings');
+                          selectWorkspaceTab('settings');
                           setIsAccountMenuOpen(false);
-                          setShowStudioNav(false);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors cursor-pointer"
                       >
-                        <Settings className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Settings className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Settings &amp; Preferences</span>
                       </button>
 
@@ -2274,32 +2521,32 @@ export default function OpportunityRadarApp({
                         href="/organization"
                         role="menuitem"
                         onClick={() => setIsAccountMenuOpen(false)}
-                        className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                        className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors"
                       >
                         <span className="flex items-center gap-2.5">
-                          <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
+                          <Building2 className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                           <span>Organization Dashboard</span>
                         </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                        <ChevronRight className="w-3.5 h-3.5 text-[var(--eiq-muted)]" aria-hidden="true" />
                       </Link>
 
                       {isAdmin && (
                         <>
-                          <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
-                          <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
+                          <div className="my-1 border-t border-[var(--eiq-border)]" />
+                          <div className="px-3 py-1 text-[11px] font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
                             Admin &amp; Governance
                           </div>
                           <Link
                             href="/admin"
                             role="menuitem"
                             onClick={() => setIsAccountMenuOpen(false)}
-                            className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors"
+                            className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors"
                           >
                             <span className="flex items-center gap-2.5">
-                              <Shield className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                              <Shield className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                               <span>Admin Console</span>
                             </span>
-                            <ChevronRight className="w-3.5 h-3.5 text-[#625c76]" />
+                            <ChevronRight className="w-3.5 h-3.5 text-[var(--eiq-muted)]" aria-hidden="true" />
                           </Link>
                           <button
                             type="button"
@@ -2309,15 +2556,15 @@ export default function OpportunityRadarApp({
                               setActiveTab('pipeline');
                               setIsAccountMenuOpen(false);
                             }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] transition-colors cursor-pointer"
                           >
-                            <Layers className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                            <Layers className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                             <span>Governance &amp; Ingestion Studios</span>
                           </button>
                         </>
                       )}
 
-                      <div className="my-1 border-t border-[#e9e2f5] dark:border-[#403653]" />
+                      <div className="my-1 border-t border-[var(--eiq-border)]" />
 
                       <button
                         type="button"
@@ -2326,9 +2573,9 @@ export default function OpportunityRadarApp({
                           setIsAccountMenuOpen(false);
                           signOutUser();
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 dark:hover:bg-[#F87171]/15 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[var(--color-error)] hover:bg-[var(--color-error-bg)] transition-colors cursor-pointer"
                       >
-                        <LogOut className="w-4 h-4" />
+                        <LogOut className="w-4 h-4" aria-hidden="true" />
                         <span>Sign Out</span>
                       </button>
                     </div>
@@ -2374,7 +2621,7 @@ export default function OpportunityRadarApp({
               </div>
             )}
 
-            {/* Mobile Hamburger Button (Visible below `md`) */}
+            {/* Mobile Hamburger Button (Visible below `lg`) */}
             <button
               type="button"
               data-testid="mobile-menu-toggle-button"
@@ -2386,7 +2633,7 @@ export default function OpportunityRadarApp({
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-navigation-drawer"
               onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-              className="lg:hidden inline-flex items-center justify-center p-2 min-h-[38px] min-w-[38px] rounded-full border bg-[#fffcf8] dark:bg-[#1b1630] text-[#17132d] dark:text-[#f9f6ff] border-[#e9e2f5] dark:border-[#403653] hover:bg-[#f5f0ff] dark:hover:bg-[#27203e] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5835dc] dark:focus-visible:ring-[#b7a2ff]"
+              className="lg:hidden inline-flex items-center justify-center p-2 min-h-[44px] min-w-[44px] rounded-full border bg-[var(--eiq-surface)] text-[var(--eiq-ink)] border-[var(--eiq-border)] hover:bg-[var(--eiq-soft)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
             >
               {isMobileMenuOpen ? (
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -2426,19 +2673,19 @@ export default function OpportunityRadarApp({
             activeTab === 'brand' ||
             activeTab === 'pipeline' ||
             activeTab === 'admin') && (
-            <div className="bg-[#f5f0ff]/95 dark:bg-[#1b1630] border-t border-[#e9e2f5] dark:border-[#403653] px-4 sm:px-6 py-2">
+            <div className="bg-[var(--eiq-soft)] border-t border-[var(--eiq-border)] px-4 sm:px-6 py-2">
               <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-[#625c76] dark:text-[#bdb3cf] font-medium">
+                <span className="text-[var(--eiq-muted)] font-medium">
                   Admin Architecture &amp; Source Governance Studios:
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveTab('brand')}
-                    className={`px-3 py-1 rounded-full font-semibold transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer ${
                       activeTab === 'brand'
-                        ? 'bg-[#5835dc] text-white'
-                        : 'text-[#17132d] dark:text-[#bdb3cf] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                        ? 'bg-[var(--eiq-action)] text-white'
+                        : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
                     }`}
                   >
                     Brand Strategy Studio
@@ -2446,18 +2693,18 @@ export default function OpportunityRadarApp({
                   <button
                     type="button"
                     onClick={() => setActiveTab('pipeline')}
-                    className={`px-3 py-1 rounded-full font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                       activeTab === 'pipeline'
-                        ? 'bg-[#5835dc] text-white'
-                        : 'text-[#17132d] dark:text-[#bdb3cf] hover:bg-[#fffcf8] dark:hover:bg-[#27203e]'
+                        ? 'bg-[var(--eiq-action)] text-white'
+                        : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-surface)]'
                     }`}
                   >
-                    <Database className="w-3.5 h-3.5" />
+                    <Database className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Ingestion &amp; Verification Pipeline</span>
                   </button>
                   <Link
                     href="/admin"
-                    className="px-3 py-1 rounded-full font-semibold transition-colors bg-[#fffcf8] dark:bg-[#27203e] text-[#5835dc] dark:text-[#b7a2ff] border border-[#e9e2f5] dark:border-[#403653] hover:bg-[#5835dc] hover:text-white"
+                    className="px-3 py-1.5 rounded-full font-semibold transition-colors bg-[var(--eiq-surface)] text-[var(--eiq-primary)] border border-[var(--eiq-border)] hover:bg-[var(--eiq-action)] hover:text-white"
                   >
                     Admin Console (/admin)
                   </Link>
@@ -2483,13 +2730,16 @@ export default function OpportunityRadarApp({
               aria-modal="true"
               aria-label="Mobile navigation menu"
               data-testid="mobile-navigation-drawer"
-              className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto bg-[#fffcf8] dark:bg-[#100d20] border-l border-[#e9e2f5] dark:border-[#403653] p-5 flex flex-col justify-between gap-6 shadow-2xl"
+              className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-[var(--eiq-canvas)] border-l border-[var(--eiq-border)] p-5 flex flex-col justify-between gap-6 shadow-2xl"
             >
               {canonicalIdentity.authenticated ? (
                 <div className="space-y-5">
                   {/* User Identity Card */}
-                  <div className="p-3.5 rounded-2xl bg-[#f5f0ff] dark:bg-[#1b1630] border border-[#e9e2f5] dark:border-[#403653] flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5835dc] to-[#68c7ff] text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
+                  <div className="p-3.5 rounded-2xl bg-[var(--eiq-soft)] border border-[var(--eiq-border)] flex items-center gap-3">
+                    <span
+                      className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5835dc] to-[#68c7ff] text-white font-display font-bold text-sm flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
                       {(
                         authenticatedUserSummary?.displayName ||
                         authenticatedUserSummary?.email ||
@@ -2499,12 +2749,12 @@ export default function OpportunityRadarApp({
                         .toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-[#17132d] dark:text-[#f9f6ff] truncate">
+                      <div className="text-xs font-bold text-[var(--eiq-ink)] truncate">
                         {authenticatedUserSummary?.displayName ||
                           profile.displayName ||
                           'EligibleIQ Student'}
                       </div>
-                      <div className="text-[11px] text-[#625c76] dark:text-[#bdb3cf] truncate">
+                      <div className="text-[11px] text-[var(--eiq-muted)] truncate">
                         {authenticatedUserSummary?.email ||
                           profile.email ||
                           'Verified session'}
@@ -2514,7 +2764,7 @@ export default function OpportunityRadarApp({
 
                   {/* Primary Student Links */}
                   <div className="space-y-1">
-                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
+                    <div className="px-2 pb-1 text-[11px] font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
                       Primary Navigation
                     </div>
                     {(
@@ -2552,25 +2802,27 @@ export default function OpportunityRadarApp({
                         <button
                           key={item.id}
                           type="button"
+                          aria-current={active ? 'page' : undefined}
                           onClick={() => {
                             if (item.id === 'tracker') {
-                              if (trackerSubTab === 'calendar') {
-                                setTrackerSubTab('applications');
-                              }
-                              setActiveTab('tracker');
+                              const nextSub =
+                                trackerSubTab === 'calendar'
+                                  ? 'applications'
+                                  : trackerSubTab;
+                              selectWorkspaceTab('tracker', nextSub);
                             } else {
-                              setActiveTab(item.id);
+                              selectWorkspaceTab(item.id);
                             }
                             setIsMobileMenuOpen(false);
                           }}
-                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#5835dc] text-white shadow-sm'
-                              : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]'
+                              ? 'bg-[var(--eiq-action)] text-white shadow-sm'
+                              : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                           }`}
                         >
                           <span className="flex items-center gap-3">
-                            <Icon className="w-4 h-4 shrink-0" />
+                            <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                             <span>{item.label}</span>
                           </span>
                           {'count' in item && item.count > 0 && (
@@ -2578,7 +2830,7 @@ export default function OpportunityRadarApp({
                               className={`px-2 py-0.5 rounded-full text-xs font-mono ${
                                 active
                                   ? 'bg-white/20 text-white'
-                                  : 'bg-[#f5f0ff] dark:bg-[#1b1630] text-[#5835dc] dark:text-[#b7a2ff]'
+                                  : 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border border-[var(--eiq-border)]'
                               }`}
                             >
                               {item.count}
@@ -2590,82 +2842,80 @@ export default function OpportunityRadarApp({
                   </div>
 
                   {/* Secondary Student Workspace Links */}
-                  <div className="space-y-1 pt-2 border-t border-[#e9e2f5] dark:border-[#403653]">
-                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
+                  <div className="space-y-1 pt-2 border-t border-[var(--eiq-border)]">
+                    <div className="px-2 pb-1 text-[11px] font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
                       More Student Tools
                     </div>
                     <button
                       type="button"
                       onClick={() => {
-                        setTrackerSubTab('calendar');
-                        setActiveTab('tracker');
+                        selectWorkspaceTab('tracker', 'calendar');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] cursor-pointer"
                     >
-                      <Calendar className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <Calendar className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>Calendar</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTab('dashboard');
+                        selectWorkspaceTab('dashboard');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] cursor-pointer"
                     >
-                      <LayoutDashboard className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <LayoutDashboard className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>Student Dashboard</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTab('matches');
+                        selectWorkspaceTab('matches');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] cursor-pointer"
                     >
-                      <Sparkles className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <Sparkles className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>My Matches</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setTrackerSubTab('saved');
-                        setActiveTab('tracker');
+                        selectWorkspaceTab('tracker', 'saved');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] cursor-pointer"
                     >
-                      <Bookmark className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <Bookmark className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>Saved Bookmarks</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTab('settings');
+                        selectWorkspaceTab('settings');
                         setIsMobileMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630] cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)] cursor-pointer"
                     >
-                      <Settings className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                      <Settings className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>Settings</span>
                     </button>
                     <Link
                       href="/organization"
                       onClick={() => setIsMobileMenuOpen(false)}
-                      className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]"
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]"
                     >
-                      <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
+                      <Building2 className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>Organization Dashboard</span>
                     </Link>
                     {isAdmin && (
                       <Link
                         href="/admin"
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#625c76] dark:text-[#bdb3cf] hover:text-[#17132d] dark:hover:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]"
+                        className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]"
                       >
-                        <Shield className="w-4 h-4 text-[#5835dc] dark:text-[#b7a2ff]" />
+                        <Shield className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                         <span>Admin Console</span>
                       </Link>
                     )}
@@ -2675,45 +2925,45 @@ export default function OpportunityRadarApp({
                 /* Logged-Out Mobile Drawer Content */
                 <div className="space-y-5">
                   <div className="space-y-1">
-                    <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[#625c76] dark:text-[#bdb3cf]">
+                    <div className="px-2 pb-1 text-[11px] font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
                       Explore EligibleIQ
                     </div>
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTab('discover');
+                        selectWorkspaceTab('discover');
                         setIsMobileMenuOpen(false);
                       }}
-                      className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                         activeTab === 'discover'
-                          ? 'bg-[#5835dc] text-white'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]'
+                          ? 'bg-[var(--eiq-action)] text-white'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
-                      <Compass className="w-4 h-4" />
+                      <Compass className="w-4 h-4" aria-hidden="true" />
                       <span>Discover Opportunities</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveTab('passport');
+                        selectWorkspaceTab('passport');
                         setIsMobileMenuOpen(false);
                       }}
-                      className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                         activeTab === 'passport'
-                          ? 'bg-[#5835dc] text-white'
-                          : 'text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]'
+                          ? 'bg-[var(--eiq-action)] text-white'
+                          : 'text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]'
                       }`}
                     >
-                      <User className="w-4 h-4" />
+                      <User className="w-4 h-4" aria-hidden="true" />
                       <span>Opportunity Passport</span>
                     </button>
                     <Link
                       href="/organizations"
                       onClick={() => setIsMobileMenuOpen(false)}
-                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-[#17132d] dark:text-[#f9f6ff] hover:bg-[#f5f0ff] dark:hover:bg-[#1b1630]"
+                      className="w-full flex items-center gap-3 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft)]"
                     >
-                      <Building2 className="w-4 h-4 text-[#5835dc] dark:text-[#68c7ff]" />
+                      <Building2 className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                       <span>For Organizations</span>
                     </Link>
                   </div>
@@ -2721,13 +2971,13 @@ export default function OpportunityRadarApp({
               )}
 
               {/* Bottom Drawer Action Area */}
-              <div className="pt-4 border-t border-[#e9e2f5] dark:border-[#403653] space-y-2.5">
+              <div className="pt-4 border-t border-[var(--eiq-border)] space-y-2.5">
                 {canonicalIdentity.authenticated ? (
                   <Button
                     variant="danger"
                     size="md"
                     className="w-full !rounded-full"
-                    iconLeft={<LogOut className="w-4 h-4" />}
+                    iconLeft={<LogOut className="w-4 h-4" aria-hidden="true" />}
                     onClick={() => {
                       setIsMobileMenuOpen(false);
                       signOutUser();
@@ -2740,7 +2990,7 @@ export default function OpportunityRadarApp({
                     <Button
                       variant="primary"
                       size="md"
-                      className="w-full !rounded-full !bg-[#5835dc] hover:!bg-[#4827c2] !text-white"
+                      className="w-full !rounded-full !bg-[var(--eiq-action)] hover:!bg-[var(--eiq-action-hover)] !text-white"
                       onClick={() => {
                         setIsMobileMenuOpen(false);
                         openAuthModal({
@@ -2805,7 +3055,11 @@ export default function OpportunityRadarApp({
           <EligibleIQHomepage
             opportunities={opportunities}
             isCatalogueLoading={isCatalogueLoading}
+            isCatalogueRefreshing={isCatalogueRefreshing}
+            catalogueLastUpdatedAt={catalogueLastUpdatedAt}
             catalogueError={catalogueError}
+            isOffline={isOffline}
+            onRetryCatalogue={refreshCatalogue}
             profile={profile}
             getAppStage={getAppStage}
             onUpdateStage={(oppId, stage) => {
@@ -2823,23 +3077,23 @@ export default function OpportunityRadarApp({
               setInitialSearchQueryForRadar(undefined);
               setInitialPillarForRadar(pillar);
               setActiveTab('discover');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenPassport={() => {
-              setActiveTab('passport');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              selectWorkspaceTab('passport');
+              scrollWindowTop();
             }}
             onOpenTracker={() => {
-              setActiveTab('tracker');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              selectWorkspaceTab('tracker', 'applications');
+              scrollWindowTop();
             }}
             onOpenCollections={() => {
-              setActiveTab('collections');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              selectWorkspaceTab('collections');
+              scrollWindowTop();
             }}
             onOpenDashboard={() => {
-              setActiveTab('dashboard');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              selectWorkspaceTab('dashboard');
+              scrollWindowTop();
             }}
           />
         )}
@@ -2851,6 +3105,12 @@ export default function OpportunityRadarApp({
         {activeTab === 'dashboard' && (
           <StudentDashboardWorkspace
             opportunities={opportunities}
+            isCatalogueLoading={isCatalogueLoading}
+            isCatalogueRefreshing={isCatalogueRefreshing}
+            catalogueLastUpdatedAt={catalogueLastUpdatedAt}
+            catalogueError={catalogueError}
+            isOffline={isOffline}
+            onRetryCatalogue={refreshCatalogue}
             profile={profile}
             applications={applications}
             reminders={reminders}
@@ -2871,21 +3131,21 @@ export default function OpportunityRadarApp({
                 options?.sortBy as DiscoverySortOption | undefined
               );
               setActiveTab('discover');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenPassport={(section) => {
               setFocusedPassportSection(section || null);
               setActiveTab('passport');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenTracker={(subTab) => {
               setTrackerSubTab(subTab || 'applications');
               setActiveTab('tracker');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenCollections={() => {
               setActiveTab('collections');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
           />
         )}
@@ -2899,7 +3159,11 @@ export default function OpportunityRadarApp({
             profile={profile}
             applications={applications}
             loading={isCatalogueLoading}
+            isRefreshing={isCatalogueRefreshing}
+            lastUpdatedAt={catalogueLastUpdatedAt}
             error={catalogueError}
+            isOffline={isOffline}
+            onRetry={refreshCatalogue}
             onInspect={setInspectedOppId}
             onPassport={() => setActiveTab('passport')}
             onDiscover={() => setActiveTab('discover')}
@@ -2916,7 +3180,11 @@ export default function OpportunityRadarApp({
           <OpportunityDiscoveryWorkspace
             opportunities={opportunities}
             isCatalogueLoading={isCatalogueLoading}
+            isCatalogueRefreshing={isCatalogueRefreshing}
+            catalogueLastUpdatedAt={catalogueLastUpdatedAt}
             catalogueError={catalogueError}
+            isOffline={isOffline}
+            onRetryCatalogue={refreshCatalogue}
             profile={profile}
             applications={applications}
             isProfileIncomplete={isProfileIncomplete}
@@ -2954,6 +3222,12 @@ export default function OpportunityRadarApp({
               records={activePublicOpportunities}
               referenceIso={new Date().toISOString()}
               embedded={true}
+              isLoading={isCatalogueLoading}
+              isRefreshing={isCatalogueRefreshing}
+              lastUpdatedAt={catalogueLastUpdatedAt}
+              error={catalogueError}
+              isOffline={isOffline}
+              onRetry={refreshCatalogue}
               onInspectOpportunity={(id) => setInspectedOppId(id)}
               personalBookmarkCount={
                 applications.filter((a) => a.isSavedBookmark !== false).length
@@ -2972,6 +3246,12 @@ export default function OpportunityRadarApp({
         {activeTab === 'tracker' && (
           <SavedTrackerCalendarWorkspace
             opportunities={activePublicOpportunities}
+            isCatalogueLoading={isCatalogueLoading}
+            isCatalogueRefreshing={isCatalogueRefreshing}
+            catalogueLastUpdatedAt={catalogueLastUpdatedAt}
+            catalogueError={catalogueError}
+            isOffline={isOffline}
+            onRetryCatalogue={refreshCatalogue}
             profile={profile}
             applications={applications}
             reminders={reminders}
@@ -2981,7 +3261,7 @@ export default function OpportunityRadarApp({
             onInspectOpportunity={(id) => setInspectedOppId(id)}
             onExploreRadar={() => {
               setActiveTab('discover');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenSignIn={() =>
               openAuthModal({
@@ -3010,7 +3290,7 @@ export default function OpportunityRadarApp({
             onRequestBrowserNotifications={handleRequestBrowserNotifications}
             onDisableBrowserNotifications={handleDisableBrowserNotifications}
             persistenceError={trackerPersistenceError}
-            onRetryPersistence={() => setTrackerPersistenceError(null)}
+            onRetryPersistence={() => void handleRetryTrackerPersistence()}
             scheduledReminders={scheduledReminders}
             onToggleScheduledReminderEnabled={
               handleToggleScheduledReminderEnabled
@@ -3038,7 +3318,7 @@ export default function OpportunityRadarApp({
             onExploreOpportunities={() => {
               setFocusedPassportSection(null);
               setActiveTab('matches');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenSignIn={() =>
               openAuthModal({
@@ -3067,7 +3347,7 @@ export default function OpportunityRadarApp({
             onOpenPassport={(section) => {
               setFocusedPassportSection(section || null);
               setActiveTab('passport');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              scrollWindowTop();
             }}
             onOpenSignIn={(mode) =>
               openAuthModal({
@@ -3112,18 +3392,12 @@ export default function OpportunityRadarApp({
               {BRAND_CANDIDATES.slice(0, 4).map((cand) => {
                 const isSelected = cand.id === selectedBrandId;
                 return (
-                  <div
+                  <button
                     key={cand.id}
+                    type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedBrandId(cand.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedBrandId(cand.id);
-                      }
-                    }}
-                    className={`rounded-2xl border p-5 cursor-pointer transition-all flex flex-col justify-between ${
+                    className={`text-left rounded-2xl border p-5 cursor-pointer transition-all flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
                       isSelected
                         ? 'bg-[#18233B] border-[#8B5CF6] shadow-lg'
                         : 'bg-[#121A2F] border-[#293650] hover:bg-[#18233B]'
@@ -3135,7 +3409,7 @@ export default function OpportunityRadarApp({
                           {cand.name}
                         </span>
                         {cand.priority === 1 && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#5835dc]/15 text-[#8B5CF6] border border-[#5835dc]/30">
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#5835dc]/20 text-[#C4B5FD] border border-[#8B5CF6]/40">
                             Primary
                           </span>
                         )}
@@ -3147,7 +3421,7 @@ export default function OpportunityRadarApp({
                         {cand.whyItFits}
                       </p>
                     </div>
-                    <div className="mt-4 pt-2 border-t border-[#293650] flex items-center justify-between text-[11px]">
+                    <div className="mt-4 pt-2 border-t border-[#293650] w-full flex items-center justify-between text-[11px]">
                       <span className="font-mono text-[#A7B4CC]">
                         {cand.domainCandidates[0]}
                       </span>
@@ -3155,7 +3429,7 @@ export default function OpportunityRadarApp({
                         {isSelected ? 'Active' : 'Preview'}
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -3278,12 +3552,15 @@ export default function OpportunityRadarApp({
               </h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
+                  <caption className="sr-only">
+                    Official monitored opportunity sources
+                  </caption>
                   <thead>
                     <tr className="border-b border-[#293650] text-[#A7B4CC]">
-                      <th className="py-2.5 pr-4">Source Name</th>
-                      <th className="py-2.5 px-4">Type</th>
-                      <th className="py-2.5 px-4">Cadence</th>
-                      <th className="py-2.5 pl-4">Trust Classification</th>
+                      <th scope="col" className="py-2.5 pr-4">Source Name</th>
+                      <th scope="col" className="py-2.5 px-4">Type</th>
+                      <th scope="col" className="py-2.5 px-4">Cadence</th>
+                      <th scope="col" className="py-2.5 pl-4">Trust Classification</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#293650]/60">
@@ -3336,7 +3613,7 @@ export default function OpportunityRadarApp({
         onOpenTrackerEntry={(_oppId) => {
           setTrackerSubTab('applications');
           setActiveTab('tracker');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          scrollWindowTop();
         }}
         onCreatePersonalReminder={(opp, remDate, notes) => {
           handleSaveReminder({
@@ -3385,13 +3662,17 @@ export default function OpportunityRadarApp({
             setTrackerSubTab(target.trackerSubTab);
           }
           setActiveTab(target.workspaceTab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          scrollWindowTop();
         }}
         onOpenNotificationSettings={() => {
           setActiveTab('settings');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          scrollWindowTop();
         }}
         browserPermission={browserNotificationPermission}
+        isLoading={isCatalogueLoading && activePublicOpportunities.length === 0}
+        isOffline={isOffline}
+        errorMessage={catalogueError}
+        onRefresh={refreshCatalogue}
       />
 
       {/* =====================================================================
@@ -3410,6 +3691,14 @@ export default function OpportunityRadarApp({
       >
         {reportingOpp && (
           <form onSubmit={handleReportSubmit} className="space-y-4" noValidate>
+            {reportSubmitError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#BE123C]/40 bg-[#FFF1F5] dark:bg-[#2F1522] px-3.5 py-2.5 text-xs text-[var(--eiq-ink)]"
+              >
+                {reportSubmitError}
+              </div>
+            )}
             <FormField label="Issue Type" required>
               {(props) => (
                 <SelectInput
@@ -3452,12 +3741,21 @@ export default function OpportunityRadarApp({
               <Button
                 variant="ghost"
                 size="md"
-                onClick={() => setReportingOpp(null)}
+                disabled={isSubmittingReport}
+                onClick={() => {
+                  setReportingOpp(null);
+                  setReportSubmitError(null);
+                }}
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="danger" size="md">
-                Submit Verification Flag
+              <Button
+                type="submit"
+                variant="danger"
+                size="md"
+                disabled={isSubmittingReport}
+              >
+                {isSubmittingReport ? 'Submitting...' : 'Submit Verification Flag'}
               </Button>
             </div>
           </form>
@@ -3479,6 +3777,14 @@ export default function OpportunityRadarApp({
           className="space-y-4"
           noValidate
         >
+          {submitOppError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#BE123C]/40 bg-[#FFF1F5] dark:bg-[#2F1522] px-3.5 py-2.5 text-xs text-[var(--eiq-ink)]"
+            >
+              {submitOppError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <FormField
@@ -3674,12 +3980,25 @@ export default function OpportunityRadarApp({
             <Button
               variant="ghost"
               size="md"
-              onClick={() => setShowSubmitModal(false)}
+              disabled={isSubmittingOpportunity}
+              onClick={() => {
+                setShowSubmitModal(false);
+                setSubmitOppError(null);
+              }}
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="md">
-              {isAdmin ? 'Publish Listing Now' : 'Submit to Review Queue'}
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              disabled={isSubmittingOpportunity}
+            >
+              {isSubmittingOpportunity
+                ? 'Submitting...'
+                : isAdmin
+                  ? 'Publish Listing Now'
+                  : 'Submit to Review Queue'}
             </Button>
           </div>
         </form>
@@ -3843,9 +4162,11 @@ export default function OpportunityRadarApp({
       />
 
       {/* =====================================================================
-          3.7 UNIFIED STUDIO FOOTER
+          3.7 UNIFIED STUDIO FOOTER (Omitted in private admin/studio consoles)
          ===================================================================== */}
-      <PublicSiteFooter />
+      {activeTab !== 'admin' &&
+        activeTab !== 'pipeline' &&
+        activeTab !== 'brand' && <PublicSiteFooter />}
     </div>
   );
 }

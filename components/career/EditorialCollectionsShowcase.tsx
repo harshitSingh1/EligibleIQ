@@ -8,6 +8,10 @@ import {
   DISCOVERY_COLLECTIONS,
   collectionRecords,
 } from '@/lib/discovery/opportunity-tools';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from '@/components/ExperienceState';
 import { CollectionArtwork } from './OpportunityToolsIllustrations';
 import styles from './OpportunityTools.module.css';
 
@@ -19,6 +23,12 @@ interface EditorialCollectionsShowcaseProps {
   onInspectOpportunity?: (id: string) => void;
   personalBookmarkCount?: number;
   onOpenSavedBookmarks?: () => void;
+  isLoading?: boolean;
+  isRefreshing?: boolean;
+  lastUpdatedAt?: string | null;
+  error?: string | null;
+  isOffline?: boolean;
+  onRetry?: () => void;
 }
 
 export default function EditorialCollectionsShowcase({
@@ -29,6 +39,12 @@ export default function EditorialCollectionsShowcase({
   onInspectOpportunity,
   personalBookmarkCount,
   onOpenSavedBookmarks,
+  isLoading = false,
+  isRefreshing = false,
+  lastUpdatedAt = null,
+  error = null,
+  isOffline = false,
+  onRetry,
 }: EditorialCollectionsShowcaseProps) {
   const validInitial = DISCOVERY_COLLECTIONS.some((c) => c.id === initialCollectionId)
     ? (initialCollectionId as string)
@@ -48,6 +64,9 @@ export default function EditorialCollectionsShowcase({
   const activeCollection =
     DISCOVERY_COLLECTIONS.find((c) => c.id === selectedId) || DISCOVERY_COLLECTIONS[0];
   const activeRecords = countsById.get(activeCollection.id) || [];
+
+  const showInitialLoading = isLoading && records.length === 0;
+  const showUnavailableGate = !isLoading && records.length === 0 && Boolean(error || isOffline);
 
   return (
     <div className={embedded ? styles.embeddedCollections : undefined}>
@@ -86,6 +105,19 @@ export default function EditorialCollectionsShowcase({
         </div>
       )}
 
+      {records.length > 0 && (isRefreshing || isOffline || error || lastUpdatedAt) ? (
+        <div className="mb-4">
+          <RefreshFreshnessBar
+            isRefreshing={isRefreshing}
+            isOffline={isOffline}
+            errorMessage={error}
+            lastUpdatedAt={lastUpdatedAt}
+            onRefresh={onRetry}
+            label="Collections"
+          />
+        </div>
+      ) : null}
+
       <div className={styles.collectionsGrid}>
         {DISCOVERY_COLLECTIONS.map((c) => {
           const matching = countsById.get(c.id) || [];
@@ -110,7 +142,11 @@ export default function EditorialCollectionsShowcase({
 
               <div className={styles.collectionCardFoot}>
                 <span className={styles.collectionCount}>
-                  {matching.length} verified {matching.length === 1 ? 'opening' : 'openings'}
+                  {showInitialLoading
+                    ? 'Checking verified openings...'
+                    : showUnavailableGate
+                      ? 'Catalogue unavailable'
+                      : `${matching.length} verified ${matching.length === 1 ? 'opening' : 'openings'}`}
                 </span>
                 <span className={styles.collectionAudience}>{c.audience}</span>
               </div>
@@ -135,14 +171,51 @@ export default function EditorialCollectionsShowcase({
           </Link>
         </div>
 
-        {activeRecords.length === 0 ? (
-          <div role="status" className={styles.emptyPanel}>
-            <h3 className={styles.emptyTitle}>No verified openings in this collection yet</h3>
-            <p className={styles.emptyCopy}>
-              Only live, officially verified openings matching explicit criteria appear here.
-              Explore the dedicated hub for standing portals and recurring cycles.
-            </p>
-          </div>
+        {showInitialLoading ? (
+          <ExperienceState
+            kind="loading"
+            variant="section"
+            headingLevel="h3"
+            skeleton="cards"
+            skeletonCount={3}
+            title={`Loading ${activeCollection.title}`}
+            description="Checking verified open opportunities for this curated collection."
+          />
+        ) : showUnavailableGate ? (
+          <ExperienceState
+            kind={isOffline ? 'offline' : 'unavailable'}
+            variant="section"
+            headingLevel="h3"
+            title={
+              isOffline
+                ? 'You are offline right now'
+                : 'Verified collection temporarily unavailable'
+            }
+            description={
+              isOffline
+                ? 'Reconnect to load verified openings in this collection. You can still browse recurring career hubs.'
+                : sanitizeUserFacingError(
+                    error,
+                    'We could not retrieve verified opportunities for this collection right now.'
+                  )
+            }
+            onRetry={onRetry}
+            retryLabel="Retry collection"
+            actionHref={activeCollection.pathwayHref}
+            actionLabel="Explore career hub"
+          />
+        ) : activeRecords.length === 0 ? (
+          <ExperienceState
+            kind="empty"
+            variant="section"
+            headingLevel="h3"
+            title="No verified openings in this collection yet"
+            description="Only live, officially verified openings matching explicit criteria appear here. Explore the dedicated hub for standing portals and recurring cycles."
+            actionHref={activeCollection.pathwayHref}
+            actionLabel="Explore career hub"
+            secondaryActionHref="/programs"
+            secondaryActionLabel="Recurring programs"
+          />
         ) : (
           <div className={styles.openingsGrid}>
             {activeRecords.map((o) => {

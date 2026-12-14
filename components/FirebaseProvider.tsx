@@ -10,6 +10,7 @@ import React, {
   useRef,
 } from 'react';
 import { User, onIdTokenChanged } from 'firebase/auth';
+import { MotionConfig } from 'motion/react';
 import {
   collection,
   doc,
@@ -164,7 +165,12 @@ interface FirebaseContextValue {
   profile: StudentProfile;
   opportunities: OpportunityRecord[];
   isCatalogueLoading: boolean;
+  isCatalogueRefreshing: boolean;
+  catalogueLastUpdatedAt: string | null;
   catalogueError: string | null;
+  isOffline: boolean;
+  refreshCatalogue: () => void;
+  retryStudentSync: () => void;
   applications: TrackedApplication[];
   workspace: StudentWorkspaceState;
   deletedAppTombstones: DeletedApplicationTombstone[];
@@ -255,7 +261,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [opportunities, setOpportunities] =
     useState<OpportunityRecord[]>([]);
   const [isCatalogueLoading, setIsCatalogueLoading] = useState<boolean>(true);
+  const [isCatalogueRefreshing, setIsCatalogueRefreshing] = useState<boolean>(false);
+  const [catalogueLastUpdatedAt, setCatalogueLastUpdatedAt] = useState<string | null>(null);
   const [catalogueError, setCatalogueError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [catalogueRefreshNonce, setCatalogueRefreshNonce] = useState<number>(0);
+  const [studentSyncNonce, setStudentSyncNonce] = useState<number>(0);
+  const hasLoadedCatalogueRef = useRef<boolean>(false);
   const [applications, setApplications] = useState<TrackedApplication[]>([]);
   const [workspace, setWorkspace] = useState<StudentWorkspaceState>(EMPTY_WORKSPACE_STATE);
   const [deletedAppTombstones, setDeletedAppTombstones] = useState<
@@ -598,8 +610,14 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       authEpochRef.current !== runEpoch ||
       liveIdentityRef.current.canonicalUid !== expectedUid;
 
+    const isBackgroundRefresh = hasLoadedCatalogueRef.current;
+
     const loadCatalogue = async () => {
-      setIsCatalogueLoading(true);
+      if (isBackgroundRefresh) {
+        setIsCatalogueRefreshing(true);
+      } else {
+        setIsCatalogueLoading(true);
+      }
       setCatalogueError(null);
       try {
         if (canReadAdminCatalogue && firebaseUser) {
@@ -624,8 +642,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             if (isStale()) return;
             if (payload?.success && Array.isArray(payload.data?.opportunities)) {
               setOpportunities(payload.data.opportunities.filter((o) => !o.isDemoData));
+              hasLoadedCatalogueRef.current = true;
+              setCatalogueLastUpdatedAt(new Date().toISOString());
               setCatalogueError(null);
               setIsCatalogueLoading(false);
+              setIsCatalogueRefreshing(false);
               return;
             }
           }
@@ -655,15 +676,34 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
               .map(publicCatalogueRecord)
           : [];
         setOpportunities(liveItems);
+        hasLoadedCatalogueRef.current = true;
+        setCatalogueLastUpdatedAt(new Date().toISOString());
         setCatalogueError(null);
         setIsCatalogueLoading(false);
+        setIsCatalogueRefreshing(false);
       } catch (err) {
         if (isStale()) return;
-        setOpportunities([]);
-        setCatalogueError('Live verified catalogue is temporarily unavailable.');
+        const offlineNow =
+          typeof navigator !== 'undefined' && navigator.onLine === false;
+        setIsOffline(offlineNow);
+        if (!hasLoadedCatalogueRef.current) {
+          setOpportunities([]);
+        }
+        setCatalogueError(
+          offlineNow
+            ? 'You appear to be offline. Reconnect and retry to load verified opportunities.'
+            : 'Live verified catalogue is temporarily unavailable.'
+        );
         setIsCatalogueLoading(false);
+        setIsCatalogueRefreshing(false);
         console.warn('Opportunity catalogue unavailable:', err);
-        showToast('Unable to load opportunities. Please retry later.');
+        if (!isBackgroundRefresh) {
+          showToast(
+            offlineNow
+              ? 'You are offline. Reconnect to load opportunities.'
+              : 'Unable to load opportunities. Please retry later.'
+          );
+        }
       }
     };
 
@@ -673,7 +713,40 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       controller.abort();
     };
-  }, [authReady, canonicalIdentity, firebaseUser, showToast]);
+  }, [authReady, canonicalIdentity, firebaseUser, showToast, catalogueRefreshNonce]);
+
+  const catalogueErrorRef = useRef<string | null>(null);
+  useEffect(() => {
+    catalogueErrorRef.current = catalogueError;
+  }, [catalogueError]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+    const handleOnline = () => {
+      setIsOffline(false);
+      if (!hasLoadedCatalogueRef.current || catalogueErrorRef.current) {
+        setCatalogueRefreshNonce((n) => n + 1);
+      }
+    };
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const refreshCatalogue = useCallback(() => {
+    setCatalogueRefreshNonce((n) => n + 1);
+  }, []);
+
+  const retryStudentSync = useCallback(() => {
+    setStudentSyncNonce((n) => n + 1);
+  }, []);
 
   // 3. Authoritative Student API Synchronization & Safe Guest-to-Account Migration (01B.04)
   useEffect(() => {
@@ -1132,7 +1205,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       controller.abort();
     };
-  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary]);
+  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary, studentSyncNonce]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
@@ -1956,7 +2029,12 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       profile,
       opportunities,
       isCatalogueLoading,
+      isCatalogueRefreshing,
+      catalogueLastUpdatedAt,
       catalogueError,
+      isOffline,
+      refreshCatalogue,
+      retryStudentSync,
       applications,
       workspace,
       deletedAppTombstones,
@@ -1995,7 +2073,12 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       profile,
       opportunities,
       isCatalogueLoading,
+      isCatalogueRefreshing,
+      catalogueLastUpdatedAt,
       catalogueError,
+      isOffline,
+      refreshCatalogue,
+      retryStudentSync,
       applications,
       workspace,
       deletedAppTombstones,
@@ -2027,9 +2110,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <FirebaseContext.Provider value={contextValue}>
-      {children}
-    </FirebaseContext.Provider>
+    <MotionConfig reducedMotion="user">
+      <FirebaseContext.Provider value={contextValue}>
+        {children}
+      </FirebaseContext.Provider>
+    </MotionConfig>
   );
 }
 

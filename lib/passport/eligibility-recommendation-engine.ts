@@ -1381,7 +1381,7 @@ export function evaluateHardOpportunityEligibility(
         result: 'Pass',
         explanation:
           userExp === 0 && minExp === 0
-            ? 'No prior work experience required — freshers eligible.'
+            ? 'No prior work experience required; freshers eligible.'
             : `Your ${userExp} months experience is within the ${reqExpText} requirement.`,
         missingInformation: null,
         fieldKey: 'experienceMonths',
@@ -1470,7 +1470,7 @@ export function evaluateHardOpportunityEligibility(
         studentValue: userExams.join(', '),
         requiredValue: opp.requiredExam,
         result: 'Pass',
-        explanation: `Requires ${opp.requiredExam} — recorded (self-reported) in your Exam Passport. Confirm official score and validity cutoffs.`,
+        explanation: `Requires ${opp.requiredExam}, recorded (self-reported) in your Exam Passport. Confirm official score and validity cutoffs.`,
         missingInformation: null,
         fieldKey: 'qualifiedExams',
         passportSectionId: 'skills',
@@ -1554,7 +1554,7 @@ export function evaluateHardOpportunityEligibility(
         studentValue: 'No skills listed in Passport',
         requiredValue: opp.requiredSkills.join(', '),
         result: 'Unknown',
-        explanation: `Lists ${opp.requiredSkills.slice(0, 3).join(', ')} — verify if you want to add these to your Passport.`,
+        explanation: `Lists ${opp.requiredSkills.slice(0, 3).join(', ')}. Verify if you want to add these to your Passport.`,
         missingInformation: 'Technical or domain skills in Passport',
         fieldKey: 'skills',
         passportSectionId: 'skills',
@@ -1586,7 +1586,7 @@ export function evaluateHardOpportunityEligibility(
         studentValue: allUserSkills.join(', '),
         requiredValue: opp.requiredSkills.join(', '),
         result: 'Unknown',
-        explanation: `Lists ${opp.requiredSkills.slice(0, 3).join(', ')} — verify if you want to add these to your Passport.`,
+        explanation: `Lists ${opp.requiredSkills.slice(0, 3).join(', ')}. Verify if you want to add these to your Passport.`,
         missingInformation: `Confirmation of familiarity with ${opp.requiredSkills.slice(0, 2).join(', ')}`,
         fieldKey: 'skills',
         passportSectionId: 'skills',
@@ -1608,7 +1608,7 @@ export function evaluateHardOpportunityEligibility(
       requiredValue: 'No specific programming stack mandated',
       result: 'Pass',
       explanation:
-        'General aptitude evaluation — no specific programming stack mandated.',
+        'General aptitude evaluation; no specific programming stack mandated.',
       missingInformation: null,
       fieldKey: 'skills',
       passportSectionId: 'skills',

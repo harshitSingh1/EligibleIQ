@@ -34,8 +34,13 @@ async function handleExport(req: NextRequest) {
       db.collection('accountDeletionJobs').doc(identity.uid).get().catch(() => ({ exists: false })),
     ]);
 
-    const orgMemberships = orgMembershipsSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-    const accountDeletionJob = deletionJobSnap.exists && typeof (deletionJobSnap as any).data === 'function' ? (deletionJobSnap as any).data() : null;
+    const orgMemberships = orgMembershipsSnap.docs.map(
+      (d: { id: string; data: () => Record<string, unknown> }) => ({ id: d.id, ...d.data() })
+    );
+    const accountDeletionJob =
+      deletionJobSnap.exists && 'data' in deletionJobSnap && typeof deletionJobSnap.data === 'function'
+        ? (deletionJobSnap.data() as { status?: string; createdAtMs?: number | null } | undefined) ?? null
+        : null;
 
     const completeAccountExport = Boolean(student && tracker);
 

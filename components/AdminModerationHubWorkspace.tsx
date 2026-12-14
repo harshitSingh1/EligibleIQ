@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   RefreshCw,
   Search,
-  ShieldCheck,
 } from 'lucide-react';
 import {
   type AdminActorIdentity,
@@ -42,6 +41,10 @@ import {
   AdminModerationReportInspector,
   AdminModerationStagingInspector,
 } from './AdminModerationEntityInspectors';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 import styles from './AdminD06ModerationHub.module.css';
 
 interface InboxPayload {
@@ -92,11 +95,27 @@ export default function AdminModerationHubWorkspace({
   const [data, setData] = useState<InboxPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
   const [feedbackBanner, setFeedbackBanner] = useState<{
     kind: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const [filters, setFilters] = useState<ModerationInboxFilters>({
     query: '',
@@ -128,11 +147,13 @@ export default function AdminModerationHubWorkspace({
         );
       }
       setData(json.data.inbox as InboxPayload);
+      setLastSyncedAt(new Date().toISOString());
     } catch (err) {
       setLoadError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load authoritative moderation queues.'
+        sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          'Unable to load authoritative moderation queues.'
+        )
       );
     } finally {
       setLoading(false);
@@ -194,6 +215,7 @@ export default function AdminModerationHubWorkspace({
     payload: Record<string, unknown>,
     successMessage: string
   ) => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setFeedbackBanner(null);
     try {
@@ -216,8 +238,10 @@ export default function AdminModerationHubWorkspace({
     } catch (err) {
       setFeedbackBanner({
         kind: 'error',
-        message:
-          err instanceof Error ? err.message : 'Moderation action could not be saved.',
+        message: sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          'Moderation action could not be saved.'
+        ),
       });
     } finally {
       setIsSubmitting(false);
@@ -399,13 +423,13 @@ export default function AdminModerationHubWorkspace({
           </p>
           <div className={styles.heroMetaRow}>
             <span>
-              Actionable items: <strong>{counts.totalActionable}</strong>
+              Actionable items: <strong>{data ? counts.totalActionable : '--'}</strong>
             </span>
             <span>
-              Critical severity: <strong>{counts.criticalCount}</strong>
+              Critical severity: <strong>{data ? counts.criticalCount : '--'}</strong>
             </span>
             <span>
-              High priority: <strong>{counts.highCount}</strong>
+              High priority: <strong>{data ? counts.highCount : '--'}</strong>
             </span>
             <button
               type="button"
@@ -440,11 +464,15 @@ export default function AdminModerationHubWorkspace({
         </div>
       )}
 
-      {loadError && (
-        <div className={styles.calloutWarn} role="alert">
-          <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
-          <span>{loadError}</span>
-        </div>
+      {data && (
+        <RefreshFreshnessBar
+          isRefreshing={loading}
+          isOffline={isOffline}
+          errorMessage={loadError}
+          lastUpdatedAt={lastSyncedAt}
+          onRefresh={() => void loadInbox()}
+          label="Moderation queues"
+        />
       )}
 
       {unavailableDomains.length > 0 && (
@@ -459,17 +487,39 @@ export default function AdminModerationHubWorkspace({
 
       {/* Queue Selector Tabs */}
       <nav className={styles.queueBar} aria-label="Moderation queues">
-        <div className={styles.queueTabs} role="tablist">
+        <div
+          className={styles.queueTabs}
+          role="tablist"
+          aria-label="Moderation queue filter tabs"
+          onKeyDown={(e) => {
+            const idx = QUEUE_TABS.findIndex((t) => t.id === filters.kind);
+            if (idx < 0) return;
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % QUEUE_TABS.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + QUEUE_TABS.length) % QUEUE_TABS.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = QUEUE_TABS.length - 1;
+            if (nextIdx === null) return;
+            e.preventDefault();
+            setFilters((prev) => ({ ...prev, kind: QUEUE_TABS[nextIdx!].id }));
+            const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            buttons[nextIdx]?.focus();
+          }}
+        >
           {QUEUE_TABS.map((tab) => {
             const active = filters.kind === tab.id;
-            const count =
-              tab.id === 'all' ? counts.totalActionable : counts.byKind[tab.id];
+            const count = !data
+              ? '--'
+              : tab.id === 'all'
+                ? counts.totalActionable
+                : counts.byKind[tab.id];
             return (
               <button
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 className={`${styles.queueTab} ${active ? styles.queueTabActive : ''}`}
                 onClick={() => setFilters((prev) => ({ ...prev, kind: tab.id }))}
               >
@@ -548,24 +598,77 @@ export default function AdminModerationHubWorkspace({
 
       {/* Main Split Workbench */}
       {loading && !data ? (
-        <section className={styles.emptyPanel} aria-busy="true">
-          <ShieldCheck size={24} aria-hidden="true" />
-          <h2 className={styles.emptyTitle}>Loading authoritative moderation queues...</h2>
-          <p className={styles.emptyBody}>
-            Fetching verified server records for opportunities, ingestion staging, organizations,
-            campaigns, and student reports.
-          </p>
-        </section>
+        <ExperienceState
+          kind="loading"
+          variant="section"
+          skeleton="list"
+          skeletonCount={4}
+          title="Loading authoritative moderation queues..."
+          description="Fetching verified server records for opportunities, ingestion staging, organizations, campaigns, and student reports."
+        />
+      ) : loadError && !data ? (
+        <ExperienceState
+          kind={isOffline ? 'offline' : 'unavailable'}
+          variant="section"
+          title={
+            isOffline
+              ? 'You appear to be offline'
+              : 'Moderation queues temporarily unavailable'
+          }
+          description={
+            isOffline
+              ? 'Reconnect to load authoritative moderation queues.'
+              : loadError
+          }
+          onRetry={() => void loadInbox()}
+        />
       ) : filteredItems.length === 0 ? (
-        <section className={styles.emptyPanel}>
-          <ShieldCheck size={24} aria-hidden="true" />
-          <h2 className={styles.emptyTitle}>No items match the current queue filters</h2>
-          <p className={styles.emptyBody}>
-            {filters.scope === 'actionable'
-              ? 'All actionable items in this queue have been processed. Switch scope to "All Records" or "Reviewed / History" to audit past decisions.'
-              : 'Try broadening your search query or selecting a different severity filter.'}
-          </p>
-        </section>
+        (() => {
+          const hasSearchOrFilter =
+            Boolean(filters.query.trim()) ||
+            filters.severity !== 'all' ||
+            filters.kind !== 'all';
+          return (
+            <ExperienceState
+              kind={hasSearchOrFilter ? 'no-search-results' : 'empty'}
+              variant="section"
+              title={
+                hasSearchOrFilter
+                  ? 'No items match the current queue filters'
+                  : filters.scope === 'actionable'
+                    ? 'Actionable moderation queue is clear'
+                    : 'No moderation records in this view'
+              }
+              description={
+                hasSearchOrFilter
+                  ? 'Try broadening your search query, switching queues, or selecting another severity level.'
+                  : filters.scope === 'actionable'
+                    ? 'All actionable items in this queue have been processed. Switch scope to "All Records" or "Reviewed / History" to audit past decisions.'
+                    : 'No historical review records match the current scope.'
+              }
+              onSecondaryAction={
+                hasSearchOrFilter
+                  ? () =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        query: '',
+                        kind: 'all',
+                        severity: 'all',
+                      }))
+                  : filters.scope === 'actionable' && allInboxItems.length > 0
+                    ? () => setFilters((prev) => ({ ...prev, scope: 'all' }))
+                    : undefined
+              }
+              secondaryActionLabel={
+                hasSearchOrFilter
+                  ? 'Reset filters'
+                  : filters.scope === 'actionable' && allInboxItems.length > 0
+                    ? 'View all records'
+                    : undefined
+              }
+            />
+          );
+        })()
       ) : (
         <div className={styles.workbench}>
           {/* Left Rail: Prioritized Inbox Cards */}

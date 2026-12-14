@@ -678,7 +678,7 @@ export function SettingsWorkspace({
             </em>
           </h1>
           <p className="text-sm sm:text-base text-[var(--sw-muted)] leading-relaxed">
-            Your account, appearance, alerts, and data ownership — organized clearly with advanced options tucked away until you need them.
+            Your account, appearance, alerts, and data ownership - organized clearly with advanced options tucked away until you need them.
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-xs text-[var(--sw-muted)]">
             <span className="font-semibold text-[var(--sw-ink)]">
@@ -1299,7 +1299,7 @@ export function SettingsWorkspace({
                 <div className="support-soft-panel p-5 space-y-1.5">
                   <div className="text-sm font-semibold text-[var(--sw-accent)] flex items-center gap-2">
                     <Shield className="w-4 h-4 shrink-0" />
-                    <span>Always private — never publicly exposed</span>
+                    <span>Always private - never publicly exposed</span>
                   </div>
                   <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
                     Regardless of visibility mode, EligibleIQ strips and protects your email address, phone number, private application notes, Application Tracker records, saved opportunities, personal reminders, CGPA/percentage, income or demographic fields, and internal account UID.
@@ -1921,7 +1921,7 @@ export function SettingsWorkspace({
                                   next.length > 0 ? next : ['Remote'],
                               });
                             }}
-                            className={`px-4 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                               selected
                                 ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
                                 : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
@@ -1957,7 +1957,7 @@ export function SettingsWorkspace({
                                   next.length > 0 ? next : ['Internships'],
                               });
                             }}
-                            className={`px-4 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                               selected
                                 ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
                                 : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
@@ -1995,7 +1995,7 @@ export function SettingsWorkspace({
                                   next.length > 0 ? next : ['Remote'],
                               });
                             }}
-                            className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                               selected
                                 ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
                                 : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
@@ -2383,7 +2383,7 @@ export function SettingsWorkspace({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:shrink-0">
                     <Button
                       variant="primary"
                       size="sm"
@@ -2425,12 +2425,15 @@ export function SettingsWorkspace({
                   </p>
                   <div className="support-table-wrap">
                     <table className="support-table">
+                      <caption className="sr-only">
+                        Student data sync, export, and cloud deletion matrix
+                      </caption>
                       <thead>
                         <tr>
-                          <th>Data Category</th>
-                          <th>Sync Scope</th>
-                          <th>Exportable</th>
-                          <th>Cloud Deletable</th>
+                          <th scope="col">Data Category</th>
+                          <th scope="col">Sync Scope</th>
+                          <th scope="col">Exportable</th>
+                          <th scope="col">Cloud Deletable</th>
                         </tr>
                       </thead>
                       <tbody>

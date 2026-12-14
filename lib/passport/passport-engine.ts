@@ -709,7 +709,7 @@ export function calculatePassportCompleteness(
         applicableCount: eduTotal,
         summaryLine: `${profile.degree || 'Qualification not set'}${
           profile.branch ? ` · ${profile.branch}` : ''
-        } · Class of ${profile.graduationYear || '—'}`,
+        } · Class of ${profile.graduationYear || 'Year not set'}`,
         missingOptionalItems: eduMissingOptional,
       },
       skills: {

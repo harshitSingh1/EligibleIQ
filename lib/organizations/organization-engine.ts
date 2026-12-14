@@ -92,7 +92,7 @@ export const VERIFICATION_STATUS_EXPLANATIONS: Record<
     canSubmitOpportunities: false,
   },
   'Pending Verification': {
-    headline: 'Verification Submitted — Queued for Review',
+    headline: 'Verification Submitted: Queued for Review',
     description:
       'Your organization profile and authority details are in the MaukaLoop verification queue. You may create draft opportunities and submit listings for moderation.',
     canSubmitOpportunities: true,

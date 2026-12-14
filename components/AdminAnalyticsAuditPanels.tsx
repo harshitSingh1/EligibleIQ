@@ -18,6 +18,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import styles from './AdminD06AnalyticsAudit.module.css';
+import ExperienceState, { sanitizeUserFacingError } from './ExperienceState';
 import {
   CoverageBarChart,
   DiscoveryFunnelChart,
@@ -404,10 +405,13 @@ export function CatalogueIntelligencePanel({
           ) : (
             <div className={styles.tableScroll}>
               <table className={styles.dataTable}>
+                <caption className="sr-only">
+                  Required metadata gaps across published listings
+                </caption>
                 <thead>
                   <tr>
-                    <th>Required field gap</th>
-                    <th className={styles.numCell}>Published listings affected</th>
+                    <th scope="col">Required field gap</th>
+                    <th scope="col" className={styles.numCell}>Published listings affected</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -454,11 +458,12 @@ export function CatalogueIntelligencePanel({
           {catalogue.sourceCoverage.length > 0 && (
             <div className={styles.tableScroll}>
               <table className={styles.dataTable}>
+                <caption className="sr-only">Published and total opportunity counts by source provenance</caption>
                 <thead>
                   <tr>
-                    <th>Source provenance</th>
-                    <th className={styles.numCell}>Published</th>
-                    <th className={styles.numCell}>Total</th>
+                    <th scope="col">Source provenance</th>
+                    <th scope="col" className={styles.numCell}>Published</th>
+                    <th scope="col" className={styles.numCell}>Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -545,12 +550,15 @@ export function CatalogueIntelligencePanel({
           <div className={styles.disclosureBody}>
             <div className={styles.tableScroll}>
               <table className={styles.dataTable}>
+                <caption className="sr-only">
+                  Authoritative dataset bounds and disclosure notes
+                </caption>
                 <thead>
                   <tr>
-                    <th>Authoritative dataset</th>
-                    <th>Status</th>
-                    <th className={styles.numCell}>Scanned / Cap</th>
-                    <th>Disclosure note</th>
+                    <th scope="col">Authoritative dataset</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className={styles.numCell}>Scanned / Cap</th>
+                    <th scope="col">Disclosure note</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -633,30 +641,22 @@ export function StudentDiscoveryPanel({
       </div>
 
       {discovery.availability === 'unavailable' ? (
-        <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`}>
-          <div className={styles.noticeLead}>
-            <AlertTriangle size={18} className={`${styles.noticeIcon} ${styles.noticeIconCoral}`} />
-            <div>
-              <p className={styles.noticeTitle}>Student discovery telemetry unavailable</p>
-              <p className={styles.noticeBody}>
-                {discovery.unavailableReason ||
-                  'Server-side first-party discovery events could not be read.'}
-              </p>
-            </div>
-          </div>
-        </div>
+        <ExperienceState
+          kind="unavailable"
+          variant="section"
+          title="Student discovery telemetry unavailable"
+          description={sanitizeUserFacingError(
+            discovery.unavailableReason,
+            'Server-side first-party discovery events could not be read.'
+          )}
+        />
       ) : discovery.availability === 'empty' ? (
-        <div className={styles.emptyStateBox}>
-          <p className={styles.noticeTitle}>
-            No server-persisted student discovery events recorded in this window
-          </p>
-          <p className={styles.noticeBody}>
-            Authoritative platform-wide student discovery metrics require server-stored aggregate
-            first-party telemetry. Until non-admin discovery events are stored in the server
-            analytics collection, funnel counts, conversion rates, and cohorts remain truthfully
-            marked as Not available instead of substituting browser-local admin activity.
-          </p>
-        </div>
+        <ExperienceState
+          kind="empty"
+          variant="section"
+          title="No server-persisted student discovery events recorded in this window"
+          description="Authoritative platform-wide student discovery metrics require server-stored aggregate first-party telemetry. Until non-admin discovery events are stored in the server analytics collection, funnel counts, conversion rates, and cohorts remain truthfully marked as Not available instead of substituting browser-local admin activity."
+        />
       ) : (
         <>
           {/* Discovery Funnel */}
@@ -1139,6 +1139,9 @@ export function AuditStudioPanel({
   data,
   loading,
   error,
+  isOffline = false,
+  isPermissionDenied = false,
+  onRetry,
   filters,
   onFiltersChange,
   onResetFilters,
@@ -1150,6 +1153,9 @@ export function AuditStudioPanel({
   data: AuditLogsApiResponse | null;
   loading: boolean;
   error: string | null;
+  isOffline?: boolean;
+  isPermissionDenied?: boolean;
+  onRetry?: () => void;
   filters: AuditFilterState;
   onFiltersChange: (next: Partial<AuditFilterState>) => void;
   onResetFilters: () => void;
@@ -1428,13 +1434,15 @@ export function AuditStudioPanel({
           </div>
         )}
 
-      {error && (
-        <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`}>
+      {error && data && (
+        <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`} role="alert">
           <div className={styles.noticeLead}>
             <AlertTriangle size={17} className={`${styles.noticeIcon} ${styles.noticeIconCoral}`} />
             <div>
-              <p className={styles.noticeTitle}>Unable to load audit records</p>
-              <p className={styles.noticeBody}>{error}</p>
+              <p className={styles.noticeTitle}>Audit action notice</p>
+              <p className={styles.noticeBody}>
+                {sanitizeUserFacingError(error, 'Unable to load updated audit records.')}
+              </p>
             </div>
           </div>
         </div>
@@ -1442,22 +1450,51 @@ export function AuditStudioPanel({
 
       {/* Timeline + Sticky Inspector */}
       {loading && !data ? (
-        <div className={styles.panelStack}>
-          <div className={styles.skeletonCard} />
-          <div className={styles.skeletonCard} />
-          <div className={styles.skeletonCard} />
-        </div>
+        <ExperienceState
+          kind="loading"
+          variant="section"
+          skeleton="list"
+          skeletonCount={3}
+          title="Loading administrative audit timeline..."
+          description="Retrieving bounded governance, role, and security audit records."
+        />
+      ) : error && !data ? (
+        <ExperienceState
+          kind={isPermissionDenied ? 'permission-denied' : isOffline ? 'offline' : 'unavailable'}
+          variant="section"
+          title={
+            isPermissionDenied
+              ? 'Audit log permission denied'
+              : isOffline
+                ? 'You appear to be offline'
+                : 'Unable to load audit records'
+          }
+          description={
+            isOffline
+              ? 'Reconnect to load authoritative audit logs.'
+              : sanitizeUserFacingError(error, 'Unable to load authoritative audit logs.')
+          }
+          onRetry={isPermissionDenied ? undefined : onRetry}
+        />
       ) : events.length === 0 ? (
-        <div className={styles.emptyStateBox}>
-          <p className={styles.noticeTitle}>
-            <Search size={15} /> No matching audit events in this bounded window
-          </p>
-          <p className={styles.noticeBody}>
-            {filters.securityOnly
+        <ExperienceState
+          kind={hasActiveFilters ? 'no-search-results' : 'empty'}
+          variant="section"
+          title={
+            hasActiveFilters
+              ? 'No matching audit events in this bounded window'
+              : 'No audit events recorded yet'
+          }
+          description={
+            filters.securityOnly
               ? 'No recorded security or access-governance events match your active filters. EligibleIQ never invents synthetic historical security events.'
-              : 'Adjust your date range, actor query, or category filters to inspect other recorded events.'}
-          </p>
-        </div>
+              : hasActiveFilters
+                ? 'Adjust your date range, actor query, or category filters to inspect other recorded events.'
+                : 'Administrative, moderation, and role governance decisions will appear here once recorded.'
+          }
+          onSecondaryAction={hasActiveFilters ? onResetFilters : undefined}
+          secondaryActionLabel={hasActiveFilters ? 'Reset filters' : undefined}
+        />
       ) : (
         <div className={styles.auditSplit}>
           <div className={styles.auditTimelineList}>

@@ -66,6 +66,10 @@ import AdminSourceRegistrationForm, {
   type RegisterSourceFormPayload,
 } from './AdminSourceRegistrationForm';
 import AdminSourceStagingQueue from './AdminSourceStagingQueue';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 import styles from './AdminD06SourceStudio.module.css';
 
 interface DurableSourceWorkspaceProps {
@@ -209,6 +213,11 @@ export default function DurableSourceWorkspace({
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
   const [notice, setNotice] = useState<{
     tone: 'success' | 'error' | 'warning';
     text: string;
@@ -246,6 +255,18 @@ export default function DurableSourceWorkspace({
     tokenRef.current = getToken;
   }, [getToken]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   const [referenceNowMs, setReferenceNowMs] = useState(0);
   useEffect(() => {
     const tick = () => setReferenceNowMs(Date.now());
@@ -260,6 +281,13 @@ export default function DurableSourceWorkspace({
   const loadAll = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setPermissionDenied(false);
+      setLoadError('You appear to be offline. Reconnect to sync the authoritative source registry.');
+      setLoading(false);
+      return;
+    }
     try {
       const token = await tokenRef.current();
       const [srcRes, ingRes] = await Promise.all([
@@ -273,14 +301,22 @@ export default function DurableSourceWorkspace({
         }),
       ]);
 
-      const srcJson = await srcRes.json();
-      const ingJson = await ingRes.json();
+      const srcJson = await srcRes.json().catch(() => null);
+      const ingJson = await ingRes.json().catch(() => null);
 
-      if (!srcRes.ok || !srcJson.ok) {
-        throw new Error(srcJson.error?.message || 'Failed to load authoritative sources.');
+      if (srcRes.status === 403 || ingRes.status === 403) {
+        setPermissionDenied(true);
+        throw new Error(
+          srcJson?.error?.message ||
+            ingJson?.error?.message ||
+            'Your administrative role cannot access durable source management.'
+        );
       }
-      if (!ingRes.ok || !ingJson.ok) {
-        throw new Error(ingJson.error?.message || 'Failed to load durable ingestion records.');
+      if (!srcRes.ok || !srcJson?.ok) {
+        throw new Error(srcJson?.error?.message || 'Failed to load authoritative sources.');
+      }
+      if (!ingRes.ok || !ingJson?.ok) {
+        throw new Error(ingJson?.error?.message || 'Failed to load durable ingestion records.');
       }
 
       const loadedSources: DurableSourceDocument[] = Array.isArray(srcJson.data?.sources)
@@ -294,16 +330,19 @@ export default function DurableSourceWorkspace({
           ? ingJson.data.checkpoints
           : [];
 
+      setPermissionDenied(false);
       setSources(loadedSources);
       setCheckpoints(loadedCheckpoints);
       setRuns(Array.isArray(ingJson.data?.runs) ? ingJson.data.runs : []);
       setRawRecords(Array.isArray(ingJson.data?.rawRecords) ? ingJson.data.rawRecords : []);
       setStagingItems(Array.isArray(ingJson.data?.stagingItems) ? ingJson.data.stagingItems : []);
+      setLastSyncedAt(new Date().toISOString());
     } catch (err) {
       setLoadError(
-        err instanceof Error
-          ? err.message
-          : 'Could not reach the authoritative Firestore source registry.'
+        sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Could not reach the authoritative Firestore source registry.'
+        )
       );
     } finally {
       setLoading(false);
@@ -389,6 +428,7 @@ export default function DurableSourceWorkspace({
   const handleRegisterSource = async (
     payload: RegisterSourceFormPayload
   ): Promise<boolean> => {
+    if (busyAction !== null) return false;
     setBusyAction('register');
     setNotice(null);
     try {
@@ -424,7 +464,10 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Failed to register official source.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Failed to register official source.'
+        ),
       });
       return false;
     } finally {
@@ -433,7 +476,7 @@ export default function DurableSourceWorkspace({
   };
 
   const handleSaveSourceConfig = async () => {
-    if (!selectedSource || !editForm) return;
+    if (!selectedSource || !editForm || busyAction !== null) return;
     setBusyAction('save_config');
     setNotice(null);
     try {
@@ -503,7 +546,10 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Failed to update source configuration.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Failed to update source configuration.'
+        ),
       });
     } finally {
       setBusyAction(null);
@@ -511,7 +557,7 @@ export default function DurableSourceWorkspace({
   };
 
   const handleVerifyAndActivate = async () => {
-    if (!selectedSource) return;
+    if (!selectedSource || busyAction !== null) return;
     if (verificationNotes.trim().length < 10) {
       setNotice({
         tone: 'error',
@@ -552,7 +598,10 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Failed to verify and activate source.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Failed to verify and activate source.'
+        ),
       });
     } finally {
       setBusyAction(null);
@@ -560,7 +609,7 @@ export default function DurableSourceWorkspace({
   };
 
   const handleLifecycleTransition = async (targetState: SourceLifecycleState) => {
-    if (!selectedSource) return;
+    if (!selectedSource || busyAction !== null) return;
     const requiresReason =
       targetState === 'Paused' ||
       targetState === 'Disabled' ||
@@ -607,7 +656,10 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Lifecycle transition failed.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Lifecycle transition failed.'
+        ),
       });
     } finally {
       setBusyAction(null);
@@ -615,6 +667,7 @@ export default function DurableSourceWorkspace({
   };
 
   const handleTriggerDurableRun = async (sourceIds?: string[]) => {
+    if (busyAction !== null) return;
     setBusyAction(sourceIds ? `run_${sourceIds[0]}` : 'run_batch');
     setNotice(null);
     try {
@@ -645,7 +698,10 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Ingestion run failed.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Ingestion run failed.'
+        ),
       });
     } finally {
       setBusyAction(null);
@@ -653,6 +709,7 @@ export default function DurableSourceWorkspace({
   };
 
   const handleSsrfEndpointCheck = async (source: DurableSourceDocument) => {
+    if (busyAction !== null) return;
     setBusyAction(`check_${source.id}`);
     setNotice(null);
     try {
@@ -691,10 +748,10 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Could not run SSRF-safe check against this source endpoint.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Could not run SSRF-safe check against this source endpoint.'
+        ),
       });
     } finally {
       setBusyAction(null);
@@ -719,6 +776,7 @@ export default function DurableSourceWorkspace({
       location?: string;
     };
   }) => {
+    if (busyStagingId !== null) return;
     setBusyStagingId(payload.stagingId);
     setNotice(null);
     try {
@@ -749,12 +807,26 @@ export default function DurableSourceWorkspace({
     } catch (err) {
       setNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Staging review action failed.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Staging review action failed.'
+        ),
       });
     } finally {
       setBusyStagingId(null);
     }
   };
+
+  const hasSyncedSnapshot =
+    Boolean(lastSyncedAt) || sources.length > 0 || runs.length > 0;
+  const metricsUnavailable = (loading || Boolean(loadError)) && !hasSyncedSnapshot;
+  const hasActiveRegistryFilters = Boolean(
+    search.trim() ||
+      lifecycleFilter !== 'all' ||
+      categoryFilter !== 'all' ||
+      methodFilter !== 'all' ||
+      healthFilter !== 'all'
+  );
 
   const selectedCheckpoint = selectedSource
     ? checkpointsBySourceId[selectedSource.id]
@@ -842,9 +914,15 @@ export default function DurableSourceWorkspace({
             <CheckCircle2 className="w-4 h-4" />
             Active Sources
           </span>
-          <span className={styles.healthValue}>{loading ? '...' : summary.activeSources}</span>
+          <span className={styles.healthValue}>
+            {metricsUnavailable ? '--' : summary.activeSources}
+          </span>
           <span className={styles.healthSub}>
-            {summary.totalSources} total registered in Firestore
+            {metricsUnavailable
+              ? loading
+                ? 'Syncing Firestore registry'
+                : 'Status unavailable'
+              : `${summary.totalSources} total registered in Firestore`}
           </span>
         </button>
 
@@ -860,9 +938,15 @@ export default function DurableSourceWorkspace({
             <AlertTriangle className="w-4 h-4" />
             Needs Attention
           </span>
-          <span className={styles.healthValue}>{loading ? '...' : summary.attentionSources}</span>
+          <span className={styles.healthValue}>
+            {metricsUnavailable ? '--' : summary.attentionSources}
+          </span>
           <span className={styles.healthSub}>
-            {summary.pendingVerificationSources} awaiting verification
+            {metricsUnavailable
+              ? loading
+                ? 'Syncing Firestore registry'
+                : 'Status unavailable'
+              : `${summary.pendingVerificationSources} awaiting verification`}
           </span>
         </button>
 
@@ -876,11 +960,14 @@ export default function DurableSourceWorkspace({
             Staging Review Queue
           </span>
           <span className={styles.healthValue}>
-            {loading ? '...' : summary.pendingStagingItems}
+            {metricsUnavailable ? '--' : summary.pendingStagingItems}
           </span>
           <span className={styles.healthSub}>
-            {summary.materialChangeProposals} material change proposal
-            {summary.materialChangeProposals === 1 ? '' : 's'}
+            {metricsUnavailable
+              ? loading
+                ? 'Syncing Firestore registry'
+                : 'Status unavailable'
+              : `${summary.materialChangeProposals} material change proposal${summary.materialChangeProposals === 1 ? '' : 's'}`}
           </span>
         </button>
 
@@ -893,9 +980,15 @@ export default function DurableSourceWorkspace({
             <Activity className="w-4 h-4" />
             Recorded Runs
           </span>
-          <span className={styles.healthValue}>{loading ? '...' : summary.recordedRuns}</span>
+          <span className={styles.healthValue}>
+            {metricsUnavailable ? '--' : summary.recordedRuns}
+          </span>
           <span className={styles.healthSub}>
-            {summary.runsWithErrors} run{summary.runsWithErrors === 1 ? '' : 's'} with errors
+            {metricsUnavailable
+              ? loading
+                ? 'Syncing Firestore registry'
+                : 'Status unavailable'
+              : `${summary.runsWithErrors} run${summary.runsWithErrors === 1 ? '' : 's'} with errors`}
           </span>
         </button>
       </section>
@@ -909,7 +1002,9 @@ export default function DurableSourceWorkspace({
         >
           <Server className="w-4 h-4" />
           Source Registry &amp; Governance
-          <span className={styles.tabCount}>{sources.length}</span>
+          <span className={styles.tabCount}>
+            {metricsUnavailable ? '--' : sources.length}
+          </span>
         </button>
         <button
           type="button"
@@ -928,10 +1023,10 @@ export default function DurableSourceWorkspace({
           Ingestion Staging Queue
           <span
             className={`${styles.tabCount} ${
-              summary.pendingStagingItems > 0 ? styles.tabCountCoral : ''
+              !metricsUnavailable && summary.pendingStagingItems > 0 ? styles.tabCountCoral : ''
             }`}
           >
-            {summary.pendingStagingItems}
+            {metricsUnavailable ? '--' : summary.pendingStagingItems}
           </span>
         </button>
         <button
@@ -941,24 +1036,22 @@ export default function DurableSourceWorkspace({
         >
           <History className="w-4 h-4" />
           Recorded Runs
-          <span className={styles.tabCount}>{runs.length}</span>
+          <span className={styles.tabCount}>
+            {metricsUnavailable ? '--' : runs.length}
+          </span>
         </button>
       </nav>
 
-      {/* Authoritative Load / Action Banners */}
-      {loadError && (
-        <div className={`${styles.noticeBanner} ${styles.noticeError}`} role="alert">
-          <div>
-            <strong>Authoritative source registry unavailable:</strong> {loadError}
-          </div>
-          <button
-            type="button"
-            className={`${styles.btnSecondary} ${styles.btnSmall}`}
-            onClick={() => void loadAll()}
-          >
-            Retry
-          </button>
-        </div>
+      {/* Authoritative Load / Freshness / Action Banners */}
+      {hasSyncedSnapshot && (
+        <RefreshFreshnessBar
+          isRefreshing={loading}
+          isOffline={isOffline}
+          errorMessage={loadError}
+          lastUpdatedAt={lastSyncedAt}
+          onRefresh={() => void loadAll()}
+          label="Source Registry"
+        />
       )}
 
       {notice && (
@@ -1071,35 +1164,76 @@ export default function DurableSourceWorkspace({
             </select>
           </div>
 
-          {loading ? (
-            <div className={styles.emptyState}>
-              <RefreshCw className="w-6 h-6 animate-spin opacity-70" />
-              <p className={styles.emptyBody}>Loading authoritative Firestore sources...</p>
-            </div>
+          {loading && !hasSyncedSnapshot ? (
+            <ExperienceState
+              kind="loading"
+              variant="section"
+              skeleton="cards"
+              skeletonCount={3}
+              title="Loading authoritative Firestore sources"
+              description="Fetching registered source policies, checkpoints, and ingestion history."
+            />
+          ) : loadError && !hasSyncedSnapshot ? (
+            <ExperienceState
+              kind={
+                permissionDenied
+                  ? 'permission-denied'
+                  : isOffline
+                    ? 'offline'
+                    : 'unavailable'
+              }
+              variant="section"
+              title={
+                permissionDenied
+                  ? 'Source registry access restricted'
+                  : isOffline
+                    ? 'Offline connection'
+                    : 'Authoritative source registry unavailable'
+              }
+              description={sanitizeUserFacingError(loadError)}
+              onRetry={permissionDenied ? undefined : () => void loadAll()}
+              retryLabel="Retry loading sources"
+              retryDisabled={loading || isOffline}
+            />
           ) : filteredSources.length === 0 ? (
-            <div className={styles.emptyState}>
-              <Server className="w-7 h-7 opacity-70" />
-              <h3 className={styles.emptyTitle}>
-                {sources.length === 0
+            <ExperienceState
+              kind={sources.length === 0 ? 'empty' : 'no-search-results'}
+              variant="section"
+              title={
+                sources.length === 0
                   ? 'No official sources registered in Firestore yet'
-                  : 'No registered sources match the current filters'}
-              </h3>
-              <p className={styles.emptyBody}>
-                {sources.length === 0
+                  : 'No registered sources match the current filters'
+              }
+              description={
+                sources.length === 0
                   ? 'Register an official API, RSS/Atom feed, permitted public crawler, or manually verified source to begin governed ingestion.'
-                  : 'Adjust or clear your search and status filters to view registered sources.'}
-              </p>
-              {sources.length === 0 && canManage && (
-                <button
-                  type="button"
-                  className={styles.btnPrimary}
-                  onClick={() => setActiveTab('register')}
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  Register First Official Source
-                </button>
-              )}
-            </div>
+                  : 'Adjust or clear your search and status filters to view registered sources.'
+              }
+              secondaryActionLabel={
+                sources.length === 0
+                  ? canManage
+                    ? 'Register First Official Source'
+                    : undefined
+                  : hasActiveRegistryFilters
+                    ? 'Reset source filters'
+                    : undefined
+              }
+              onSecondaryAction={
+                sources.length === 0
+                  ? canManage
+                    ? () => setActiveTab('register')
+                    : undefined
+                  : hasActiveRegistryFilters
+                    ? () => {
+                        setSearch('');
+                        setLifecycleFilter('all');
+                        setCategoryFilter('all');
+                        setMethodFilter('all');
+                        setHealthFilter('all');
+                      }
+                    : undefined
+              }
+            />
           ) : (
             <div className={styles.registrySplit}>
               {/* Left column: Compact Source Cards */}
@@ -1853,16 +1987,44 @@ export default function DurableSourceWorkspace({
       {/* TAB 4: RECORDED DURABLE INGESTION RUNS */}
       {activeTab === 'runs' && (
         <div className={styles.runsList}>
-          {runs.length === 0 ? (
-            <div className={styles.emptyState}>
-              <History className="w-7 h-7 opacity-70" />
-              <h3 className={styles.emptyTitle}>No ingestion runs recorded in Firestore yet</h3>
-              <p className={styles.emptyBody}>
-                Once an approved automated source executes via the scheduled worker or an admin
-                batch run, truthful per-source outcomes, error codes, and staged record counts
-                appear here.
-              </p>
-            </div>
+          {loading && !hasSyncedSnapshot ? (
+            <ExperienceState
+              kind="loading"
+              variant="section"
+              skeleton="list"
+              skeletonCount={3}
+              title="Loading recorded ingestion runs"
+              description="Fetching batch worker outcomes and per-source telemetry from Firestore."
+            />
+          ) : loadError && !hasSyncedSnapshot ? (
+            <ExperienceState
+              kind={
+                permissionDenied
+                  ? 'permission-denied'
+                  : isOffline
+                    ? 'offline'
+                    : 'unavailable'
+              }
+              variant="section"
+              title={
+                permissionDenied
+                  ? 'Ingestion run history restricted'
+                  : isOffline
+                    ? 'Offline connection'
+                    : 'Ingestion run history unavailable'
+              }
+              description={sanitizeUserFacingError(loadError)}
+              onRetry={permissionDenied ? undefined : () => void loadAll()}
+              retryLabel="Retry loading runs"
+              retryDisabled={loading || isOffline}
+            />
+          ) : runs.length === 0 ? (
+            <ExperienceState
+              kind="empty"
+              variant="section"
+              title="No ingestion runs recorded in Firestore yet"
+              description="Once an approved automated source executes via the scheduled worker or an admin batch run, truthful per-source outcomes, error codes, and staged record counts appear here."
+            />
           ) : (
             runs.map((run) => (
               <article key={run.id} className={styles.runCard}>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -9,11 +10,14 @@ import {
   ChevronRight,
   Columns3,
   ExternalLink,
+  Menu,
   Search,
   ShieldAlert,
   X,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import ExperienceState from '@/components/ExperienceState';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { CareerHubHeroVector } from '@/components/career/CareerHubIllustrations';
 import {
@@ -75,6 +79,7 @@ export default function CareerHub({
   unavailable: boolean;
   examDefinitions?: PublicExamDefinition[];
 }) {
+  const router = useRouter();
   const config = CAREER_HUBS[hub];
   const tabsRef = useRef<HTMLElement | null>(null);
 
@@ -176,6 +181,9 @@ export default function CareerHub({
 
   return (
     <div className={styles.shell} data-hub={hub}>
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className={styles.header}>
         <Link href="/" aria-label="EligibleIQ home">
           <BrandLogo size="md" showWordmark />
@@ -190,14 +198,38 @@ export default function CareerHub({
             </Link>
           </nav>
           <Link className={styles.exploreLink} href="/?tab=discover">
-            Explore all
+            Explore
+            <span> all</span>
             <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
+          <details className={styles.mobileMenu}>
+            <summary className={styles.mobileMenuSummary} aria-label="Open directory menu">
+              <Menu size={16} aria-hidden="true" />
+              <span>Menu</span>
+            </summary>
+            <nav aria-label="Mobile directories" className={styles.mobileMenuPanel}>
+              <Link className={styles.mobileMenuLink} href="/programs">
+                Programs
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/institutions">
+                Institutions
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/career-pathways">
+                Pathways
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/eligibility-explorer">
+                Eligibility Explorer
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/opportunity-calendar">
+                Calendar
+              </Link>
+            </nav>
+          </details>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" tabIndex={-1} className={styles.main}>
         <nav ref={tabsRef} aria-label="Career hubs" className={styles.tabs}>
           {(Object.keys(CAREER_HUBS) as CareerHubId[]).map((id) => (
             <Link
@@ -503,7 +535,7 @@ export default function CareerHub({
 
             <div className={styles.studioPanel}>
               <div className={styles.degreeStudioBar}>
-                <span className={styles.degreeBarLabel}>Step 1 — Pick your qualification</span>
+                <span className={styles.degreeBarLabel}>Step 1: Pick your qualification</span>
                 <div className={styles.degrees} role="group" aria-label="Degree-first filter">
                   {(['All', ...HUB_DEGREES] as const).map((d) => (
                     <button
@@ -578,7 +610,7 @@ export default function CareerHub({
                 <ShieldAlert size={20} aria-hidden="true" />
                 <div>
                   <strong>No assumed eligibility:</strong> Qualification chips reflect common
-                  historical agency notice patterns—not automatic qualification. Branch discipline,
+                  historical agency notice patterns, not automatic qualification. Branch discipline,
                   percentage thresholds, age relaxation, and GATE requirements vary by individual
                   official notice.
                 </div>
@@ -631,7 +663,7 @@ export default function CareerHub({
                         : hub === 'virtual-experience'
                           ? 'Separate self-paced job simulations from supervised virtual internships, industry training, and guided projects.'
                           : hub === 'scholarships'
-                            ? 'Compare merit, income-based, national, and state funding routes—without ever assuming financial eligibility.'
+                            ? 'Compare merit, income-based, national, and state funding routes, without ever assuming financial eligibility.'
                             : hub === 'apprenticeships'
                               ? 'Distinguish NATS, NAPS, graduate, and technician training routes before registering on official portals.'
                               : 'Explore lab internships, academic research programs, fellowships, and explicitly funded grants.'}
@@ -641,7 +673,7 @@ export default function CareerHub({
             <div className={styles.studioPanel}>
               {hub === 'research-fellowships' && (
                 <div className={styles.degreeStudioBar}>
-                  <span className={styles.degreeBarLabel}>Step 1 — Pick your qualification</span>
+                  <span className={styles.degreeBarLabel}>Step 1: Pick your qualification</span>
                   <div className={styles.degrees} role="group" aria-label="Degree-first research filter">
                     {(['All', ...HUB_DEGREES] as const).map((d) => (
                       <button
@@ -795,7 +827,7 @@ export default function CareerHub({
                   <ShieldAlert size={20} aria-hidden="true" />
                   <div>
                     <strong>Simulations are not employment:</strong> Self-paced job simulations,
-                    vendor training labs, and guided projects build practical skill proof—never
+                    vendor training labs, and guided projects build practical skill proof. Never
                     represent them as employment or a supervised internship.
                   </div>
                 </div>
@@ -830,14 +862,14 @@ export default function CareerHub({
                   <div>
                     <strong>Supervised training, distinct portals:</strong> NATS (MoE / BoAT) serves
                     degree and diploma graduates while NAPS (MSDE) covers designated and optional
-                    trades. Apprenticeships are fixed-term supervised training—not guaranteed
+                    trades. Apprenticeships are fixed-term supervised training, not guaranteed
                     permanent employment.
                   </div>
                 </div>
               )}
 
               <p className={styles.note}>
-                Steps are illustrative workflows—always verify current timelines, rules, and
+                Steps are illustrative workflows. Always verify current timelines, rules, and
                 eligibility on the official organizer portal.
               </p>
             </div>
@@ -979,26 +1011,35 @@ export default function CareerHub({
           )}
 
           {unavailable ? (
-            <div className={styles.empty} role="status">
-              <h3>Catalogue temporarily unavailable</h3>
-              <p>Use the official career resources above while we reconnect.</p>
-            </div>
+            <ExperienceState
+              kind="unavailable"
+              variant="section"
+              headingLevel="h3"
+              title="Catalogue temporarily unavailable"
+              description="Live verified openings could not be retrieved right now. Official career portals above remain available while we reconnect."
+              onRetry={() => router.refresh()}
+              retryLabel="Retry openings"
+              actionHref="/programs"
+              actionLabel="Browse recurring programs"
+            />
           ) : filtered.length === 0 ? (
-            <div className={styles.empty} role="status">
-              <h3>
-                {openings.length ? 'No openings match these filters' : 'No verified openings right now'}
-              </h3>
-              <p>
-                {openings.length
+            <ExperienceState
+              kind={openings.length ? 'no-search-results' : 'empty'}
+              variant="section"
+              headingLevel="h3"
+              title={
+                openings.length ? 'No openings match these filters' : 'No verified openings right now'
+              }
+              description={
+                openings.length
                   ? 'Try clearing a track, degree, or exam filter to see all live verified entries.'
-                  : 'Explore the official career portals above—we never invent openings or deadlines.'}
-              </p>
-              {openings.length > 0 && (
-                <button type="button" className={styles.secondary} onClick={resetAllFilters}>
-                  Reset filters
-                </button>
-              )}
-            </div>
+                  : 'Explore the official career portals above. We never invent openings or deadlines.'
+              }
+              onRetry={openings.length > 0 ? resetAllFilters : undefined}
+              retryLabel={openings.length > 0 ? 'Reset filters' : undefined}
+              actionHref={openings.length === 0 ? '/programs' : undefined}
+              actionLabel={openings.length === 0 ? 'Recurring program guides' : undefined}
+            />
           ) : (
             <>
               <p className={styles.count} role="status">
@@ -1084,15 +1125,7 @@ export default function CareerHub({
         </section>
       </main>
 
-      <footer className={styles.footer}>
-        <Link href="/">EligibleIQ</Link>
-        <span>Never find out too late.</span>
-        <div className={styles.footerLinks}>
-          <Link href="/programs">Programs</Link>
-          <Link href="/institutions">Institutions</Link>
-          <Link href="/?tab=passport">Your Passport</Link>
-        </div>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

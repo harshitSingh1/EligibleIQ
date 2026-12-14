@@ -84,14 +84,14 @@ export default function AdminProgramEditorPanel({
   const [preparationText, setPreparationText] = useState(
     (initialRecord?.preparation || []).join('\n')
   );
-  const [stepDetails, setStepDetails] = useState<Array<{ label: string; detail: string }>>(
+  const [stepDetails, setStepDetails] = useState<Array<{ _key: string; label: string; detail: string }>>(
     initialRecord?.stepDetails?.length
-      ? initialRecord.stepDetails.map((s) => ({ ...s }))
+      ? initialRecord.stepDetails.map((s, idx) => ({ ...s, _key: `step-${idx}-${s.label}` }))
       : []
   );
-  const [resources, setResources] = useState<Array<{ label: string; url: string; note: string }>>(
+  const [resources, setResources] = useState<Array<{ _key: string; label: string; url: string; note: string }>>(
     initialRecord?.resources?.length
-      ? initialRecord.resources.map((r) => ({ ...r }))
+      ? initialRecord.resources.map((r, idx) => ({ ...r, _key: `res-${idx}-${r.url}` }))
       : []
   );
   const [cycles, setCycles] = useState<ProgramApplicationCycle[]>(
@@ -127,8 +127,8 @@ export default function AdminProgramEditorPanel({
     overview,
     aliases: splitCsv(aliasesText),
     preparation: splitLines(preparationText),
-    stepDetails,
-    resources,
+    stepDetails: stepDetails.map(({ label, detail }) => ({ label, detail })),
+    resources: resources.map(({ label, url: resUrl, note }) => ({ label, url: resUrl, note })),
     cycles,
     supportingEvidence,
     verificationStatus,
@@ -177,7 +177,10 @@ export default function AdminProgramEditorPanel({
   };
 
   const addStep = () => {
-    setStepDetails((prev) => [...prev, { label: '', detail: '' }]);
+    setStepDetails((prev) => [
+      ...prev,
+      { _key: `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, label: '', detail: '' },
+    ]);
   };
 
   const updateStep = (index: number, patch: Partial<{ label: string; detail: string }>) => {
@@ -189,7 +192,10 @@ export default function AdminProgramEditorPanel({
   };
 
   const addResource = () => {
-    setResources((prev) => [...prev, { label: '', url: '', note: '' }]);
+    setResources((prev) => [
+      ...prev,
+      { _key: `res-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, label: '', url: '', note: '' },
+    ]);
   };
 
   const updateResource = (
@@ -627,7 +633,7 @@ export default function AdminProgramEditorPanel({
             </div>
 
             {stepDetails.map((step, idx) => (
-              <div key={idx} className={styles.subCard}>
+              <div key={step._key} className={styles.subCard}>
                 <div className={styles.subCardTop}>
                   <span className={styles.subCardLabel}>Preparation Milestone #{idx + 1}</span>
                   {canEdit && (
@@ -635,6 +641,7 @@ export default function AdminProgramEditorPanel({
                       type="button"
                       className={styles.ghostBtn}
                       onClick={() => removeStep(idx)}
+                      aria-label={`Remove preparation milestone ${idx + 1}`}
                     >
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
@@ -646,6 +653,7 @@ export default function AdminProgramEditorPanel({
                     value={step.label}
                     onChange={(e) => updateStep(idx, { label: e.target.value })}
                     disabled={!canEdit}
+                    aria-label={`Preparation milestone ${idx + 1} heading`}
                     placeholder="Step heading (e.g., Early contribution)"
                   />
                   <input
@@ -653,6 +661,7 @@ export default function AdminProgramEditorPanel({
                     value={step.detail}
                     onChange={(e) => updateStep(idx, { detail: e.target.value })}
                     disabled={!canEdit}
+                    aria-label={`Preparation milestone ${idx + 1} detail`}
                     placeholder="Concise actionable preparation detail"
                   />
                 </div>
@@ -660,7 +669,7 @@ export default function AdminProgramEditorPanel({
             ))}
 
             {resources.map((res, idx) => (
-              <div key={idx} className={styles.subCard}>
+              <div key={res._key} className={styles.subCard}>
                 <div className={styles.subCardTop}>
                   <span className={styles.subCardLabel}>Official Resource #{idx + 1}</span>
                   {canEdit && (
@@ -668,6 +677,7 @@ export default function AdminProgramEditorPanel({
                       type="button"
                       className={styles.ghostBtn}
                       onClick={() => removeResource(idx)}
+                      aria-label={`Remove official resource ${idx + 1}`}
                     >
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
@@ -679,6 +689,7 @@ export default function AdminProgramEditorPanel({
                     value={res.label}
                     onChange={(e) => updateResource(idx, { label: e.target.value })}
                     disabled={!canEdit}
+                    aria-label={`Official resource ${idx + 1} portal title`}
                     placeholder="Portal title"
                   />
                   <input
@@ -687,6 +698,7 @@ export default function AdminProgramEditorPanel({
                     value={res.url}
                     onChange={(e) => updateResource(idx, { url: e.target.value })}
                     disabled={!canEdit}
+                    aria-label={`Official resource ${idx + 1} URL`}
                     placeholder="https://..."
                   />
                   <input
@@ -694,6 +706,7 @@ export default function AdminProgramEditorPanel({
                     value={res.note}
                     onChange={(e) => updateResource(idx, { note: e.target.value })}
                     disabled={!canEdit}
+                    aria-label={`Official resource ${idx + 1} description`}
                     placeholder="What students find here"
                   />
                 </div>

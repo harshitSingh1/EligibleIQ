@@ -49,7 +49,7 @@ export type RequirementMatchOutcome =
 export type RequirementEvidenceBasis =
   | 'Explicitly stated by source'
   | 'Normalized from source'
-  | 'Inferred — verify on official notice'
+  | 'Inferred: verify on official notice'
   | 'Needs human review';
 
 import {

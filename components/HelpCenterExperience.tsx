@@ -8,7 +8,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
-  Lock,
   MessageSquarePlus,
   RefreshCw,
   Search,
@@ -29,6 +28,7 @@ import {
   type SupportEmailDispatchOutcome,
 } from '@/lib/support/support-ticket-types';
 import styles from './HelpCenterExperience.module.css';
+import ExperienceState, { sanitizeUserFacingError } from './ExperienceState';
 
 interface HelpRouteAction {
   href: string;
@@ -329,12 +329,24 @@ export default function HelpCenterExperience() {
     [isVerifiedSignedIn, canonicalIdentity.canonicalUid, canonicalIdentity.kind]
   );
 
-  const loadMyTickets = useCallback(async () => {
-    if (!isVerifiedSignedIn) {
+  const activeUid = canonicalIdentity.canonicalUid ?? null;
+
+  useEffect(() => {
+    setMyTickets([]);
+    setTicketsError(null);
+    setCreatedReceipt(null);
+    setReplyDrafts({});
+    setReplyError(null);
+    setSubmitError(null);
+  }, [activeUid, isVerifiedSignedIn]);
+
+  const loadMyTickets = useCallback(async (signal?: AbortSignal) => {
+    if (!isVerifiedSignedIn || !activeUid) {
       setMyTickets([]);
       setTicketsError(null);
       return;
     }
+    const expectedUid = activeUid;
     setTicketsLoading(true);
     setTicketsError(null);
     try {
@@ -344,12 +356,17 @@ export default function HelpCenterExperience() {
         headers,
         credentials: 'same-origin',
         cache: 'no-store',
+        signal,
       });
+      if (signal?.aborted) return;
       const json = (await res.json().catch(() => null)) as {
         success?: boolean;
         data?: { tickets?: RequesterSupportTicketView[] };
         error?: { message?: string };
       } | null;
+
+      if (signal?.aborted) return;
+      if (auth.currentUser && auth.currentUser.uid !== expectedUid) return;
 
       if (!res.ok || !json?.success) {
         throw new Error(
@@ -358,19 +375,30 @@ export default function HelpCenterExperience() {
       }
       setMyTickets(json.data?.tickets || []);
     } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
       setTicketsError(
         err instanceof Error
           ? err.message
           : 'Support ticket tracking is temporarily unavailable.'
       );
     } finally {
-      setTicketsLoading(false);
+      if (!signal?.aborted) {
+        setTicketsLoading(false);
+      }
     }
-  }, [isVerifiedSignedIn, buildRequestHeaders]);
+  }, [isVerifiedSignedIn, activeUid, buildRequestHeaders]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void loadMyTickets(); }, 0);
-    return () => window.clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadMyTickets(controller.signal);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [loadMyTickets]);
 
   const filteredFaqs = useMemo(() => {
@@ -546,7 +574,7 @@ export default function HelpCenterExperience() {
           </div>
         </div>
 
-        <div className={styles.topicGrid} role="list" aria-label="Help categories">
+        <div className={styles.topicGrid} role="group" aria-label="Help categories">
           <button
             type="button"
             onClick={() => setSelectedTopic('all')}
@@ -597,30 +625,40 @@ export default function HelpCenterExperience() {
           </div>
 
           {filteredFaqs.length === 0 ? (
-            <div className={styles.emptyFaqState}>
-              <p>
-                No help articles matched <strong>{searchQuery}</strong>
-                {selectedTopic !== 'all' ? ' in the selected category' : ''}.
-              </p>
-              <p className={styles.topicMeta}>
-                Reset the filter or send a specific question using the support request form.
-              </p>
+            <ExperienceState
+              kind="no-search-results"
+              variant="section"
+              headingLevel="h3"
+              compact={true}
+              title={`No help articles matched "${searchQuery.trim() || 'your filter'}"`}
+              description="Reset the filter or send a specific question using the support request form."
+              onSecondaryAction={() => {
+                setSearchQuery('');
+                setSelectedTopic('all');
+              }}
+              secondaryActionLabel="Reset search"
+            >
               <button
                 type="button"
                 onClick={() => {
                   if (searchQuery.trim() && !subject.trim()) {
                     setSubject(searchQuery.trim().slice(0, 140));
                   }
+                  const reduceMotion =
+                    typeof window !== 'undefined' &&
+                    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                   document
                     .getElementById('support-request-form')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    ?.scrollIntoView({
+                      behavior: reduceMotion ? 'auto' : 'smooth',
+                      block: 'start',
+                    });
                 }}
-                className={styles.heroActionPrimary}
               >
-                <MessageSquarePlus className="w-4 h-4" />
+                <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
                 <span>Ask via support request</span>
               </button>
-            </div>
+            </ExperienceState>
           ) : (
             filteredFaqs.map((faq) => {
               const isOpen = openFaqId === faq.id;
@@ -728,7 +766,7 @@ export default function HelpCenterExperience() {
           {createdReceipt && (
             <div className={styles.receiptCard} role="status">
               <div className="flex items-center gap-2 font-bold text-sm">
-                <CheckCircle2 className="w-4 h-4 text-[var(--eiq-primary)]" />
+                <CheckCircle2 className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                 <span>Support request recorded</span>
               </div>
               <div>
@@ -753,7 +791,7 @@ export default function HelpCenterExperience() {
 
           {submitError && (
             <div className={styles.errorAlert} role="alert">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#FF527D]" />
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#FF527D]" aria-hidden="true" />
               <span>{submitError}</span>
             </div>
           )}
@@ -891,36 +929,63 @@ export default function HelpCenterExperience() {
         </div>
 
         {!isVerifiedSignedIn ? (
-          <div className={styles.identityBar}>
-            <span className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
-              <span>
-                {isUnverifiedSignedIn
-                  ? 'Verify your email address to access account-linked support tickets.'
-                  : 'Sign in with your verified account to inspect ticket statuses and staff replies.'}
-              </span>
-            </span>
-            {!isUnverifiedSignedIn && (
-              <button
-                type="button"
-                onClick={() => openAuthModal({ mode: 'login' })}
-                className={styles.linkButton}
-              >
-                Sign in
-              </button>
+          <ExperienceState
+            kind={isUnverifiedSignedIn ? 'restricted' : 'auth-required'}
+            variant="inline"
+            headingLevel="h3"
+            compact={true}
+            title={
+              isUnverifiedSignedIn
+                ? 'Verify your email address first'
+                : 'Sign in to inspect your support tickets'
+            }
+            description={
+              isUnverifiedSignedIn
+                ? 'Account-linked support ticket threads require a verified email identity.'
+                : 'Sign in with your verified account to track ticket statuses and staff replies.'
+            }
+            onSecondaryAction={
+              !isUnverifiedSignedIn ? () => openAuthModal({ mode: 'login' }) : undefined
+            }
+            secondaryActionLabel={!isUnverifiedSignedIn ? 'Sign in' : undefined}
+          />
+        ) : ticketsError && myTickets.length === 0 ? (
+          <ExperienceState
+            kind={
+              typeof navigator !== 'undefined' && navigator.onLine === false
+                ? 'offline'
+                : 'unavailable'
+            }
+            variant="section"
+            headingLevel="h3"
+            compact={true}
+            title="Unable to load your support tickets"
+            description={sanitizeUserFacingError(
+              ticketsError,
+              'Support ticket storage is temporarily unreachable. Please retry in a moment.'
             )}
-          </div>
-        ) : ticketsError ? (
-          <div className={styles.errorAlert} role="alert">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#FF527D]" />
-            <span>{ticketsError}</span>
-          </div>
+            onRetry={() => void loadMyTickets()}
+            retryLabel="Retry tickets"
+          />
         ) : ticketsLoading && myTickets.length === 0 ? (
-          <p className={styles.fieldHint}>Loading your support tickets...</p>
+          <ExperienceState
+            kind="loading"
+            variant="section"
+            headingLevel="h3"
+            skeleton="list"
+            skeletonCount={2}
+            title="Loading your support tickets"
+            description="Retrieving private status updates and replies."
+          />
         ) : myTickets.length === 0 ? (
-          <p className={styles.fieldHint}>
-            No support tickets have been submitted from this account yet.
-          </p>
+          <ExperienceState
+            kind="empty"
+            variant="section"
+            headingLevel="h3"
+            compact={true}
+            title="No support tickets submitted yet"
+            description="When you send an inquiry using the form above while signed in, its reference code and staff responses appear here."
+          />
         ) : (
           <>
             {replyError && (

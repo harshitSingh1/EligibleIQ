@@ -32,6 +32,11 @@ import {
   InfrastructureStatusPanel,
   IngestionWorkerPanel,
 } from './AdminSettingsPanels';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
+import { trapDialogFocusKeyDown } from './ui/design-system';
 import styles from './AdminD06Settings.module.css';
 
 export type AdminSettingsCategory =
@@ -98,6 +103,11 @@ export default function AdminSettingsWorkspace({
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [permissionDeniedError, setPermissionDeniedError] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
 
@@ -105,6 +115,45 @@ export default function AdminSettingsWorkspace({
   const [changeReason, setChangeReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const confirmModalRef = useRef<HTMLFormElement>(null);
+  const confirmReasonRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!confirmOpen) return;
+    const previousActive =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    confirmReasonRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) {
+        event.preventDefault();
+        setConfirmOpen(false);
+        return;
+      }
+      trapDialogFocusKeyDown(confirmModalRef.current, event);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousActive?.isConnected) {
+        previousActive.focus();
+      }
+    };
+  }, [confirmOpen, saving]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const getTokenRef = useRef(getToken);
   useEffect(() => {
@@ -114,9 +163,17 @@ export default function AdminSettingsWorkspace({
   const fetchSettings = useCallback(async (preserveDirtyDraft = false) => {
     setLoading(true);
     setLoadError(null);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setPermissionDeniedError(false);
+      setLoadError('You appear to be offline. Reconnect to load authoritative platform configuration.');
+      setLoading(false);
+      return;
+    }
     try {
       const token = await getTokenRef.current();
       if (!token) {
+        setPermissionDeniedError(false);
         setLoadError('Verified administrator session token unavailable.');
         setLoading(false);
         return;
@@ -132,9 +189,12 @@ export default function AdminSettingsWorkspace({
 
       const body = await res.json().catch(() => null);
       if (!res.ok || !body?.success) {
+        setPermissionDeniedError(res.status === 403);
         setLoadError(
-          body?.error?.message ||
+          sanitizeUserFacingError(
+            body?.error?.message,
             'Unable to load authoritative platform configuration.'
+          )
         );
         setLoading(false);
         return;
@@ -142,12 +202,19 @@ export default function AdminSettingsWorkspace({
 
       const payload = body.data as AdminSettingsApiResponse;
       setServerData(payload);
+      setPermissionDeniedError(false);
+      setLastSyncedAt(new Date().toISOString());
       if (!preserveDirtyDraft) {
         setDraft(clonePlatformSettings(payload.document.settings));
       }
       setConflictNotice(null);
     } catch {
-      setLoadError('Network error while loading platform configuration.');
+      setPermissionDeniedError(false);
+      setLoadError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'Offline connection prevented loading platform configuration.'
+          : 'Network error while loading platform configuration.'
+      );
     } finally {
       setLoading(false);
     }
@@ -203,7 +270,7 @@ export default function AdminSettingsWorkspace({
 
   const handleCommitSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serverData || !editableNow) return;
+    if (!serverData || !editableNow || saving) return;
 
     const cleanReason = changeReason.replace(/\s+/g, ' ').trim();
     if (cleanReason.length < 5) {
@@ -244,8 +311,10 @@ export default function AdminSettingsWorkspace({
       if (res.status === 409) {
         setConfirmOpen(false);
         setConflictNotice(
-          body?.error?.message ||
+          sanitizeUserFacingError(
+            body?.error?.message,
             'Another Super Admin updated platform settings first. Reload latest settings before saving.'
+          )
         );
         setSaving(false);
         return;
@@ -253,7 +322,10 @@ export default function AdminSettingsWorkspace({
 
       if (!res.ok || !body?.success) {
         setSaveError(
-          body?.error?.message || 'Failed to persist platform settings update.'
+          sanitizeUserFacingError(
+            body?.error?.message,
+            'Failed to persist platform settings update.'
+          )
         );
         setSaving(false);
         return;
@@ -338,21 +410,16 @@ export default function AdminSettingsWorkspace({
         </div>
       </section>
 
-      {/* Truthful Storage / RBAC / Conflict / Success Banners */}
-      {loadError && (
-        <div className={`${styles.noticeBanner} ${styles.noticeBannerCoral}`}>
-          <div className={styles.noticeLeft}>
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{loadError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void fetchSettings(false)}
-            className={styles.secondaryButton}
-          >
-            Retry
-          </button>
-        </div>
+      {/* Truthful Storage / Freshness / RBAC / Conflict / Success Banners */}
+      {serverData && (
+        <RefreshFreshnessBar
+          isRefreshing={loading}
+          isOffline={isOffline}
+          errorMessage={loadError}
+          lastUpdatedAt={lastSyncedAt}
+          onRefresh={() => void fetchSettings(pendingDiffs.length > 0)}
+          label="Platform Configuration"
+        />
       )}
 
       {serverData && serverData.document.storageSource !== 'firestore_persisted' && (
@@ -420,7 +487,41 @@ export default function AdminSettingsWorkspace({
 
       {/* Main Category Sidebar + Control Panels */}
       {loading && !serverData ? (
-        <div className={styles.loadingSkeleton} aria-label="Loading platform settings" />
+        <ExperienceState
+          kind="loading"
+          variant="section"
+          skeleton="detail"
+          skeletonCount={2}
+          eyebrow="Platform Control Center"
+          title="Loading authoritative configuration"
+          description="Fetching versioned settings, worker bounds, and provider readiness from Firestore."
+        />
+      ) : !serverData && loadError ? (
+        <ExperienceState
+          kind={
+            permissionDeniedError
+              ? 'permission-denied'
+              : isOffline
+                ? 'offline'
+                : 'unavailable'
+          }
+          variant="section"
+          eyebrow="Platform Control Center"
+          title={
+            permissionDeniedError
+              ? 'Platform configuration access restricted'
+              : isOffline
+                ? 'Offline connection'
+                : 'Authoritative platform configuration unavailable'
+          }
+          description={sanitizeUserFacingError(
+            loadError,
+            'Authoritative platform settings could not be loaded right now.'
+          )}
+          onRetry={permissionDeniedError ? undefined : () => void fetchSettings(false)}
+          retryLabel="Retry loading configuration"
+          retryDisabled={loading || isOffline}
+        />
       ) : serverData ? (
         <div className={styles.workspaceGrid}>
           <aside className={styles.categorySidebar} aria-label="Settings Categories">
@@ -589,8 +690,13 @@ export default function AdminSettingsWorkspace({
           role="dialog"
           aria-modal="true"
           aria-labelledby="settings-confirm-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !saving) {
+              setConfirmOpen(false);
+            }
+          }}
         >
-          <form onSubmit={handleCommitSave} className={styles.modalCard}>
+          <form ref={confirmModalRef} onSubmit={handleCommitSave} className={styles.modalCard}>
             <div className={styles.panelHeader}>
               <div>
                 <h3 id="settings-confirm-title" className={styles.panelTitle}>
@@ -605,10 +711,11 @@ export default function AdminSettingsWorkspace({
               <button
                 type="button"
                 aria-label="Close confirmation modal"
+                disabled={saving}
                 onClick={() => setConfirmOpen(false)}
                 className={styles.secondaryButton}
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -632,6 +739,7 @@ export default function AdminSettingsWorkspace({
                 </span>
               </div>
               <textarea
+                ref={confirmReasonRef}
                 id="cfg-change-reason"
                 rows={3}
                 required

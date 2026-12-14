@@ -23,6 +23,10 @@ import type { CategoryPillarId } from '@/lib/discovery/discovery-types';
 import { generateSearchSuggestions } from '@/lib/discovery/search';
 import { isLivePublicRecord, VERIFIED_STATUSES } from '@/lib/catalogue/records';
 import OpportunityUniverse from './home/OpportunityUniverse';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 
 export function selectCuratedHomepageOpportunities(
   opportunities: OpportunityRecord[],
@@ -94,7 +98,11 @@ export function derivePillarOpportunityCounts(
 export interface EligibleIQHomepageProps {
   opportunities: OpportunityRecord[];
   isCatalogueLoading?: boolean;
+  isCatalogueRefreshing?: boolean;
+  catalogueLastUpdatedAt?: string | null;
   catalogueError?: string | null;
+  isOffline?: boolean;
+  onRetryCatalogue?: () => void;
   profile: StudentProfile;
   getAppStage: (oppId: string) => ApplicationStage | undefined;
   onUpdateStage: (oppId: string, stage: ApplicationStage | 'Remove') => void;
@@ -561,7 +569,11 @@ const journey = ['Discover', 'Saved', 'Applied', 'Assessment', 'Outcome'];
 export function EligibleIQHomepage({
   opportunities,
   isCatalogueLoading = false,
+  isCatalogueRefreshing = false,
+  catalogueLastUpdatedAt = null,
   catalogueError = null,
+  isOffline = false,
+  onRetryCatalogue,
   profile,
   getAppStage,
   onUpdateStage,
@@ -971,6 +983,18 @@ export function EligibleIQHomepage({
             View catalogue <ArrowRight size={17} />
           </button>
         </div>
+        {previews.length > 0 && (isCatalogueRefreshing || catalogueError || isOffline) ? (
+          <div className="mb-4">
+            <RefreshFreshnessBar
+              isRefreshing={isCatalogueRefreshing}
+              isOffline={isOffline}
+              errorMessage={catalogueError}
+              lastUpdatedAt={catalogueLastUpdatedAt}
+              onRefresh={onRetryCatalogue}
+              label="Verified catalogue"
+            />
+          </div>
+        ) : null}
         {previews.length > 0 ? (
           <div className="uh-list" data-testid="homepage-catalogue-live-list">
             {previews.map((o) => (
@@ -1042,69 +1066,50 @@ export function EligibleIQHomepage({
             ))}
           </div>
         ) : isCatalogueLoading ? (
-          <div
-            className="uh-empty uh-status-loading"
-            role="status"
-            aria-live="polite"
-            data-testid="homepage-catalogue-loading"
-          >
-            <div className="uh-status-copy">
-              <span className="uh-eyebrow">
-                <Clock size={14} aria-hidden="true" /> Checking live catalogue
-              </span>
-              <p>
-                Loading verified opportunities from the live catalogue. Synthetic
-                records are never shown.
-              </p>
-            </div>
-            <div className="uh-skeleton-grid" aria-hidden="true">
-              <div className="uh-skeleton-card" />
-              <div className="uh-skeleton-card" />
-            </div>
-          </div>
-        ) : catalogueError ? (
-          <div
-            className="uh-empty uh-status-unavailable"
-            role="status"
-            aria-live="polite"
-            data-testid="homepage-catalogue-unavailable"
-          >
-            <div className="uh-status-copy">
-              <span className="uh-eyebrow">
-                <AlertCircle size={14} aria-hidden="true" /> Catalogue
-                temporarily unavailable
-              </span>
-              <p>
-                {catalogueError} EligibleIQ never substitutes synthetic listings
-                when live verification storage is unreachable.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="uh-secondary"
-              onClick={() => onExploreOpportunities()}
-            >
-              Open Discover
-            </button>
-          </div>
+          <ExperienceState
+            kind="loading"
+            variant="section"
+            headingLevel="h3"
+            skeleton="cards"
+            skeletonCount={3}
+            testId="homepage-catalogue-loading"
+            title="Checking verified opportunities"
+            description="Loading published opportunities from the live catalogue. Synthetic records are never shown."
+          />
+        ) : isOffline || catalogueError ? (
+          <ExperienceState
+            kind={isOffline ? 'offline' : 'unavailable'}
+            variant="section"
+            headingLevel="h3"
+            testId="homepage-catalogue-unavailable"
+            eyebrow={isOffline ? 'Offline connection' : 'Catalogue unavailable'}
+            title={
+              isOffline
+                ? 'You appear to be offline'
+                : 'Live catalogue temporarily unavailable'
+            }
+            description={sanitizeUserFacingError(
+              catalogueError,
+              'Verified opportunities could not be retrieved right now. EligibleIQ never substitutes synthetic listings when storage is unreachable.'
+            )}
+            onRetry={onRetryCatalogue}
+            retryLabel="Retry catalogue"
+            secondaryActionLabel="Explore recurring programs"
+            secondaryActionHref="/programs"
+          />
         ) : (
-          <div
-            className="uh-empty"
-            role="status"
-            data-testid="homepage-catalogue-empty"
-          >
-            <p>
-              No verified listings to preview right now. Open Discover to check
-              the catalogue.
-            </p>
-            <button
-              type="button"
-              className="uh-secondary"
-              onClick={() => onExploreOpportunities()}
-            >
-              Open Discover
-            </button>
-          </div>
+          <ExperienceState
+            kind="empty"
+            variant="section"
+            headingLevel="h3"
+            testId="homepage-catalogue-empty"
+            title="No verified listings to preview right now"
+            description="Open Discover to check the full catalogue, or explore recurring annual programs meanwhile."
+            onSecondaryAction={() => onExploreOpportunities()}
+            secondaryActionLabel="Open Discover"
+            actionHref="/programs"
+            actionLabel="Browse recurring programs"
+          />
         )}
       </section>
 

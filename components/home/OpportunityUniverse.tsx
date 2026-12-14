@@ -1,20 +1,67 @@
 'use client';
 
-import { useRef, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 
 export default function OpportunityUniverse() {
+  const stageRef = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
+  const [isPaused, setIsPaused] = useState(false);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof window === 'undefined') return;
+    let inView = true;
+    let docVisible = document.visibilityState !== 'hidden';
+    const syncPaused = () => setIsPaused(!inView || !docVisible);
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = entries.some((entry) => entry.isIntersecting);
+              syncPaused();
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    observer?.observe(el);
+
+    const handleVisibility = () => {
+      docVisible = document.visibilityState !== 'hidden';
+      syncPaused();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   function move(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (
+      isPaused ||
+      event.pointerType !== 'mouse' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     scene.current?.style.setProperty('--rx', `${(0.5 - (event.clientY - rect.top) / rect.height) * 10}deg`);
     scene.current?.style.setProperty('--ry', `${((event.clientX - rect.left) / rect.width - 0.5) * 12}deg`);
   }
   return (
-    <div className="universe-stage" onPointerMove={move} onPointerLeave={() => {
-      scene.current?.style.setProperty('--rx', '0deg');
-      scene.current?.style.setProperty('--ry', '0deg');
-    }} aria-hidden="true">
+    <div
+      ref={stageRef}
+      data-offscreen={isPaused ? 'true' : 'false'}
+      className="universe-stage"
+      onPointerMove={move}
+      onPointerLeave={() => {
+        scene.current?.style.setProperty('--rx', '0deg');
+        scene.current?.style.setProperty('--ry', '0deg');
+      }}
+      aria-hidden="true"
+    >
       <div className="universe-scene" ref={scene}>
         <svg viewBox="0 0 640 560" className="universe-art" focusable="false">
           <defs>

@@ -21,13 +21,21 @@ import type {
   TrackedApplication,
 } from '@/lib/opportunities-data';
 import styles from './StudentWorkspaceD04.module.css';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 
 export interface MyMatchesWorkspaceProps {
   opportunities: OpportunityRecord[];
   profile: StudentProfile;
   applications: TrackedApplication[];
   loading: boolean;
+  isRefreshing?: boolean;
+  lastUpdatedAt?: string | null;
   error: string | null;
+  isOffline?: boolean;
+  onRetry?: () => void;
   onInspect: (id: string) => void;
   onPassport: () => void;
   onDiscover: () => void;
@@ -51,7 +59,11 @@ export default function MyMatchesWorkspace({
   profile,
   applications,
   loading,
+  isRefreshing = false,
+  lastUpdatedAt = null,
   error,
+  isOffline = false,
+  onRetry,
   onInspect,
   onPassport,
   onDiscover,
@@ -164,37 +176,47 @@ export default function MyMatchesWorkspace({
         </div>
       </header>
 
-      {loading ? (
-        <div
-          role="status"
-          className={styles.empty}
-          data-testid="my-matches-loading"
-        >
-          <h2>Checking verified opportunities</h2>
-          <p>
-            Loading published opportunities and comparing them against your Eligibility
-            Passport. Synthetic records are never displayed.
-          </p>
-        </div>
-      ) : error ? (
-        <div
-          role="alert"
-          className={styles.empty}
-          data-testid="my-matches-error"
-        >
-          <h2>Catalogue temporarily unavailable</h2>
-          <p>
-            {error} Your Passport remains saved, and live matches will appear as soon as
-            verified listings load.
-          </p>
-          <div className={styles.heroActions}>
-            <Link href="/programs" className={styles.inlineLink}>
-              Explore recurring programs <ArrowUpRight size={15} className="inline" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
+      {loading && opportunities.length === 0 ? (
+        <ExperienceState
+          kind="loading"
+          variant="section"
+          headingLevel="h2"
+          skeleton="cards"
+          skeletonCount={4}
+          testId="my-matches-loading"
+          title="Checking verified opportunities"
+          description="Loading published opportunities and comparing them against your Eligibility Passport."
+        />
+      ) : (error || isOffline) && opportunities.length === 0 ? (
+        <ExperienceState
+          kind={isOffline ? 'offline' : 'unavailable'}
+          variant="section"
+          headingLevel="h2"
+          testId="my-matches-error"
+          title={isOffline ? 'You appear to be offline' : 'Catalogue temporarily unavailable'}
+          description={sanitizeUserFacingError(
+            error,
+            'Your Eligibility Passport remains saved, and live matches will appear once catalogue storage reconnects.'
+          )}
+          onRetry={onRetry}
+          retryLabel="Retry matches"
+          secondaryActionHref="/programs"
+          secondaryActionLabel="Explore recurring programs"
+        />
       ) : (
         <>
+          {opportunities.length > 0 && (isRefreshing || error || isOffline) ? (
+            <div className="mb-4">
+              <RefreshFreshnessBar
+                isRefreshing={isRefreshing}
+                isOffline={isOffline}
+                errorMessage={error}
+                lastUpdatedAt={lastUpdatedAt}
+                onRefresh={onRetry}
+                label="Verified matches"
+              />
+            </div>
+          ) : null}
           {result.profileCompletenessMessage && (
             <div
               className={styles.notice}
@@ -295,49 +317,54 @@ export default function MyMatchesWorkspace({
           </div>
 
           {items.length === 0 ? (
-            <div className={styles.empty} data-testid="my-matches-empty">
-              <h2>
-                {hasSearchFilter
+            <ExperienceState
+              kind={
+                hasSearchFilter
+                  ? 'no-search-results'
+                  : result.totalEvaluated === 0
+                    ? 'empty'
+                    : result.profileCompletenessMessage
+                      ? 'missing-profile'
+                      : 'no-matches'
+              }
+              variant="section"
+              headingLevel="h2"
+              testId="my-matches-empty"
+              title={
+                hasSearchFilter
                   ? `No matches found for "${query.trim()}"`
                   : result.totalEvaluated === 0
                     ? 'No verified open opportunities right now'
-                    : 'No matching openings in this group'}
-              </h2>
-              <p>
-                {hasSearchFilter
+                    : result.profileCompletenessMessage
+                      ? 'Add Passport details to unlock tailored matches'
+                      : 'No openings in this match group right now'
+              }
+              description={
+                hasSearchFilter
                   ? 'Try clearing your search or checking another eligibility group.'
                   : result.totalEvaluated === 0
                     ? 'No verified open opportunities are currently published in the live catalogue. Explore recurring programs or career pathways while preparing your Passport.'
-                    : 'Switch match groups above to review opportunities that need confirmation or update your Passport details.'}
-              </p>
-              <div className={styles.heroActions}>
-                {hasSearchFilter ? (
-                  <button
-                    type="button"
-                    className={styles.secondaryAction}
-                    onClick={() => setQuery('')}
-                  >
-                    Clear search
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={styles.secondaryAction}
-                      onClick={onDiscover}
-                    >
-                      Explore opportunities ↗
-                    </button>
-                    <Link href="/programs" className={styles.inlineLink}>
-                      Recurring programs ↗
-                    </Link>
-                    <Link href="/career-pathways" className={styles.inlineLink}>
-                      Career pathways ↗
-                    </Link>
-                  </>
-                )}
-              </div>
-            </div>
+                    : result.profileCompletenessMessage
+                      ? 'Some eligibility checks are waiting on degree, graduation year, or qualification details in your Passport.'
+                      : 'Listings in "Needs checking" may fit once confirmed, or you can explore the full Opportunity Radar across all eligibility stages.'
+              }
+              onSecondaryAction={
+                hasSearchFilter
+                  ? () => setQuery('')
+                  : result.profileCompletenessMessage
+                    ? onPassport
+                    : onDiscover
+              }
+              secondaryActionLabel={
+                hasSearchFilter
+                  ? 'Clear search'
+                  : result.profileCompletenessMessage
+                    ? 'Update Passport'
+                    : 'Explore all opportunities'
+              }
+              actionHref={hasSearchFilter ? undefined : '/programs'}
+              actionLabel={hasSearchFilter ? undefined : 'Recurring programs'}
+            />
           ) : (
             <div className={styles.cards} data-testid="my-matches-list">
               {items.slice(0, limit).map((rec) => {

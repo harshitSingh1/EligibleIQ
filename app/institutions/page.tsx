@@ -1,6 +1,6 @@
 import PublicSiteFooter from '@/components/PublicSiteFooter';
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Menu } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
@@ -27,6 +27,9 @@ export default async function InstitutionsPage() {
 
   return (
     <div className={styles.shell} data-surface="institutions">
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className={styles.header}>
         <Link href="/" aria-label="EligibleIQ home">
           <BrandLogo size="md" showWordmark />
@@ -47,11 +50,34 @@ export default async function InstitutionsPage() {
             Explore all
             <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
+          <details className={styles.mobileMenu}>
+            <summary className={styles.mobileMenuSummary} aria-label="Open directory navigation">
+              <Menu size={16} aria-hidden="true" />
+              <span>Menu</span>
+            </summary>
+            <nav aria-label="Mobile directories" className={styles.mobileMenuPanel}>
+              <Link className={styles.mobileMenuLink} href="/careers/freshers">
+                Career hubs
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/programs">
+                Programs
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/institutions" aria-current="page">
+                Institutions
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/career-pathways">
+                Pathways
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/eligibility-explorer">
+                Eligibility
+              </Link>
+            </nav>
+          </details>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" tabIndex={-1} className={styles.main}>
         <nav aria-label="Directory views" className={styles.subNav}>
           <div className={styles.pillTabs}>
             <Link href="/programs">Program library</Link>
@@ -75,7 +101,7 @@ export default async function InstitutionsPage() {
             </h1>
             <p className={styles.heroIntro}>
               Search established program providers alongside registered EligibleIQ verified
-              organization profiles—with transparent separation between editorial directories and
+              organization profiles, with transparent separation between editorial directories and
               verified partners.
             </p>
             <div className={styles.heroActions}>

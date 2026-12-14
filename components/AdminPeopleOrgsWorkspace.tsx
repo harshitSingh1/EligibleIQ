@@ -33,6 +33,7 @@ import {
   OrganizationDirectoryPanel,
   StudentDirectoryPanel,
 } from './AdminPeopleOrgsPanels';
+import { RefreshFreshnessBar, sanitizeUserFacingError } from './ExperienceState';
 import styles from './AdminD06PeopleOrgs.module.css';
 
 interface ApiEnvelope<T> {
@@ -150,11 +151,28 @@ export function AdminPeopleOrgsWorkspace({
   const canManageAdminRoles = hasAdminPermission(actor.role, 'manage_admin_roles');
   const canViewAuditHistory = hasAdminPermission(actor.role, 'view_audit_log');
 
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   // --------------------------------------------------------------------------
   // 1. Student Accounts state (bounded token pagination)
   // --------------------------------------------------------------------------
   const [studentFeed, setStudentFeed] = useState<DirectoryFeedState>({ status: 'loading' });
   const [students, setStudents] = useState<AuthorizedStudentDirectoryRecord[]>([]);
+  const [studentSyncedAt, setStudentSyncedAt] = useState<string | null>(null);
+  const loadedStudentQueryRef = useRef<string | null>(null);
   const [studentSearchDraft, setStudentSearchDraft] = useState('');
   const [studentSearchApplied, setStudentSearchApplied] = useState('');
   const [studentStatusFilter, setStudentStatusFilter] = useState<
@@ -175,6 +193,8 @@ export function AdminPeopleOrgsWorkspace({
   // --------------------------------------------------------------------------
   const [orgFeed, setOrgFeed] = useState<DirectoryFeedState>({ status: 'loading' });
   const [organizations, setOrganizations] = useState<AuthorizedOrgDirectoryItem[]>([]);
+  const [orgSyncedAt, setOrgSyncedAt] = useState<string | null>(null);
+  const loadedOrgQueryRef = useRef<string | null>(null);
   const [orgSearchDraft, setOrgSearchDraft] = useState('');
   const [orgSearchApplied, setOrgSearchApplied] = useState('');
   const [orgVerificationFilter, setOrgVerificationFilter] = useState('all');
@@ -189,6 +209,7 @@ export function AdminPeopleOrgsWorkspace({
     useState<AuthorizedOrgInspectorDetail | null>(null);
   const [orgInspectorLoading, setOrgInspectorLoading] = useState(false);
   const [orgInspectorError, setOrgInspectorError] = useState<string | null>(null);
+  const [orgInspectorRetryTick, setOrgInspectorRetryTick] = useState(0);
   const [busyOrgId, setBusyOrgId] = useState<string | null>(null);
   const [orgRefreshTick, setOrgRefreshTick] = useState(0);
 
@@ -198,6 +219,8 @@ export function AdminPeopleOrgsWorkspace({
   const [adminFeed, setAdminFeed] = useState<DirectoryFeedState>({ status: 'loading' });
   const [adminBackendName, setAdminBackendName] = useState<string | null>(null);
   const [adminRoles, setAdminRoles] = useState<DurableAdminRoleRecord[]>([]);
+  const [adminSyncedAt, setAdminSyncedAt] = useState<string | null>(null);
+  const hasLoadedAdminsRef = useRef(false);
   const [busyAdminMutation, setBusyAdminMutation] = useState(false);
   const [adminRefreshTick, setAdminRefreshTick] = useState(0);
 
@@ -206,6 +229,8 @@ export function AdminPeopleOrgsWorkspace({
   // --------------------------------------------------------------------------
   const [historyFeed, setHistoryFeed] = useState<DirectoryFeedState>({ status: 'loading' });
   const [historyEvents, setHistoryEvents] = useState<UnifiedAccessHistoryEvent[]>([]);
+  const [historySyncedAt, setHistorySyncedAt] = useState<string | null>(null);
+  const loadedHistoryQueryRef = useRef<string | null>(null);
   const [historySearchDraft, setHistorySearchDraft] = useState('');
   const [historySearchApplied, setHistorySearchApplied] = useState('');
   const [historyCategory, setHistoryCategory] = useState<'all' | AccessHistoryCategory>('all');
@@ -227,6 +252,8 @@ export function AdminPeopleOrgsWorkspace({
   useEffect(() => {
     if (activeTab !== 'students') return;
     let cancelled = false;
+    const queryKey = JSON.stringify([currentStudentPageToken, studentSearchApplied, studentStatusFilter]);
+    const isSameQueryRefresh = loadedStudentQueryRef.current === queryKey;
 
     (async () => {
       setStudentFeed({ status: 'loading' });
@@ -248,12 +275,17 @@ export function AdminPeopleOrgsWorkspace({
         if (cancelled) return;
 
         if (!res.ok || !body.success || !body.data) {
-          setStudents([]);
+          if (!isSameQueryRefresh) {
+            setStudents([]);
+            loadedStudentQueryRef.current = null;
+          }
           setStudentFeed(classifyFeedFailure(res.status, body.error?.code, body.error?.message));
           return;
         }
 
         setStudents(body.data.users || []);
+        loadedStudentQueryRef.current = queryKey;
+        setStudentSyncedAt(new Date().toISOString());
         setStudentNextToken(body.data.pagination?.nextPageToken || null);
         setStudentHasMore(Boolean(body.data.pagination?.hasMore));
         setStudentLookupMode(body.data.pagination?.lookupMode || '');
@@ -262,13 +294,16 @@ export function AdminPeopleOrgsWorkspace({
         setStudentFeed({ status: 'available' });
       } catch (err) {
         if (!cancelled) {
-          setStudents([]);
+          if (!isSameQueryRefresh) {
+            setStudents([]);
+            loadedStudentQueryRef.current = null;
+          }
           setStudentFeed({
             status: 'unavailable',
-            message:
-              err instanceof Error
-                ? err.message
-                : 'Unable to reach the student directory service.',
+            message: sanitizeUserFacingError(
+              err instanceof Error ? err.message : null,
+              'Unable to reach the student directory service.'
+            ),
           });
         }
       }
@@ -289,6 +324,13 @@ export function AdminPeopleOrgsWorkspace({
   useEffect(() => {
     if (activeTab !== 'organizations') return;
     let cancelled = false;
+    const queryKey = JSON.stringify([
+      currentOrgCursor,
+      orgSearchApplied,
+      orgVerificationFilter,
+      orgLifecycleFilter,
+    ]);
+    const isSameQueryRefresh = loadedOrgQueryRef.current === queryKey;
 
     (async () => {
       setOrgFeed({ status: 'loading' });
@@ -315,15 +357,20 @@ export function AdminPeopleOrgsWorkspace({
         if (cancelled) return;
 
         if (!res.ok || !body.success || !body.data) {
-          setOrganizations([]);
-          setSelectedOrgId(null);
-          setOrgInspectorDetail(null);
+          if (!isSameQueryRefresh) {
+            setOrganizations([]);
+            setSelectedOrgId(null);
+            setOrgInspectorDetail(null);
+            loadedOrgQueryRef.current = null;
+          }
           setOrgFeed(classifyFeedFailure(res.status, body.error?.code, body.error?.message));
           return;
         }
 
         const rows = body.data.organizations || [];
         setOrganizations(rows);
+        loadedOrgQueryRef.current = queryKey;
+        setOrgSyncedAt(new Date().toISOString());
         setOrgNextCursor(body.data.pagination?.nextCursor || null);
         setOrgHasMore(Boolean(body.data.pagination?.hasMore));
         setCanManageOrgLifecycle(Boolean(body.data.capabilities?.canManageOrganizationLifecycle));
@@ -335,15 +382,18 @@ export function AdminPeopleOrgsWorkspace({
         });
       } catch (err) {
         if (!cancelled) {
-          setOrganizations([]);
-          setSelectedOrgId(null);
-          setOrgInspectorDetail(null);
+          if (!isSameQueryRefresh) {
+            setOrganizations([]);
+            setSelectedOrgId(null);
+            setOrgInspectorDetail(null);
+            loadedOrgQueryRef.current = null;
+          }
           setOrgFeed({
             status: 'unavailable',
-            message:
-              err instanceof Error
-                ? err.message
-                : 'Unable to reach the organizations directory service.',
+            message: sanitizeUserFacingError(
+              err instanceof Error ? err.message : null,
+              'Unable to reach the organizations directory service.'
+            ),
           });
         }
       }
@@ -391,7 +441,10 @@ export function AdminPeopleOrgsWorkspace({
         if (!res.ok || !body.success || !body.data?.detail) {
           setOrgInspectorDetail(null);
           setOrgInspectorError(
-            body.error?.message || 'Unable to load authorized details for this organization.'
+            sanitizeUserFacingError(
+              body.error?.message,
+              'Unable to load authorized details for this organization.'
+            )
           );
           return;
         }
@@ -400,9 +453,10 @@ export function AdminPeopleOrgsWorkspace({
         if (!cancelled) {
           setOrgInspectorDetail(null);
           setOrgInspectorError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to inspect the selected organization.'
+            sanitizeUserFacingError(
+              err instanceof Error ? err.message : null,
+              'Failed to inspect the selected organization.'
+            )
           );
         }
       } finally {
@@ -413,7 +467,7 @@ export function AdminPeopleOrgsWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, selectedOrgId, orgRefreshTick]);
+  }, [activeTab, selectedOrgId, orgRefreshTick, orgInspectorRetryTick]);
 
   // Fetch Administrative Accounts Role Registry
   useEffect(() => {
@@ -434,25 +488,31 @@ export function AdminPeopleOrgsWorkspace({
         if (cancelled) return;
 
         if (!res.ok || !body.success || !body.data) {
-          setAdminRoles([]);
-          setAdminBackendName(null);
+          if (!hasLoadedAdminsRef.current) {
+            setAdminRoles([]);
+            setAdminBackendName(null);
+          }
           setAdminFeed(classifyFeedFailure(res.status, body.error?.code, body.error?.message));
           return;
         }
 
         setAdminRoles(body.data.roles || []);
+        hasLoadedAdminsRef.current = true;
+        setAdminSyncedAt(new Date().toISOString());
         setAdminBackendName(body.data.backend || null);
         setAdminFeed({ status: 'available' });
       } catch (err) {
         if (!cancelled) {
-          setAdminRoles([]);
-          setAdminBackendName(null);
+          if (!hasLoadedAdminsRef.current) {
+            setAdminRoles([]);
+            setAdminBackendName(null);
+          }
           setAdminFeed({
             status: 'unavailable',
-            message:
-              err instanceof Error
-                ? err.message
-                : 'Unable to load authoritative administrative accounts.',
+            message: sanitizeUserFacingError(
+              err instanceof Error ? err.message : null,
+              'Unable to load authoritative administrative accounts.'
+            ),
           });
         }
       }
@@ -470,6 +530,7 @@ export function AdminPeopleOrgsWorkspace({
       const timer = window.setTimeout(() => {
         setHistoryEvents([]);
         setHistoryAvailability(null);
+        loadedHistoryQueryRef.current = null;
         setHistoryFeed({
           status: 'unavailable',
           message:
@@ -480,6 +541,9 @@ export function AdminPeopleOrgsWorkspace({
     }
 
     let cancelled = false;
+    const queryKey = JSON.stringify([historyPageIndex, historyCategory, historySearchApplied]);
+    const isSameQueryRefresh = loadedHistoryQueryRef.current === queryKey;
+
     (async () => {
       setHistoryFeed({ status: 'loading' });
       try {
@@ -500,27 +564,35 @@ export function AdminPeopleOrgsWorkspace({
         if (cancelled) return;
 
         if (!res.ok || !body.success || !body.data) {
-          setHistoryEvents([]);
-          setHistoryAvailability(null);
+          if (!isSameQueryRefresh) {
+            setHistoryEvents([]);
+            setHistoryAvailability(null);
+            loadedHistoryQueryRef.current = null;
+          }
           setHistoryFeed(classifyFeedFailure(res.status, body.error?.code, body.error?.message));
           return;
         }
 
         setHistoryEvents(body.data.events || []);
+        loadedHistoryQueryRef.current = queryKey;
+        setHistorySyncedAt(new Date().toISOString());
         setHistoryHasMore(Boolean(body.data.pagination?.hasMore));
         setHistoryBoundedTotal(Number(body.data.pagination?.boundedTotalLoaded || 0));
         setHistoryAvailability(body.data.availability || null);
         setHistoryFeed({ status: 'available' });
       } catch (err) {
         if (!cancelled) {
-          setHistoryEvents([]);
-          setHistoryAvailability(null);
+          if (!isSameQueryRefresh) {
+            setHistoryEvents([]);
+            setHistoryAvailability(null);
+            loadedHistoryQueryRef.current = null;
+          }
           setHistoryFeed({
             status: 'unavailable',
-            message:
-              err instanceof Error
-                ? err.message
-                : 'Unable to load access and membership history.',
+            message: sanitizeUserFacingError(
+              err instanceof Error ? err.message : null,
+              'Unable to load access and membership history.'
+            ),
           });
         }
       }
@@ -559,6 +631,7 @@ export function AdminPeopleOrgsWorkspace({
       reason: string;
       deletionResolution?: 'reevaluate_blockers' | 'mark_blocked' | 'dismiss_request';
     }): Promise<boolean> => {
+      if (busyStudentUid) return false;
       setBusyStudentUid(payload.targetUid);
       setStatusNotice(null);
       try {
@@ -583,7 +656,10 @@ export function AdminPeopleOrgsWorkspace({
         if (!res.ok || !body.success) {
           setStatusNotice({
             tone: 'coral',
-            text: body.error?.message || 'Account lifecycle action was rejected by the server.',
+            text: sanitizeUserFacingError(
+              body.error?.message,
+              'Account lifecycle action was rejected by the server.'
+            ),
           });
           return false;
         }
@@ -608,17 +684,17 @@ export function AdminPeopleOrgsWorkspace({
       } catch (err) {
         setStatusNotice({
           tone: 'coral',
-          text:
-            err instanceof Error
-              ? err.message
-              : 'Network failure while executing account lifecycle action.',
+          text: sanitizeUserFacingError(
+            err instanceof Error ? err.message : null,
+            'Network failure while executing account lifecycle action.'
+          ),
         });
         return false;
       } finally {
         setBusyStudentUid(null);
       }
     },
-    [onRefreshParentOverview]
+    [busyStudentUid, onRefreshParentOverview]
   );
 
   // Organization lifecycle mutation
@@ -628,6 +704,7 @@ export function AdminPeopleOrgsWorkspace({
       organizationId: string;
       reason: string;
     }): Promise<boolean> => {
+      if (busyOrgId) return false;
       setBusyOrgId(payload.organizationId);
       setStatusNotice(null);
       try {
@@ -652,9 +729,10 @@ export function AdminPeopleOrgsWorkspace({
         if (!res.ok || !body.success) {
           setStatusNotice({
             tone: 'coral',
-            text:
-              body.error?.message ||
-              'Organization lifecycle update was rejected by the server.',
+            text: sanitizeUserFacingError(
+              body.error?.message,
+              'Organization lifecycle update was rejected by the server.'
+            ),
           });
           return false;
         }
@@ -679,17 +757,17 @@ export function AdminPeopleOrgsWorkspace({
       } catch (err) {
         setStatusNotice({
           tone: 'coral',
-          text:
-            err instanceof Error
-              ? err.message
-              : 'Network failure while updating organization lifecycle.',
+          text: sanitizeUserFacingError(
+            err instanceof Error ? err.message : null,
+            'Network failure while updating organization lifecycle.'
+          ),
         });
         return false;
       } finally {
         setBusyOrgId(null);
       }
     },
-    [onRefreshParentOverview]
+    [busyOrgId, onRefreshParentOverview]
   );
 
   // Administrative role mutation via existing authoritative /api/v1/admin/roles
@@ -701,6 +779,7 @@ export function AdminPeopleOrgsWorkspace({
       newRole: AdminRole;
       reason: string;
     }): Promise<boolean> => {
+      if (busyAdminMutation) return false;
       setBusyAdminMutation(true);
       setStatusNotice(null);
       try {
@@ -722,9 +801,10 @@ export function AdminPeopleOrgsWorkspace({
         if (!res.ok || !body.success) {
           setStatusNotice({
             tone: 'coral',
-            text:
-              body.error?.message ||
-              'Administrative role mutation was rejected by the server.',
+            text: sanitizeUserFacingError(
+              body.error?.message,
+              'Administrative role mutation was rejected by the server.'
+            ),
           });
           return false;
         }
@@ -748,17 +828,17 @@ export function AdminPeopleOrgsWorkspace({
       } catch (err) {
         setStatusNotice({
           tone: 'coral',
-          text:
-            err instanceof Error
-              ? err.message
-              : 'Network failure while updating administrative role.',
+          text: sanitizeUserFacingError(
+            err instanceof Error ? err.message : null,
+            'Network failure while updating administrative role.'
+          ),
         });
         return false;
       } finally {
         setBusyAdminMutation(false);
       }
     },
-    [onRefreshParentOverview, onRoleRegistryChanged]
+    [busyAdminMutation, onRefreshParentOverview, onRoleRegistryChanged]
   );
 
   const tabs: Array<{
@@ -834,7 +914,26 @@ export function AdminPeopleOrgsWorkspace({
       </section>
 
       <section className={styles.workspaceSurface} aria-label="People and Organizations directory">
-        <div className={styles.sectionNav} role="tablist" aria-label="People and Organizations sections">
+        <div
+          className={styles.sectionNav}
+          role="tablist"
+          aria-label="People and Organizations sections"
+          onKeyDown={(e) => {
+            const idx = tabs.findIndex((t) => t.id === activeTab);
+            if (idx < 0) return;
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = tabs.length - 1;
+            if (nextIdx === null) return;
+            e.preventDefault();
+            setActiveTab(tabs[nextIdx].id);
+            setStatusNotice(null);
+            const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            buttons[nextIdx]?.focus();
+          }}
+        >
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -843,6 +942,7 @@ export function AdminPeopleOrgsWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 className={`${styles.sectionTab} ${isActive ? styles.sectionTabActive : ''}`}
                 onClick={() => {
                   setActiveTab(tab.id);
@@ -876,6 +976,56 @@ export function AdminPeopleOrgsWorkspace({
             </button>
           </div>
         )}
+
+        {(() => {
+          const activeFeed =
+            activeTab === 'students'
+              ? studentFeed
+              : activeTab === 'organizations'
+                ? orgFeed
+                : activeTab === 'admins'
+                  ? adminFeed
+                  : historyFeed;
+          const activeHasRecords =
+            activeTab === 'students'
+              ? students.length > 0
+              : activeTab === 'organizations'
+                ? organizations.length > 0
+                : activeTab === 'admins'
+                  ? adminRoles.length > 0
+                  : historyEvents.length > 0;
+          const activeSyncedAt =
+            activeTab === 'students'
+              ? studentSyncedAt
+              : activeTab === 'organizations'
+                ? orgSyncedAt
+                : activeTab === 'admins'
+                  ? adminSyncedAt
+                  : historySyncedAt;
+          const activeLabel =
+            activeTab === 'students'
+              ? 'Student directory'
+              : activeTab === 'organizations'
+                ? 'Organization directory'
+                : activeTab === 'admins'
+                  ? 'Admin registry'
+                  : 'Access history';
+          if (!activeHasRecords) return null;
+          return (
+            <RefreshFreshnessBar
+              isRefreshing={activeFeed.status === 'loading'}
+              isOffline={isOffline}
+              errorMessage={
+                activeFeed.status === 'unavailable' || activeFeed.status === 'storage_unavailable'
+                  ? activeFeed.message || 'Refresh failed.'
+                  : null
+              }
+              lastUpdatedAt={activeSyncedAt}
+              onRefresh={handleRefreshActive}
+              label={activeLabel}
+            />
+          );
+        })()}
 
         <AnimatePresence mode="wait">
           <motion.div
@@ -921,6 +1071,16 @@ export function AdminPeopleOrgsWorkspace({
                 authProviderAvailable={authProviderAvailable}
                 canManageLifecycle={canManageStudentLifecycle}
                 busyActionUid={busyStudentUid}
+                isOffline={isOffline}
+                hasActiveFilters={Boolean(studentSearchApplied) || studentStatusFilter !== 'all'}
+                onRetry={handleRefreshActive}
+                onResetFilters={() => {
+                  setStudentSearchDraft('');
+                  setStudentSearchApplied('');
+                  setStudentStatusFilter('all');
+                  setStudentTokenStack([null]);
+                  setStudentPageIndex(0);
+                }}
                 onExecuteLifecycleAction={handleStudentLifecycleAction}
               />
             )}
@@ -969,6 +1129,22 @@ export function AdminPeopleOrgsWorkspace({
                 inspectorError={orgInspectorError}
                 canManageLifecycle={canManageOrgLifecycle}
                 busyOrgId={busyOrgId}
+                isOffline={isOffline}
+                hasActiveFilters={
+                  Boolean(orgSearchApplied) ||
+                  orgVerificationFilter !== 'all' ||
+                  orgLifecycleFilter !== 'all'
+                }
+                onRetry={handleRefreshActive}
+                onRetryInspector={() => setOrgInspectorRetryTick((n) => n + 1)}
+                onResetFilters={() => {
+                  setOrgSearchDraft('');
+                  setOrgSearchApplied('');
+                  setOrgVerificationFilter('all');
+                  setOrgLifecycleFilter('all');
+                  setOrgCursorStack([null]);
+                  setOrgPageIndex(0);
+                }}
                 onExecuteOrgLifecycle={handleOrgLifecycleAction}
                 onOpenVerificationWorkspace={onOpenOrganizationVerification}
               />
@@ -982,6 +1158,8 @@ export function AdminPeopleOrgsWorkspace({
                 roles={adminRoles}
                 canManageAdminRoles={canManageAdminRoles}
                 busyMutation={busyAdminMutation}
+                isOffline={isOffline}
+                onRetry={handleRefreshActive}
                 onMutateRole={handleAdminRoleMutation}
               />
             )}
@@ -1005,6 +1183,16 @@ export function AdminPeopleOrgsWorkspace({
                 hasMore={historyHasMore}
                 boundedTotalLoaded={historyBoundedTotal}
                 availability={canViewAuditHistory ? historyAvailability : null}
+                isOffline={isOffline}
+                isPermissionDenied={!canViewAuditHistory}
+                hasActiveFilters={Boolean(historySearchApplied) || historyCategory !== 'all'}
+                onRetry={handleRefreshActive}
+                onResetFilters={() => {
+                  setHistorySearchDraft('');
+                  setHistorySearchApplied('');
+                  setHistoryCategory('all');
+                  setHistoryPageIndex(0);
+                }}
                 onPrevPage={() => setHistoryPageIndex((idx) => Math.max(0, idx - 1))}
                 onNextPage={() => {
                   if (historyHasMore) setHistoryPageIndex((idx) => idx + 1);

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowRight,
@@ -21,6 +22,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import ExperienceState from '@/components/ExperienceState';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { EligibilityExplorerHeroVector } from '@/components/career/StudentToolsIllustrations';
 import {
@@ -71,6 +74,7 @@ export default function EligibilityExplorer({
   records: OpportunityRecord[];
   unavailable: boolean;
 }) {
+  const router = useRouter();
   const [degree, setDegree] = useState('');
   const [year, setYear] = useState('');
   const [stage, setStage] = useState<AcademicStage>('Final Year');
@@ -209,6 +213,9 @@ export default function EligibilityExplorer({
 
   return (
     <div className={styles.shell} data-surface="eligibility">
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className={styles.header}>
         <BrandLogo href="/" size="sm" />
         <nav className={styles.headerNav} aria-label="Primary discovery navigation">
@@ -237,7 +244,7 @@ export default function EligibilityExplorer({
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" tabIndex={-1} className={styles.main}>
         <section className={styles.hero} aria-labelledby="eligibility-hero-title">
           <div>
             <span className={styles.eyebrow}>
@@ -249,7 +256,7 @@ export default function EligibilityExplorer({
             </h1>
             <p className={styles.heroLead}>
               Compare your degree, graduation batch, skills, and self-reported exams against
-              published requirements—without saving anything or assuming missing qualifications.
+              published requirements - without saving anything or assuming missing qualifications.
             </p>
             <div className={styles.heroActions}>
               <a href="#eligibility-check" className={styles.primaryCta}>
@@ -438,7 +445,7 @@ export default function EligibilityExplorer({
                   <Briefcase size={18} className={styles.noticeIcon} aria-hidden="true" />
                 </div>
                 <p className={styles.stepHint}>
-                  Leave as &ldquo;Not specified&rdquo; if unsure—we never assume 0 months.
+                  Leave as &ldquo;Not specified&rdquo; if unsure - we never assume 0 months.
                 </p>
                 <div
                   className={styles.selectorGrid}
@@ -577,13 +584,17 @@ export default function EligibilityExplorer({
 
         {unavailable ? (
           <section className={styles.section} aria-live="polite">
-            <div className={styles.emptyPanel} role="status">
-              <h2 className={styles.emptyTitle}>Catalogue temporarily unavailable</h2>
-              <p className={styles.emptyCopy}>
-                Live verified opportunities could not be loaded right now. Your answers stay
-                private in this browser tab—try again shortly or manage your saved Exam Passport.
-              </p>
-            </div>
+            <ExperienceState
+              kind="unavailable"
+              variant="section"
+              headingLevel="h2"
+              title="Catalogue temporarily unavailable"
+              description="Live verified opportunities could not be loaded right now. Your answers stay private in this browser tab. Try again shortly or manage your saved Exam Passport."
+              onRetry={() => router.refresh()}
+              retryLabel="Retry catalogue"
+              actionHref="/?tab=passport&section=skills"
+              actionLabel="Open Exam Passport"
+            />
           </section>
         ) : (
           results && (
@@ -643,16 +654,21 @@ export default function EligibilityExplorer({
               </div>
 
               {filteredResults.length === 0 ? (
-                <div className={styles.emptyPanel} role="status">
-                  <h3 className={styles.emptyTitle}>
-                    No verified openings for this result view
-                  </h3>
-                  <p className={styles.emptyCopy}>
-                    {results.length === 0
+                <ExperienceState
+                  kind={results.length === 0 ? 'empty' : 'no-search-results'}
+                  variant="section"
+                  headingLevel="h3"
+                  title="No verified openings for this result view"
+                  description={
+                    results.length === 0
                       ? 'There are currently no live verified opportunities in the open catalogue. You can still explore all eleven career hubs or save your qualifications in your Passport.'
-                      : 'Switch to another status filter above to inspect the remaining requirement comparisons.'}
-                  </p>
-                </div>
+                      : 'Switch to another status filter above to inspect the remaining requirement comparisons.'
+                  }
+                  onRetry={results.length > 0 ? () => setFilter('all') : undefined}
+                  retryLabel={results.length > 0 ? `Show all results (${statusCounts.all})` : undefined}
+                  actionHref={results.length === 0 ? '/career-pathways' : undefined}
+                  actionLabel={results.length === 0 ? 'Explore career pathways' : undefined}
+                />
               ) : (
                 <div className={styles.comparisonGrid}>
                   {filteredResults.map(({ opportunity, assessment }) => {
@@ -801,16 +817,7 @@ export default function EligibilityExplorer({
         </div>
       </main>
 
-      <footer className={styles.footer}>
-        <span>EligibleIQ · Canonical requirement preview</span>
-        <nav className={styles.footerLinks} aria-label="Secondary links">
-          <Link href="/">Home</Link>
-          <Link href="/career-pathways">Career Pathways</Link>
-          <Link href="/?tab=passport&section=skills">Exam Passport</Link>
-          <Link href="/programs">Programs</Link>
-          <Link href="/institutions">Institutions</Link>
-        </nav>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

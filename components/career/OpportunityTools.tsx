@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,11 +13,14 @@ import {
   Columns3,
   Layers3,
   ListFilter,
+  Menu,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
+import ExperienceState from '@/components/ExperienceState';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { getIstCalendarDateKey, type OpportunityRecord } from '@/lib/opportunities-data';
 import {
@@ -73,6 +77,7 @@ export default function OpportunityTools({
   initialCollectionId,
   initialCompareIds,
 }: OpportunityToolsProps) {
+  const router = useRouter();
   const todayKey = useMemo(() => getIstCalendarDateKey(referenceIso), [referenceIso]);
   const [month, setMonth] = useState(todayKey.slice(0, 7));
   const [kind, setKind] = useState<'all' | 'opening' | 'deadline' | 'assessment'>('all');
@@ -186,6 +191,9 @@ export default function OpportunityTools({
 
   return (
     <div className={styles.shell} data-tool={tool}>
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className={styles.header}>
         <Link href="/" aria-label="EligibleIQ Home">
           <BrandLogo size="sm" showWordmark={true} />
@@ -213,11 +221,35 @@ export default function OpportunityTools({
         </nav>
 
         <div className={styles.headerRight}>
+          <details className={styles.mobileMenu}>
+            <summary className={styles.mobileMenuSummary} aria-label="Open discovery tools menu">
+              <Menu size={16} aria-hidden="true" />
+              <span>Menu</span>
+            </summary>
+            <nav aria-label="Mobile student discovery tools" className={styles.mobileMenuPanel}>
+              <Link href="/?tab=discover" className={styles.mobileMenuLink}>
+                Discover
+              </Link>
+              {HEADER_LINKS.map((item) => (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  aria-current={tool === item.id ? 'page' : undefined}
+                  className={styles.mobileMenuLink}
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <Link href="/programs" className={styles.mobileMenuLink}>
+                Programs
+              </Link>
+            </nav>
+          </details>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" tabIndex={-1} className={styles.main}>
         <section className={styles.hero}>
           <div>
             <span className={styles.eyebrow}>
@@ -257,7 +289,7 @@ export default function OpportunityTools({
 
             <p className={styles.heroLead}>
               {tool === 'calendar'
-                ? 'Official openings, confirmed deadlines, and explicitly scheduled assessment dates in IST — never estimated or inferred.'
+                ? 'Official openings, confirmed deadlines, and explicitly scheduled assessment dates in IST, never estimated or inferred.'
                 : tool === 'collections'
                   ? 'Handpicked thematic cohorts built strictly from published criteria, verified portals, and clear academic fit.'
                   : 'Compare up to three verified openings side by side across eligibility rules, fees, benefits, and selection stages.'}
@@ -301,18 +333,18 @@ export default function OpportunityTools({
               {tool === 'calendar' ? (
                 <>
                   <div className={styles.metricItem}>
-                    <span className={styles.metricValue}>{events.length}</span>
+                    <span className={styles.metricValue}>{unavailable ? '--' : events.length}</span>
                     <span className={styles.metricLabel}>Confirmed IST dates</span>
                   </div>
                   <div className={styles.metricItem}>
                     <span className={styles.metricValue}>
-                      {events.filter((e) => e.kind === 'deadline').length}
+                      {unavailable ? '--' : events.filter((e) => e.kind === 'deadline').length}
                     </span>
                     <span className={styles.metricLabel}>Application deadlines</span>
                   </div>
                   <div className={styles.metricItem}>
                     <span className={styles.metricValue}>
-                      {events.filter((e) => e.kind === 'assessment').length}
+                      {unavailable ? '--' : events.filter((e) => e.kind === 'assessment').length}
                     </span>
                     <span className={styles.metricLabel}>Recorded assessments</span>
                   </div>
@@ -324,14 +356,14 @@ export default function OpportunityTools({
                     <span className={styles.metricLabel}>Curated cohorts</span>
                   </div>
                   <div className={styles.metricItem}>
-                    <span className={styles.metricValue}>{live.length}</span>
+                    <span className={styles.metricValue}>{unavailable ? '--' : live.length}</span>
                     <span className={styles.metricLabel}>Live verified openings</span>
                   </div>
                 </>
               ) : (
                 <>
                   <div className={styles.metricItem}>
-                    <span className={styles.metricValue}>{live.length}</span>
+                    <span className={styles.metricValue}>{unavailable ? '--' : live.length}</span>
                     <span className={styles.metricLabel}>Verified options</span>
                   </div>
                   <div className={styles.metricItem}>
@@ -363,13 +395,17 @@ export default function OpportunityTools({
         </section>
 
         {unavailable ? (
-          <div role="status" className={styles.emptyPanel}>
-            <h2 className={styles.emptyTitle}>Catalogue temporarily unavailable</h2>
-            <p className={styles.emptyCopy}>
-              Try again shortly. We never substitute unverified placeholders when the public
-              catalogue cannot be reached.
-            </p>
-          </div>
+          <ExperienceState
+            kind="unavailable"
+            variant="section"
+            headingLevel="h2"
+            title="Catalogue temporarily unavailable"
+            description="Try again shortly. We never substitute unverified placeholders when the public catalogue cannot be reached."
+            onRetry={() => router.refresh()}
+            retryLabel="Retry catalogue"
+            actionHref="/programs"
+            actionLabel="Explore recurring programs"
+          />
         ) : tool === 'calendar' ? (
           <section className={styles.section} aria-label="Interactive opportunity calendar">
             <div className={styles.calendarToolbar}>
@@ -562,18 +598,26 @@ export default function OpportunityTools({
                 </div>
 
                 {groupedTimeline.length === 0 ? (
-                  <div role="status" className={styles.emptyPanel}>
-                    <h4 className={styles.emptyTitle}>
-                      {selectedDay
+                  <ExperienceState
+                    kind="empty"
+                    variant="section"
+                    headingLevel="h4"
+                    compact
+                    title={
+                      selectedDay
                         ? 'No confirmed dates on this day'
-                        : 'No confirmed dates in this month'}
-                    </h4>
-                    <p className={styles.emptyCopy}>
-                      {selectedDay
+                        : 'No confirmed dates in this month'
+                    }
+                    description={
+                      selectedDay
                         ? 'Clear the selected date or explore the rest of the month.'
-                        : 'Explore recurring programs for preparation. Only explicitly recorded, officially verified dates appear here.'}
-                    </p>
-                  </div>
+                        : 'Explore recurring programs for preparation. Only explicitly recorded, officially verified dates appear here.'
+                    }
+                    onRetry={selectedDay ? () => setSelectedDay(null) : undefined}
+                    retryLabel={selectedDay ? 'Show full month' : undefined}
+                    actionHref={!selectedDay ? '/programs' : undefined}
+                    actionLabel={!selectedDay ? 'Explore recurring programs' : undefined}
+                  />
                 ) : (
                   <div className={styles.timelineSpine}>
                     {groupedTimeline.map((group) => (
@@ -624,7 +668,7 @@ export default function OpportunityTools({
             <div className={styles.noticeBox}>
               <span>
                 Dates shown in IST. Only explicitly recorded, officially verified dates are
-                included — never estimated cycles or inferred exam schedules.
+                included, never estimated cycles or inferred exam schedules.
               </span>
               <div className={styles.noticeLinks}>
                 <Link href="/programs" className={styles.inlineAction}>
@@ -736,13 +780,27 @@ export default function OpportunityTools({
               </div>
 
               {live.length === 0 ? (
-                <div role="status" className={styles.emptyPanel}>
-                  <h2 className={styles.emptyTitle}>No verified openings available to compare</h2>
-                  <p className={styles.emptyCopy}>
-                    When live verified listings are published, you can select up to three side by
-                    side.
-                  </p>
-                </div>
+                <ExperienceState
+                  kind="empty"
+                  variant="section"
+                  headingLevel="h2"
+                  compact
+                  title="No verified openings available to compare"
+                  description="When live verified listings are published, you can select up to three side by side."
+                  actionHref="/programs"
+                  actionLabel="Explore recurring programs"
+                />
+              ) : filteredCandidates.length === 0 && chosen.length === 0 ? (
+                <ExperienceState
+                  kind="no-search-results"
+                  variant="section"
+                  headingLevel="h3"
+                  compact
+                  title={`No verified openings match "${query.trim()}"`}
+                  description="Clear your search to browse all live verified opportunities."
+                  onRetry={() => setQuery('')}
+                  retryLabel="Clear search"
+                />
               ) : (
                 <div className={styles.pickerList} role="group" aria-label="Available verified openings">
                   {[...chosen, ...filteredCandidates].map((o) => {
@@ -775,25 +833,31 @@ export default function OpportunityTools({
             </div>
 
             {live.length > 0 && chosen.length < 2 ? (
-              <div role="status" className={styles.emptyPanel}>
-                <h2 className={styles.emptyTitle}>
-                  {chosen.length === 1
+              <ExperienceState
+                kind="empty"
+                variant="section"
+                headingLevel="h2"
+                compact
+                title={
+                  chosen.length === 1
                     ? 'Select one more opening to start comparing'
-                    : 'Select at least two openings'}
-                </h2>
-                <p className={styles.emptyCopy}>
-                  Choose 2 or 3 verified openings above to inspect eligibility differences, fees,
-                  benefits, and selection stages side by side.
-                </p>
-              </div>
+                    : 'Select at least two openings'
+                }
+                description="Choose 2 or 3 verified openings above to inspect eligibility differences, fees, benefits, and selection stages side by side."
+              />
             ) : (
               chosen.length >= 2 && (
-                <div
-                  className={styles.tableWrap}
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Opportunity comparison table"
-                >
+                <>
+                  <div className={styles.tableScrollHint} aria-hidden="true">
+                    <span>Criteria column stays pinned</span>
+                    <span>Swipe to compare &rarr;</span>
+                  </div>
+                  <div
+                    className={styles.tableWrap}
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Opportunity comparison table"
+                  >
                   <table>
                     <caption>Recorded criteria, benefits, and selection stages</caption>
                     <thead>
@@ -864,6 +928,7 @@ export default function OpportunityTools({
                     </tbody>
                   </table>
                 </div>
+                </>
               )
             )}
 
@@ -887,21 +952,7 @@ export default function OpportunityTools({
         )}
       </main>
 
-      <footer className={styles.footer}>
-        <div className="flex items-center gap-3">
-          <Link href="/" aria-label="EligibleIQ Home">
-            <ArrowLeft size={15} className="inline mr-1.5" aria-hidden="true" />
-            EligibleIQ
-          </Link>
-          <span>Verified public discovery tools.</span>
-        </div>
-        <div className={styles.footerLinks}>
-          <Link href="/career-pathways">Career Pathways</Link>
-          <Link href="/eligibility-explorer">Eligibility Explorer</Link>
-          <Link href="/programs">Programs</Link>
-          <Link href="/institutions">Institutions</Link>
-        </div>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

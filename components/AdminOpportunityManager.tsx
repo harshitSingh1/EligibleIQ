@@ -45,6 +45,7 @@ import {
   AdminOpportunityStudioArtwork,
   OpportunityCategoryArtwork,
 } from './AdminD06Artwork';
+import ExperienceState, { sanitizeUserFacingError } from './ExperienceState';
 import styles from './AdminD06OpportunityStudio.module.css';
 
 const SOURCE_TYPE_OPTIONS: SourceCategory[] = [
@@ -92,6 +93,10 @@ export interface AdminOpportunityManagerProps {
     targetStatus: 'published' | 'archived' | 'expired'
   ) => Promise<void> | void;
   onOpenModerationQueue: (oppId: string) => void;
+  isLoading?: boolean;
+  isOffline?: boolean;
+  loadError?: string | null;
+  onRetry?: () => void;
 }
 
 function getLifecycleToneClass(status: OpportunityLifecycleStatus): string {
@@ -153,6 +158,10 @@ export function AdminOpportunityManager({
   onTransitionOpportunity,
   onBulkTransition,
   onOpenModerationQueue,
+  isLoading = false,
+  isOffline = false,
+  loadError = null,
+  onRetry,
 }: AdminOpportunityManagerProps) {
   const prefersReducedMotion = useReducedMotion();
   const [inspectedOppId, setInspectedOppId] = useState<string | null>(null);
@@ -262,6 +271,7 @@ export function AdminOpportunityManager({
     nextStatus: OpportunityLifecycleStatus,
     reason?: string
   ) => {
+    if (busyOppId !== null || isBulkBusy) return;
     setBusyOppId(opp.id);
     try {
       await onTransitionOpportunity(opp, nextStatus, reason);
@@ -276,6 +286,7 @@ export function AdminOpportunityManager({
   const handleRunBulk = async (
     targetStatus: 'published' | 'archived' | 'expired'
   ) => {
+    if (isBulkBusy || busyOppId !== null) return;
     setIsBulkBusy(true);
     try {
       await onBulkTransition(targetStatus);
@@ -346,7 +357,26 @@ export function AdminOpportunityManager({
 
       {/* Search, Lifecycle Tabs, Category, Source & Sort Controls */}
       <section className={styles.toolbarCard} aria-label="Catalogue filters and sorting">
-        <div className={styles.filterTabs} role="tablist" aria-label="Opportunity lifecycle filter">
+        <div
+          className={styles.filterTabs}
+          role="tablist"
+          aria-label="Opportunity lifecycle filter"
+          onKeyDown={(e) => {
+            const idx = filterTabs.findIndex((t) => t.id === statusFilter);
+            if (idx < 0) return;
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % filterTabs.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + filterTabs.length) % filterTabs.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = filterTabs.length - 1;
+            if (nextIdx === null) return;
+            e.preventDefault();
+            onStatusFilterChange(filterTabs[nextIdx].id);
+            onPageChange(1);
+            const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            buttons[nextIdx]?.focus();
+          }}
+        >
           {filterTabs.map((tab) => {
             const active = statusFilter === tab.id;
             return (
@@ -355,6 +385,7 @@ export function AdminOpportunityManager({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 onClick={() => {
                   onStatusFilterChange(tab.id);
                   onPageChange(1);
@@ -822,33 +853,74 @@ export function AdminOpportunityManager({
       </div>
 
       {/* Compact Editorial Listing Stream */}
-      {paginatedOpportunities.length === 0 ? (
-        <div className={styles.emptyState}>
-          <h2 className={styles.listingTitle}>No matching opportunities found</h2>
-          <p className={styles.pageSubtitle}>
-            {productionOpportunities.length === 0
-              ? 'No authoritative opportunity records are currently loaded in this catalogue.'
-              : 'Adjust your search query, lifecycle filter, category, or source tier to view records.'}
-          </p>
-          {(searchQuery ||
-            statusFilter !== 'all' ||
-            categoryFilter !== 'All' ||
-            sourceTypeFilter !== 'All') && (
-            <button
-              type="button"
-              className={styles.secondaryBtn}
-              onClick={() => {
-                onSearchQueryChange('');
-                onStatusFilterChange('all');
-                onCategoryFilterChange('All');
-                onSourceTypeFilterChange('All');
-                onPageChange(1);
-              }}
-            >
-              Reset all filters
-            </button>
-          )}
-        </div>
+      {isLoading && productionOpportunities.length === 0 ? (
+        <ExperienceState
+          kind="loading"
+          variant="section"
+          skeleton="list"
+          skeletonCount={4}
+          title="Loading authoritative catalogue records"
+          description="Fetching opportunities, verification evidence, and moderation history from Firestore."
+        />
+      ) : loadError && productionOpportunities.length === 0 ? (
+        <ExperienceState
+          kind={isOffline ? 'offline' : 'unavailable'}
+          variant="section"
+          title={
+            isOffline
+              ? 'Offline connection'
+              : 'Authoritative catalogue records unavailable'
+          }
+          description={sanitizeUserFacingError(loadError)}
+          onRetry={onRetry}
+          retryLabel="Retry loading catalogue"
+          retryDisabled={isLoading || isOffline}
+        />
+      ) : paginatedOpportunities.length === 0 ? (
+        <ExperienceState
+          kind={productionOpportunities.length === 0 ? 'empty' : 'no-search-results'}
+          variant="section"
+          title={
+            productionOpportunities.length === 0
+              ? 'No authoritative opportunities in catalogue yet'
+              : 'No matching opportunities found'
+          }
+          description={
+            productionOpportunities.length === 0
+              ? 'No authoritative opportunity records are currently stored in this catalogue. Create a record or approve staged ingestion items to begin.'
+              : 'Adjust your search query, lifecycle filter, category, or source tier to view records.'
+          }
+          secondaryActionLabel={
+            productionOpportunities.length === 0
+              ? canCreate
+                ? 'Create opportunity'
+                : undefined
+              : searchQuery ||
+                  statusFilter !== 'all' ||
+                  categoryFilter !== 'All' ||
+                  sourceTypeFilter !== 'All'
+                ? 'Reset all filters'
+                : undefined
+          }
+          onSecondaryAction={
+            productionOpportunities.length === 0
+              ? canCreate
+                ? onCreateNew
+                : undefined
+              : searchQuery ||
+                  statusFilter !== 'all' ||
+                  categoryFilter !== 'All' ||
+                  sourceTypeFilter !== 'All'
+                ? () => {
+                    onSearchQueryChange('');
+                    onStatusFilterChange('all');
+                    onCategoryFilterChange('All');
+                    onSourceTypeFilterChange('All');
+                    onPageChange(1);
+                  }
+                : undefined
+          }
+        />
       ) : (
         <div className={styles.listingStream} role="list">
           {paginatedOpportunities.map((opp) => {

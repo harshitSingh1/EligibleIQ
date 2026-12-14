@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,11 +11,14 @@ import {
   Code2,
   Compass,
   GraduationCap,
+  Menu,
   RotateCcw,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import ExperienceState from '@/components/ExperienceState';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { CareerPathwaysHeroVector } from '@/components/career/StudentToolsIllustrations';
 import {
@@ -48,6 +52,7 @@ export default function PathwayExplorer({
   examDefinitions?: PublicExamDefinition[];
   programs?: PublicRecurringProgram[];
 }) {
+  const router = useRouter();
   const [degree, setDegree] = useState('');
   const [group, setGroup] = useState<'all' | PathwayGroupId>('all');
   const [activeBranch, setActiveBranch] = useState<PathwayGroupId | null>(null);
@@ -72,6 +77,9 @@ export default function PathwayExplorer({
 
   return (
     <div className={styles.shell} data-surface="pathways">
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className={styles.header}>
         <BrandLogo href="/" size="sm" />
         <nav className={styles.headerNav} aria-label="Primary discovery navigation">
@@ -96,11 +104,34 @@ export default function PathwayExplorer({
           </Link>
         </nav>
         <div className={styles.headerRight}>
+          <details className={styles.mobileMenu}>
+            <summary className={styles.mobileMenuSummary} aria-label="Open discovery navigation">
+              <Menu size={16} aria-hidden="true" />
+              <span>Menu</span>
+            </summary>
+            <nav aria-label="Mobile discovery navigation" className={styles.mobileMenuPanel}>
+              <Link href="/careers/freshers" className={styles.mobileMenuLink}>
+                Career hubs
+              </Link>
+              <Link href="/programs" className={styles.mobileMenuLink}>
+                Programs
+              </Link>
+              <Link href="/institutions" className={styles.mobileMenuLink}>
+                Institutions
+              </Link>
+              <Link href="/career-pathways" aria-current="page" className={styles.mobileMenuLink}>
+                Pathways
+              </Link>
+              <Link href="/eligibility-explorer" className={styles.mobileMenuLink}>
+                Eligibility
+              </Link>
+            </nav>
+          </details>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" tabIndex={-1} className={styles.main}>
         <section className={styles.hero} aria-labelledby="pathways-hero-title">
           <div>
             <span className={styles.eyebrow}>
@@ -112,7 +143,7 @@ export default function PathwayExplorer({
             </h1>
             <p className={styles.heroLead}>
               Trace how your qualification connects across all eleven verified student career
-              hubs—then check exact eligibility before investing time in an application.
+              hubs, then check exact eligibility before investing time in an application.
             </p>
             <div className={styles.heroActions}>
               <a href="#career-map" className={styles.primaryCta}>
@@ -265,11 +296,26 @@ export default function PathwayExplorer({
                 </h3>
                 <p className={styles.originMeta}>
                   {unavailable
-                    ? 'Catalogue temporarily unavailable — all 11 pathway hubs remain browsable.'
+                    ? 'Catalogue temporarily unavailable. All 11 pathway hubs remain browsable.'
                     : `Showing ${options.length} connected ${options.length === 1 ? 'hub' : 'hubs'} · ${totalMatchingAcrossShown} exact-match verified ${totalMatchingAcrossShown === 1 ? 'opening' : 'openings'}`}
                 </p>
               </div>
             </div>
+
+            {unavailable ? (
+              <div className="my-4">
+                <ExperienceState
+                  kind="unavailable"
+                  variant="inline"
+                  headingLevel="h3"
+                  compact
+                  title="Live opening counts temporarily unavailable"
+                  description="All eleven career hubs remain open to explore while we reconnect to the live verified catalogue."
+                  onRetry={() => router.refresh()}
+                  retryLabel="Retry counts"
+                />
+              </div>
+            ) : null}
 
             {group === 'all' && (
               <svg
@@ -460,16 +506,7 @@ export default function PathwayExplorer({
         </section>
       </main>
 
-      <footer className={styles.footer}>
-        <span>EligibleIQ · Verified student discovery</span>
-        <nav className={styles.footerLinks} aria-label="Secondary links">
-          <Link href="/">Home</Link>
-          <Link href="/eligibility-explorer">Eligibility Explorer</Link>
-          <Link href="/?tab=passport&section=skills">Exam Passport</Link>
-          <Link href="/programs">Programs</Link>
-          <Link href="/institutions">Institutions</Link>
-        </nav>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

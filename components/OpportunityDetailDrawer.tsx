@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useId } from 'react';
 import Link from 'next/link';
 import {
   ExternalLink,
@@ -132,6 +132,7 @@ export default function OpportunityDetailDrawer({
   scheduledReminders = [],
   onToggleScheduledReminderOffset,
 }: OpportunityDetailDrawerProps) {
+  const trackerFormId = useId();
   const [isExpandedWidth, setIsExpandedWidth] = useState(false);
   const [externalClickPromptOppId, setExternalClickPromptOppId] = useState<
     string | null
@@ -347,7 +348,7 @@ export default function OpportunityDetailDrawer({
   ) => {
     if (outcome === 'matches') {
       return (
-        <span className="inline-flex items-center gap-1 font-semibold text-[#22D3EE]">
+        <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-success)]">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{label}</span>
         </span>
@@ -355,14 +356,14 @@ export default function OpportunityDetailDrawer({
     }
     if (outcome === 'conflicts') {
       return (
-        <span className="inline-flex items-center gap-1 font-semibold text-[#F87171]">
+        <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-error)]">
           <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{label}</span>
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 font-semibold text-[#FBBF24]">
+      <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-warning-text)]">
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>{label}</span>
       </span>
@@ -381,11 +382,11 @@ export default function OpportunityDetailDrawer({
       title={opp.title}
       subtitle={opp.summary}
       headerKicker={
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A7B4CC]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-[#C4B5FD]">{opp.category}</span>
+            <span className="font-semibold text-[var(--eiq-primary)]">{opp.category}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-semibold text-[#F8FAFC]">
+            <span className="font-semibold text-[var(--eiq-ink)]">
               {opp.organization}
             </span>
             <span aria-hidden="true">·</span>
@@ -398,12 +399,12 @@ export default function OpportunityDetailDrawer({
             <span
               className={`font-semibold ${
                 trustSummary.trustTone === 'emerald'
-                  ? 'text-[#C4B5FD]'
+                  ? 'text-[var(--eiq-primary)]'
                   : trustSummary.trustTone === 'teal'
-                  ? 'text-[#22D3EE]'
+                  ? 'text-[var(--color-success)]'
                   : trustSummary.trustTone === 'amber'
-                  ? 'text-[#FBBF24]'
-                  : 'text-[#A7B4CC]'
+                  ? 'text-[var(--color-warning-text)]'
+                  : 'text-[var(--eiq-muted)]'
               }`}
             >
               {trustSummary.plainTrustLabel}
@@ -417,25 +418,25 @@ export default function OpportunityDetailDrawer({
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/opportunity-comparison?compare=${encodeURIComponent(opp.id)}`}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#A7B4CC] hover:text-[#F8FAFC] bg-[#18233B] hover:bg-[#22304E] border border-[#293650] rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-[34px] text-xs sm:text-[11px] font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] rounded-lg transition-colors"
               title="Compare this opportunity side by side"
             >
-              <Columns3 className="w-3 h-3" aria-hidden="true" />
+              <Columns3 className="w-3.5 h-3.5 sm:w-3 sm:h-3" aria-hidden="true" />
               <span>Compare</span>
             </Link>
             <button
               type="button"
               onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#A7B4CC] hover:text-[#F8FAFC] bg-[#18233B] hover:bg-[#22304E] border border-[#293650] rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-[34px] text-xs sm:text-[11px] font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] rounded-lg transition-colors cursor-pointer"
               title="Copy shareable link to this opportunity"
             >
-              <Share2 className="w-3 h-3" aria-hidden="true" />
+              <Share2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" aria-hidden="true" />
               <span>Share link</span>
             </button>
             <button
               type="button"
               onClick={() => setIsExpandedWidth((prev) => !prev)}
-              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#A7B4CC] hover:text-[#F8FAFC] bg-[#18233B] hover:bg-[#22304E] border border-[#293650] rounded-lg transition-colors cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] rounded-lg transition-colors cursor-pointer"
               title={
                 isExpandedWidth
                   ? 'Switch to standard drawer width'
@@ -458,7 +459,7 @@ export default function OpportunityDetailDrawer({
         </div>
       }
     >
-      <div className="space-y-6 text-xs text-[#A7B4CC]">
+      <div className="space-y-6 text-xs text-[var(--eiq-muted)]">
         {opp.isDemoData && (
           <InlineAlert
             variant="warning"
@@ -499,24 +500,24 @@ export default function OpportunityDetailDrawer({
           )}
 
         {/* =========================================================
-            SECTION 2 — PRIMARY ACTION AREA, PRE-APPLICATION SUMMARY & TRACKER
+            SECTION 2 - PRIMARY ACTION AREA, PRE-APPLICATION SUMMARY & TRACKER
            ========================================================= */}
         <section
           aria-label="Primary actions and pre-application summary"
-          className="bg-[#0B1020] border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4"
+          className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-4"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pb-4 border-b border-[#293650]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pb-4 border-b border-[var(--eiq-border)]">
             <div>
-              <div className="text-[11px] text-[#A7B4CC]">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Eligibility Assessment
               </div>
               <div
                 className={`font-bold mt-0.5 ${
                   eligibilityBreakdown.overallStatus === 'Eligible'
-                    ? 'text-[#22D3EE]'
+                    ? 'text-[var(--color-success)]'
                     : eligibilityBreakdown.overallStatus === 'Not eligible'
-                    ? 'text-[#F87171]'
-                    : 'text-[#FBBF24]'
+                    ? 'text-[var(--color-error)]'
+                    : 'text-[var(--color-warning-text)]'
                 }`}
               >
                 {eligibilityBreakdown.plainHeading}
@@ -524,19 +525,19 @@ export default function OpportunityDetailDrawer({
             </div>
 
             <div>
-              <div className="text-[11px] text-[#A7B4CC]">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Deadline &amp; Status
               </div>
-              <div className="font-mono tabular-nums font-bold text-[#F8FAFC] mt-0.5">
+              <div className="font-mono tabular-nums font-bold text-[var(--eiq-ink)] mt-0.5">
                 {deadlineStatus.deadlineDateLabel}
               </div>
             </div>
 
             <div>
-              <div className="text-[11px] text-[#A7B4CC]">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Required Documents
               </div>
-              <div className="font-bold text-[#F8FAFC] mt-0.5">
+              <div className="font-bold text-[var(--eiq-ink)] mt-0.5">
                 {documentChecklist.isSupportedBySource
                   ? `${readyDocsCount} / ${documentChecklist.items.length} ready (${documentChecklist.items.length} listed)`
                   : 'Check official notice'}
@@ -544,10 +545,10 @@ export default function OpportunityDetailDrawer({
             </div>
 
             <div>
-              <div className="text-[11px] text-[#A7B4CC]">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Official Destination
               </div>
-              <div className="font-bold text-[#F8FAFC] mt-0.5 truncate">
+              <div className="font-bold text-[var(--eiq-ink)] mt-0.5 truncate">
                 {primaryAction.externalDomain || opp.sourceName}
               </div>
             </div>
@@ -560,7 +561,7 @@ export default function OpportunityDetailDrawer({
                   <button
                     type="button"
                     disabled
-                    className="px-4 py-2.5 min-h-[40px] text-xs font-semibold text-[#64748B] bg-[#18233B] border border-[#293650] rounded-xl inline-flex items-center gap-1.5 cursor-not-allowed"
+                    className="px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[var(--eiq-muted)] bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] rounded-xl inline-flex items-center gap-1.5 cursor-not-allowed opacity-70"
                   >
                     <span>{primaryAction.label}</span>
                   </button>
@@ -570,9 +571,9 @@ export default function OpportunityDetailDrawer({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setExternalClickPromptOppId(opp.id)}
-                    className={`px-4 py-2.5 min-h-[40px] text-xs font-semibold rounded-full inline-flex items-center gap-1.5 transition-colors ${
+                    className={`px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-full inline-flex items-center gap-1.5 transition-colors ${
                       deadlineStatus.isExpiredOrClosed
-                        ? 'bg-[#18233B] hover:bg-[#22304E] text-[#F8FAFC] border border-[#293650]'
+                        ? 'bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] text-[var(--eiq-ink)] border border-[var(--eiq-border)]'
                         : 'bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white shadow-[var(--eiq-shadow-glow)]'
                     }`}
                   >
@@ -586,14 +587,14 @@ export default function OpportunityDetailDrawer({
                     href={primaryAction.secondaryNotificationUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3.5 py-2 min-h-[38px] text-xs font-semibold text-[#F8FAFC] bg-[#18233B] hover:bg-[#22304E] border border-[#293650] rounded-xl inline-flex items-center gap-1.5 transition-colors"
+                    className="px-3.5 py-2 min-h-[44px] sm:min-h-[38px] text-xs font-semibold text-[var(--eiq-ink)] bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] rounded-xl inline-flex items-center gap-1.5 transition-colors"
                   >
                     <span>View official notification</span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 )}
               </div>
-              <p className="text-[11px] text-[#A7B4CC]">
+              <p className="text-[11px] text-[var(--eiq-muted)]">
                 {primaryAction.helperText}
               </p>
             </div>
@@ -612,12 +613,12 @@ export default function OpportunityDetailDrawer({
                 </Button>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 bg-[#121A2F] border border-[#293650] rounded-xl px-3 py-1.5">
+                  <div className="flex items-center gap-1.5 bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl px-3 py-1.5 min-h-[44px]">
                     <Bookmark
-                      className="w-3.5 h-3.5 text-[#C4B5FD] fill-[#C4B5FD]"
+                      className="w-3.5 h-3.5 text-[var(--eiq-primary)] fill-[var(--eiq-primary)]"
                       aria-hidden="true"
                     />
-                    <span className="text-[11px] font-semibold text-[#A7B4CC]">
+                    <span className="text-[11px] font-semibold text-[var(--eiq-muted)]">
                       Status:
                     </span>
                     <select
@@ -631,10 +632,10 @@ export default function OpportunityDetailDrawer({
                           savedRecord.reminderDate
                         )
                       }
-                      className="text-xs font-bold text-[#F8FAFC] bg-transparent focus:outline-none cursor-pointer py-1"
+                      className="text-base sm:text-xs font-bold text-[var(--eiq-ink)] bg-transparent focus:outline-none cursor-pointer py-1"
                     >
                       {APPLICATION_STAGES.map((st) => (
-                        <option key={st} value={st} className="bg-[#121A2F]">
+                        <option key={st} value={st} className="bg-[var(--eiq-surface)] text-[var(--eiq-ink)]">
                           {st}
                         </option>
                       ))}
@@ -644,6 +645,7 @@ export default function OpportunityDetailDrawer({
                   <Button
                     variant="secondary"
                     size="sm"
+                    className="!min-h-[44px] sm:!min-h-[34px]"
                     onClick={() =>
                       setShowTrackerEditorForId(
                         isTrackerEditorOpen ? null : opp.id
@@ -657,6 +659,7 @@ export default function OpportunityDetailDrawer({
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="!min-h-[44px] sm:!min-h-[34px]"
                       onClick={() => {
                         onClose();
                         onOpenTrackerEntry(opp.id);
@@ -669,11 +672,11 @@ export default function OpportunityDetailDrawer({
                   <button
                     type="button"
                     onClick={() => onRemoveApplication(opp.id)}
-                    className="p-2 text-[#A7B4CC] hover:text-[#F87171] hover:bg-[#F87171]/10 rounded-lg transition-colors cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 text-[var(--eiq-muted)] hover:text-[var(--color-error)] hover:bg-[var(--color-error-bg)] rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer"
                     title="Remove from Saved & Application Tracker"
                     aria-label="Remove from Saved & Application Tracker"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -681,12 +684,12 @@ export default function OpportunityDetailDrawer({
           </div>
 
           {isExternalPromptVisible && (
-            <div className="bg-[#18233B] border border-[#8B5CF6]/40 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="font-semibold text-[#F8FAFC]">
+                <div className="font-semibold text-[var(--eiq-ink)]">
                   Opened official portal in a new tab
                 </div>
-                <p className="text-[11px] text-[#A7B4CC] mt-0.5">
+                <p className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                   EligibleIQ does not automatically mark opportunities as Applied
                   when you open an external link. Would you like to update your
                   personal Application Tracker?
@@ -727,7 +730,7 @@ export default function OpportunityDetailDrawer({
                 <button
                   type="button"
                   onClick={() => setExternalClickPromptOppId(null)}
-                  className="px-2 py-1 text-[11px] text-[#A7B4CC] hover:text-[#F8FAFC] cursor-pointer"
+                  className="px-2 py-1 min-h-[36px] text-[11px] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -736,16 +739,20 @@ export default function OpportunityDetailDrawer({
           )}
 
           {isTrackerEditorOpen && (
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-4 space-y-3">
-              <div className="font-semibold text-[#F8FAFC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-4 space-y-3">
+              <div className="font-semibold text-[var(--eiq-ink)]">
                 Personal Application Tracker Details (Synced to your account)
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#A7B4CC] mb-1">
+                  <label
+                    htmlFor={`${trackerFormId}-date`}
+                    className="block text-[11px] font-semibold text-[var(--eiq-muted)] mb-1"
+                  >
                     Reminder / Target Date
                   </label>
                   <TextInput
+                    id={`${trackerFormId}-date`}
                     type="date"
                     value={currentDateValue}
                     onChange={(e) =>
@@ -757,10 +764,14 @@ export default function OpportunityDetailDrawer({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#A7B4CC] mb-1">
+                  <label
+                    htmlFor={`${trackerFormId}-ref`}
+                    className="block text-[11px] font-semibold text-[var(--eiq-muted)] mb-1"
+                  >
                     Official Portal Reference / Application ID (Optional)
                   </label>
                   <TextInput
+                    id={`${trackerFormId}-ref`}
                     placeholder="e.g., ISRO-NRSC-2026-84920"
                     value={currentRefValue}
                     onChange={(e) =>
@@ -773,10 +784,14 @@ export default function OpportunityDetailDrawer({
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-[#A7B4CC] mb-1">
+                <label
+                  htmlFor={`${trackerFormId}-notes`}
+                  className="block text-[11px] font-semibold text-[var(--eiq-muted)] mb-1"
+                >
                   Personal Preparation Notes
                 </label>
                 <TextareaInput
+                  id={`${trackerFormId}-notes`}
                   rows={2}
                   placeholder="Record HoD NOC status, referral contact, or test slot details..."
                   value={currentNotesValue}
@@ -809,43 +824,43 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 3 — DEADLINE & APPLICATION STATUS
+            SECTION 3 - DEADLINE & APPLICATION STATUS
            ========================================================= */}
         <section
           aria-label="Deadline and application timeline"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3 bg-[#0B1020]"
+          className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-3 bg-[var(--eiq-canvas)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
+            <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[var(--eiq-blue)]" aria-hidden="true" />
               <span>Deadline &amp; Application Window</span>
             </h3>
             <DeadlineIndicator deadline={opp.deadline} />
           </div>
 
-          <p className="text-[#A7B4CC]">{deadlineStatus.sublabel}</p>
+          <p className="text-[var(--eiq-muted)]">{deadlineStatus.sublabel}</p>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2">
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">Opening Date</div>
-              <div className="font-mono tabular-nums font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">Opening Date</div>
+              <div className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {deadlineStatus.openingDateLabel}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Application Deadline
               </div>
-              <div className="font-mono tabular-nums font-semibold text-[#F8FAFC] mt-0.5">
+              <div className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {canonicalDeadline?.istDisplayLabel ||
                   deadlineStatus.deadlineDateLabel}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">Time Remaining</div>
-              <div className="font-mono tabular-nums font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">Time Remaining</div>
+              <div className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {canonicalDeadline?.countdownLabel ||
                   (deadlineStatus.kind === 'confirmed' &&
                   deadlineStatus.daysRemaining !== null
@@ -860,14 +875,14 @@ export default function OpportunityDetailDrawer({
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Deadline State &amp; Source Check
               </div>
-              <div className="font-semibold text-[#F8FAFC] mt-0.5">
+              <div className="font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {canonicalDeadline?.stateBadgeLabel || opp.deadlineType}
               </div>
-              <div className="text-[10px] font-mono text-[#A7B4CC] mt-0.5">
+              <div className="text-[11px] font-mono text-[var(--eiq-muted)] mt-0.5">
                 Checked: {opp.lastChecked || 'Unverified'}
               </div>
             </div>
@@ -876,11 +891,11 @@ export default function OpportunityDetailDrawer({
           {canonicalDeadline?.isExtended &&
             canonicalDeadline.previousDeadlineDateKey && (
               <div
-                className="text-[11px] text-[#22D3EE] bg-[#22D3EE]/10 border border-[#22D3EE]/30 rounded-xl px-3 py-2 flex items-center gap-2"
+                className="text-[11px] text-[var(--color-success)] bg-[var(--color-success-bg)] border border-[var(--color-success-border)] rounded-xl px-3 py-2 flex items-center gap-2"
                 data-testid="detail-deadline-extended-banner"
               >
                 <CheckCircle2
-                  className="w-3.5 h-3.5 shrink-0 text-[#22D3EE]"
+                  className="w-3.5 h-3.5 shrink-0 text-[var(--color-success)]"
                   aria-hidden="true"
                 />
                 <span>
@@ -893,34 +908,34 @@ export default function OpportunityDetailDrawer({
             )}
 
           {deadlineStatus.warningBanner && (
-            <div className="text-[11px] text-[#FBBF24] bg-[#FBBF24]/10 border border-[#FBBF24]/30 rounded-xl px-3 py-2 flex items-center gap-2">
+            <div className="text-[11px] text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl px-3 py-2 flex items-center gap-2">
               <AlertTriangle
-                className="w-3.5 h-3.5 shrink-0 text-[#FBBF24]"
+                className="w-3.5 h-3.5 shrink-0 text-[var(--color-warning-text)]"
                 aria-hidden="true"
               />
               <span>{deadlineStatus.warningBanner}</span>
             </div>
           )}
 
-          {/* Selectable Personalized Reminder Offsets (Prompt 25 Section 3) */}
+          {/* Selectable Personalized Reminder Offsets */}
           {canonicalDeadline &&
             canonicalDeadline.state !== 'expired' &&
             canonicalDeadline.state !== 'rolling' &&
             canonicalDeadline.state !== 'unknown' &&
             onToggleScheduledReminderOffset && (
               <div
-                className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5 space-y-2.5"
+                className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5 space-y-2.5"
                 data-testid="detail-reminder-offsets-panel"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F8FAFC]">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--eiq-ink)]">
                     <Bell
-                      className="w-3.5 h-3.5 text-[#22D3EE]"
+                      className="w-3.5 h-3.5 text-[var(--eiq-primary)]"
                       aria-hidden="true"
                     />
                     <span>Personalized Deadline Reminder Schedule</span>
                   </div>
-                  <span className="text-[11px] text-[#A7B4CC]">
+                  <span className="text-[11px] text-[var(--eiq-muted)]">
                     Selectable defaults · Never sends expired alerts
                   </span>
                 </div>
@@ -950,14 +965,15 @@ export default function OpportunityDetailDrawer({
                       <button
                         key={item.key}
                         type="button"
+                        aria-pressed={isEnabled}
                         onClick={() =>
                           onToggleScheduledReminderOffset(opp, item.key)
                         }
                         data-testid={`detail-reminder-offset-${item.key}`}
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                           isEnabled
-                            ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-[#C4B5FD]'
-                            : 'bg-[#0B1020] border-[#293650] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                            ? 'bg-[var(--eiq-soft)] border-[var(--eiq-primary)] text-[var(--eiq-primary)]'
+                            : 'bg-[var(--eiq-canvas)] border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
                         }`}
                       >
                         {isEnabled ? `✓ ${item.label}` : `+ ${item.label}`}
@@ -970,23 +986,23 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 4 & 6 — ELIGIBILITY SUMMARY & BREAKDOWN TABLE
+            SECTION 4 & 6 - ELIGIBILITY SUMMARY & BREAKDOWN TABLE
            ========================================================= */}
         <section
           aria-label="Eligibility assessment and requirement breakdown"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]"
+          className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-4 bg-[var(--eiq-canvas)]"
           data-testid="detail-eligibility-section"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
+              <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
                 <UserCheck
-                  className="w-4 h-4 text-[#22D3EE]"
+                  className="w-4 h-4 text-[var(--eiq-primary)]"
                   aria-hidden="true"
                 />
                 <span>Eligibility Assessment &amp; Requirement Breakdown</span>
               </h3>
-              <p className="text-[#A7B4CC] mt-0.5">
+              <p className="text-[var(--eiq-muted)] mt-0.5">
                 {eligibilityBreakdown.plainSummary}
               </p>
             </div>
@@ -997,12 +1013,12 @@ export default function OpportunityDetailDrawer({
                   data-testid="detail-passport-state-badge"
                   className={`px-3 py-1.5 rounded-lg border font-bold text-xs ${
                     eligibilityBreakdown.passportState === 'Likely eligible'
-                      ? 'bg-[#22D3EE]/15 border-[#22D3EE]/35 text-[#22D3EE]'
+                      ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success)]'
                       : eligibilityBreakdown.passportState === 'Potential mismatch'
-                      ? 'bg-[#F87171]/15 border-[#F87171]/35 text-[#F87171]'
+                      ? 'bg-[var(--color-error-bg)] border-[var(--color-error-border)] text-[var(--color-error)]'
                       : eligibilityBreakdown.passportState === 'Not evaluated'
-                      ? 'bg-[#64748B]/15 border-[#64748B]/35 text-[#94A3B8]'
-                      : 'bg-[#FBBF24]/15 border-[#FBBF24]/35 text-[#FBBF24]'
+                      ? 'bg-[var(--eiq-soft-alt)] border-[var(--eiq-border)] text-[var(--eiq-muted)]'
+                      : 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
                   }`}
                 >
                   {eligibilityBreakdown.passportState}
@@ -1011,10 +1027,10 @@ export default function OpportunityDetailDrawer({
               <div
                 className={`px-3 py-1.5 rounded-lg border font-bold text-xs ${
                   eligibilityBreakdown.overallStatus === 'Eligible'
-                    ? 'bg-[#22D3EE]/15 border-[#22D3EE]/35 text-[#22D3EE]'
+                    ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success)]'
                     : eligibilityBreakdown.overallStatus === 'Not eligible'
-                    ? 'bg-[#F87171]/15 border-[#F87171]/35 text-[#F87171]'
-                    : 'bg-[#FBBF24]/15 border-[#FBBF24]/35 text-[#FBBF24]'
+                    ? 'bg-[var(--color-error-bg)] border-[var(--color-error-border)] text-[var(--color-error)]'
+                    : 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
                 }`}
               >
                 {eligibilityBreakdown.plainHeading}
@@ -1026,11 +1042,11 @@ export default function OpportunityDetailDrawer({
           {eligibilityBreakdown.conciseSummaryBullets &&
             eligibilityBreakdown.conciseSummaryBullets.length > 0 && (
               <div
-                className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5 space-y-2"
+                className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5 space-y-2"
                 data-testid="detail-concise-eligibility-summary"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#C4B5FD]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--eiq-primary)]">
                     Eligibility Passport Snapshot
                   </span>
                   <button
@@ -1039,7 +1055,7 @@ export default function OpportunityDetailDrawer({
                       onClose();
                       onNavigateToPassport('education');
                     }}
-                    className="text-[11px] font-semibold text-[#22D3EE] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>View or Edit Passport</span>
                     <ChevronRight className="w-3 h-3" aria-hidden="true" />
@@ -1049,10 +1065,10 @@ export default function OpportunityDetailDrawer({
                   {eligibilityBreakdown.conciseSummaryBullets.map((bullet) => (
                     <li
                       key={bullet.id}
-                      className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#F8FAFC]"
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-ink)]"
                     >
                       <div className="flex items-start gap-2">
-                        <span className="text-[#22D3EE] font-bold mt-0.5">•</span>
+                        <span className="text-[var(--eiq-primary)] font-bold mt-0.5" aria-hidden="true">•</span>
                         <span>{bullet.text}</span>
                       </div>
                       {bullet.actionLabel && (
@@ -1068,7 +1084,7 @@ export default function OpportunityDetailDrawer({
                             onClose();
                             onNavigateToPassport(targetSection);
                           }}
-                          className="text-[11px] font-semibold text-[#C4B5FD] hover:text-[#22D3EE] underline underline-offset-2 cursor-pointer"
+                          className="text-[11px] font-semibold text-[var(--eiq-primary)] hover:underline underline-offset-2 cursor-pointer"
                         >
                           {bullet.actionLabel} →
                         </button>
@@ -1080,13 +1096,13 @@ export default function OpportunityDetailDrawer({
             )}
 
           {eligibilityBreakdown.isProfileIncomplete && (
-            <div className="bg-[#FBBF24]/10 border border-[#FBBF24]/30 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="font-semibold text-[#FBBF24]">
+                <div className="font-semibold text-[var(--color-warning-text)]">
                   Missing Opportunity Passport details:{' '}
                   {eligibilityBreakdown.missingProfileFields.join(', ')}
                 </div>
-                <p className="text-[11px] text-[#A7B4CC] mt-0.5">
+                <p className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                   You can still read all requirements and apply below. Complete
                   your Passport to unlock exact requirement matching.
                 </p>
@@ -1104,30 +1120,86 @@ export default function OpportunityDetailDrawer({
             </div>
           )}
 
-          <div className="overflow-x-auto border border-[#293650] rounded-xl">
+          {/* Mobile Stacked Eligibility Cards (< sm) */}
+          <div className="sm:hidden space-y-2.5">
+            {eligibilityBreakdown.rows.map((row) => (
+              <div
+                key={row.id}
+                className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3.5 space-y-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--eiq-ink)]">
+                    {row.requirementLabel}
+                  </span>
+                  {renderOutcomeBadge(row.outcome, row.outcomeLabel)}
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--eiq-muted)]">Required</div>
+                  <div className="text-[var(--eiq-ink)]">{row.opportunityRequirementText}</div>
+                  {row.explanation && (
+                    <div className="text-[11px] text-[var(--eiq-muted)]">{row.explanation}</div>
+                  )}
+                </div>
+                <div className="space-y-1 pt-1.5 border-t border-[var(--eiq-border)]">
+                  <div className="text-[11px] text-[var(--eiq-muted)]">Your Profile</div>
+                  <div className="text-[var(--eiq-ink)]">{row.userProfileText}</div>
+                  {row.missingProfileAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetSection =
+                          row.missingProfileAction?.fieldKey === 'skills' ||
+                          row.missingProfileAction?.fieldKey === 'qualifiedExams' ||
+                          row.missingProfileAction?.fieldKey === 'experienceMonths'
+                            ? 'skills'
+                            : 'education';
+                        onClose();
+                        onNavigateToPassport(targetSection);
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1 text-xs font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
+                    >
+                      <span>{row.missingProfileAction.label}</span>
+                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-0.5 pt-1.5 border-t border-[var(--eiq-border)] text-[11px]">
+                  <div className="font-medium text-[var(--eiq-ink)]">{row.evidenceBasis}</div>
+                  {row.evidenceExcerpt && (
+                    <div className="text-[var(--eiq-muted)]">{row.evidenceExcerpt}</div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto border border-[var(--eiq-border)] rounded-xl bg-[var(--eiq-surface)]">
             <table className="w-full text-left border-collapse">
+              <caption className="sr-only">
+                Eligibility criteria breakdown against your profile
+              </caption>
               <thead>
-                <tr className="bg-[#121A2F] border-b border-[#293650] text-[11px] font-semibold text-[#A7B4CC]">
-                  <th className="py-2.5 px-3">Requirement</th>
-                  <th className="py-2.5 px-3">Opportunity Requirement</th>
-                  <th className="py-2.5 px-3">Your Profile</th>
-                  <th className="py-2.5 px-3">Result</th>
-                  <th className="py-2.5 px-3">Evidence Basis</th>
+                <tr className="bg-[var(--eiq-soft-alt)] border-b border-[var(--eiq-border)] text-[11px] font-semibold text-[var(--eiq-muted)]">
+                  <th scope="col" className="py-2.5 px-3">Requirement</th>
+                  <th scope="col" className="py-2.5 px-3">Opportunity Requirement</th>
+                  <th scope="col" className="py-2.5 px-3">Your Profile</th>
+                  <th scope="col" className="py-2.5 px-3">Result</th>
+                  <th scope="col" className="py-2.5 px-3">Evidence Basis</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#293650] text-xs">
+              <tbody className="divide-y divide-[var(--eiq-border)] text-xs">
                 {eligibilityBreakdown.rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#121A2F]">
-                    <td className="py-3 px-3 align-top font-semibold text-[#F8FAFC]">
+                  <tr key={row.id} className="hover:bg-[var(--eiq-soft-alt)]/60">
+                    <td className="py-3 px-3 align-top font-semibold text-[var(--eiq-ink)]">
                       {row.requirementLabel}
                     </td>
-                    <td className="py-3 px-3 align-top text-[#F8FAFC]">
+                    <td className="py-3 px-3 align-top text-[var(--eiq-ink)]">
                       <div>{row.opportunityRequirementText}</div>
-                      <div className="text-[11px] text-[#A7B4CC] mt-0.5">
+                      <div className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                         {row.explanation}
                       </div>
                     </td>
-                    <td className="py-3 px-3 align-top text-[#F8FAFC]">
+                    <td className="py-3 px-3 align-top text-[var(--eiq-ink)]">
                       <div>{row.userProfileText}</div>
                       {row.missingProfileAction && (
                         <button
@@ -1142,7 +1214,7 @@ export default function OpportunityDetailDrawer({
                             onClose();
                             onNavigateToPassport(targetSection);
                           }}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#22D3EE] hover:underline cursor-pointer"
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
                         >
                           <span>{row.missingProfileAction.label}</span>
                           <ChevronRight
@@ -1156,10 +1228,10 @@ export default function OpportunityDetailDrawer({
                       {renderOutcomeBadge(row.outcome, row.outcomeLabel)}
                     </td>
                     <td className="py-3 px-3 align-top">
-                      <div className="font-medium text-[#F8FAFC]">
+                      <div className="font-medium text-[var(--eiq-ink)]">
                         {row.evidenceBasis}
                       </div>
-                      <div className="text-[11px] text-[#A7B4CC] mt-0.5">
+                      <div className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                         {row.evidenceExcerpt}
                       </div>
                     </td>
@@ -1169,25 +1241,25 @@ export default function OpportunityDetailDrawer({
             </table>
           </div>
 
-          {/* PROMPT 24: EXPLAINABLE REQUIREMENT-BY-REQUIREMENT EVALUATION & RELEVANCE SUMMARY */}
+          {/* EXPLAINABLE REQUIREMENT-BY-REQUIREMENT EVALUATION & RELEVANCE SUMMARY */}
           {eligibilityBreakdown.explainableEvaluations &&
             eligibilityBreakdown.explainableEvaluations.length > 0 && (
               <div
-                className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5 space-y-3"
+                className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5 space-y-3"
                 data-testid="detail-prompt24-explainable-table"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-[#F8FAFC]">
+                  <div className="text-xs font-bold text-[var(--eiq-ink)]">
                     Rule-by-Rule Hard Eligibility &amp; Relevance Audit
                   </div>
                   <div className="flex items-center gap-2 text-[11px]">
                     {eligibilityBreakdown.canonicalOutcome && (
-                      <span className="font-mono px-2 py-0.5 rounded bg-[#0B1020] border border-[#293650] text-[#22D3EE]">
+                      <span className="font-mono px-2 py-0.5 rounded bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-[var(--eiq-blue)]">
                         Outcome: {eligibilityBreakdown.canonicalOutcome}
                       </span>
                     )}
                     {eligibilityBreakdown.relevanceBand && (
-                      <span className="font-mono px-2 py-0.5 rounded bg-[#0B1020] border border-[#293650] text-[#C4B5FD]">
+                      <span className="font-mono px-2 py-0.5 rounded bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-[var(--eiq-primary)]">
                         Fit: {eligibilityBreakdown.relevanceBand} ({eligibilityBreakdown.relevanceScore ?? 0}/100)
                       </span>
                     )}
@@ -1196,12 +1268,12 @@ export default function OpportunityDetailDrawer({
 
                 {eligibilityBreakdown.matchingReasons &&
                   eligibilityBreakdown.matchingReasons.length > 0 && (
-                    <div className="text-xs text-[#22D3EE] space-y-1">
+                    <div className="text-xs text-[var(--color-success)] space-y-1">
                       {eligibilityBreakdown.matchingReasons
                         .slice(0, 3)
                         .map((reason, idx) => (
                           <div key={idx} className="flex items-start gap-1.5">
-                            <span>✓</span>
+                            <span aria-hidden="true">✓</span>
                             <span>{reason}</span>
                           </div>
                         ))}
@@ -1210,54 +1282,99 @@ export default function OpportunityDetailDrawer({
 
                 {eligibilityBreakdown.mismatchReasons &&
                   eligibilityBreakdown.mismatchReasons.length > 0 && (
-                    <div className="text-xs text-[#F87171] space-y-1">
+                    <div className="text-xs text-[var(--color-error)] space-y-1">
                       {eligibilityBreakdown.mismatchReasons.map((reason, idx) => (
                         <div key={idx} className="flex items-start gap-1.5">
-                          <span>✕</span>
+                          <span aria-hidden="true">✕</span>
                           <span>{reason}</span>
                         </div>
                       ))}
                     </div>
                   )}
 
-                <div className="overflow-x-auto border border-[#293650] rounded-lg">
+                {/* Mobile Stacked Cards for Rule Audit (< sm) */}
+                <div className="sm:hidden space-y-2">
+                  {eligibilityBreakdown.explainableEvaluations.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="rounded-lg border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3 space-y-1.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--eiq-ink)]">
+                          {ev.requirement}
+                        </span>
+                        <span
+                          className={`font-mono text-[11px] font-bold ${
+                            ev.result === 'Pass'
+                              ? 'text-[var(--color-success)]'
+                              : ev.result === 'Fail'
+                              ? 'text-[var(--color-error)]'
+                              : ev.result === 'Unknown'
+                              ? 'text-[var(--color-warning-text)]'
+                              : 'text-[var(--eiq-muted)]'
+                          }`}
+                        >
+                          {ev.result}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--eiq-muted)]">
+                        {ev.importance === 'mandatory' ? 'Mandatory rule' : 'Preferred rule'}
+                      </div>
+                      <div className="grid grid-cols-1 gap-1 text-[11px] pt-1 border-t border-[var(--eiq-border)]">
+                        <div>
+                          <span className="text-[var(--eiq-muted)]">Yours: </span>
+                          <span className="text-[var(--eiq-ink)]">{ev.studentValue}</span>
+                        </div>
+                        <div>
+                          <span className="text-[var(--eiq-muted)]">Required: </span>
+                          <span className="text-[var(--eiq-muted)]">{ev.requiredValue}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto border border-[var(--eiq-border)] rounded-lg">
                   <table className="w-full text-left border-collapse text-xs">
+                    <caption className="sr-only">
+                      Rule-by-rule explainable eligibility evaluation
+                    </caption>
                     <thead>
-                      <tr className="bg-[#0B1020] border-b border-[#293650] text-[11px] text-[#A7B4CC]">
-                        <th className="py-2 px-2.5">Requirement</th>
-                        <th className="py-2 px-2.5">Rule Type</th>
-                        <th className="py-2 px-2.5">Your Value</th>
-                        <th className="py-2 px-2.5">Required Value</th>
-                        <th className="py-2 px-2.5">Result</th>
+                      <tr className="bg-[var(--eiq-soft-alt)] border-b border-[var(--eiq-border)] text-[11px] text-[var(--eiq-muted)]">
+                        <th scope="col" className="py-2 px-2.5">Requirement</th>
+                        <th scope="col" className="py-2 px-2.5">Rule Type</th>
+                        <th scope="col" className="py-2 px-2.5">Your Value</th>
+                        <th scope="col" className="py-2 px-2.5">Required Value</th>
+                        <th scope="col" className="py-2 px-2.5">Result</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#293650]">
+                    <tbody className="divide-y divide-[var(--eiq-border)]">
                       {eligibilityBreakdown.explainableEvaluations.map((ev) => (
                         <tr key={ev.id}>
-                          <td className="py-2 px-2.5 font-medium text-[#F8FAFC]">
+                          <td className="py-2 px-2.5 font-medium text-[var(--eiq-ink)]">
                             {ev.requirement}
                           </td>
-                          <td className="py-2 px-2.5 font-mono text-[11px] text-[#A7B4CC]">
+                          <td className="py-2 px-2.5 font-mono text-[11px] text-[var(--eiq-muted)]">
                             {ev.importance === 'mandatory'
                               ? 'Mandatory'
                               : 'Preferred'}
                           </td>
-                          <td className="py-2 px-2.5 text-[#F8FAFC]">
+                          <td className="py-2 px-2.5 text-[var(--eiq-ink)]">
                             {ev.studentValue}
                           </td>
-                          <td className="py-2 px-2.5 text-[#A7B4CC]">
+                          <td className="py-2 px-2.5 text-[var(--eiq-muted)]">
                             {ev.requiredValue}
                           </td>
                           <td className="py-2 px-2.5 font-mono text-[11px]">
                             <span
                               className={
                                 ev.result === 'Pass'
-                                  ? 'text-[#22D3EE]'
+                                  ? 'text-[var(--color-success)]'
                                   : ev.result === 'Fail'
-                                  ? 'text-[#F87171]'
+                                  ? 'text-[var(--color-error)]'
                                   : ev.result === 'Unknown'
-                                  ? 'text-[#FBBF24]'
-                                  : 'text-[#94A3B8]'
+                                  ? 'text-[var(--color-warning-text)]'
+                                  : 'text-[var(--eiq-muted)]'
                               }
                             >
                               {ev.result}
@@ -1271,75 +1388,75 @@ export default function OpportunityDetailDrawer({
               </div>
             )}
 
-          <p className="text-[11px] text-[#A7B4CC]">
+          <p className="text-[11px] text-[var(--eiq-muted)]">
             {eligibilityBreakdown.disclaimer}
           </p>
         </section>
 
         {/* =========================================================
-            SECTION 5 — BENEFITS & OPPORTUNITY OVERVIEW
+            SECTION 5 - BENEFITS & OPPORTUNITY OVERVIEW
            ========================================================= */}
         <section
           aria-label="Benefits and opportunity overview"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]"
+          className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-4 bg-[var(--eiq-canvas)]"
         >
-          <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#C4B5FD]" aria-hidden="true" />
+          <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
             <span>Benefits &amp; Opportunity Overview</span>
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Monetary Compensation / Grant / Prize
               </div>
-              <div className="font-mono tabular-nums font-bold text-[#F8FAFC] text-sm mt-1">
+              <div className="font-mono tabular-nums font-bold text-[var(--eiq-ink)] text-sm mt-1">
                 {benefitsOverview.monetaryHeadline}
               </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5">
+              <div className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                 {benefitsOverview.compensationTypeLabel}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Work Mode &amp; Location
               </div>
-              <div className="font-bold text-[#F8FAFC] text-sm mt-1">
+              <div className="font-bold text-[var(--eiq-ink)] text-sm mt-1">
                 {opp.workMode} · {opp.location}
               </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5">
+              <div className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                 Role / Program Type: {opp.classification}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Career &amp; Academic Value
               </div>
-              <div className="font-bold text-[#F8FAFC] text-sm mt-1">
+              <div className="font-bold text-[var(--eiq-ink)] text-sm mt-1">
                 {opp.ppoAvailable
                   ? 'PPO / Full-Time Conversion Pathway'
                   : opp.firstYearFriendly
                   ? 'Early-Undergraduate Foundation'
                   : `Verified ${opp.category} Credential`}
               </div>
-              <div className="text-[11px] text-[#A7B4CC] mt-0.5">
+              <div className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                 Host: {opp.organization}
               </div>
             </div>
           </div>
 
           {benefitsOverview.nonMonetaryHighlights.length > 0 && (
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5">
-              <div className="font-semibold text-[#F8FAFC] mb-1.5">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5">
+              <div className="font-semibold text-[var(--eiq-ink)] mb-1.5">
                 Non-Monetary &amp; Career Highlights
               </div>
-              <ul className="space-y-1 text-[#A7B4CC]">
+              <ul className="space-y-1 text-[var(--eiq-muted)]">
                 {benefitsOverview.nonMonetaryHighlights.map((item, idx) => (
                   <li key={idx} className="flex items-center gap-2">
                     <CheckCircle2
-                      className="w-3.5 h-3.5 text-[#22D3EE] shrink-0"
+                      className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0"
                       aria-hidden="true"
                     />
                     <span>{item}</span>
@@ -1351,18 +1468,18 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 7 — APPLICATION PROCESS & SELECTION STAGES
+            SECTION 7 - APPLICATION PROCESS & SELECTION STAGES
            ========================================================= */}
         <section
           aria-label="Application process and selection stages"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3 bg-[#0B1020]"
+          className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-3 bg-[var(--eiq-canvas)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
+            <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[var(--eiq-blue)]" aria-hidden="true" />
               <span>Application Process &amp; Selection Stages</span>
             </h3>
-            <span className="text-[11px] font-medium text-[#A7B4CC]">
+            <span className="text-[11px] font-medium text-[var(--eiq-muted)]">
               {applicationSteps.isSourceSpecific
                 ? `Published process from ${opp.sourceName}`
                 : 'General preparation workflow (Detailed stages not specified in source)'}
@@ -1373,16 +1490,16 @@ export default function OpportunityDetailDrawer({
             {applicationSteps.steps.map((step) => (
               <li
                 key={step.stepNumber}
-                className="flex items-start gap-3 bg-[#121A2F] border border-[#293650] rounded-xl p-3"
+                className="flex items-start gap-3 bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3"
               >
-                <span className="w-6 h-6 rounded-full bg-[#8B5CF6] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                <span className="w-6 h-6 rounded-full bg-[var(--eiq-action)] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                   {step.stepNumber}
                 </span>
                 <div>
-                  <div className="font-semibold text-[#F8FAFC]">
+                  <div className="font-semibold text-[var(--eiq-ink)]">
                     {step.title}
                   </div>
-                  <p className="text-[#A7B4CC] mt-0.5">{step.description}</p>
+                  <p className="text-[var(--eiq-muted)] mt-0.5">{step.description}</p>
                 </div>
               </li>
             ))}
@@ -1390,22 +1507,22 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 8 — INTERACTIVE DOCUMENT READINESS CHECKLIST
+            SECTION 8 - INTERACTIVE DOCUMENT READINESS CHECKLIST
            ========================================================= */}
         <section
           aria-label="Document readiness checklist"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-4 bg-[#0B1020]"
+          className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-4 bg-[var(--eiq-canvas)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
+              <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
                 <ListChecks
-                  className="w-4 h-4 text-[#C4B5FD]"
+                  className="w-4 h-4 text-[var(--eiq-primary)]"
                   aria-hidden="true"
                 />
                 <span>Document &amp; Requirement Readiness Checklist</span>
               </h3>
-              <p className="text-[11px] text-[#A7B4CC] mt-0.5">
+              <p className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
                 Track your document preparation locally before opening the
                 external portal. No file uploads required.
               </p>
@@ -1413,7 +1530,7 @@ export default function OpportunityDetailDrawer({
 
             {documentChecklist.isSupportedBySource && (
               <div className="flex items-center gap-3">
-                <span className="font-mono tabular-nums font-semibold text-[#F8FAFC]">
+                <span className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)]">
                   {readyDocsCount} / {documentChecklist.items.length} Ready
                 </span>
                 <button
@@ -1422,7 +1539,7 @@ export default function OpportunityDetailDrawer({
                     resetOpportunityChecklist(opp.id);
                     setChecklistRevision((r) => r + 1);
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#A7B4CC] hover:text-[#F8FAFC] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer min-h-[36px] px-2 rounded-lg hover:bg-[var(--eiq-soft-alt)]"
                   title="Reset checklist status for this opportunity"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -1433,7 +1550,7 @@ export default function OpportunityDetailDrawer({
           </div>
 
           {!documentChecklist.isSupportedBySource ? (
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-4 text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-4 text-[var(--eiq-muted)]">
               Specific document requirements are not itemized in the structured
               source record. Keep a current 1-page PDF resume and academic
               transcript ready, and verify exact annexures on the official
@@ -1446,31 +1563,31 @@ export default function OpportunityDetailDrawer({
                   key={item.id}
                   className={`border rounded-xl p-3.5 transition-colors ${
                     item.status === 'ready'
-                      ? 'bg-[#8B5CF6]/10 border-[#8B5CF6]/35'
+                      ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)]'
                       : item.status === 'in_progress'
-                      ? 'bg-[#FBBF24]/10 border-[#FBBF24]/35'
-                      : 'bg-[#121A2F] border-[#293650]'
+                      ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)]'
+                      : 'bg-[var(--eiq-surface)] border-[var(--eiq-border)]'
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-[#F8FAFC]">
+                        <span className="font-bold text-[var(--eiq-ink)]">
                           {item.name}
                         </span>
-                        <span className="text-[11px] font-semibold text-[#C4B5FD] bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 px-2 py-0.5 rounded">
+                        <span className="text-[11px] font-semibold text-[var(--eiq-primary)] bg-[var(--eiq-soft)] border border-[var(--eiq-border)] px-2 py-0.5 rounded">
                           {item.requirementLevel}
                         </span>
-                        <span className="text-[11px] text-[#A7B4CC]">
+                        <span className="text-[11px] text-[var(--eiq-muted)]">
                           ({item.evidenceSource})
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#A7B4CC]">
+                      <p className="text-[11px] text-[var(--eiq-muted)]">
                         {item.preparationGuidance}
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {(
                         [
                           'not_started',
@@ -1484,17 +1601,18 @@ export default function OpportunityDetailDrawer({
                           <button
                             key={st}
                             type="button"
+                            aria-pressed={active}
                             onClick={() =>
                               handleChecklistStatusChange(item.id, st)
                             }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                            className={`px-2.5 py-1.5 min-h-[38px] sm:min-h-[32px] rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                               active
                                 ? st === 'ready'
-                                  ? 'bg-[#5835dc] text-white'
+                                  ? 'bg-[var(--eiq-action)] text-white'
                                   : st === 'in_progress'
-                                  ? 'bg-[#FBBF24] text-[#0B1020]'
-                                  : 'bg-[#8B5CF6] text-white'
-                                : 'bg-[#0B1020] border border-[#293650] text-[#A7B4CC] hover:text-[#F8FAFC]'
+                                  ? 'bg-[var(--color-warning-accent)] text-[#18152C]'
+                                  : 'bg-[var(--eiq-primary)] text-white'
+                                : 'bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]'
                             }`}
                           >
                             {READINESS_STATUS_LABELS[st]}
@@ -1504,7 +1622,7 @@ export default function OpportunityDetailDrawer({
                     </div>
                   </div>
 
-                  <div className="mt-2.5 pt-2.5 border-t border-[#293650] flex items-center gap-2">
+                  <div className="mt-2.5 pt-2.5 border-t border-[var(--eiq-border)] flex items-center gap-2">
                     <input
                       type="text"
                       aria-label={`Personal note for ${item.name}`}
@@ -1513,7 +1631,7 @@ export default function OpportunityDetailDrawer({
                       onChange={(e) =>
                         handleChecklistNoteChange(item.id, e.target.value)
                       }
-                      className="w-full text-[11px] bg-[#0B1020] border border-[#293650] rounded-lg px-2.5 py-1.5 text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:border-[#22D3EE]"
+                      className="w-full text-xs sm:text-[11px] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-2 text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)] focus:outline-none focus:border-[var(--eiq-primary)]"
                     />
                   </div>
                 </div>
@@ -1523,16 +1641,16 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 9 — OFFICIAL SOURCE & VERIFICATION PANEL
+            SECTION 9 - OFFICIAL SOURCE & VERIFICATION PANEL
            ========================================================= */}
         <section
           aria-label="Official source and verification provenance"
-          className="border border-[#293650] rounded-2xl p-4 sm:p-5 space-y-3.5 bg-[#0B1020]"
+          className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 space-y-3.5 bg-[var(--eiq-canvas)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-display font-bold text-[#F8FAFC] flex items-center gap-2">
+            <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] flex items-center gap-2">
               <ShieldCheck
-                className="w-4 h-4 text-[#C4B5FD]"
+                className="w-4 h-4 text-[var(--eiq-primary)]"
                 aria-hidden="true"
               />
               <span>Source Provenance &amp; Verification Record</span>
@@ -1540,46 +1658,46 @@ export default function OpportunityDetailDrawer({
             <span
               className={`font-semibold px-2.5 py-1 rounded-lg border text-[11px] ${
                 trustSummary.trustTone === 'emerald'
-                  ? 'bg-[#8B5CF6]/15 border-[#8B5CF6]/35 text-[#C4B5FD]'
+                  ? 'bg-[var(--eiq-soft)] border-[var(--eiq-primary)]/40 text-[var(--eiq-primary)]'
                   : trustSummary.trustTone === 'teal'
-                  ? 'bg-[#22D3EE]/15 border-[#22D3EE]/35 text-[#22D3EE]'
+                  ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success)]'
                   : trustSummary.trustTone === 'amber'
-                  ? 'bg-[#FBBF24]/15 border-[#FBBF24]/35 text-[#FBBF24]'
-                  : 'bg-[#18233B] border-[#293650] text-[#A7B4CC]'
+                  ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
+                  : 'bg-[var(--eiq-soft-alt)] border-[var(--eiq-border)] text-[var(--eiq-muted)]'
               }`}
             >
               {trustSummary.plainTrustLabel}
             </span>
           </div>
 
-          <p className="text-[#A7B4CC]">{trustSummary.trustExplanation}</p>
+          <p className="text-[var(--eiq-muted)]">{trustSummary.trustExplanation}</p>
 
           {trustSummary.trustIndicators && trustSummary.trustIndicators.length > 0 && (
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3.5 space-y-2">
-              <div className="text-[11px] font-semibold text-[#F8FAFC] uppercase tracking-wider">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5 space-y-2">
+              <div className="text-[11px] font-semibold text-[var(--eiq-ink)] uppercase tracking-wider">
                 Verification &amp; Trust Signals
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {trustSummary.trustIndicators.map((ind) => (
                   <div
                     key={ind.slug}
-                    className="flex items-start gap-2 text-xs border-l-2 pl-2.5 py-0.5 border-[#293650]"
+                    className="flex items-start gap-2 text-xs border-l-2 pl-2.5 py-0.5 border-[var(--eiq-border-strong)]"
                   >
                     <div className="space-y-0.5">
                       <div
                         className={`font-semibold ${
                           ind.tone === 'emerald'
-                            ? 'text-[#C4B5FD]'
+                            ? 'text-[var(--eiq-primary)]'
                             : ind.tone === 'teal'
-                              ? 'text-[#22D3EE]'
+                              ? 'text-[var(--color-success)]'
                               : ind.tone === 'amber'
-                                ? 'text-[#FBBF24]'
-                                : 'text-[#F8FAFC]'
+                                ? 'text-[var(--color-warning-text)]'
+                                : 'text-[var(--eiq-ink)]'
                         }`}
                       >
                         {ind.label}
                       </div>
-                      <div className="text-[11px] text-[#A7B4CC] leading-snug">
+                      <div className="text-[11px] text-[var(--eiq-muted)] leading-snug">
                         {ind.meaning}
                       </div>
                     </div>
@@ -1590,54 +1708,54 @@ export default function OpportunityDetailDrawer({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Source Organization
               </div>
-              <div className="font-semibold text-[#F8FAFC] mt-0.5">
+              <div className="font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {trustSummary.sourceOrganization}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">
                 Source Classification
               </div>
-              <div className="font-semibold text-[#F8FAFC] mt-0.5">
+              <div className="font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {trustSummary.sourceClassification}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">Last Checked</div>
-              <div className="font-mono tabular-nums font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">Last Checked</div>
+              <div className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {trustSummary.lastCheckedLabel}
               </div>
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="text-[11px] text-[#A7B4CC]">Last Verified</div>
-              <div className="font-mono tabular-nums font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="text-[11px] text-[var(--eiq-muted)]">Last Verified</div>
+              <div className="font-mono tabular-nums font-semibold text-[var(--eiq-ink)] mt-0.5">
                 {trustSummary.lastVerifiedLabel}
               </div>
             </div>
           </div>
 
-          <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3 space-y-1.5">
+          <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3 space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-[#A7B4CC]">
+              <span className="text-[11px] font-semibold text-[var(--eiq-muted)]">
                 Official Application URL:
               </span>
-              <span className="font-mono text-[11px] text-[#22D3EE] break-all">
+              <span className="font-mono text-[11px] text-[var(--eiq-blue)] break-all">
                 {trustSummary.officialApplicationUrl || 'Not available'}
               </span>
             </div>
             {trustSummary.urlsAreDistinct && trustSummary.officialDetailUrl && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#293650]">
-                <span className="text-[11px] font-semibold text-[#A7B4CC]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--eiq-border)]">
+                <span className="text-[11px] font-semibold text-[var(--eiq-muted)]">
                   Official Notification / Circular URL:
                 </span>
-                <span className="font-mono text-[11px] text-[#22D3EE] break-all">
+                <span className="font-mono text-[11px] text-[var(--eiq-blue)] break-all">
                   {trustSummary.officialDetailUrl}
                 </span>
               </div>
@@ -1645,14 +1763,14 @@ export default function OpportunityDetailDrawer({
           </div>
 
           {trustSummary.uncertainFields.length > 0 && (
-            <div className="bg-[#FBBF24]/10 border border-[#FBBF24]/30 rounded-xl p-3 space-y-1">
-              <div className="font-semibold text-[#FBBF24] flex items-center gap-1.5">
+            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl p-3 space-y-1">
+              <div className="font-semibold text-[var(--color-warning-text)] flex items-center gap-1.5">
                 <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>
                   Fields Requiring Direct Confirmation on Official Portal
                 </span>
               </div>
-              <ul className="list-disc list-inside text-[11px] text-[#A7B4CC] space-y-0.5">
+              <ul className="list-disc list-inside text-[11px] text-[var(--eiq-muted)] space-y-0.5">
                 {trustSummary.uncertainFields.map((uf, i) => (
                   <li key={i}>{uf}</li>
                 ))}
@@ -1661,8 +1779,8 @@ export default function OpportunityDetailDrawer({
           )}
 
           {trustSummary.alternateSources.length > 0 && (
-            <div className="text-[11px] text-[#A7B4CC]">
-              <span className="font-semibold text-[#F8FAFC]">
+            <div className="text-[11px] text-[var(--eiq-muted)]">
+              <span className="font-semibold text-[var(--eiq-ink)]">
                 Corroborating / Alternate Sources Preserved:{' '}
               </span>
               {trustSummary.alternateSources
@@ -1671,7 +1789,7 @@ export default function OpportunityDetailDrawer({
             </div>
           )}
 
-          <div className="text-[11px] text-[#64748B]">
+          <div className="text-[11px] text-[var(--eiq-muted)]">
             All trademarks and program names belong to their respective owners.
             Listing or monitoring a source does not imply official partnership
             or endorsement.
@@ -1679,25 +1797,25 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 12 — RECURRING PROGRAM WATCH
+            SECTION 12 - RECURRING PROGRAM WATCH
            ========================================================= */}
         {matchedRecurringProgram && (
           <section
             aria-label="Annual program watch and preparation checklist"
-            className="border border-[#293650] rounded-2xl p-4 sm:p-5 bg-[#0B1020] space-y-3"
+            className="border border-[var(--eiq-border)] rounded-2xl p-4 sm:p-5 bg-[var(--eiq-canvas)] space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-[11px] font-semibold text-[#C4B5FD] uppercase tracking-wider">
+                <div className="text-[11px] font-semibold text-[var(--eiq-primary)] uppercase tracking-wider">
                   Annual Recurring Flagship Cycle
                 </div>
-                <h3 className="text-sm font-display font-bold text-[#F8FAFC] mt-0.5">
+                <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)] mt-0.5">
                   {matchedRecurringProgram.name} ·{' '}
                   {matchedRecurringProgram.organization}
                 </h3>
-                <p className="text-[11px] text-[#A7B4CC]">
+                <p className="text-[11px] text-[var(--eiq-muted)]">
                   Typical Application Window:{' '}
-                  <span className="font-mono font-semibold text-[#22D3EE]">
+                  <span className="font-mono font-semibold text-[var(--eiq-blue)]">
                     {matchedRecurringProgram.typicalWindow}
                   </span>{' '}
                   · Target Cohort:{' '}
@@ -1729,19 +1847,19 @@ export default function OpportunityDetailDrawer({
               )}
             </div>
 
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-3">
-              <div className="font-semibold text-[#F8FAFC] mb-1.5">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3">
+              <div className="font-semibold text-[var(--eiq-ink)] mb-1.5">
                 Recommended Advance Preparation Checklist
               </div>
-              <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#A7B4CC]">
+              <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[var(--eiq-muted)]">
                 {matchedRecurringProgram.preparationChecklist.map(
                   (prepItem, idx) => (
                     <li
                       key={idx}
-                      className="bg-[#0B1020] border border-[#293650] rounded-lg p-2 flex items-start gap-1.5"
+                      className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg p-2 flex items-start gap-1.5"
                     >
                       <CheckCircle2
-                        className="w-3.5 h-3.5 text-[#22D3EE] shrink-0 mt-0.5"
+                        className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0 mt-0.5"
                         aria-hidden="true"
                       />
                       <span>{prepItem}</span>
@@ -1754,18 +1872,18 @@ export default function OpportunityDetailDrawer({
         )}
 
         {/* =========================================================
-            SECTION 10 — SIMILAR & RELATED OPPORTUNITIES
+            SECTION 10 - SIMILAR & RELATED OPPORTUNITIES
            ========================================================= */}
         <section
           aria-label="Similar and related opportunities"
-          className="border-t border-[#293650] pt-5 space-y-3"
+          className="border-t border-[var(--eiq-border)] pt-5 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-display font-bold text-[#F8FAFC]">
+              <h3 className="text-sm font-display font-bold text-[var(--eiq-ink)]">
                 Similar &amp; Related Verified Opportunities
               </h3>
-              <p className="text-[11px] text-[#A7B4CC]">
+              <p className="text-[11px] text-[var(--eiq-muted)]">
                 Ranked by shared category, required skills, cohort eligibility,
                 and active deadlines.
               </p>
@@ -1773,11 +1891,11 @@ export default function OpportunityDetailDrawer({
           </div>
 
           {relatedResult.items.length === 0 ? (
-            <div className="bg-[#121A2F] border border-[#293650] rounded-xl p-4 space-y-2.5">
-              <div className="font-semibold text-[#F8FAFC]">
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-4 space-y-2.5">
+              <div className="font-semibold text-[var(--eiq-ink)]">
                 No close active matches in this exact niche right now
               </div>
-              <p className="text-[11px] text-[#A7B4CC]">
+              <p className="text-[11px] text-[var(--eiq-muted)]">
                 Explore related verified categories in Opportunity Radar:
               </p>
               <div className="flex flex-wrap gap-2">
@@ -1801,7 +1919,7 @@ export default function OpportunityDetailDrawer({
               {relatedResult.items.map((rel) => (
                 <div key={rel.opp.id} className="space-y-1.5">
                   {rel.similarityReasons.length > 0 && (
-                    <div className="text-[11px] font-medium text-[#22D3EE] px-1">
+                    <div className="text-[11px] font-medium text-[var(--eiq-primary)] px-1">
                       Why related: {rel.similarityReasons.join(' · ')}
                     </div>
                   )}
@@ -1825,13 +1943,13 @@ export default function OpportunityDetailDrawer({
         </section>
 
         {/* =========================================================
-            SECTION 11 — REPORT AN ISSUE FOOTER
+            SECTION 11 - REPORT AN ISSUE FOOTER
            ========================================================= */}
         <section
           aria-label="Report an issue with this opportunity"
-          className="pt-4 border-t border-[#293650] flex flex-wrap items-center justify-between gap-3"
+          className="pt-4 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="text-[11px] text-[#A7B4CC]">
+          <div className="text-[11px] text-[var(--eiq-muted)]">
             Spot a broken official URL, extended deadline, or suspicious fee
             request? Flag it for immediate verification review.
           </div>
@@ -1842,7 +1960,7 @@ export default function OpportunityDetailDrawer({
               onClose();
               onReportOpportunity(opp);
             }}
-            className="text-[#F87171] hover:bg-[#F87171]/15 hover:text-[#F87171]"
+            className="text-[var(--color-error)] hover:bg-[var(--color-error-bg)] hover:text-[var(--color-error)]"
             iconLeft={<Flag className="w-3.5 h-3.5" aria-hidden="true" />}
           >
             Report Broken Link, Wrong Deadline, or Scam

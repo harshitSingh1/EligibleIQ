@@ -669,6 +669,41 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 768px) {
+  .presetButton,
+  .customAddButton,
+  .manageButton,
+  .actionLink {
+    min-height: 44px;
+  }
+
+  .customInput,
+  .fieldInput {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+
+  .removeButton {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 400px) {
+  .metaGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  .customAddButton {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .presetButton,
   .customAddButton,

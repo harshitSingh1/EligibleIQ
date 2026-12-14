@@ -22,6 +22,10 @@ import {
   CheckCircle2,
   Bookmark,
 } from 'lucide-react';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 import {
   OpportunityRecord,
   StudentProfile,
@@ -96,7 +100,11 @@ const PILLAR_ICONS: Record<
 export interface OpportunityDiscoveryWorkspaceProps {
   opportunities: OpportunityRecord[];
   isCatalogueLoading?: boolean;
+  isCatalogueRefreshing?: boolean;
+  catalogueLastUpdatedAt?: string | null;
   catalogueError?: string | null;
+  isOffline?: boolean;
+  onRetryCatalogue?: () => void;
   profile: StudentProfile;
   applications: TrackedApplication[];
   isProfileIncomplete: boolean;
@@ -117,7 +125,11 @@ export interface OpportunityDiscoveryWorkspaceProps {
 export function OpportunityDiscoveryWorkspace({
   opportunities,
   isCatalogueLoading = false,
+  isCatalogueRefreshing = false,
+  catalogueLastUpdatedAt = null,
   catalogueError = null,
+  isOffline = false,
+  onRetryCatalogue,
   profile,
   applications,
   isProfileIncomplete,
@@ -1665,7 +1677,7 @@ export function OpportunityDiscoveryWorkspace({
               {activeFilterChips.map((chip) => (
                 <span
                   key={chip.key}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] text-xs font-medium text-[var(--eiq-ink)]"
+                  className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 min-h-[38px] rounded-lg bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] text-xs font-medium text-[var(--eiq-ink)]"
                 >
                   <span>
                     {chip.groupLabel}: {chip.valueLabel}
@@ -1678,7 +1690,7 @@ export function OpportunityDiscoveryWorkspace({
                         removeSingleDiscoveryFilter(prev, chip.onRemoveKey)
                       )
                     }
-                    className="text-[var(--eiq-muted)] hover:text-[var(--color-error)] cursor-pointer"
+                    className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-md text-[var(--eiq-muted)] hover:text-[var(--color-error)] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1687,7 +1699,7 @@ export function OpportunityDiscoveryWorkspace({
               <button
                 type="button"
                 onClick={() => handleClearAllFilters(false)}
-                className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline px-2 py-1 cursor-pointer"
+                className="min-h-[38px] inline-flex items-center text-xs font-semibold text-[var(--eiq-primary)] hover:underline px-2.5 py-1 cursor-pointer"
               >
                 Clear all
               </button>
@@ -1697,26 +1709,50 @@ export function OpportunityDiscoveryWorkspace({
           {/* Optional Ranking Trace Inspector */}
           {showDiagnosticsDrawer && (
             <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 space-y-3 text-xs shadow-[var(--eiq-shadow-sm)]">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-display font-bold text-[var(--eiq-ink)]">
                   Deterministic Ranking &amp; Eligibility Trace
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowDiagnosticsDrawer(false)}
-                  className="text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer"
+                  className="min-h-[38px] px-2.5 text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer"
                 >
                   Close
                 </button>
               </div>
-              <div className="overflow-x-auto">
+              <div className="sm:hidden space-y-2.5">
+                {sortedResults.slice(0, 6).map((item) => (
+                  <div
+                    key={item.opp.id}
+                    className="rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3 space-y-1.5"
+                  >
+                    <div className="font-semibold text-[var(--eiq-ink)]">
+                      {item.opp.title}
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--eiq-primary)]">
+                      Score {item.searchMatch.score} (Elig +{item.searchMatch.eligibilityScoreBoost}, Urg +{item.searchMatch.urgencyScoreBoost})
+                    </div>
+                    <div className="text-[11px] text-[var(--eiq-muted)]">
+                      {item.searchMatch.matchedFields.join(', ') || 'Baseline feed'}
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--eiq-muted)]">
+                      {item.eligibility.status} · {item.opp.deadline}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
+                  <caption className="sr-only">
+                    Search ranking diagnostics for top matched opportunities
+                  </caption>
                   <thead>
                     <tr className="border-b border-[var(--eiq-border)] text-[var(--eiq-muted)]">
-                      <th className="py-2 pr-3">Opportunity</th>
-                      <th className="py-2 px-3">Rank Score</th>
-                      <th className="py-2 px-3">Matched Fields</th>
-                      <th className="py-2 pl-3">Status &amp; Deadline</th>
+                      <th scope="col" className="py-2 pr-3">Opportunity</th>
+                      <th scope="col" className="py-2 px-3">Rank Score</th>
+                      <th scope="col" className="py-2 px-3">Matched Fields</th>
+                      <th scope="col" className="py-2 pl-3">Status &amp; Deadline</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--eiq-border)]/60">
@@ -1745,69 +1781,103 @@ export function OpportunityDiscoveryWorkspace({
             </div>
           )}
 
-          {/* Catalogue error state if backend catalogue is unavailable */}
-          {catalogueError && (
-            <InlineAlert
-              variant="error"
-              title="Catalogue connection status"
-              message={catalogueError}
-            />
-          )}
+          {/* Non-blocking freshness & background refresh bar */}
+          {opportunities.length > 0 &&
+            (isCatalogueRefreshing || catalogueError || isOffline) && (
+              <RefreshFreshnessBar
+                isRefreshing={isCatalogueRefreshing}
+                isOffline={isOffline}
+                errorMessage={catalogueError}
+                lastUpdatedAt={catalogueLastUpdatedAt}
+                onRefresh={onRetryCatalogue}
+                label="Verified catalogue"
+              />
+            )}
 
           {/* 5.6 OPPORTUNITY CARDS GRID (2-COLUMN DESKTOP, 1-COLUMN MOBILE) */}
           {isCatalogueLoading && opportunities.length === 0 ? (
-            <div
-              className="eiq-results-grid"
-              data-testid="discovery-catalogue-loading"
-            >
-              <OpportunityCardSkeleton />
-              <OpportunityCardSkeleton />
-              <OpportunityCardSkeleton />
-              <OpportunityCardSkeleton />
-            </div>
+            <ExperienceState
+              kind="loading"
+              variant="section"
+              headingLevel="h3"
+              skeleton="cards"
+              skeletonCount={4}
+              testId="discovery-catalogue-loading"
+              title="Loading verified opportunities"
+              description="Fetching live published opportunities, deadlines, and eligibility rules."
+            />
+          ) : (isOffline || catalogueError) && opportunities.length === 0 ? (
+            <ExperienceState
+              kind={isOffline ? 'offline' : 'unavailable'}
+              variant="section"
+              headingLevel="h3"
+              testId="discovery-catalogue-unavailable"
+              title={
+                isOffline
+                  ? 'You appear to be offline'
+                  : 'Verified catalogue temporarily unavailable'
+              }
+              description={sanitizeUserFacingError(
+                catalogueError,
+                'Authoritative opportunity storage could not be reached right now. Synthetic records are never shown.'
+              )}
+              onRetry={onRetryCatalogue}
+              retryLabel="Retry catalogue"
+              secondaryActionHref="/programs"
+              secondaryActionLabel="Browse recurring programs"
+            />
           ) : sortedResults.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-10 text-center space-y-4 shadow-[var(--eiq-shadow-sm)]">
-              <div className="w-12 h-12 rounded-2xl bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] flex items-center justify-center mx-auto text-[var(--eiq-primary)]">
-                <Search className="w-6 h-6" />
-              </div>
-              <div className="space-y-2 max-w-lg mx-auto">
-                <h3 className="font-display font-bold text-xl text-[var(--eiq-ink)]">
-                  {filters.query.trim()
-                    ? `No opportunities found for "${filters.query.trim()}"`
-                    : totalActiveCount === 0 && activeFilterChips.length === 0
-                      ? 'No published opportunities available right now'
-                      : 'No opportunities match this exact filter combination'}
-                </h3>
-                <p className="text-sm sm:text-base text-[var(--eiq-muted)] leading-relaxed">
-                  {filters.query.trim()
-                    ? 'Try clearing your search query, checking for spelling variations, or removing active filters.'
-                    : totalActiveCount === 0 && activeFilterChips.length === 0
-                      ? 'The verified public catalogue currently has no active published openings. Check back soon or submit a verified listing.'
-                      : 'Try broadening one of your active filters or switching to a wider deadline window.'}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                {filters.query.trim() && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
+            <ExperienceState
+              kind={
+                filters.query.trim() || activeFilterChips.length > 0
+                  ? 'no-search-results'
+                  : 'empty'
+              }
+              variant="section"
+              headingLevel="h3"
+              title={
+                filters.query.trim()
+                  ? `No opportunities found for "${filters.query.trim()}"`
+                  : totalActiveCount === 0 && activeFilterChips.length === 0
+                    ? 'No published opportunities available right now'
+                    : 'No opportunities match this exact filter combination'
+              }
+              description={
+                filters.query.trim()
+                  ? 'Try clearing your search query, checking spelling variations, or broadening active filters.'
+                  : totalActiveCount === 0 && activeFilterChips.length === 0
+                    ? 'The verified public catalogue currently has no active published openings. Check back soon or explore recurring annual programs.'
+                    : 'Try broadening one of your active filters or switching to a wider deadline window.'
+              }
+              onSecondaryAction={
+                filters.query.trim()
+                  ? () => {
                       setSearchInput('');
                       updateFilter('query', '');
-                    }}
-                  >
-                    Clear search (&ldquo;{filters.query.trim()}&rdquo;)
-                  </Button>
-                )}
-                {activeFilterChips.length > 0 && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => handleClearAllFilters(true)}
-                  >
-                    Clear active filters ({activeFilterChips.length})
-                  </Button>
-                )}
+                    }
+                  : activeFilterChips.length > 0
+                    ? () => handleClearAllFilters(true)
+                    : undefined
+              }
+              secondaryActionLabel={
+                filters.query.trim()
+                  ? 'Clear search'
+                  : activeFilterChips.length > 0
+                    ? `Clear active filters (${activeFilterChips.length})`
+                    : undefined
+              }
+              actionHref={
+                totalActiveCount === 0 && activeFilterChips.length === 0
+                  ? '/programs'
+                  : undefined
+              }
+              actionLabel={
+                totalActiveCount === 0 && activeFilterChips.length === 0
+                  ? 'Browse recurring programs'
+                  : undefined
+              }
+            >
+              {(filters.query.trim() || activeFilterChips.length > 0) && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -1815,8 +1885,8 @@ export function OpportunityDiscoveryWorkspace({
                 >
                   Return to full Opportunity Radar
                 </Button>
-              </div>
-            </div>
+              )}
+            </ExperienceState>
           ) : (
             <>
               <div className="eiq-results-grid">
@@ -1902,10 +1972,11 @@ export function OpportunityDiscoveryWorkspace({
             }));
           })}
 
-          <div className="pt-4 border-t border-[var(--eiq-border)] flex items-center justify-between gap-3">
+          <div className="sticky bottom-0 z-10 -mx-4 px-4 sm:-mx-6 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[var(--eiq-surface)]/95 backdrop-blur border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-2.5">
             <Button
               variant="ghost"
               size="md"
+              className="!min-h-[44px]"
               onClick={() =>
                 setMobileDraftFilters(
                   clearAllDiscoveryFilters(mobileDraftFilters, {
@@ -1916,10 +1987,11 @@ export function OpportunityDiscoveryWorkspace({
             >
               Clear all
             </Button>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 ml-auto">
               <Button
                 variant="outline"
                 size="md"
+                className="!min-h-[44px]"
                 onClick={() => setIsMobileFilterOpen(false)}
               >
                 Cancel
@@ -1927,6 +1999,7 @@ export function OpportunityDiscoveryWorkspace({
               <Button
                 variant="primary"
                 size="md"
+                className="!min-h-[44px]"
                 onClick={() => {
                   setFilters(mobileDraftFilters);
                   setIsMobileFilterOpen(false);

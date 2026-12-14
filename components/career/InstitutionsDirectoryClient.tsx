@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -13,6 +14,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
+import ExperienceState from '@/components/ExperienceState';
 import type { EditorialProviderGroup } from '@/lib/discovery/program-directory';
 import type { PublicOrganizationProfileView } from '@/lib/organizations/organization-engine';
 import styles from './Directory.module.css';
@@ -30,6 +32,7 @@ export default function InstitutionsDirectoryClient({
   organizations,
   organizationsAvailable,
 }: InstitutionsDirectoryClientProps) {
+  const router = useRouter();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<DirectoryScope>('all');
 
@@ -168,7 +171,7 @@ export default function InstitutionsDirectoryClient({
             <ShieldAlert size={20} aria-hidden="true" />
             <div>
               <strong>Clear editorial vs. partner boundary:</strong> Editorial program providers are
-              listed purely as an informational reference directory—they are{' '}
+              listed purely as an informational reference directory. They are{' '}
               <strong>not</strong> registered or endorsed EligibleIQ partners. Verified organization
               profiles represent organizations registered and verified directly on EligibleIQ.
             </div>
@@ -185,19 +188,21 @@ export default function InstitutionsDirectoryClient({
               </h2>
             </div>
             <p>
-              Informational directory of organizations running recurring student programs—not
+              Informational directory of organizations running recurring student programs, not
               registered EligibleIQ partners.
             </p>
           </div>
 
           {filteredProviders.length === 0 ? (
-            <div className={styles.statusBox} role="status">
-              <h3>No editorial program providers match your search</h3>
-              <p>Clear your search query to view every established program organizer.</p>
-              <button type="button" className={styles.secondary} onClick={resetFilters}>
-                Reset filters
-              </button>
-            </div>
+            <ExperienceState
+              kind="no-search-results"
+              variant="section"
+              headingLevel="h3"
+              title="No editorial program providers match your search"
+              description="Clear your search query to view every established program organizer."
+              onRetry={resetFilters}
+              retryLabel="Reset filters"
+            />
           ) : (
             <div className={styles.gridThree}>
               {filteredProviders.map((provider, index) => (
@@ -258,37 +263,37 @@ export default function InstitutionsDirectoryClient({
           </div>
 
           {!organizationsAvailable ? (
-            <div className={styles.statusBox} role="status">
-              <h3>Organization directory temporarily unavailable</h3>
-              <p>
-                Registered organization profiles could not be loaded right now. You can still browse
-                editorial program guides above or visit the organization portal directly.
-              </p>
-              <Link className={styles.secondary} href="/organizations">
-                Open organization portal
-                <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
+            <ExperienceState
+              kind="unavailable"
+              variant="section"
+              headingLevel="h3"
+              title="Organization directory temporarily unavailable"
+              description="Registered organization profiles could not be loaded right now. You can retry or browse editorial program guides above."
+              onRetry={() => router.refresh()}
+              retryLabel="Retry directory"
+              actionHref="/organizations"
+              actionLabel="Open organization portal"
+            />
           ) : organizations.length === 0 ? (
-            <div className={styles.statusBox} role="status">
-              <h3>No verified organization profiles are available yet</h3>
-              <p>
-                Verified partner profiles appear here only once an organization completes
-                registration and verification on EligibleIQ.
-              </p>
-              <Link className={styles.secondary} href="/organizations">
-                Organization portal
-                <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
+            <ExperienceState
+              kind="empty"
+              variant="section"
+              headingLevel="h3"
+              title="No verified organization profiles are available yet"
+              description="Verified partner profiles appear here only once an organization completes registration and verification on EligibleIQ."
+              actionHref="/organizations"
+              actionLabel="Organization portal"
+            />
           ) : filteredOrganizations.length === 0 ? (
-            <div className={styles.statusBox} role="status">
-              <h3>No verified organization profiles match your search</h3>
-              <p>Clear your search query to view all registered EligibleIQ partners.</p>
-              <button type="button" className={styles.secondary} onClick={resetFilters}>
-                Reset filters
-              </button>
-            </div>
+            <ExperienceState
+              kind="no-search-results"
+              variant="section"
+              headingLevel="h3"
+              title="No verified organization profiles match your search"
+              description="Clear your search query to view all registered EligibleIQ partners."
+              onRetry={resetFilters}
+              retryLabel="Reset filters"
+            />
           ) : (
             <div className={styles.gridThree}>
               {filteredOrganizations.map((org) => (

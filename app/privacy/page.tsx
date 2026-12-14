@@ -95,10 +95,13 @@ const PRIVACY_SECTIONS: LegalSectionItem[] = [
           platform workflows you use:
         </p>
         <table className={styles.dataTable}>
+          <caption className="sr-only">
+            Data categories and operational purposes on EligibleIQ
+          </caption>
           <thead>
             <tr>
-              <th>Data category</th>
-              <th>Primary operational purpose</th>
+              <th scope="col">Data category</th>
+              <th scope="col">Primary operational purpose</th>
             </tr>
           </thead>
           <tbody>

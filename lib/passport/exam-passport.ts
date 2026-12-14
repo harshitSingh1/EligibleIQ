@@ -130,7 +130,7 @@ export const EXAM_PASSPORT_PRESETS: ExamPresetMeta[] = [
     paperLabel: 'Drive Track',
     paperPlaceholder: 'e.g., Ninja / Digital / Prime',
     scoreLabel: 'Status / Band (Optional)',
-    scorePlaceholder: 'e.g., Shortlisted — Digital',
+    scorePlaceholder: 'e.g., Shortlisted (Digital)',
     yearPlaceholder: 'e.g., 2026',
     validityLabel: 'Drive Cycle',
     validityPlaceholder: 'e.g., 2026 hiring batch',

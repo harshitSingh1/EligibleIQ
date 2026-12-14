@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowRight, ArrowUpRight, Search, ShieldAlert, X } from 'lucide-react';
+import ExperienceState from '@/components/ExperienceState';
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import type { RecurringProgram } from '@/lib/discovery/program-directory';
 import styles from './Directory.module.css';
@@ -18,6 +20,7 @@ export default function ProgramsDirectoryClient({
   openCycleCounts,
   catalogueUnavailable,
 }: ProgramsDirectoryClientProps) {
+  const router = useRouter();
   const [query, setQuery] = useState('');
   const [selectedHub, setSelectedHub] = useState<CareerHubId | 'all'>('all');
 
@@ -58,7 +61,7 @@ export default function ProgramsDirectoryClient({
         </div>
         <p>
           Explore established student programs, compare preparation workflows, and check whether a
-          verified cycle is currently open—without invented upcoming dates.
+          verified cycle is currently open, without invented upcoming dates.
         </p>
       </div>
 
@@ -128,17 +131,31 @@ export default function ProgramsDirectoryClient({
           </div>
         </div>
 
-        {filtered.length === 0 ? (
-          <div className={styles.statusBox} role="status">
-            <h3>No program guides match your filter</h3>
-            <p>
-              Try clearing your search query or switching back to all career hubs to browse every
-              established program guide.
-            </p>
-            <button type="button" className={styles.secondary} onClick={resetFilters}>
-              Reset filters
-            </button>
+        {catalogueUnavailable ? (
+          <div className="mb-4">
+            <ExperienceState
+              kind="unavailable"
+              variant="inline"
+              headingLevel="h3"
+              compact
+              title="Live cycle counts temporarily unavailable"
+              description="Established program guides remain browsable below while the live verified opportunity catalogue reconnects."
+              onRetry={() => router.refresh()}
+              retryLabel="Retry cycle check"
+            />
           </div>
+        ) : null}
+
+        {filtered.length === 0 ? (
+          <ExperienceState
+            kind="no-search-results"
+            variant="section"
+            headingLevel="h3"
+            title="No program guides match your filter"
+            description="Try clearing your search query or switching back to all career hubs to browse every established program guide."
+            onRetry={resetFilters}
+            retryLabel="Reset filters"
+          />
         ) : (
           <div className={styles.gridThree}>
             {filtered.map((program, idx) => {
@@ -197,7 +214,7 @@ export default function ProgramsDirectoryClient({
           <ShieldAlert size={20} aria-hidden="true" />
           <div>
             <strong>Truthful cycle status:</strong> Program guides help you prepare between
-            editions. Upcoming dates are never invented here—verified open cycles appear only when
+            editions. Upcoming dates are never invented here. Verified open cycles appear only when
             published in our live catalogue with an official HTTPS notice.
           </div>
         </div>

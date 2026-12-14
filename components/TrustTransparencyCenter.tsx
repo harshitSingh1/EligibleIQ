@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -317,6 +317,52 @@ export default function TrustTransparencyCenter({
   const [activeStageIdx, setActiveStageIdx] = useState(0);
   const [activeStatusKey, setActiveStatusKey] =
     useState<CanonicalStatusKey>('officially_verified');
+  const stageTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const statusTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const handleStageKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % VERIFICATION_STAGES.length;
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + VERIFICATION_STAGES.length) % VERIFICATION_STAGES.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = VERIFICATION_STAGES.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      setActiveStageIdx(nextIdx);
+      stageTabRefs.current[nextIdx]?.focus();
+    }
+  };
+
+  const handleStatusKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % VERIFICATION_STATUS_GUIDE.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIdx =
+        (idx - 1 + VERIFICATION_STATUS_GUIDE.length) %
+        VERIFICATION_STATUS_GUIDE.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = VERIFICATION_STATUS_GUIDE.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      setActiveStatusKey(VERIFICATION_STATUS_GUIDE[nextIdx].key);
+      statusTabRefs.current[nextIdx]?.focus();
+    }
+  };
 
   const currentStage = VERIFICATION_STAGES[activeStageIdx] ?? VERIFICATION_STAGES[0];
   const currentStatus =
@@ -358,16 +404,23 @@ export default function TrustTransparencyCenter({
         </div>
 
         <div className={styles.journeyGrid}>
-          <div className={styles.pipelineList} role="tablist" aria-label="Verification workflow stages">
+          <div className={styles.pipelineList} role="tablist" aria-label="Verification workflow stages" aria-orientation="vertical">
             {VERIFICATION_STAGES.map((stage, idx) => {
               const isActive = idx === activeStageIdx;
               return (
                 <button
                   key={stage.id}
+                  ref={(node) => {
+                    stageTabRefs.current[idx] = node;
+                  }}
+                  id={`trust-stage-tab-${stage.id}`}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
+                  aria-controls={`trust-stage-panel-${stage.id}`}
+                  tabIndex={isActive ? 0 : -1}
                   onClick={() => setActiveStageIdx(idx)}
+                  onKeyDown={(e) => handleStageKeyDown(e, idx)}
                   className={
                     isActive
                       ? `${styles.pipelineBtn} ${styles.pipelineBtnActive}`
@@ -385,7 +438,13 @@ export default function TrustTransparencyCenter({
             })}
           </div>
 
-          <aside className={styles.pipelineSpotlight} role="tabpanel" aria-live="polite">
+          <aside
+            id={`trust-stage-panel-${currentStage.id}`}
+            aria-labelledby={`trust-stage-tab-${currentStage.id}`}
+            className={styles.pipelineSpotlight}
+            role="tabpanel"
+            aria-live="polite"
+          >
             <div className={styles.spotlightHead}>
               <span className={styles.spotlightZone}>
                 Step {currentStage.num}: {currentStage.zone}
@@ -428,15 +487,22 @@ export default function TrustTransparencyCenter({
         </div>
 
         <div className={styles.statusSelectorGrid} role="tablist" aria-label="Canonical verification statuses">
-          {VERIFICATION_STATUS_GUIDE.map((item) => {
+          {VERIFICATION_STATUS_GUIDE.map((item, idx) => {
             const isSelected = item.key === activeStatusKey;
             return (
               <button
                 key={item.key}
+                ref={(node) => {
+                  statusTabRefs.current[idx] = node;
+                }}
+                id={`trust-status-tab-${item.key}`}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
+                aria-controls={`trust-status-panel-${item.key}`}
+                tabIndex={isSelected ? 0 : -1}
                 onClick={() => setActiveStatusKey(item.key)}
+                onKeyDown={(e) => handleStatusKeyDown(e, idx)}
                 className={
                   isSelected
                     ? `${styles.statusTabBtn} ${styles.statusTabBtnActive}`
@@ -451,7 +517,13 @@ export default function TrustTransparencyCenter({
           })}
         </div>
 
-        <div className={styles.statusInspector} role="tabpanel" aria-live="polite">
+        <div
+          id={`trust-status-panel-${currentStatus.key}`}
+          aria-labelledby={`trust-status-tab-${currentStatus.key}`}
+          className={styles.statusInspector}
+          role="tabpanel"
+          aria-live="polite"
+        >
           <div className={styles.statusInspectorHead}>
             <h3>{currentStatus.label}</h3>
             <span className={styles.statusInspectorCode}>

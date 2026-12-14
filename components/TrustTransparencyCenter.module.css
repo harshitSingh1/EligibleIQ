@@ -944,4 +944,42 @@
   .heroFloatingTag {
     display: none;
   }
+
+  .primaryBtn,
+  .secondaryBtn,
+  .pipelineBtn,
+  .statusTabBtn,
+  .inverseAction,
+  .ghostAction {
+    min-height: 44px;
+  }
+
+  .pipelineBtn {
+    grid-template-columns: 2.3rem minmax(0, 1fr) auto;
+    gap: 0.7rem;
+    padding: 0.9rem 1rem;
+  }
+
+  .pipelineSpotlight,
+  .statusInspector,
+  .sampleCard,
+  .reportPanel,
+  .reportDarkPanel {
+    padding: 1.1rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .sectionTitle {
+    font-size: clamp(1.55rem, 7vw, 2rem);
+  }
+
+  .reportDarkActions > * {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .boundaryCallout {
+    grid-template-columns: 1fr;
+  }
 }

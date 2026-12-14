@@ -631,11 +631,36 @@ export default function AdminProgramExamWorkspace({
 
       {/* Navigation Tabs */}
       <div className={styles.tabsBar}>
-        <div className={styles.tabList} role="tablist" aria-label="Program and Exam Studio views">
+        <div
+          className={styles.tabList}
+          role="tablist"
+          aria-label="Program and Exam Studio views"
+          onKeyDown={(e) => {
+            const order: Array<'programs' | 'exams' | 'mappings' | 'audit'> = [
+              'programs',
+              'exams',
+              'mappings',
+              'audit',
+            ];
+            const idx = order.indexOf(activeTab);
+            if (idx < 0) return;
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % order.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + order.length) % order.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = order.length - 1;
+            if (nextIdx === null) return;
+            e.preventDefault();
+            setActiveTab(order[nextIdx]);
+            const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            buttons[nextIdx]?.focus();
+          }}
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'programs'}
+            tabIndex={activeTab === 'programs' ? 0 : -1}
             className={`${styles.tabButton} ${
               activeTab === 'programs' ? styles.tabButtonActive : ''
             }`}
@@ -649,6 +674,7 @@ export default function AdminProgramExamWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'exams'}
+            tabIndex={activeTab === 'exams' ? 0 : -1}
             className={`${styles.tabButton} ${
               activeTab === 'exams' ? styles.tabButtonActive : ''
             }`}
@@ -662,6 +688,7 @@ export default function AdminProgramExamWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'mappings'}
+            tabIndex={activeTab === 'mappings' ? 0 : -1}
             className={`${styles.tabButton} ${
               activeTab === 'mappings' ? styles.tabButtonActive : ''
             }`}
@@ -675,6 +702,7 @@ export default function AdminProgramExamWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'audit'}
+            tabIndex={activeTab === 'audit' ? 0 : -1}
             className={`${styles.tabButton} ${
               activeTab === 'audit' ? styles.tabButtonActive : ''
             }`}

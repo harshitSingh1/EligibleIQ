@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import {
   OpportunityRecord,
 } from '@/lib/opportunities-data';
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/design-system';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import ExperienceState from '@/components/ExperienceState';
 
 interface PublicOpportunityDetailClientProps {
   opportunity: OpportunityRecord;
@@ -63,28 +65,31 @@ export function PublicOpportunityDetailClient({
         : 'Check source details';
 
   return (
-    <div className="min-h-screen bg-[var(--eiq-canvas)] text-[var(--eiq-ink)]">
+    <div className="min-h-screen bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] flex flex-col">
       {/* Top Navigation Bar */}
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className="eiq-glass-nav sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link href="/" className="shrink-0">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-[56px] sm:min-h-16 py-1.5 sm:py-2 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <Link href="/" className="shrink-0 min-h-[44px] inline-flex items-center">
               <BrandLogo size="sm" showWordmark={true} />
             </Link>
-            <span className="text-[var(--eiq-border-strong)]" aria-hidden="true">|</span>
+            <span className="hidden sm:inline text-[var(--eiq-border-strong)]" aria-hidden="true">|</span>
             <Link
               href="/?tab=discover"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-2 text-xs sm:text-sm font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Discover</span>
             </Link>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <ThemeToggle />
             <Link
               href={`/opportunity-comparison?compare=${encodeURIComponent(opportunity.id)}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] hover:text-[var(--eiq-primary)] transition-colors"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] hover:text-[var(--eiq-primary)] transition-colors"
             >
               <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Compare</span>
@@ -93,7 +98,7 @@ export function PublicOpportunityDetailClient({
               variant="outline"
               size="sm"
               onClick={handleCopyLink}
-              className="text-xs inline-flex items-center gap-1.5"
+              className="hidden md:inline-flex text-xs items-center gap-1.5 min-h-[40px]"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>{copiedLink ? 'Link Copied!' : 'Share'}</span>
@@ -102,17 +107,64 @@ export function PublicOpportunityDetailClient({
               href={opportunity.applicationUrl || opportunity.officialUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs sm:text-sm font-semibold shadow-[var(--eiq-shadow-sm)] transition-all"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[44px] rounded-full bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs sm:text-sm font-semibold shadow-[var(--eiq-shadow-sm)] transition-all whitespace-nowrap"
             >
-              <span>{applyLabel}</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="sm:hidden">{dl.isApplicationsOpen && !dl.hasUncertainty ? 'Apply' : 'Official URL'}</span>
+              <span className="hidden sm:inline">{applyLabel}</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </a>
           </div>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="student-journey eiq-public-detail max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="student-journey eiq-public-detail flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-10 pb-[max(2rem,env(safe-area-inset-bottom))] focus:outline-none"
+      >
+        {/* Mobile Back / Compare / Share action strip (keeps sticky header compact on phones) */}
+        <div className="md:hidden flex flex-wrap items-center justify-between gap-2 mb-5">
+          <Link
+            href="/?tab=discover"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-xs font-semibold text-[var(--eiq-ink)]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Discover</span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/opportunity-comparison?compare=${encodeURIComponent(opportunity.id)}`}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-xs font-semibold text-[var(--eiq-ink)]"
+            >
+              <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Compare</span>
+            </Link>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCopyLink}
+              className="!min-h-[44px] !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{copiedLink ? 'Copied' : 'Share'}</span>
+            </Button>
+          </div>
+        </div>
+        {!dl.isApplicationsOpen && !dl.hasUncertainty ? (
+          <div className="mb-6">
+            <ExperienceState
+              kind="expired"
+              variant="inline"
+              headingLevel="h2"
+              compact={true}
+              title="Applications may have closed for this cycle"
+              description="The recorded deadline for this opportunity has passed. Verify whether a new cohort or extension opened on the official portal, or explore active opportunities."
+              actionHref="/?tab=discover"
+              actionLabel="Browse active opportunities"
+            />
+          </div>
+        ) : null}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main 2-column description and eligibility */}
           <div className="lg:col-span-2 space-y-6">
@@ -138,11 +190,11 @@ export function PublicOpportunityDetailClient({
                 )}
               </div>
 
-              <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--eiq-ink)] tracking-tight leading-tight">
+              <h1 className="font-display text-2xl sm:text-4xl font-bold text-[var(--eiq-ink)] tracking-tight leading-tight">
                 {opportunity.title}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-base text-[var(--eiq-muted)]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm sm:text-base text-[var(--eiq-muted)]">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-[var(--eiq-blue)] shrink-0" />
                   {organizationProfile ? (
@@ -190,7 +242,7 @@ export function PublicOpportunityDetailClient({
             </section>
 
             {/* Overview & Summary */}
-            <div className="rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-6 sm:p-8 space-y-5 shadow-[var(--eiq-shadow-sm)]">
+            <div className="rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 sm:p-8 space-y-5 shadow-[var(--eiq-shadow-sm)]">
               <h2 className="font-display text-xl font-bold text-[var(--eiq-ink)] flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-[var(--eiq-blue)]" />
                 <span>Overview</span>
@@ -217,7 +269,7 @@ export function PublicOpportunityDetailClient({
             </div>
 
             {/* Eligibility Requirements */}
-            <div className="rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-6 sm:p-8 space-y-5 shadow-[var(--eiq-shadow-sm)]">
+            <div className="rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 sm:p-8 space-y-5 shadow-[var(--eiq-shadow-sm)]">
               <h2 className="font-display text-xl font-bold text-[var(--eiq-ink)] flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-[var(--eiq-primary)]" />
                 <span>Eligibility requirements</span>
@@ -285,7 +337,7 @@ export function PublicOpportunityDetailClient({
             </div>
 
             {/* Interactive Passport Banner */}
-            <div className="p-6 rounded-3xl border border-[var(--eiq-primary)]/30 bg-[var(--eiq-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="p-5 sm:p-6 rounded-3xl border border-[var(--eiq-primary)]/30 bg-[var(--eiq-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-base font-bold text-[var(--eiq-ink)] flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[var(--eiq-primary)]" />
@@ -301,7 +353,7 @@ export function PublicOpportunityDetailClient({
                 onClick={() => {
                   window.location.href = '/?tab=passport';
                 }}
-                className="whitespace-nowrap shrink-0"
+                className="w-full sm:w-auto !min-h-[44px] whitespace-nowrap shrink-0"
               >
                 <span>Complete your Passport</span>
                 <ChevronRight className="w-4 h-4 ml-1" />
@@ -312,7 +364,7 @@ export function PublicOpportunityDetailClient({
           {/* Right Sidebar: Trust, Actions, and Related Opportunities */}
           <div className="space-y-6 eiq-detail-sidebar">
             {/* Quick Actions Card */}
-            <div className="rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-6 space-y-4 shadow-[var(--eiq-shadow-sm)]">
+            <div className="rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4 sm:p-6 space-y-4 shadow-[var(--eiq-shadow-sm)]">
               <h3 className="text-sm font-bold text-[var(--eiq-ink)] uppercase tracking-wider">
                 Official Application
               </h3>
@@ -323,7 +375,7 @@ export function PublicOpportunityDetailClient({
                 href={opportunity.applicationUrl || opportunity.officialUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-sm font-semibold transition-all shadow-[var(--eiq-shadow-glow)]"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-sm font-semibold transition-all shadow-[var(--eiq-shadow-glow)]"
               >
                 <span>{applyLabel}</span>
                 <ExternalLink className="w-4 h-4" />
@@ -331,7 +383,7 @@ export function PublicOpportunityDetailClient({
 
               <Link
                 href={`/opportunity-comparison?compare=${encodeURIComponent(opportunity.id)}`}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-[var(--eiq-border)] bg-[var(--eiq-soft-alt)] hover:border-[var(--eiq-primary)] text-[var(--eiq-ink)] text-sm font-semibold transition-colors"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-[var(--eiq-border)] bg-[var(--eiq-soft-alt)] hover:border-[var(--eiq-primary)] text-[var(--eiq-ink)] text-sm font-semibold transition-colors"
               >
                 <Columns3 className="w-4 h-4 text-[var(--eiq-primary)]" aria-hidden="true" />
                 <span>Compare with others</span>
@@ -388,6 +440,7 @@ export function PublicOpportunityDetailClient({
           </div>
         </div>
       </main>
+      <PublicSiteFooter />
     </div>
   );
 }

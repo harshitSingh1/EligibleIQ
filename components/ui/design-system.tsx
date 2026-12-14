@@ -696,7 +696,7 @@ export function AccessibleModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#100D20]/70 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#100D20]/70 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -707,19 +707,19 @@ export function AccessibleModal({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={subtitle ? subtitleId : undefined}
-        className={`bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto shadow-[var(--shadow-drawer)] text-[var(--eiq-ink)]`}
+        className={`bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-t-2xl sm:rounded-2xl w-full ${maxWidthClass} max-h-[94dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain shadow-[var(--shadow-drawer)] text-[var(--eiq-ink)]`}
       >
-        <div className="sticky top-0 z-10 bg-[var(--eiq-surface)]/95 backdrop-blur-md border-b border-[var(--eiq-border)] px-6 py-4 flex items-start justify-between gap-4">
+        <div className="sticky top-0 z-10 bg-[var(--eiq-surface)]/95 backdrop-blur-md border-b border-[var(--eiq-border)] px-4 sm:px-6 py-3.5 sm:py-4 flex items-start justify-between gap-3">
           <div className="space-y-1 flex-1 min-w-0">
             {headerKicker && <div className="mb-1.5">{headerKicker}</div>}
             <h2
               id={titleId}
-              className="font-display text-xl sm:text-2xl font-bold text-[var(--eiq-ink)] leading-snug"
+              className="font-display text-lg sm:text-2xl font-bold text-[var(--eiq-ink)] leading-snug"
             >
               {title}
             </h2>
             {subtitle && (
-              <p id={subtitleId} className="text-sm text-[var(--eiq-muted)]">
+              <p id={subtitleId} className="text-xs sm:text-sm text-[var(--eiq-muted)]">
                 {subtitle}
               </p>
             )}
@@ -729,12 +729,12 @@ export function AccessibleModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-2 rounded-xl text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] cursor-pointer"
+            className="min-w-[44px] min-h-[44px] shrink-0 grid place-items-center rounded-xl text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-4 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>
     </div>
   );
@@ -943,16 +943,16 @@ export function OpportunityCard({
 
   return (
     <article
-      className={`group relative eiq-bento-card rounded-2xl p-6 transition-all duration-200 flex flex-col justify-between gap-4 ${
+      className={`group relative eiq-bento-card rounded-2xl p-4 sm:p-6 min-w-0 transition-all duration-200 flex flex-col justify-between gap-4 ${
         deadlineMetrics.isExpired
           ? 'opacity-80'
           : 'hover:border-[var(--eiq-primary)]/50'
       }`}
     >
-      <div className="space-y-3.5">
+      <div className="space-y-3.5 min-w-0">
         {/* TOP ROW: Category, Organization, Save/Bookmark */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${catMeta.badgeClass}`}
             >
@@ -960,7 +960,7 @@ export function OpportunityCard({
               <span>{record.category}</span>
             </span>
 
-            <span className="text-sm font-medium text-[var(--eiq-muted)] truncate max-w-[220px]">
+            <span className="text-sm font-medium text-[var(--eiq-muted)] truncate max-w-full sm:max-w-[220px]">
               {record.organization}
             </span>
 
@@ -975,7 +975,7 @@ export function OpportunityCard({
           {(onSaveToggle || onSaveOrUpdateStage) && (
             <div className="flex items-center gap-1.5 shrink-0">
               {resolvedSavedStage ? (
-                <div className="inline-flex items-center bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl px-2.5 py-1.5 gap-1.5">
+                <div className="inline-flex items-center bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl px-2.5 min-h-[44px] sm:min-h-[38px] gap-1.5">
                   <Bookmark
                     className="w-3.5 h-3.5 text-[var(--eiq-primary)] fill-[var(--eiq-primary)] shrink-0"
                     aria-hidden="true"
@@ -990,7 +990,7 @@ export function OpportunityCard({
                         val as ApplicationStage | 'Remove'
                       );
                     }}
-                    className="text-sm font-semibold text-[var(--eiq-ink)] bg-transparent focus:outline-none cursor-pointer pr-1"
+                    className="text-base sm:text-sm font-semibold text-[var(--eiq-ink)] bg-transparent focus:outline-none cursor-pointer pr-1"
                   >
                     {APPLICATION_STAGES.map((st) => (
                       <option
@@ -1014,7 +1014,7 @@ export function OpportunityCard({
                   type="button"
                   onClick={() => handleSave(record.id, 'Saved')}
                   aria-label={`Save ${record.title}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium bg-[var(--eiq-soft-alt)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)]/40 border border-[var(--eiq-border)] transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl text-sm font-medium bg-[var(--eiq-soft-alt)] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)]/40 border border-[var(--eiq-border)] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Save</span>
@@ -1025,8 +1025,8 @@ export function OpportunityCard({
         </div>
 
         {/* MAIN CONTENT: Opportunity Title & Summary */}
-        <div className="space-y-1.5">
-          <h3 className="font-display text-xl font-bold text-[var(--eiq-ink)] leading-snug tracking-tight">
+        <div className="space-y-1.5 min-w-0">
+          <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--eiq-ink)] leading-snug tracking-tight break-words">
             <button
               type="button"
               onClick={() => onInspect(record.id)}
@@ -1102,14 +1102,14 @@ export function OpportunityCard({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
+        <div className="flex flex-wrap items-center gap-2 ml-auto w-full sm:w-auto justify-end">
           {onHide && (
             <button
               type="button"
               onClick={() => onHide(record.id)}
               title="Hide this opportunity from feed"
               aria-label={`Hide ${record.title}`}
-              className="p-2 rounded-lg text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] grid place-items-center rounded-lg text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors cursor-pointer"
             >
               <EyeOff className="w-4 h-4" />
             </button>
@@ -1127,7 +1127,7 @@ export function OpportunityCard({
                   : 'Report inaccurate details or broken link'
               }
               aria-label={`Report ${record.title}`}
-              className={`p-2 rounded-lg transition-colors cursor-pointer ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] grid place-items-center rounded-lg transition-colors cursor-pointer ${
                 isReported
                   ? 'text-[var(--color-warning-text)] bg-[var(--color-warning-bg)]'
                   : 'text-[var(--eiq-muted)] hover:text-[var(--color-error)] hover:bg-[var(--eiq-soft-alt)]'
@@ -1140,7 +1140,7 @@ export function OpportunityCard({
           <Link
             href={`/opportunity-comparison?compare=${encodeURIComponent(record.id)}`}
             aria-label={`Compare ${record.title}`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
           >
             <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Compare</span>
@@ -1151,7 +1151,7 @@ export function OpportunityCard({
               href={record.officialUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
             >
               <span>Official Portal</span>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1161,6 +1161,7 @@ export function OpportunityCard({
           <Button
             variant="primary"
             size="sm"
+            className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial justify-center"
             onClick={() => onInspect(record.id)}
           >
             View opportunity

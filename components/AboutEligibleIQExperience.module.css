@@ -945,9 +945,53 @@
   .ledgerRow {
     grid-template-columns: 1fr;
     gap: 0.45rem;
+    padding: 1rem;
   }
 
   .heroFloatingTag {
     display: none;
+  }
+
+  .primaryBtn,
+  .secondaryBtn,
+  .spotlightAction,
+  .closingInverseLink,
+  .closingGhostLink {
+    min-height: 44px;
+  }
+
+  .systemStepBtn {
+    grid-template-columns: 2.15rem minmax(0, 1fr) auto;
+    gap: 0.7rem;
+    padding: 0.95rem 1rem;
+  }
+
+  .journeyRail {
+    padding-left: 0.9rem;
+  }
+
+  .journeyStepButton,
+  .journeySpotlight,
+  .pillarCard,
+  .systemDetailCard,
+  .closingPrimary,
+  .closingSecondary {
+    padding: 1.1rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .sectionTitle {
+    font-size: clamp(1.55rem, 7vw, 2rem);
+  }
+
+  .closingPrimaryActions > * {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .pillarTop {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

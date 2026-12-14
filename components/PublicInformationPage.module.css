@@ -10,9 +10,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1.25rem;
+  gap: 0.75rem 1.25rem;
   flex-wrap: wrap;
-  padding: 1rem clamp(1rem, 5vw, 5rem);
+  padding: 0.75rem clamp(1rem, 5vw, 5rem);
   border-bottom: 1px solid var(--eiq-border);
 }
 
@@ -21,11 +21,14 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.625rem 1rem;
   font-weight: 600;
 }
 
 .headerPrimaryLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 0.9375rem;
   color: var(--eiq-ink);
   transition: color 150ms ease;
@@ -38,7 +41,7 @@
 .main {
   max-width: 1120px;
   margin: auto;
-  padding: 1.5rem clamp(1rem, 4vw, 3rem) 4rem;
+  padding: 1.25rem clamp(1rem, 4vw, 3rem) 4rem;
 }
 
 .mainOpen {
@@ -50,15 +53,19 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 2rem;
+  margin-bottom: 1.75rem;
 }
 
 .nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   border: 1px solid var(--eiq-border);
-  padding: 0.5rem 0.9rem;
+  padding: 0.5rem 0.95rem;
   border-radius: 0.75rem;
   font-size: 0.875rem;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--eiq-muted);
   background: var(--eiq-surface);
   transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
@@ -241,10 +248,23 @@
 }
 
 @media (max-width: 640px) {
+  .nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    margin-bottom: 1.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+
   .hero {
     grid-template-columns: 1fr;
     gap: 1rem;
-    padding-top: 1rem;
+    padding: 1rem 0 2rem;
   }
 
   .art {
@@ -252,10 +272,31 @@
   }
 
   .header {
-    align-items: flex-start;
+    align-items: center;
+    padding: 0.625rem 1rem;
   }
 
   .actions {
     font-size: 0.875rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .hero h1 {
+    font-size: clamp(1.95rem, 8.2vw, 2.55rem);
+  }
+
+  .heroActions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .heroActions > * {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .headerPrimaryLink {
+    font-size: 0.84rem;
   }
 }

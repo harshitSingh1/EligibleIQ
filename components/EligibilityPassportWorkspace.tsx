@@ -317,6 +317,7 @@ export function EligibilityPassportWorkspace({
   };
 
   const handleFinishOnboarding = async () => {
+    if (isSavingProfile) return;
     const eduVal = validatePassportSection('education', draft);
     const skillsVal = validatePassportSection('skills', draft);
     if (!eduVal.valid || !skillsVal.valid) {
@@ -339,13 +340,24 @@ export function EligibilityPassportWorkspace({
       onboardingCompleted: true,
       lastUpdatedAt: new Date().toISOString(),
     };
-    setDraft(updatedProfile);
-    await onSaveProfile(updatedProfile);
-    setOnboardingStage('complete');
-    setStatusBanner(null);
+    try {
+      await onSaveProfile(updatedProfile);
+      setDraft(updatedProfile);
+      setOnboardingStage('complete');
+      setStatusBanner(null);
+    } catch {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setStatusBanner({
+        type: 'error',
+        message: offline
+          ? 'You appear to be offline. Your Passport edits remain open so you can save once connected.'
+          : 'Could not save your Eligibility Passport right now. Your unsaved edits remain open to try again.',
+      });
+    }
   };
 
   const handleSaveSection = async (section: PassportSectionId) => {
+    if (isSavingProfile) return;
     const validation = validatePassportSection(section, draft);
     if (!validation.valid) {
       setValidationErrors(validation.errors);
@@ -368,15 +380,25 @@ export function EligibilityPassportWorkspace({
       lastUpdatedAt: new Date().toISOString(),
     };
     setValidationErrors({});
-    await onSaveProfile(updatedProfile);
-    setEditingSection(null);
-    setPendingCancelConfirm(null);
-    setStatusBanner({
-      type: 'success',
-      message: `${
-        ONBOARDING_STEPS_META.find((s) => s.id === section)?.shortLabel || 'Section'
-      } saved. Eligibility checks updated across ${opportunities.length} opportunities.`,
-    });
+    try {
+      await onSaveProfile(updatedProfile);
+      setEditingSection(null);
+      setPendingCancelConfirm(null);
+      setStatusBanner({
+        type: 'success',
+        message: `${
+          ONBOARDING_STEPS_META.find((s) => s.id === section)?.shortLabel || 'Section'
+        } saved. Eligibility checks updated across ${opportunities.length} opportunities.`,
+      });
+    } catch {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setStatusBanner({
+        type: 'error',
+        message: offline
+          ? 'You appear to be offline. Your section edits remain open until connection returns.'
+          : 'Could not save this section right now. Your edits remain open in the form so nothing is lost.',
+      });
+    }
   };
 
   const requestStartEditSection = (target: PassportSectionId) => {
@@ -393,7 +415,8 @@ export function EligibilityPassportWorkspace({
       window.requestAnimationFrame(() => {
         const el = document.querySelector(`[data-testid="passport-section-${target}"]`);
         if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         }
       });
     }
@@ -700,7 +723,7 @@ export function EligibilityPassportWorkspace({
                   value={draft.academicAchievements || ''}
                   onChange={(e) => handleFieldChange('academicAchievements', e.target.value)}
                   placeholder="e.g., Dean's List, INSPIRE"
-                  className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
+                  className="w-full min-h-[44px] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-[var(--eiq-ink)] focus:outline-none"
                 />
               </div>
             </div>
@@ -760,7 +783,7 @@ export function EligibilityPassportWorkspace({
             })}
           </div>
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
             <input
               type="text"
               value={customSkillInput}
@@ -772,12 +795,12 @@ export function EligibilityPassportWorkspace({
                 }
               }}
               placeholder="Add another skill (e.g., Verilog, Figma, R)..."
-              className="flex-1 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
+              className="flex-1 min-w-0 min-h-[44px] bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-[var(--eiq-ink)] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => addCustomTag('skills', customSkillInput, () => setCustomSkillInput(''))}
-              className="px-4 py-2.5 rounded-xl bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Skill
@@ -789,7 +812,7 @@ export function EligibilityPassportWorkspace({
               {draft.skills.map((skill) => (
                 <span
                   key={skill}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium bg-[var(--eiq-soft)] text-[var(--eiq-ink)] border border-[var(--eiq-border-strong)] px-3 py-1 rounded-xl"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium bg-[var(--eiq-soft)] text-[var(--eiq-ink)] border border-[var(--eiq-border-strong)] pl-3 pr-1.5 py-1 rounded-xl"
                 >
                   <span>{skill}</span>
                   <button
@@ -801,7 +824,7 @@ export function EligibilityPassportWorkspace({
                       )
                     }
                     aria-label={`Remove ${skill}`}
-                    className="text-[var(--eiq-muted)] hover:text-[var(--color-error)] cursor-pointer"
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--eiq-muted)] hover:text-[var(--color-error)] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -846,7 +869,7 @@ export function EligibilityPassportWorkspace({
                             toggleItem(draft.programmingLanguages || [], lang)
                           )
                         }
-                        className={`text-xs px-3 py-1.5 rounded-xl border transition-colors cursor-pointer ${
+                        className={`min-h-[42px] text-xs px-3.5 py-2 rounded-xl border transition-colors cursor-pointer ${
                           active
                             ? 'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border-[var(--eiq-primary)] font-semibold'
                             : 'bg-[var(--eiq-canvas)] text-[var(--eiq-muted)] border-[var(--eiq-border)]'
@@ -1608,7 +1631,7 @@ export function EligibilityPassportWorkspace({
                 Your future, <em>your way.</em>
               </h1>
               <p>
-                Pick your degree, skills and goals in under two minutes—or explore every verified opportunity right away as a guest.
+                Pick your degree, skills and goals in under two minutes - or explore every verified opportunity right away as a guest.
               </p>
             </div>
             <svg viewBox="0 0 280 180" aria-hidden="true">

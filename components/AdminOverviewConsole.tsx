@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -18,7 +18,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  WifiOff,
 } from 'lucide-react';
 import {
   ADMIN_ROLE_LABELS,
@@ -37,6 +36,10 @@ import {
   AdminCatalogueHealthArtwork,
   AdminOverviewHeroArtwork,
 } from '@/components/AdminD06Artwork';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from '@/components/ExperienceState';
 import styles from './AdminD06.module.css';
 
 interface AdminOverviewConsoleProps {
@@ -94,6 +97,20 @@ export function AdminOverviewConsole({
   onCreateOpportunity,
 }: AdminOverviewConsoleProps) {
   const prefersReducedMotion = useReducedMotion();
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const priorityItems = useMemo(() => {
     if (!overviewPayload) return [];
@@ -222,34 +239,39 @@ export function AdminOverviewConsole({
         </div>
       </motion.section>
 
+      {overviewPayload && (
+        <RefreshFreshnessBar
+          isRefreshing={overviewStatus === 'loading'}
+          isOffline={isOffline}
+          errorMessage={overviewStatus === 'unavailable' ? overviewError : null}
+          lastUpdatedAt={overviewPayload.generatedAt}
+          onRefresh={onRefresh}
+          label="Operations console"
+        />
+      )}
+
       {/* Truthful Operational Readiness Strip */}
       {isFullUnavailable ? (
-        <section
-          className={`${styles.statusNotice} ${styles.statusNoticeWarning}`}
-          role="alert"
-          data-testid="admin-overview-unavailable"
-        >
-          <div className={styles.statusNoticeContent}>
-            <WifiOff className="w-5 h-5 shrink-0 mt-0.5 text-[var(--d06-coral)]" />
-            <div>
-              <h2 className={styles.statusNoticeTitle}>
-                Authoritative server data is currently unavailable
-              </h2>
-              <p className={styles.statusNoticeBody}>
-                {overviewError ||
-                  'Could not load live operational queues from the server. No cached or seeded counts are shown.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className={styles.secondaryActionBtn}
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Retry connection</span>
-          </button>
-        </section>
+        <ExperienceState
+          kind={isOffline ? 'offline' : 'unavailable'}
+          variant="section"
+          testId="admin-overview-unavailable"
+          title={
+            isOffline
+              ? 'You appear to be offline'
+              : 'Authoritative server data is currently unavailable'
+          }
+          description={
+            isOffline
+              ? 'Reconnect to load live operational queues from the server. No cached or seeded counts are shown.'
+              : sanitizeUserFacingError(
+                  overviewError,
+                  'Could not load live operational queues from the server. No cached or seeded counts are shown.'
+                )
+          }
+          onRetry={onRefresh}
+          retryLabel="Retry connection"
+        />
       ) : unavailableDomains.length > 0 && overviewPayload ? (
         <section
           className={`${styles.statusNotice} ${styles.statusNoticeWarning}`}
@@ -496,36 +518,39 @@ export function AdminOverviewConsole({
         </div>
 
         {isLoading && !catalogueHealth ? (
-          <div className={styles.skeletonGrid}>
-            <div className={styles.skeletonCard} />
-            <div className={styles.skeletonCard} />
-          </div>
+          <ExperienceState
+            kind="loading"
+            variant="section"
+            skeleton="cards"
+            skeletonCount={2}
+            title="Loading catalogue health..."
+            description="Analyzing coverage, freshness, metadata gaps, and verification rates."
+          />
         ) : !catalogueHealth || catalogueHealth.availability === 'unavailable' ? (
-          <div className={styles.stateCard}>
-            <h3 className={styles.priorityTitle}>Catalogue health unavailable</h3>
-            <p className={styles.priorityDetail}>
-              {catalogueHealth?.unavailableReason ||
-                'Live opportunity catalogue records could not be retrieved from Firestore.'}
-            </p>
-          </div>
+          <ExperienceState
+            kind={isOffline ? 'offline' : 'unavailable'}
+            variant="section"
+            title={isOffline ? 'Offline connection' : 'Catalogue health unavailable'}
+            description={
+              isOffline
+                ? 'Reconnect to inspect catalogue coverage and verification freshness.'
+                : sanitizeUserFacingError(
+                    catalogueHealth?.unavailableReason,
+                    'Live opportunity catalogue records could not be retrieved from Firestore.'
+                  )
+            }
+            onRetry={onRefresh}
+          />
         ) : catalogueHealth.totalRecords === 0 ? (
-          <div className={styles.stateCard} data-testid="admin-catalogue-empty">
-            <h3 className={styles.priorityTitle}>No canonical opportunities recorded yet</h3>
-            <p className={styles.priorityDetail}>
-              Coverage, freshness, missing metadata, and verification metrics will
-              appear automatically once real opportunities are created or approved.
-            </p>
-            {canCreateOpportunity && (
-              <button
-                type="button"
-                onClick={onCreateOpportunity}
-                className={styles.primaryActionBtn}
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>Create first opportunity</span>
-              </button>
-            )}
-          </div>
+          <ExperienceState
+            kind="empty"
+            variant="section"
+            testId="admin-catalogue-empty"
+            title="No canonical opportunities recorded yet"
+            description="Coverage, freshness, missing metadata, and verification metrics will appear automatically once real opportunities are created or approved."
+            onSecondaryAction={canCreateOpportunity ? onCreateOpportunity : undefined}
+            secondaryActionLabel={canCreateOpportunity ? 'Create first opportunity' : undefined}
+          />
         ) : (
           <div className={styles.healthGrid}>
             {/* Panel A: Opportunity Coverage */}

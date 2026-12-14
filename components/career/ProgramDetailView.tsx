@@ -5,9 +5,12 @@ import {
   ArrowUpRight,
   CalendarDays,
   ExternalLink,
+  Menu,
   ShieldAlert,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import ExperienceState from '@/components/ExperienceState';
+import PublicSiteFooter from '@/components/PublicSiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
 import { CAREER_HUBS } from '@/lib/discovery/career-hubs';
@@ -34,6 +37,9 @@ export default function ProgramDetailView({
 
   return (
     <div className={styles.shell} data-surface="program-detail">
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       <header className={styles.header}>
         <Link href="/" aria-label="EligibleIQ home">
           <BrandLogo size="md" showWordmark />
@@ -54,11 +60,28 @@ export default function ProgramDetailView({
             Explore all
             <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
+          <details className={styles.mobileMenu}>
+            <summary className={styles.mobileMenuSummary} aria-label="Open directory navigation">
+              <Menu size={16} aria-hidden="true" />
+              <span>Menu</span>
+            </summary>
+            <nav aria-label="Mobile directories" className={styles.mobileMenuPanel}>
+              <Link className={styles.mobileMenuLink} href="/careers/freshers">
+                Career hubs
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/programs" aria-current="page">
+                Programs
+              </Link>
+              <Link className={styles.mobileMenuLink} href="/institutions">
+                Institutions
+              </Link>
+            </nav>
+          </details>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" tabIndex={-1} className={styles.main}>
         <nav aria-label="Program navigation" className={styles.subNav}>
           <Link className={styles.breadcrumbLink} href="/programs">
             <ArrowLeft size={16} aria-hidden="true" />
@@ -121,12 +144,15 @@ export default function ProgramDetailView({
           </div>
 
           {catalogueUnavailable && explicitCycles.length === 0 ? (
-            <div className={styles.statusBox} role="status">
-              <h3>Catalogue temporarily unavailable</h3>
-              <p>
-                We could not verify active application windows right now. Check the official
-                program portal directly for current dates.
-              </p>
+            <ExperienceState
+              kind="unavailable"
+              variant="section"
+              headingLevel="h3"
+              title="Catalogue temporarily unavailable"
+              description="We could not verify active application windows right now. Check the official program portal directly for current dates."
+              secondaryActionHref="/programs"
+              secondaryActionLabel="All program guides"
+            >
               <a
                 className={styles.secondary}
                 href={program.url}
@@ -136,14 +162,17 @@ export default function ProgramDetailView({
                 Check official portal
                 <ExternalLink size={16} aria-hidden="true" />
               </a>
-            </div>
+            </ExperienceState>
           ) : totalVerifiedCycles === 0 ? (
-            <div className={styles.statusBox} role="status">
-              <h3>No verified open cycle in our catalogue</h3>
-              <p>
-                Future dates have not been confirmed here. Use the preparation journey below and
-                check the official portal for newly announced windows.
-              </p>
+            <ExperienceState
+              kind="empty"
+              variant="section"
+              headingLevel="h3"
+              title="No verified open cycle in our catalogue"
+              description="Future dates have not been confirmed here. Use the preparation journey below and check the official portal for newly announced windows."
+              secondaryActionHref={`/careers/${program.hub}`}
+              secondaryActionLabel={`Explore ${hubInfo.title}`}
+            >
               <a
                 className={styles.secondary}
                 href={program.url}
@@ -153,7 +182,7 @@ export default function ProgramDetailView({
                 Check official program portal
                 <ExternalLink size={16} aria-hidden="true" />
               </a>
-            </div>
+            </ExperienceState>
           ) : (
             <div className={styles.gridTwo}>
               {explicitCycles.map((cycle) => (
@@ -228,8 +257,8 @@ export default function ProgramDetailView({
               </h2>
             </div>
             <p>
-              Follow a structured preparation sequence before applications open—never wait until the
-              final deadline week.
+              Follow a structured preparation sequence before applications open, and never wait until
+              the final deadline week.
             </p>
           </div>
 
@@ -341,16 +370,7 @@ export default function ProgramDetailView({
         )}
       </main>
 
-      <footer className={styles.footer}>
-        <Link href="/">EligibleIQ</Link>
-        <span>Never find out too late.</span>
-        <div className={styles.footerLinks}>
-          <Link href="/careers/freshers">Career hubs</Link>
-          <Link href="/programs">Programs</Link>
-          <Link href="/institutions">Institutions</Link>
-          <Link href="/?tab=passport">Your Passport</Link>
-        </div>
-      </footer>
+      <PublicSiteFooter />
     </div>
   );
 }

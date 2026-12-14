@@ -480,6 +480,62 @@ export async function loadPublishedOpportunityCatalogue(
 }
 
 /**
+ * Checks whether a non-published ID/slug corresponds to an expired opportunity
+ * without exposing draft, pending_review, rejected, or synthetic demo listings.
+ */
+export async function checkPublicOpportunityStatus(
+  idOrSlug: string,
+  options: { db?: Firestore | null } = {}
+): Promise<{
+  state: 'expired' | 'not_found';
+  title?: string;
+  organization?: string;
+  category?: string;
+}> {
+  const cleanId = (idOrSlug || '').trim();
+  if (!cleanId) return { state: 'not_found' };
+  const db = getDbOrThrow(options.db);
+
+  if (DOC_ID_REGEX.test(cleanId)) {
+    const snap = await db.collection('opportunities').doc(cleanId).get();
+    if (snap.exists) {
+      const data = snap.data() as Record<string, unknown>;
+      const isExpired =
+        data?.isDemoData !== true &&
+        (data?.status === 'expired' || data?.lifecycleState === 'expired');
+      if (isExpired) {
+        return {
+          state: 'expired',
+          title: typeof data.title === 'string' ? data.title : undefined,
+          organization: typeof data.organization === 'string' ? data.organization : undefined,
+          category: typeof data.category === 'string' ? data.category : undefined,
+        };
+      }
+    }
+  }
+
+  const slugSnap = await db
+    .collection('opportunities')
+    .where('slug', '==', cleanId)
+    .where('status', '==', 'expired')
+    .limit(1)
+    .get();
+  if (!slugSnap.empty) {
+    const data = slugSnap.docs[0].data() as Record<string, unknown>;
+    if (data?.isDemoData !== true) {
+      return {
+        state: 'expired',
+        title: typeof data.title === 'string' ? data.title : undefined,
+        organization: typeof data.organization === 'string' ? data.organization : undefined,
+        category: typeof data.category === 'string' ? data.category : undefined,
+      };
+    }
+  }
+
+  return { state: 'not_found' };
+}
+
+/**
  * Loads full administrative catalogue view (including drafts, pending_review, expired,
  * rejected, quarantined, and verification metadata) strictly for verified admins.
  */

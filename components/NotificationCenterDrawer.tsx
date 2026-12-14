@@ -22,6 +22,7 @@ import {
 } from '@/lib/tracker/deadline-notification-engine';
 import { Button } from '@/components/ui/design-system';
 import { NotificationInboxArtwork } from '@/components/D04Illustrations';
+import ExperienceState, { sanitizeUserFacingError } from '@/components/ExperienceState';
 
 export interface NotificationCenterDrawerProps {
   isOpen: boolean;
@@ -41,7 +42,9 @@ export interface NotificationCenterDrawerProps {
   onOpenNotificationSettings: () => void;
   browserPermission: NotificationPermission | 'unsupported';
   isLoading?: boolean;
+  isOffline?: boolean;
   errorMessage?: string | null;
+  onRefresh?: () => void;
 }
 
 const NOTIFICATION_TABS: {
@@ -114,7 +117,9 @@ export function NotificationCenterDrawer({
   onOpenNotificationSettings,
   browserPermission,
   isLoading = false,
+  isOffline = false,
   errorMessage = null,
+  onRefresh,
 }: NotificationCenterDrawerProps) {
   const [activeTab, setActiveTab] = useState<NotificationCenterTabId>('all');
   const [showDigestPreview, setShowDigestPreview] = useState(false);
@@ -160,6 +165,8 @@ export function NotificationCenterDrawer({
     if (!isOpen) return;
     const previous =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -197,6 +204,7 @@ export function NotificationCenterDrawer({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
       if (previous?.isConnected) previous.focus();
     };
   }, [isOpen]);
@@ -242,7 +250,7 @@ export function NotificationCenterDrawer({
               type="button"
               onClick={() => onToggleRead(item.idempotencyKey, !item.isRead)}
               title={item.isRead ? 'Mark as unread' : 'Mark as read'}
-              className="px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] transition-colors cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-lg text-xs font-medium text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] transition-colors cursor-pointer whitespace-nowrap"
             >
               {item.isRead ? 'Mark unread' : 'Mark read'}
             </button>
@@ -251,7 +259,7 @@ export function NotificationCenterDrawer({
               onClick={() => onDismissNotification(item.idempotencyKey)}
               title="Dismiss notification"
               aria-label={`Dismiss ${item.title}`}
-              className="p-2 min-w-[40px] min-h-[40px] rounded-xl text-[var(--sw-muted)] hover:text-[var(--sw-coral)] hover:bg-[var(--sw-coral-bg)] transition-colors cursor-pointer grid place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sw-accent)]"
+              className="p-2 min-w-[44px] min-h-[44px] rounded-xl text-[var(--sw-muted)] hover:text-[var(--sw-coral)] hover:bg-[var(--sw-coral-bg)] transition-colors cursor-pointer grid place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sw-accent)]"
             >
               <Trash2 className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -318,9 +326,9 @@ export function NotificationCenterDrawer({
             ? { duration: 0 }
             : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
         }
-        className="support-workspace support-notification-panel w-full max-w-xl h-full min-h-0 flex flex-col shadow-2xl"
+        className="support-workspace support-notification-panel w-full max-w-xl h-dvh min-h-0 flex flex-col shadow-2xl overscroll-contain"
       >
-        <header className="support-notification-header px-4 sm:px-6 py-4 sm:py-5 border-b flex flex-wrap items-start justify-between gap-3">
+        <header className="support-notification-header px-4 sm:px-6 py-3.5 sm:py-5 border-b flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h2
@@ -360,7 +368,7 @@ export function NotificationCenterDrawer({
                 onClick={onMarkAllRead}
                 disabled={isLoading || Boolean(errorMessage)}
                 data-testid="notif-mark-all-read"
-                className="px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--sw-soft)] text-[var(--sw-accent)] border border-[var(--sw-border)] hover:bg-[var(--sw-action)] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-[var(--sw-soft)] text-[var(--sw-accent)] border border-[var(--sw-border)] hover:bg-[var(--sw-action)] hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <CheckCheck className="w-4 h-4" aria-hidden="true" />
                 <span>Mark all read</span>
@@ -371,7 +379,7 @@ export function NotificationCenterDrawer({
               onClick={onOpenNotificationSettings}
               title="Notification & Quiet Hours Settings"
               aria-label="Notification settings"
-              className="p-2 min-w-[40px] min-h-[40px] rounded-xl text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] border border-[var(--sw-border)] transition-colors cursor-pointer grid place-items-center"
+              className="p-2 min-w-[44px] min-h-[44px] rounded-xl text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] border border-[var(--sw-border)] transition-colors cursor-pointer grid place-items-center"
             >
               <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -380,7 +388,7 @@ export function NotificationCenterDrawer({
               onClick={onClose}
               ref={closeRef}
               aria-label="Close Notification Center"
-              className="p-2 min-w-[40px] min-h-[40px] rounded-xl text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] border border-[var(--sw-border)] transition-colors cursor-pointer grid place-items-center"
+              className="p-2 min-w-[44px] min-h-[44px] rounded-xl text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)] border border-[var(--sw-border)] transition-colors cursor-pointer grid place-items-center"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -502,25 +510,16 @@ export function NotificationCenterDrawer({
           onKeyDown={(e) => {
             const idx = NOTIFICATION_TABS.findIndex((t) => t.id === activeTab);
             if (idx < 0) return;
-            if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              setActiveTab(
-                NOTIFICATION_TABS[(idx + 1) % NOTIFICATION_TABS.length].id
-              );
-            } else if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              setActiveTab(
-                NOTIFICATION_TABS[
-                  (idx - 1 + NOTIFICATION_TABS.length) % NOTIFICATION_TABS.length
-                ].id
-              );
-            } else if (e.key === 'Home') {
-              e.preventDefault();
-              setActiveTab(NOTIFICATION_TABS[0].id);
-            } else if (e.key === 'End') {
-              e.preventDefault();
-              setActiveTab(NOTIFICATION_TABS[NOTIFICATION_TABS.length - 1].id);
-            }
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % NOTIFICATION_TABS.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + NOTIFICATION_TABS.length) % NOTIFICATION_TABS.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = NOTIFICATION_TABS.length - 1;
+            if (nextIdx === null) return;
+            e.preventDefault();
+            setActiveTab(NOTIFICATION_TABS[nextIdx].id);
+            const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            buttons[nextIdx]?.focus();
           }}
         >
           {NOTIFICATION_TABS.map((t) => {
@@ -532,6 +531,7 @@ export function NotificationCenterDrawer({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 data-testid={`notif-tab-${t.id}`}
                 onClick={() => setActiveTab(t.id)}
                 className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sw-accent)] ${
@@ -550,25 +550,34 @@ export function NotificationCenterDrawer({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
-          {errorMessage ? (
-            <div className="rounded-2xl border border-[var(--sw-coral-border)] bg-[var(--sw-coral-bg)] p-5 text-sm text-[var(--sw-ink)] space-y-2">
-              <div className="flex items-center gap-2 font-bold text-[var(--sw-coral)]">
-                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Unable to load notifications</span>
-              </div>
-              <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                {errorMessage}
-              </p>
-            </div>
+          {(errorMessage || isOffline) && notifications.length === 0 ? (
+            <ExperienceState
+              kind={isOffline ? 'offline' : 'unavailable'}
+              variant="section"
+              headingLevel="h3"
+              compact={true}
+              title={
+                isOffline
+                  ? 'You appear to be offline'
+                  : 'Unable to load notifications'
+              }
+              description={sanitizeUserFacingError(
+                errorMessage,
+                'Live deadline alerts could not be refreshed right now.'
+              )}
+              onRetry={onRefresh}
+              retryLabel="Retry"
+            />
           ) : isLoading ? (
-            <div className="space-y-3" aria-busy="true">
-              {[1, 2, 3].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-32 rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] animate-pulse p-5"
-                />
-              ))}
-            </div>
+            <ExperienceState
+              kind="loading"
+              variant="section"
+              headingLevel="h3"
+              skeleton="list"
+              skeletonCount={3}
+              title="Checking notifications"
+              description="Syncing upcoming deadlines and saved reminders."
+            />
           ) : visibleItems.length === 0 ? (
             <div
               className="rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] px-6 py-9 text-center flex flex-col items-center gap-4"
@@ -656,7 +665,7 @@ export function NotificationCenterDrawer({
 
         <footer
           data-testid="notif-delivery-status-footer"
-          className="px-4 sm:px-6 py-3.5 border-t border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs text-[var(--sw-muted)] space-y-1.5"
+          className="px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs text-[var(--sw-muted)] space-y-1.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[var(--sw-ink)]">

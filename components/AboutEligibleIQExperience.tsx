@@ -222,6 +222,28 @@ export default function AboutEligibleIQExperience() {
   const [activeStageIdx, setActiveStageIdx] = useState(0);
   const [activeSystemIdx, setActiveSystemIdx] = useState(0);
   const stageRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const systemTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const handleSystemTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % SYSTEM_STEPS.length;
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + SYSTEM_STEPS.length) % SYSTEM_STEPS.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = SYSTEM_STEPS.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      setActiveSystemIdx(nextIdx);
+      systemTabRefs.current[nextIdx]?.focus();
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
@@ -474,16 +496,23 @@ export default function AboutEligibleIQExperience() {
         </div>
 
         <div className={styles.systemShell}>
-          <div className={styles.systemSteps} role="tablist" aria-label="EligibleIQ workflow stages">
+          <div className={styles.systemSteps} role="tablist" aria-label="EligibleIQ workflow stages" aria-orientation="vertical">
             {SYSTEM_STEPS.map((step, idx) => {
               const isActive = idx === activeSystemIdx;
               return (
                 <button
                   key={step.id}
+                  ref={(node) => {
+                    systemTabRefs.current[idx] = node;
+                  }}
+                  id={`about-system-tab-${step.id}`}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
+                  aria-controls={`about-system-panel-${step.id}`}
+                  tabIndex={isActive ? 0 : -1}
                   onClick={() => setActiveSystemIdx(idx)}
+                  onKeyDown={(e) => handleSystemTabKeyDown(e, idx)}
                   className={
                     isActive
                       ? `${styles.systemStepBtn} ${styles.systemStepActive}`
@@ -501,7 +530,12 @@ export default function AboutEligibleIQExperience() {
             })}
           </div>
 
-          <div className={styles.systemDetailCard} role="tabpanel">
+          <div
+            id={`about-system-panel-${currentSystem.id}`}
+            aria-labelledby={`about-system-tab-${currentSystem.id}`}
+            className={styles.systemDetailCard}
+            role="tabpanel"
+          >
             <div>
               <span className={styles.eyebrow}>
                 Step {currentSystem.num}: {currentSystem.name}

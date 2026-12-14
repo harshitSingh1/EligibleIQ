@@ -420,9 +420,9 @@ export default function AuthenticationModal({
             type="button"
             onClick={handleDismissModal}
             aria-label="Close authentication dialog"
-            className="rounded-xl p-2 text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors cursor-pointer"
+            className="min-w-[44px] min-h-[44px] grid place-items-center rounded-xl p-2 text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] hover:bg-[var(--eiq-soft-alt)] transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -701,12 +701,22 @@ export default function AuthenticationModal({
                         }
                       }}
                       disabled={isBusy}
+                      aria-invalid={Boolean(machineState.error?.fieldErrors?.email)}
+                      aria-describedby={
+                        machineState.error?.fieldErrors?.email
+                          ? 'eligibleiq-resend-email-error'
+                          : undefined
+                      }
                       placeholder="you@university.edu.in"
                       className="w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] pl-10 pr-3.5 py-2.5 text-sm text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/70 focus:border-[var(--eiq-primary)] focus:outline-none"
                     />
                   </div>
                   {machineState.error?.fieldErrors?.email && (
-                    <p className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
+                    <p
+                      id="eligibleiq-resend-email-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-[var(--color-error)]"
+                    >
                       {machineState.error.fieldErrors.email}
                     </p>
                   )}
@@ -839,7 +849,12 @@ export default function AuthenticationModal({
                   onPaste={handleOtpPaste}
                   disabled={isBusy}
                   placeholder="000000"
-                  aria-describedby="maukaloop-otp-helper"
+                  aria-invalid={Boolean(machineState.error?.fieldErrors?.otpCode)}
+                  aria-describedby={
+                    machineState.error?.fieldErrors?.otpCode
+                      ? 'maukaloop-otp-helper maukaloop-otp-error'
+                      : 'maukaloop-otp-helper'
+                  }
                   className="w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] px-4 py-3 text-center text-2xl font-mono font-bold tracking-[0.42em] tabular-nums text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/50 focus:border-[var(--eiq-primary)] focus:outline-none"
                 />
                 <p
@@ -849,7 +864,11 @@ export default function AuthenticationModal({
                   Paste or enter the 6 digits from your confirmation email.
                 </p>
                 {machineState.error?.fieldErrors?.otpCode && (
-                  <p className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
+                  <p
+                    id="maukaloop-otp-error"
+                    role="alert"
+                    className="mt-1.5 text-xs font-medium text-[var(--color-error)]"
+                  >
                     {machineState.error.fieldErrors.otpCode}
                   </p>
                 )}
@@ -975,12 +994,22 @@ export default function AuthenticationModal({
                         }
                       }}
                       disabled={isBusy}
+                      aria-invalid={Boolean(machineState.error?.fieldErrors?.email)}
+                      aria-describedby={
+                        machineState.error?.fieldErrors?.email
+                          ? 'maukaloop-auth-email-otp-error'
+                          : undefined
+                      }
                       placeholder="you@university.edu.in"
                       className="w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] pl-10 pr-3.5 py-2.5 text-sm text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/70 focus:border-[var(--eiq-primary)] focus:outline-none"
                     />
                   </div>
                   {machineState.error?.fieldErrors?.email && (
-                    <p className="mt-1.5 text-xs font-medium text-[var(--color-error)]">
+                    <p
+                      id="maukaloop-auth-email-otp-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-[var(--color-error)]"
+                    >
                       {machineState.error.fieldErrors.email}
                     </p>
                   )}

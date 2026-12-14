@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import workspaceStyles from './StudentWorkspaceD04.module.css';
 import { TrackerJourneyArtwork } from './D04Illustrations';
@@ -81,9 +81,19 @@ import {
   getCategoryVisualMeta,
 } from '@/components/ui/design-system';
 import { isClientWebPushConfigured } from '@/lib/settings/settings-engine';
+import ExperienceState, {
+  RefreshFreshnessBar,
+  sanitizeUserFacingError,
+} from './ExperienceState';
 
 export interface SavedTrackerCalendarWorkspaceProps {
   opportunities: OpportunityRecord[];
+  isCatalogueLoading?: boolean;
+  isCatalogueRefreshing?: boolean;
+  catalogueLastUpdatedAt?: string | null;
+  catalogueError?: string | null;
+  isOffline?: boolean;
+  onRetryCatalogue?: () => void;
   profile: StudentProfile;
   applications: TrackedApplication[];
   reminders: PersonalReminder[];
@@ -198,6 +208,12 @@ function getEventTypeVisuals(eventType: CalendarEventType): {
 
 export function SavedTrackerCalendarWorkspace({
   opportunities,
+  isCatalogueLoading = false,
+  isCatalogueRefreshing = false,
+  catalogueLastUpdatedAt = null,
+  catalogueError = null,
+  isOffline = false,
+  onRetryCatalogue,
   profile,
   applications,
   reminders,
@@ -486,6 +502,17 @@ export function SavedTrackerCalendarWorkspace({
   const [calendarViewMode, setCalendarViewMode] = useState<
     'month' | 'upcoming'
   >('month');
+  const hasUserToggledCalendarViewRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || hasUserToggledCalendarViewRef.current) {
+      return;
+    }
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      setCalendarViewMode('upcoming');
+    }
+  }, []);
+
   const [upcomingEventTypeFilter, setUpcomingEventTypeFilter] = useState<
     'all' | CalendarEventType
   >('all');
@@ -724,6 +751,18 @@ export function SavedTrackerCalendarWorkspace({
           );
         })()}
       </section>
+
+      {/* Catalogue freshness / offline status (non-blocking) */}
+      {(isCatalogueRefreshing || catalogueError || isOffline) && (
+        <RefreshFreshnessBar
+          isRefreshing={isCatalogueRefreshing}
+          isOffline={isOffline}
+          errorMessage={catalogueError}
+          lastUpdatedAt={catalogueLastUpdatedAt}
+          onRefresh={onRetryCatalogue}
+          label="Catalogue deadlines"
+        />
+      )}
 
       {/* Persistence Error Recovery Banner (if a cloud write failed) */}
       {persistenceError && (
@@ -1051,45 +1090,36 @@ export function SavedTrackerCalendarWorkspace({
 
           {/* B & E. Saved Opportunity Cards or Empty State */}
           {savedOverview.totalSavedCount === 0 ? (
-            <EmptyStateCard
-              icon={<Bookmark className="w-6 h-6" />}
-              title="Your next opportunity could start with a save."
+            <ExperienceState
+              kind="empty"
+              variant="section"
+              headingLevel="h3"
+              eyebrow="Saved opportunities"
+              title="Your next opportunity could start with a save"
               description="Bookmark internships, scholarships, fellowships, research programs, and hackathons from the Opportunity Radar so you can compare deadlines and prepare your applications."
-              actionLabel="Explore opportunities"
-              onAction={onExploreRadar}
+              onRetry={onExploreRadar}
+              retryLabel="Explore opportunities"
             />
           ) : filteredSavedItems.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-8 text-center space-y-3">
-              <div className="font-display font-bold text-base text-[var(--eiq-ink)]">
-                {savedFilters.query.trim()
+            <ExperienceState
+              kind="no-search-results"
+              variant="section"
+              headingLevel="h3"
+              title={
+                savedFilters.query.trim()
                   ? `No saved opportunities match "${savedFilters.query.trim()}"`
-                  : 'No saved opportunities match these active filters'}
-              </div>
-              <p className="text-xs text-[var(--eiq-muted)]">
-                Reset your search or filter selections to view all{' '}
-                {savedOverview.totalSavedCount} saved opportunity record(s).
-              </p>
-              <div className="pt-1 flex justify-center gap-2">
-                {savedFilters.query.trim() && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      setSavedFilters((prev) => ({ ...prev, query: '' }))
-                    }
-                  >
-                    Clear search
-                  </Button>
-                )}
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setSavedFilters(DEFAULT_SAVED_FILTERS)}
-                >
-                  Show all saved ({savedOverview.totalSavedCount})
-                </Button>
-              </div>
-            </div>
+                  : 'No saved opportunities match these active filters'
+              }
+              description={`Reset your search or filter selections to view all ${savedOverview.totalSavedCount} saved opportunity record(s).`}
+              onRetry={() => setSavedFilters(DEFAULT_SAVED_FILTERS)}
+              retryLabel={`Show all saved (${savedOverview.totalSavedCount})`}
+              secondaryActionLabel={savedFilters.query.trim() ? 'Clear search' : undefined}
+              onSecondaryAction={
+                savedFilters.query.trim()
+                  ? () => setSavedFilters((prev) => ({ ...prev, query: '' }))
+                  : undefined
+              }
+            />
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
               {filteredSavedItems.map((item) => {
@@ -1168,8 +1198,8 @@ export function SavedTrackerCalendarWorkspace({
                     </div>
 
                     {/* Action Bar: Stage Update, View Details, Add Reminder, Official Portal, Remove */}
-                    <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
+                    <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-h-[44px]">
                         <label
                           htmlFor={`saved-stage-${app.id}`}
                           className="text-xs font-medium text-[var(--eiq-muted)]"
@@ -1185,7 +1215,7 @@ export function SavedTrackerCalendarWorkspace({
                               stage: e.target.value as ApplicationStage,
                             })
                           }
-                          className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--eiq-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)] cursor-pointer"
+                          className="min-h-[44px] sm:min-h-0 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-semibold text-[var(--eiq-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)] cursor-pointer"
                         >
                           {APPLICATION_STAGES.map((st) => (
                             <option key={st} value={st}>
@@ -1199,6 +1229,7 @@ export function SavedTrackerCalendarWorkspace({
                         <Button
                           variant="secondary"
                           size="sm"
+                          className="!min-h-[44px] sm:!min-h-[34px]"
                           onClick={() => onInspectOpportunity(app.opportunityId)}
                         >
                           View details
@@ -1206,6 +1237,7 @@ export function SavedTrackerCalendarWorkspace({
                         <Button
                           variant="secondary"
                           size="sm"
+                          className="!min-h-[44px] sm:!min-h-[34px]"
                           onClick={() =>
                             openCreateReminderModal({
                               opportunityId: app.opportunityId,
@@ -1223,7 +1255,7 @@ export function SavedTrackerCalendarWorkspace({
                             href={app.officialUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-lg bg-[var(--eiq-primary)] hover:bg-[#7C3AED] text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                            className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-[var(--eiq-primary)] hover:bg-[#7C3AED] text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
                           >
                             <span>Official Page</span>
                             <ExternalLink className="w-3 h-3" />
@@ -1236,7 +1268,7 @@ export function SavedTrackerCalendarWorkspace({
                           }
                           aria-label={`Remove ${item.title} from saved opportunities`}
                           title="Remove from saved opportunities"
-                          className="p-1.5 rounded-lg text-[var(--eiq-muted)] hover:text-[#F87171] hover:bg-[#F87171]/10 transition-colors cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-lg text-[var(--eiq-muted)] hover:text-[#F87171] hover:bg-[#F87171]/10 inline-flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1446,52 +1478,34 @@ export function SavedTrackerCalendarWorkspace({
 
           {/* Empty State or Tracker Views */}
           {applications.length === 0 ? (
-            <div
-              className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-6 py-10 text-center flex flex-col items-center gap-4"
-              data-testid="tracker-empty-state"
-            >
-              <div className="w-48 sm:w-56">
-                <TrackerJourneyArtwork />
-              </div>
-              <div className="space-y-1.5 max-w-md">
-                <h3 className="font-display font-bold text-xl text-[var(--eiq-ink)]">
-                  No tracked applications yet
-                </h3>
-                <p className="text-sm text-[var(--eiq-muted)] leading-relaxed">
-                  Bookmark any verified opportunity to track its progress from Preparing and Applied through Assessments, Interviews, and final outcomes.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                <Button variant="primary" size="md" onClick={onExploreRadar}>
-                  Explore Opportunity Radar
-                </Button>
-                <Link
-                  href="/programs"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-xl text-sm font-semibold text-[var(--eiq-primary)] hover:bg-[var(--eiq-soft)] transition-colors"
-                >
-                  <span>Recurring programs</span>
-                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
+            <ExperienceState
+              kind="empty"
+              variant="section"
+              headingLevel="h3"
+              testId="tracker-empty-state"
+              eyebrow="Application tracker"
+              title="No tracked applications yet"
+              description="Bookmark any verified opportunity to track its progress from Preparing and Applied through Assessments, Interviews, and final outcomes."
+              onRetry={onExploreRadar}
+              retryLabel="Explore Opportunity Radar"
+              actionHref="/programs"
+              actionLabel="Recurring programs"
+            />
           ) : trackerViewMode === 'list' ? (
             /* 1. LIST VIEW */
             filteredTrackerApplications.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-8 text-center space-y-3">
-                <div className="font-display font-bold text-base text-[var(--eiq-ink)]">
-                  No applications match this filter
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setTrackerSearchQuery('');
-                    setTrackerStageFilter('All');
-                  }}
-                >
-                  Reset tracker filters
-                </Button>
-              </div>
+              <ExperienceState
+                kind="no-search-results"
+                variant="section"
+                headingLevel="h3"
+                title="No applications match this filter"
+                description="Clear your tracker search or switch stage filters to review your saved applications."
+                onRetry={() => {
+                  setTrackerSearchQuery('');
+                  setTrackerStageFilter('All');
+                }}
+                retryLabel="Reset tracker filters"
+              />
             ) : (
               <div className="space-y-4">
                 {filteredTrackerApplications.map((app) => {
@@ -1597,7 +1611,7 @@ export function SavedTrackerCalendarWorkspace({
 
                         {/* Stage Selector & Primary Actions */}
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <div className="flex items-center gap-2 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl px-3 py-1.5 min-h-[38px]">
+                          <div className="flex items-center gap-2 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl px-3 py-1.5 min-h-[44px] sm:min-h-[38px]">
                             <label
                               htmlFor={`tracker-list-stage-${app.id}`}
                               className="text-xs font-medium text-[var(--eiq-muted)]"
@@ -1613,7 +1627,7 @@ export function SavedTrackerCalendarWorkspace({
                                   stage: e.target.value as ApplicationStage,
                                 })
                               }
-                              className="bg-transparent text-xs font-bold text-[var(--eiq-ink)] focus:outline-none cursor-pointer"
+                              className="bg-transparent text-base sm:text-xs font-bold text-[var(--eiq-ink)] focus:outline-none cursor-pointer"
                             >
                               {APPLICATION_STAGES.map((st) => (
                                 <option
@@ -1630,6 +1644,7 @@ export function SavedTrackerCalendarWorkspace({
                           <Button
                             variant="secondary"
                             size="sm"
+                            className="!min-h-[44px] sm:!min-h-[34px]"
                             onClick={() =>
                               setExpandedAppId(isExpanded ? null : app.id)
                             }
@@ -1647,6 +1662,7 @@ export function SavedTrackerCalendarWorkspace({
                           <Button
                             variant="secondary"
                             size="sm"
+                            className="!min-h-[44px] sm:!min-h-[34px]"
                             onClick={() =>
                               openCreateReminderModal({
                                 opportunityId: app.opportunityId,
@@ -1667,7 +1683,7 @@ export function SavedTrackerCalendarWorkspace({
                               href={app.officialUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-3.5 py-2 min-h-[38px] rounded-xl bg-[var(--eiq-action)] hover:opacity-95 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity"
+                              className="px-3.5 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl bg-[var(--eiq-action)] hover:opacity-95 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity"
                             >
                               <span>Official Link</span>
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -1678,7 +1694,7 @@ export function SavedTrackerCalendarWorkspace({
                             type="button"
                             onClick={() => setConfirmDeleteAppOppId(app.opportunityId)}
                             aria-label={`Delete application record for ${app.opportunityTitle}`}
-                            className="p-2 min-w-[38px] min-h-[38px] rounded-xl text-[var(--eiq-muted)] hover:text-[#D92652] hover:bg-[#FF527D]/10 transition-colors cursor-pointer grid place-items-center"
+                            className="p-2 min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl text-[var(--eiq-muted)] hover:text-[#D92652] hover:bg-[#FF527D]/10 transition-colors cursor-pointer grid place-items-center"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1929,6 +1945,20 @@ export function SavedTrackerCalendarWorkspace({
                 className="lg:hidden flex items-center gap-2 overflow-x-auto bg-[var(--eiq-surface)] p-3 rounded-2xl border border-[var(--eiq-border)]"
                 role="tablist"
                 aria-label="Kanban stage selector"
+                onKeyDown={(e) => {
+                  const idx = APPLICATION_STAGES.indexOf(mobileBoardStage);
+                  if (idx < 0) return;
+                  let nextIdx: number | null = null;
+                  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % APPLICATION_STAGES.length;
+                  else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + APPLICATION_STAGES.length) % APPLICATION_STAGES.length;
+                  else if (e.key === 'Home') nextIdx = 0;
+                  else if (e.key === 'End') nextIdx = APPLICATION_STAGES.length - 1;
+                  if (nextIdx === null) return;
+                  e.preventDefault();
+                  setMobileBoardStage(APPLICATION_STAGES[nextIdx]);
+                  const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                  buttons[nextIdx]?.focus();
+                }}
               >
                 {APPLICATION_STAGES.map((st) => {
                   const active = mobileBoardStage === st;
@@ -1938,6 +1968,7 @@ export function SavedTrackerCalendarWorkspace({
                       type="button"
                       role="tab"
                       aria-selected={active}
+                      tabIndex={active ? 0 : -1}
                       onClick={() => setMobileBoardStage(st)}
                       className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         active
@@ -2142,16 +2173,19 @@ export function SavedTrackerCalendarWorkspace({
 
               {/* Reminders List */}
               {filteredReminders.length === 0 ? (
-                <EmptyStateCard
-                  icon={<Bell className="w-6 h-6" />}
+                <ExperienceState
+                  kind="empty"
+                  variant="section"
+                  headingLevel="h3"
+                  eyebrow="Personal reminders"
                   title={
                     reminderFilter === 'completed'
                       ? 'No completed reminders yet'
                       : 'No upcoming reminders'
                   }
                   description="Set personal reminders to submit applications, prepare for coding assessments, or follow up with recruiters so you never miss a step."
-                  actionLabel="Create a personal reminder"
-                  onAction={() => openCreateReminderModal()}
+                  onRetry={() => openCreateReminderModal()}
+                  retryLabel="Create a personal reminder"
                 />
               ) : (
                 <div className="space-y-3">
@@ -2542,8 +2576,8 @@ export function SavedTrackerCalendarWorkspace({
       {activeSubTab === 'calendar' && (
         <div className="space-y-6" data-testid="calendar-workspace">
           {/* Calendar Toolbar: Month Navigation, Today Button, View Mode Switcher */}
-          <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+          <div className="rounded-2xl border border-[#293650] bg-[#121A2F] p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <div className="flex items-center gap-1 bg-[#0B1020] p-1 rounded-xl border border-[#293650]">
                 <button
                   type="button"
@@ -2557,7 +2591,7 @@ export function SavedTrackerCalendarWorkspace({
                     setCalendarYear(prev.year);
                     setCalendarMonth(prev.month);
                   }}
-                  className="p-1.5 rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -2568,7 +2602,7 @@ export function SavedTrackerCalendarWorkspace({
                     setCalendarMonth(Number(referenceTodayKey.slice(5, 7)));
                     setSelectedCalendarDateKey(referenceTodayKey);
                   }}
-                  className="px-2.5 py-1 rounded-lg text-xs font-semibold text-[#22D3EE] hover:bg-[#18233B] cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold text-[#22D3EE] hover:bg-[#18233B] cursor-pointer"
                 >
                   Today
                 </button>
@@ -2584,7 +2618,7 @@ export function SavedTrackerCalendarWorkspace({
                     setCalendarYear(next.year);
                     setCalendarMonth(next.month);
                   }}
-                  className="p-1.5 rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center rounded-lg text-[#A7B4CC] hover:text-[#F8FAFC] hover:bg-[#18233B] cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -2599,12 +2633,29 @@ export function SavedTrackerCalendarWorkspace({
               <div
                 role="group"
                 aria-label="Calendar display mode"
-                className="flex items-center gap-1 bg-[#0B1020] p-1 rounded-xl border border-[#293650]"
+                className="grid grid-cols-2 sm:flex items-center gap-1 w-full sm:w-auto bg-[#0B1020] p-1 rounded-xl border border-[#293650]"
               >
                 <button
                   type="button"
-                  onClick={() => setCalendarViewMode('month')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  onClick={() => {
+                    hasUserToggledCalendarViewRef.current = true;
+                    setCalendarViewMode('upcoming');
+                  }}
+                  className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    calendarViewMode === 'upcoming'
+                      ? 'bg-[#8B5CF6] text-white'
+                      : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
+                  }`}
+                >
+                  Agenda ({upcomingTimelineEvents.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hasUserToggledCalendarViewRef.current = true;
+                    setCalendarViewMode('month');
+                  }}
+                  className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     calendarViewMode === 'month'
                       ? 'bg-[#8B5CF6] text-white'
                       : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
@@ -2612,23 +2663,12 @@ export function SavedTrackerCalendarWorkspace({
                 >
                   Month View
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarViewMode('upcoming')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                    calendarViewMode === 'upcoming'
-                      ? 'bg-[#8B5CF6] text-white'
-                      : 'text-[#A7B4CC] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  Upcoming List ({upcomingTimelineEvents.length})
-                </button>
               </div>
             </div>
           </div>
 
           {/* Legend for the 6 Distinct Event Types (Labels + Icons, Not Color Alone) */}
-          <div className="rounded-xl border border-[#293650] bg-[#121A2F] px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
+          <div className="rounded-xl border border-[#293650] bg-[#121A2F] px-4 py-3 flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
             <span className="font-semibold text-[#F8FAFC]">Event Types:</span>
             {(
               [
@@ -2664,21 +2704,22 @@ export function SavedTrackerCalendarWorkspace({
 
           {calendarViewMode === 'month' ? (
             /* MONTH VIEW + SELECTED DAY INSPECTOR */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
               {/* Calendar Grid (8 cols on desktop) */}
-              <div className="lg:col-span-8 rounded-2xl border border-[#293650] bg-[#121A2F] p-4 sm:p-5 space-y-3">
+              <div className="lg:col-span-8 rounded-2xl border border-[#293650] bg-[#121A2F] p-2.5 sm:p-5 space-y-2.5 sm:space-y-3">
                 <div className="grid grid-cols-7 gap-1 text-center pb-2 border-b border-[#293650]">
                   {WEEKDAY_HEADERS.map((day) => (
                     <div
                       key={day}
                       className="text-[11px] font-semibold uppercase tracking-wider text-[#A7B4CC]"
                     >
-                      {day}
+                      <span className="sm:hidden" aria-label={day}>{day.slice(0, 1)}</span>
+                      <span className="hidden sm:inline">{day}</span>
                     </div>
                   ))}
                 </div>
 
-                <div className="grid grid-cols-7 gap-1.5">
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                   {monthGridCells.map((cell) => {
                     const isSelected = cell.dateKey === selectedCalendarDateKey;
                     const visibleEvents = cell.events.slice(0, 2);
@@ -2695,7 +2736,7 @@ export function SavedTrackerCalendarWorkspace({
                         aria-label={`${formatHumanCalendarDate(cell.dateKey)}, ${
                           cell.events.length
                         } event(s)`}
-                        className={`min-h-[76px] sm:min-h-[96px] rounded-xl border p-1.5 sm:p-2 flex flex-col justify-between text-left transition-all cursor-pointer ${
+                        className={`min-h-[54px] sm:min-h-[96px] rounded-lg sm:rounded-xl border p-1 sm:p-2 flex flex-col justify-between text-left transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-[#18233B] border-[#8B5CF6] ring-1 ring-[#8B5CF6]'
                             : cell.isCurrentMonth
@@ -2703,9 +2744,9 @@ export function SavedTrackerCalendarWorkspace({
                             : 'bg-[#0B1020]/40 border-[#293650]/40 text-[#64748B]'
                         }`}
                       >
-                        <div className="flex items-center justify-between w-full">
+                        <div className="flex items-center justify-between w-full gap-0.5">
                           <span
-                            className={`text-xs font-mono font-bold px-1.5 py-0.5 rounded ${
+                            className={`text-[11px] sm:text-xs font-mono font-bold px-1 sm:px-1.5 py-0.5 rounded ${
                               cell.isToday
                                 ? 'bg-[#22D3EE] text-[#0B1020]'
                                 : cell.isCurrentMonth
@@ -2716,7 +2757,7 @@ export function SavedTrackerCalendarWorkspace({
                             {cell.dayOfMonth}
                           </span>
                           {cell.events.length > 0 && (
-                            <span className="sm:hidden text-[10px] font-mono font-bold text-[#22D3EE]">
+                            <span className="sm:hidden text-[9px] font-mono font-bold text-[#22D3EE]">
                               {cell.events.length}
                             </span>
                           )}
@@ -2925,7 +2966,36 @@ export function SavedTrackerCalendarWorkspace({
                 </label>
               </div>
 
-              {upcomingTimelineEvents.length === 0 ? (
+              {isCatalogueLoading && opportunities.length === 0 && upcomingTimelineEvents.length === 0 ? (
+                <ExperienceState
+                  kind="loading"
+                  variant="section"
+                  headingLevel="h3"
+                  skeleton="list"
+                  skeletonCount={3}
+                  title="Loading official deadline events"
+                  description="Syncing published deadlines and recurring program cycles into your timeline."
+                />
+              ) : (isOffline || catalogueError) &&
+                opportunities.length === 0 &&
+                upcomingTimelineEvents.length === 0 ? (
+                <ExperienceState
+                  kind={isOffline ? 'offline' : 'unavailable'}
+                  variant="section"
+                  headingLevel="h3"
+                  title={
+                    isOffline
+                      ? 'Offline connection'
+                      : 'Catalogue deadlines temporarily unavailable'
+                  }
+                  description={sanitizeUserFacingError(
+                    catalogueError,
+                    'Only local personal reminders can be shown until catalogue storage reconnects.'
+                  )}
+                  onRetry={onRetryCatalogue}
+                  retryLabel="Retry catalogue"
+                />
+              ) : upcomingTimelineEvents.length === 0 ? (
                 <EmptyStateCard
                   icon={<CalendarIcon className="w-6 h-6" />}
                   title="No upcoming calendar events match this filter"

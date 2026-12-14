@@ -193,7 +193,7 @@ export const PROGRAMS: readonly RecurringProgram[] = [
       },
       {
         label: 'Find accepting employers',
-        detail: 'Apply directly to participating company notices—distinct from direct TCS drives.',
+        detail: 'Apply directly to participating company notices, distinct from direct TCS drives.',
       },
     ],
     resources: [

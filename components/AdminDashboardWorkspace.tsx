@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
 import {
@@ -24,7 +25,6 @@ import {
   Clock,
   Archive,
   FileText,
-  Trash2,
   RefreshCw,
   Lock,
   ArrowLeft,
@@ -32,8 +32,6 @@ import {
   Building2,
   Sparkles,
   CreditCard,
-  Award,
-  DollarSign,
   Check,
   Tag,
   Inbox,
@@ -43,7 +41,6 @@ import {
   ORGANIZATION_PACKAGES,
   INITIAL_PRICING_EXPERIMENTS,
   assertSponsoredIntegrity,
-  assertStudentPrivacyIntegrity,
   validatePromotionalCoupon,
   PricingExperiment,
   SponsoredPlacement,
@@ -55,17 +52,56 @@ import {
 } from 'firebase/firestore';
 import { useFirebase } from './FirebaseProvider';
 import { ThemeToggle } from './ThemeToggle';
-import AuthenticationModal from './AuthenticationModal';
-import DurableSourceWorkspace from './DurableSourceWorkspace';
-import AdminProgramExamWorkspace from './AdminProgramExamWorkspace';
-import AdminIngestionMonitoringWorkspace from './AdminIngestionMonitoringWorkspace';
-import { AdminPeopleOrgsWorkspace } from './AdminPeopleOrgsWorkspace';
-import AdminAnalyticsAuditWorkspace from './AdminAnalyticsAuditWorkspace';
-import AdminSettingsWorkspace from './AdminSettingsWorkspace';
-import AdminSupportInboxWorkspace from './AdminSupportInboxWorkspace';
 import { AdminOverviewConsole } from './AdminOverviewConsole';
-import { AdminOpportunityManager } from './AdminOpportunityManager';
-import { AdminOpportunityEditorStudio } from './AdminOpportunityEditorStudio';
+import ExperienceState, { sanitizeUserFacingError } from './ExperienceState';
+
+const AdminPanelFallback = () => (
+  <ExperienceState
+    kind="loading"
+    variant="section"
+    title="Loading administrative module"
+    description="Preparing console controls and authoritative data view."
+  />
+);
+
+const AuthenticationModal = dynamic(() => import('./AuthenticationModal'), { ssr: false });
+const DurableSourceWorkspace = dynamic(() => import('./DurableSourceWorkspace'), {
+  ssr: false,
+  loading: AdminPanelFallback,
+});
+const AdminProgramExamWorkspace = dynamic(() => import('./AdminProgramExamWorkspace'), {
+  ssr: false,
+  loading: AdminPanelFallback,
+});
+const AdminIngestionMonitoringWorkspace = dynamic(
+  () => import('./AdminIngestionMonitoringWorkspace'),
+  { ssr: false, loading: AdminPanelFallback }
+);
+const AdminPeopleOrgsWorkspace = dynamic(
+  () => import('./AdminPeopleOrgsWorkspace').then((mod) => mod.AdminPeopleOrgsWorkspace),
+  { ssr: false, loading: AdminPanelFallback }
+);
+const AdminAnalyticsAuditWorkspace = dynamic(() => import('./AdminAnalyticsAuditWorkspace'), {
+  ssr: false,
+  loading: AdminPanelFallback,
+});
+const AdminSettingsWorkspace = dynamic(() => import('./AdminSettingsWorkspace'), {
+  ssr: false,
+  loading: AdminPanelFallback,
+});
+const AdminSupportInboxWorkspace = dynamic(() => import('./AdminSupportInboxWorkspace'), {
+  ssr: false,
+  loading: AdminPanelFallback,
+});
+const AdminOpportunityManager = dynamic(
+  () => import('./AdminOpportunityManager').then((mod) => mod.AdminOpportunityManager),
+  { ssr: false, loading: AdminPanelFallback }
+);
+const AdminOpportunityEditorStudio = dynamic(
+  () =>
+    import('./AdminOpportunityEditorStudio').then((mod) => mod.AdminOpportunityEditorStudio),
+  { ssr: false, loading: AdminPanelFallback }
+);
 import {
   type AdminOverviewPayload,
   type AdminPriorityNavigationTarget,
@@ -231,6 +267,7 @@ export function AdminDashboardWorkspace({
     isProfileIncomplete,
     authModalOptions,
     signOutUser,
+    isOffline,
   } = useFirebase();
 
   const [activeSection, setActiveSection] =
@@ -540,6 +577,7 @@ export function AdminDashboardWorkspace({
   // Fetch authoritative admin role records from the server role registry API (fails closed if unavailable)
   useEffect(() => {
     if (!isAuthReady || !user || !isAdmin || overrideRoleForTest) return;
+    const controller = new AbortController();
     let cancelled = false;
     const expectedUid = user.uid;
     (async () => {
@@ -552,7 +590,10 @@ export function AdminDashboardWorkspace({
       try {
         const token = await user.getIdToken(false);
         const selfResponse = await fetch('/api/v1/admin/roles?self=1', {
-          headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'same-origin'
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+          credentials: 'same-origin',
+          signal: controller.signal,
         });
         const selfPayload = await selfResponse.json();
         if (cancelled) return;
@@ -575,6 +616,7 @@ export function AdminDashboardWorkspace({
           },
           cache: 'no-store',
           credentials: 'same-origin',
+          signal: controller.signal,
         });
         const payload = (await res.json()) as {
           success?: boolean;
@@ -595,8 +637,8 @@ export function AdminDashboardWorkspace({
           return;
         }
         setRoleRecords(payload.data.roles);
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (!cancelled && !(err instanceof Error && err.name === 'AbortError')) {
           setSelfRole(null);
           setRoleRecords([]);
           setRoleRegistryErrorState({
@@ -614,12 +656,14 @@ export function AdminDashboardWorkspace({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [isAuthReady, user, isAdmin, overrideRoleForTest]);
 
   // Fetch authoritative server operational overview records (never substitutes seeded fixtures or localStorage)
   useEffect(() => {
     if (!hasAdminPermission(actor.role, 'view_admin_dashboard')) return;
+    const controller = new AbortController();
     let cancelled = false;
 
     (async () => {
@@ -647,6 +691,7 @@ export function AdminDashboardWorkspace({
           },
           cache: 'no-store',
           credentials: 'same-origin',
+          signal: controller.signal,
         });
         const body = (await res.json()) as {
           success?: boolean;
@@ -656,11 +701,15 @@ export function AdminDashboardWorkspace({
         if (cancelled) return;
 
         if (!res.ok || !body.success || !body.data) {
-          setOverviewPayload(null);
-          setOverviewStatus('unavailable');
+          setOverviewPayload((prev) => prev);
+          setOverviewStatus((prevStatus) =>
+            prevStatus === 'ready' ? 'ready' : 'unavailable'
+          );
           setOverviewError(
-            body.error?.message ||
+            sanitizeUserFacingError(
+              body.error?.message,
               'Authoritative administrative data is temporarily unavailable.'
+            )
           );
           return;
         }
@@ -690,12 +739,16 @@ export function AdminDashboardWorkspace({
         if (payload.domains.auditLogs.status === 'available') {
           setAuditLogs(payload.records.recentAuditLogs);
         }
-      } catch {
-        if (!cancelled) {
-          setOverviewPayload(null);
-          setOverviewStatus('unavailable');
+      } catch (err) {
+        if (!cancelled && !(err instanceof Error && err.name === 'AbortError')) {
+          setOverviewPayload((prev) => prev);
+          setOverviewStatus((prevStatus) =>
+            prevStatus === 'ready' ? 'ready' : 'unavailable'
+          );
           setOverviewError(
-            'Unable to reach the authoritative admin overview service. Check connectivity and retry.'
+            typeof navigator !== 'undefined' && navigator.onLine === false
+              ? 'Offline connection prevented loading the admin overview service.'
+              : 'Unable to reach the authoritative admin overview service. Check connectivity and retry.'
           );
         }
       }
@@ -703,6 +756,7 @@ export function AdminDashboardWorkspace({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [actor.role, user, overviewRefreshCounter]);
 
@@ -741,7 +795,10 @@ export function AdminDashboardWorkspace({
 
   const notify = useCallback(
     (type: 'success' | 'error', text: string) => {
-      setBannerMessage({ type, text });
+      setBannerMessage({
+        type,
+        text: type === 'error' ? sanitizeUserFacingError(text) : text,
+      });
     },
     []
   );
@@ -1826,96 +1883,95 @@ export function AdminDashboardWorkspace({
         className="support-workspace min-h-screen flex items-center justify-center p-6"
         data-testid="admin-loading-gate"
       >
-        <div className="support-surface p-8 max-w-md w-full text-center space-y-3">
-          <RefreshCw
-            className="w-7 h-7 text-[var(--sw-accent)] animate-spin mx-auto"
-            aria-hidden="true"
+        <div className="max-w-lg w-full">
+          <ExperienceState
+            kind="loading"
+            variant="page"
+            skeleton="detail"
+            skeletonCount={2}
+            eyebrow="EligibleIQ Operations"
+            title="Verifying Administrative Authorization"
+            description="Checking authoritative role registry and security credentials..."
           />
-          <h1 className="font-display font-bold text-lg text-[var(--sw-ink)]">
-            Verifying Administrative Authorization
-          </h1>
-          <p className="text-xs text-[var(--sw-muted)]">
-            Checking authoritative role registry and security credentials...
-          </p>
         </div>
       </div>
     );
   }
 
   if (!hasAdminPermission(actor.role, 'view_admin_dashboard')) {
+    const isUnavailableAccessCheck = Boolean(roleRegistryError);
     return (
       <div
         className="support-workspace min-h-screen flex flex-col items-center justify-center p-6"
         data-testid="admin-access-denied-403"
       >
-        <div className="support-surface border-[var(--sw-coral-border)] p-8 max-w-lg w-full space-y-5 shadow-lg">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl support-status-err flex items-center justify-center">
-              <ShieldAlert className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <div>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--sw-coral)]">
-                HTTP 403 · Access Restricted
-              </span>
-              <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                Administrative Privileges Required
-              </h1>
-            </div>
-          </div>
-
-          <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-            The Admin console, Opportunity CMS, and Moderation Queue
-            are restricted to verified administrative accounts (
-            <strong className="text-[var(--sw-ink)]">
-              Super Admin, Admin, Moderator, or Viewer
-            </strong>
-            ). Ordinary student and guest sessions cannot access internal
-            moderation records or administrative tools.
-          </p>
-
-          <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1.5">
-            <div>
-              <strong className="text-[var(--sw-ink)]">Current Session:</strong>{' '}
-              {user
-                ? `${user.email} (${user.emailVerified ? 'Verified Firebase Account' : 'Unverified Email'})`
-                : authenticatedUserSummary
-                  ? `${authenticatedUserSummary.email} (Supabase Session · Firebase Admin Token Required)`
-                  : 'Unauthenticated Guest Session'}
-            </div>
-            <div>
-              <strong className="text-[var(--sw-ink)]">Resolved Admin Role:</strong>{' '}
-              {ADMIN_ROLE_LABELS[actor.role]}
-            </div>
-            {roleRegistryError && (
-              <div className="text-[var(--sw-coral)] font-medium">
-                {roleRegistryError}
+        <div className="max-w-xl w-full">
+          <ExperienceState
+            kind={
+              isUnavailableAccessCheck
+                ? isOffline
+                  ? 'offline'
+                  : 'unavailable'
+                : !user
+                  ? 'auth-required'
+                  : 'permission-denied'
+            }
+            variant="page"
+            headingLevel="h1"
+            eyebrow={
+              isUnavailableAccessCheck
+                ? 'Authorization Registry Check'
+                : 'HTTP 403 · Access Restricted'
+            }
+            title={
+              isUnavailableAccessCheck
+                ? isOffline
+                  ? 'Offline connection'
+                  : 'Administrative authorization unavailable'
+                : 'Administrative Privileges Required'
+            }
+            description={
+              isUnavailableAccessCheck
+                ? sanitizeUserFacingError(
+                    roleRegistryError,
+                    'Authoritative administrative role verification could not be completed.'
+                  )
+                : 'The Admin console, Opportunity CMS, and Moderation Queue are restricted to verified administrative accounts (Super Admin, Admin, Moderator, or Viewer). Ordinary student and guest sessions cannot access internal moderation records or administrative tools.'
+            }
+            actionHref="/"
+            actionLabel="Return to Public Homepage"
+            secondaryActionLabel={
+              !user ? 'Sign In with Authorized Account' : undefined
+            }
+            onSecondaryAction={
+              !user
+                ? () =>
+                    openAuthModal({
+                      mode: 'login',
+                      method: 'google',
+                    })
+                : undefined
+            }
+            onRetry={
+              isUnavailableAccessCheck ? () => window.location.reload() : undefined
+            }
+            retryLabel="Retry verification"
+          >
+            <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1.5 text-left">
+              <div>
+                <strong className="text-[var(--sw-ink)]">Current Session:</strong>{' '}
+                {user
+                  ? `${user.email} (${user.emailVerified ? 'Verified Firebase Account' : 'Unverified Email'})`
+                  : authenticatedUserSummary
+                    ? `${authenticatedUserSummary.email} (Supabase Session · Firebase Admin Token Required)`
+                    : 'Unauthenticated Guest Session'}
               </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--sw-action)] hover:opacity-95 text-white text-xs font-semibold transition-opacity"
-            >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Return to Public Homepage</span>
-            </Link>
-            {!user && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  openAuthModal({
-                    mode: 'login',
-                    method: 'google',
-                  })
-                }
-              >
-                Sign In with Authorized Account
-              </Button>
-            )}
-          </div>
+              <div>
+                <strong className="text-[var(--sw-ink)]">Resolved Admin Role:</strong>{' '}
+                {ADMIN_ROLE_LABELS[actor.role]}
+              </div>
+            </div>
+          </ExperienceState>
         </div>
         <AuthenticationModal
           isOpen={isAuthModalOpen}
@@ -2163,6 +2219,9 @@ export function AdminDashboardWorkspace({
       className="support-workspace min-h-screen flex flex-col"
       data-testid="admin-dashboard-workspace"
     >
+      <a href="#main-content" className="eiq-skip-link">
+        Skip to main content
+      </a>
       {/* Internal Admin Header Bar */}
       <header className="sticky top-0 z-40 eiq-glass-nav">
         <div className="support-header max-w-[1440px] mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
@@ -2273,7 +2332,7 @@ export function AdminDashboardWorkspace({
         </aside>
 
         {/* Main Content Workspace */}
-        <main className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0">
+        <main id="main-content" tabIndex={-1} className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0 focus:outline-none">
           {bannerMessage && (
             <div
               role="status"
@@ -2369,6 +2428,14 @@ export function AdminDashboardWorkspace({
                 setActiveModerationOppId(oppId);
                 setActiveSection('moderation');
               }}
+              isLoading={overviewStatus === 'loading'}
+              isOffline={isOffline}
+              loadError={
+                overviewPayload?.domains.catalogue.status === 'unavailable'
+                  ? overviewPayload.domains.catalogue.message
+                  : overviewError
+              }
+              onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
             />
           )}
 
@@ -2381,13 +2448,13 @@ export function AdminDashboardWorkspace({
               (Boolean(editingOppId) &&
                 hasAdminPermission(actor.role, 'edit_opportunity'))
             ) && (
-              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
-                Read-only view: Role{' '}
-                <strong className="text-[var(--sw-ink)]">
-                  {ADMIN_ROLE_LABELS[actor.role]}
-                </strong>{' '}
-                does not have permission to create or edit opportunities.
-              </div>
+              <ExperienceState
+                kind="permission-denied"
+                variant="section"
+                eyebrow="Editorial Permissions"
+                title="Read-only editorial access"
+                description={`Role ${ADMIN_ROLE_LABELS[actor.role]} does not have permission to create or edit opportunities.`}
+              />
             )}
 
           {activeSection === 'create_opportunity' &&
@@ -2694,10 +2761,40 @@ export function AdminDashboardWorkspace({
                     Flagged Opportunities Queue ({reports.length} total flags)
                   </span>
                 </h2>
-                {reports.length === 0 ? (
-                  <div className="support-soft-panel p-6 text-center text-xs text-[var(--sw-muted)]">
-                    No student flags or issue reports are currently queued.
-                  </div>
+                {overviewStatus === 'loading' &&
+                overviewPayload?.domains.reports.status !== 'available' ? (
+                  <ExperienceState
+                    kind="loading"
+                    variant="inline"
+                    skeleton="list"
+                    skeletonCount={2}
+                    title="Loading flagged opportunity reports"
+                    description="Checking Firestore issue reports submitted by students."
+                  />
+                ) : overviewPayload?.domains.reports.status === 'unavailable' ||
+                  (overviewError &&
+                    overviewPayload?.domains.reports.status !== 'available') ? (
+                  <ExperienceState
+                    kind={isOffline ? 'offline' : 'unavailable'}
+                    variant="inline"
+                    title={
+                      isOffline
+                        ? 'Offline connection'
+                        : 'Student report queue unavailable'
+                    }
+                    description={sanitizeUserFacingError(
+                      overviewPayload?.domains.reports.message || overviewError
+                    )}
+                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
+                    retryLabel="Retry"
+                  />
+                ) : reports.length === 0 ? (
+                  <ExperienceState
+                    kind="empty"
+                    variant="inline"
+                    title="No student flags or issue reports queued"
+                    description="Submitted student issue reports and verification flags will appear here for review."
+                  />
                 ) : (
                   <div className="space-y-3">
                     {reports.map((rep) => (
@@ -3009,13 +3106,13 @@ export function AdminDashboardWorkspace({
                 }}
               />
             ) : (
-              <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
-                Your administrative role (
-                <strong className="text-[var(--sw-ink)]">
-                  {ADMIN_ROLE_LABELS[actor.role]}
-                </strong>
-                ) does not have permission to view operational analytics.
-              </div>
+              <ExperienceState
+                kind="permission-denied"
+                variant="section"
+                eyebrow="Access Restricted"
+                title="Analytics access restricted"
+                description={`Your administrative role (${ADMIN_ROLE_LABELS[actor.role]}) does not have permission to view operational analytics.`}
+              />
             ))}
 
           {/* =================================================================
@@ -3191,13 +3288,16 @@ export function AdminDashboardWorkspace({
                     <div className="p-4">
                       <div className="support-table-wrap">
                         <table className="support-table">
+                          <caption className="sr-only">
+                            Feature entitlement matrix comparing Free and Scholar Pro tiers
+                          </caption>
                           <thead>
                             <tr>
-                              <th>Capability / Feature Key</th>
-                              <th className="text-center">EligibleIQ Free</th>
-                              <th className="text-center">Scholar Pro (Monthly)</th>
-                              <th className="text-center">Scholar Pro (Annual)</th>
-                              <th>Rationale / Ethical Policy</th>
+                              <th scope="col">Capability / Feature Key</th>
+                              <th scope="col" className="text-center">EligibleIQ Free</th>
+                              <th scope="col" className="text-center">Scholar Pro (Monthly)</th>
+                              <th scope="col" className="text-center">Scholar Pro (Annual)</th>
+                              <th scope="col">Rationale / Ethical Policy</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -3345,15 +3445,18 @@ export function AdminDashboardWorkspace({
 
                     <div className="support-table-wrap">
                       <table className="support-table">
+                        <caption className="sr-only">
+                          Active sponsored placements and transparency performance metrics
+                        </caption>
                         <thead>
                           <tr>
-                            <th>Sponsor Organization</th>
-                            <th>Tier</th>
-                            <th>Disclosure Text</th>
-                            <th>Duration</th>
-                            <th className="text-right">Impressions</th>
-                            <th className="text-right">Clicks</th>
-                            <th className="text-right">CTR</th>
+                            <th scope="col">Sponsor Organization</th>
+                            <th scope="col">Tier</th>
+                            <th scope="col">Disclosure Text</th>
+                            <th scope="col">Duration</th>
+                            <th scope="col" className="text-right">Impressions</th>
+                            <th scope="col" className="text-right">Clicks</th>
+                            <th scope="col" className="text-right">CTR</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -3671,14 +3774,13 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'users' &&
             !hasAdminPermission(actor.role, 'view_users_and_roles') && (
-              <div className="support-surface p-6 text-xs text-[var(--sw-muted)]">
-                Access restricted: Role{' '}
-                <strong className="text-[var(--sw-ink)]">
-                  {ADMIN_ROLE_LABELS[actor.role]}
-                </strong>{' '}
-                does not have permission to view administrative role
-                assignments.
-              </div>
+              <ExperienceState
+                kind="permission-denied"
+                variant="section"
+                eyebrow="Access Restricted"
+                title="People and role directory restricted"
+                description={`Role ${ADMIN_ROLE_LABELS[actor.role]} does not have permission to view administrative role assignments.`}
+              />
             )}
 
           {activeSection === 'users' &&
@@ -3727,13 +3829,13 @@ export function AdminDashboardWorkspace({
                 }}
               />
             ) : (
-              <div className="support-surface p-6 text-sm text-[var(--sw-muted)]">
-                Your administrative role (
-                <strong className="text-[var(--sw-ink)]">
-                  {ADMIN_ROLE_LABELS[actor.role]}
-                </strong>
-                ) does not have permission to inspect administrative audit logs.
-              </div>
+              <ExperienceState
+                kind="permission-denied"
+                variant="section"
+                eyebrow="Access Restricted"
+                title="Audit trail access restricted"
+                description={`Your administrative role (${ADMIN_ROLE_LABELS[actor.role]}) does not have permission to inspect administrative audit logs.`}
+              />
             ))}
 
           {/* =================================================================
@@ -3825,13 +3927,68 @@ export function AdminDashboardWorkspace({
 
               {/* Organizations Queue */}
               <div className="space-y-4">
-                {orgAccounts
-                  .filter((o) =>
+                {overviewStatus === 'loading' &&
+                overviewPayload?.domains.organizations.status !== 'available' ? (
+                  <ExperienceState
+                    kind="loading"
+                    variant="section"
+                    skeleton="list"
+                    skeletonCount={3}
+                    title="Loading organization verification queue"
+                    description="Fetching partner organizations and verification evidence from Firestore."
+                  />
+                ) : overviewPayload?.domains.organizations.status === 'unavailable' ||
+                  (overviewError &&
+                    overviewPayload?.domains.organizations.status !== 'available') ? (
+                  <ExperienceState
+                    kind={isOffline ? 'offline' : 'unavailable'}
+                    variant="section"
+                    title={
+                      isOffline
+                        ? 'Offline connection'
+                        : 'Organization verification queue unavailable'
+                    }
+                    description={sanitizeUserFacingError(
+                      overviewPayload?.domains.organizations.message || overviewError
+                    )}
+                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
+                    retryLabel="Retry loading organizations"
+                  />
+                ) : orgAccounts.filter((o) =>
                     orgVerificationFilter === 'all'
                       ? true
                       : o.verificationStatus === orgVerificationFilter
-                  )
-                  .map((org) => {
+                  ).length === 0 ? (
+                  <ExperienceState
+                    kind={orgAccounts.length === 0 ? 'empty' : 'no-search-results'}
+                    variant="section"
+                    title={
+                      orgAccounts.length === 0
+                        ? 'No organization accounts queued'
+                        : 'No organizations match this verification status'
+                    }
+                    description={
+                      orgAccounts.length === 0
+                        ? 'Registered employers, universities, and nonprofits awaiting verification will appear here.'
+                        : 'Reset the verification status filter to inspect all organization accounts.'
+                    }
+                    secondaryActionLabel={
+                      orgVerificationFilter !== 'all' ? 'Show all organizations' : undefined
+                    }
+                    onSecondaryAction={
+                      orgVerificationFilter !== 'all'
+                        ? () => setOrgVerificationFilter('all')
+                        : undefined
+                    }
+                  />
+                ) : (
+                  orgAccounts
+                    .filter((o) =>
+                      orgVerificationFilter === 'all'
+                        ? true
+                        : o.verificationStatus === orgVerificationFilter
+                    )
+                    .map((org) => {
                     const handleOrgDecision = (
                       decision: AdminOrgVerificationDecision
                     ) => {
@@ -4003,7 +4160,8 @@ export function AdminDashboardWorkspace({
                         )}
                       </div>
                     );
-                  })}
+                  })
+                )}
               </div>
 
               {/* Organization Opportunity Submissions Queue */}
@@ -4011,6 +4169,41 @@ export function AdminDashboardWorkspace({
                 <h2 className="font-display font-bold text-base text-[var(--sw-ink)]">
                   Organization Opportunity Submissions ({orgSubmissions.length})
                 </h2>
+                {overviewStatus === 'loading' &&
+                overviewPayload?.domains.submissions.status !== 'available' ? (
+                  <ExperienceState
+                    kind="loading"
+                    variant="inline"
+                    skeleton="list"
+                    skeletonCount={2}
+                    title="Loading organization submissions"
+                    description="Fetching partner-submitted opportunity drafts from Firestore."
+                  />
+                ) : overviewPayload?.domains.submissions.status === 'unavailable' ||
+                  (overviewError &&
+                    overviewPayload?.domains.submissions.status !== 'available') ? (
+                  <ExperienceState
+                    kind={isOffline ? 'offline' : 'unavailable'}
+                    variant="inline"
+                    title={
+                      isOffline
+                        ? 'Offline connection'
+                        : 'Organization submissions unavailable'
+                    }
+                    description={sanitizeUserFacingError(
+                      overviewPayload?.domains.submissions.message || overviewError
+                    )}
+                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
+                    retryLabel="Retry"
+                  />
+                ) : orgSubmissions.length === 0 ? (
+                  <ExperienceState
+                    kind="empty"
+                    variant="inline"
+                    title="No organization opportunity submissions queued"
+                    description="Submissions sent by verified partner organizations for moderation will appear here."
+                  />
+                ) : (
                 <div className="space-y-3">
                   {orgSubmissions.map((sub) => {
                     const handleReviewSub = async (
@@ -4154,6 +4347,7 @@ export function AdminDashboardWorkspace({
                     );
                   })}
                 </div>
+                )}
               </div>
             </div>
           )}
@@ -4175,7 +4369,42 @@ export function AdminDashboardWorkspace({
               </div>
 
               <div className="space-y-4">
-                {orgCampaigns.map((camp) => {
+                {overviewStatus === 'loading' &&
+                overviewPayload?.domains.campaigns.status !== 'available' ? (
+                  <ExperienceState
+                    kind="loading"
+                    variant="section"
+                    skeleton="list"
+                    skeletonCount={3}
+                    title="Loading campaign moderation queue"
+                    description="Fetching partner campaign proposals from Firestore."
+                  />
+                ) : overviewPayload?.domains.campaigns.status === 'unavailable' ||
+                  (overviewError &&
+                    overviewPayload?.domains.campaigns.status !== 'available') ? (
+                  <ExperienceState
+                    kind={isOffline ? 'offline' : 'unavailable'}
+                    variant="section"
+                    title={
+                      isOffline
+                        ? 'Offline connection'
+                        : 'Campaign moderation queue unavailable'
+                    }
+                    description={sanitizeUserFacingError(
+                      overviewPayload?.domains.campaigns.message || overviewError
+                    )}
+                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
+                    retryLabel="Retry loading campaigns"
+                  />
+                ) : orgCampaigns.length === 0 ? (
+                  <ExperienceState
+                    kind="empty"
+                    variant="section"
+                    title="No organization campaigns awaiting moderation"
+                    description="Partner campaigns submitted for review will appear here before becoming public."
+                  />
+                ) : (
+                orgCampaigns.map((camp) => {
                   const handleCampDecision = (
                     decision: 'approve_and_publish' | 'reject' | 'pause'
                   ) => {
@@ -4272,7 +4501,8 @@ export function AdminDashboardWorkspace({
                       )}
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
           )}

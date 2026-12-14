@@ -59,6 +59,7 @@ import {
   SourceFreshnessPanel,
   WorkerExecutionHistoryPanel,
 } from './AdminMonitoringPanels';
+import { RefreshFreshnessBar, sanitizeUserFacingError } from './ExperienceState';
 import styles from './AdminD06WorkerMonitoring.module.css';
 
 interface AdminIngestionMonitoringWorkspaceProps {
@@ -78,7 +79,8 @@ interface ParsedFeedResult<T> {
 async function fetchAuthoritativeFeed<T>(
   url: string,
   token: string,
-  fallbackError: string
+  fallbackError: string,
+  signal?: AbortSignal
 ): Promise<ParsedFeedResult<T>> {
   try {
     const res = await fetch(url, {
@@ -87,6 +89,7 @@ async function fetchAuthoritativeFeed<T>(
         Authorization: `Bearer ${token}`,
       },
       cache: 'no-store',
+      signal,
     });
 
     const json = await res.json().catch(() => null);
@@ -107,14 +110,17 @@ async function fetchAuthoritativeFeed<T>(
     }
 
     return {
-      state: { status: 'unavailable', message },
+      state: { status: 'unavailable', message: sanitizeUserFacingError(message, fallbackError) },
       data: null,
     };
   } catch (err) {
     return {
       state: {
         status: 'unavailable',
-        message: err instanceof Error ? err.message : fallbackError,
+        message: sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          fallbackError
+        ),
       },
       data: null,
     };
@@ -132,10 +138,25 @@ export default function AdminIngestionMonitoringWorkspace({
   const [activeTab, setActiveTab] = useState<MonitoringTabId>(initialTab);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [lastRefreshedIso, setLastRefreshedIso] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
   const [actionNotice, setActionNotice] = useState<{
     tone: 'info' | 'warn';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Per-feed authoritative states (tracked independently so partial outages stay truthful)
   const [sourcesFeed, setSourcesFeed] = useState<MonitoringFeedState>({ status: 'loading' });
@@ -185,10 +206,11 @@ export default function AdminIngestionMonitoringWorkspace({
     getTokenRef.current = getToken;
   }, [getToken]);
 
-  const hydrateAll = useCallback(async () => {
+  const hydrateAll = useCallback(async (signal?: AbortSignal) => {
     setRefreshing(true);
     try {
       const token = await getTokenRef.current();
+      if (signal?.aborted) return;
       const [sourcesRes, ingestionRes, workersRes] = await Promise.all([
         fetchAuthoritativeFeed<{
           sources: DurableSourceDocument[];
@@ -196,7 +218,8 @@ export default function AdminIngestionMonitoringWorkspace({
         }>(
           '/api/v1/admin/sources?mode=durable',
           token,
-          'Durable source registry is currently unavailable.'
+          'Durable source registry is currently unavailable.',
+          signal
         ),
         fetchAuthoritativeFeed<{
           runs: DurableIngestionRunRecord[];
@@ -206,7 +229,8 @@ export default function AdminIngestionMonitoringWorkspace({
         }>(
           '/api/v1/admin/ingestion?mode=durable',
           token,
-          'Durable ingestion history is currently unavailable.'
+          'Durable ingestion history is currently unavailable.',
+          signal
         ),
         fetchAuthoritativeFeed<{
           deliverySemantics?: string;
@@ -218,9 +242,12 @@ export default function AdminIngestionMonitoringWorkspace({
         }>(
           '/api/v1/admin/workers',
           token,
-          'Durable worker telemetry is currently unavailable.'
+          'Durable worker telemetry is currently unavailable.',
+          signal
         ),
       ]);
+
+      if (signal?.aborted) return;
 
       setSourcesFeed(sourcesRes.state);
       if (sourcesRes.data) {
@@ -266,19 +293,28 @@ export default function AdminIngestionMonitoringWorkspace({
 
       setLastRefreshedIso(new Date().toISOString());
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to authenticate monitoring request.';
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+      const msg = sanitizeUserFacingError(
+        err instanceof Error ? err.message : null,
+        'Unable to authenticate monitoring request.'
+      );
       setSourcesFeed({ status: 'unavailable', message: msg });
       setIngestionFeed({ status: 'unavailable', message: msg });
       setWorkersFeed({ status: 'unavailable', message: msg });
     } finally {
-      setRefreshing(false);
+      if (!signal?.aborted) {
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void hydrateAll(); }, 0);
-    return () => window.clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => { void hydrateAll(controller.signal); }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [hydrateAll]);
 
   // Derived deterministic operational views from authoritative server records
@@ -375,7 +411,7 @@ export default function AdminIngestionMonitoringWorkspace({
     action: 'acknowledge_dead_letter' | 'requeue_dead_letter_item';
     reason: string;
   }) => {
-    if (!canManageSources) return;
+    if (!canManageSources || busyDeadLetterId !== null) return;
     setBusyDeadLetterId(payload.deadLetterId);
     setActionNotice(null);
     try {
@@ -405,7 +441,10 @@ export default function AdminIngestionMonitoringWorkspace({
     } catch (err) {
       setActionNotice({
         tone: 'warn',
-        text: err instanceof Error ? err.message : 'Dead-letter recovery failed.',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : null,
+          'Dead-letter recovery failed.'
+        ),
       });
     } finally {
       setBusyDeadLetterId(null);
@@ -439,9 +478,14 @@ export default function AdminIngestionMonitoringWorkspace({
     { key: 'workers', label: 'Worker Telemetry Store', state: workersFeed },
   ].filter((entry) => entry.state.status === 'unavailable' || entry.state.status === 'storage_unavailable');
 
-  const formatMetricCell = (feed: MonitoringFeedState, value: number | null): string => {
-    if (feed.status === 'loading') return '...';
-    if (feed.status !== 'available' || value === null) return 'N/A';
+  const formatMetricCell = (
+    feed: MonitoringFeedState,
+    value: number | null,
+    hasLoaded: boolean
+  ): string => {
+    if (feed.status === 'loading' && !hasLoaded) return '--';
+    if (feed.status !== 'available' && !hasLoaded) return '--';
+    if (value === null) return '--';
     return String(value);
   };
 
@@ -554,6 +598,21 @@ export default function AdminIngestionMonitoringWorkspace({
         </div>
       )}
 
+      {(lastRefreshedIso || refreshing || isOffline) && (
+        <RefreshFreshnessBar
+          isRefreshing={refreshing}
+          isOffline={isOffline}
+          errorMessage={
+            partialFeedWarnings.length > 0 && lastRefreshedIso
+              ? `${partialFeedWarnings.map((w) => w.label).join(', ')} failed to refresh.`
+              : null
+          }
+          lastUpdatedAt={lastRefreshedIso}
+          onRefresh={() => void hydrateAll()}
+          label="Monitoring telemetry"
+        />
+      )}
+
       {/* Truthful 6-Card Operational Snapshot */}
       <section
         className={styles.summaryGrid}
@@ -568,7 +627,11 @@ export default function AdminIngestionMonitoringWorkspace({
         >
           <span className={styles.summaryLabel}>Ingestion Runs</span>
           <span className={styles.summaryValue}>
-            {formatMetricCell(ingestionFeed, overviewCounts.ingestionRunsCount)}
+            {formatMetricCell(
+              ingestionFeed,
+              overviewCounts.ingestionRunsCount,
+              ingestionRuns.length > 0 || Boolean(lastRefreshedIso)
+            )}
           </span>
           <span className={styles.summarySub}>
             {ingestionFeed.status === 'available'
@@ -586,7 +649,11 @@ export default function AdminIngestionMonitoringWorkspace({
         >
           <span className={styles.summaryLabel}>Worker Executions</span>
           <span className={`${styles.summaryValue} ${styles.summaryValueCobalt}`}>
-            {formatMetricCell(workersFeed, overviewCounts.workerRunsCount)}
+            {formatMetricCell(
+              workersFeed,
+              overviewCounts.workerRunsCount,
+              workerRuns.length > 0 || Boolean(lastRefreshedIso)
+            )}
           </span>
           <span className={styles.summarySub}>
             {workersFeed.status === 'available'
@@ -610,7 +677,11 @@ export default function AdminIngestionMonitoringWorkspace({
               (overviewCounts.openDeadLettersCount ?? 0) > 0 ? styles.summaryValueCoral : ''
             }`}
           >
-            {formatMetricCell(workersFeed, overviewCounts.openDeadLettersCount)}
+            {formatMetricCell(
+              workersFeed,
+              overviewCounts.openDeadLettersCount,
+              deadLetters.length > 0 || Boolean(lastRefreshedIso)
+            )}
           </span>
           <span className={styles.summarySub}>
             {workersFeed.status === 'available'
@@ -632,7 +703,11 @@ export default function AdminIngestionMonitoringWorkspace({
               (overviewCounts.staleOrFailingSourcesCount ?? 0) > 0 ? styles.summaryValueCoral : ''
             }`}
           >
-            {formatMetricCell(sourcesFeed, overviewCounts.staleOrFailingSourcesCount)}
+            {formatMetricCell(
+              sourcesFeed,
+              overviewCounts.staleOrFailingSourcesCount,
+              sources.length > 0 || Boolean(lastRefreshedIso)
+            )}
           </span>
           <span className={styles.summarySub}>
             {sourcesFeed.status === 'available'
@@ -654,9 +729,7 @@ export default function AdminIngestionMonitoringWorkspace({
               ? `${overviewCounts.duplicateOpportunityCount ?? 0} / ${
                   overviewCounts.duplicateWorkerCount ?? 0
                 }`
-              : ingestionFeed.status === 'loading' || workersFeed.status === 'loading'
-                ? '...'
-                : 'N/A'}
+              : '--'}
           </span>
           <span className={styles.summarySub}>Records / Worker executions</span>
         </button>
@@ -676,7 +749,11 @@ export default function AdminIngestionMonitoringWorkspace({
                 : ''
             }`}
           >
-            {formatMetricCell(ingestionFeed, overviewCounts.pendingMaterialChangesCount)}
+            {formatMetricCell(
+              ingestionFeed,
+              overviewCounts.pendingMaterialChangesCount,
+              materialChanges.length > 0 || Boolean(lastRefreshedIso)
+            )}
           </span>
           <span className={styles.summarySub}>
             {ingestionFeed.status === 'available'
@@ -688,17 +765,44 @@ export default function AdminIngestionMonitoringWorkspace({
 
       {/* Main Operational Tabs & Filterable Ledger */}
       <section className={styles.workspacePanel}>
-        <div className={styles.tabBar} role="tablist" aria-label="Monitoring views">
+        <div
+          className={styles.tabBar}
+          role="tablist"
+          aria-label="Monitoring views"
+          onKeyDown={(e) => {
+            const order: Array<'ingestion_runs' | 'worker_runs' | 'dead_letters' | 'freshness' | 'duplicates' | 'material_changes'> = [
+              'ingestion_runs',
+              'worker_runs',
+              'dead_letters',
+              'freshness',
+              'duplicates',
+              'material_changes',
+            ];
+            const idx = order.indexOf(activeTab);
+            if (idx < 0) return;
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % order.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + order.length) % order.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = order.length - 1;
+            if (nextIdx === null) return;
+            e.preventDefault();
+            setActiveTab(order[nextIdx]);
+            const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            buttons[nextIdx]?.focus();
+          }}
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'ingestion_runs'}
+            tabIndex={activeTab === 'ingestion_runs' ? 0 : -1}
             className={`${styles.tabBtn} ${
               activeTab === 'ingestion_runs' ? styles.tabBtnActive : ''
             }`}
             onClick={() => setActiveTab('ingestion_runs')}
           >
-            <Layers className="w-4 h-4" />
+            <Layers className="w-4 h-4" aria-hidden="true" />
             Ingestion Runs
             {ingestionFeed.status === 'available' && (
               <span className={styles.tabCount}>{ingestionRuns.length}</span>
@@ -709,12 +813,13 @@ export default function AdminIngestionMonitoringWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'worker_runs'}
+            tabIndex={activeTab === 'worker_runs' ? 0 : -1}
             className={`${styles.tabBtn} ${
               activeTab === 'worker_runs' ? styles.tabBtnActive : ''
             }`}
             onClick={() => setActiveTab('worker_runs')}
           >
-            <Clock className="w-4 h-4" />
+            <Clock className="w-4 h-4" aria-hidden="true" />
             Worker Executions
             {workersFeed.status === 'available' && (
               <span className={styles.tabCount}>{workerRuns.length}</span>
@@ -725,12 +830,13 @@ export default function AdminIngestionMonitoringWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'dead_letters'}
+            tabIndex={activeTab === 'dead_letters' ? 0 : -1}
             className={`${styles.tabBtn} ${
               activeTab === 'dead_letters' ? styles.tabBtnActive : ''
             }`}
             onClick={() => setActiveTab('dead_letters')}
           >
-            <ShieldAlert className="w-4 h-4" />
+            <ShieldAlert className="w-4 h-4" aria-hidden="true" />
             Dead-Letter Queue
             {workersFeed.status === 'available' && (
               <span className={styles.tabCount}>
@@ -743,12 +849,13 @@ export default function AdminIngestionMonitoringWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'freshness'}
+            tabIndex={activeTab === 'freshness' ? 0 : -1}
             className={`${styles.tabBtn} ${
               activeTab === 'freshness' ? styles.tabBtnActive : ''
             }`}
             onClick={() => setActiveTab('freshness')}
           >
-            <AlertTriangle className="w-4 h-4" />
+            <AlertTriangle className="w-4 h-4" aria-hidden="true" />
             Source Freshness
             {sourcesFeed.status === 'available' && (
               <span className={styles.tabCount}>{freshnessRows.length}</span>
@@ -759,12 +866,13 @@ export default function AdminIngestionMonitoringWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'duplicates'}
+            tabIndex={activeTab === 'duplicates' ? 0 : -1}
             className={`${styles.tabBtn} ${
               activeTab === 'duplicates' ? styles.tabBtnActive : ''
             }`}
             onClick={() => setActiveTab('duplicates')}
           >
-            <CopyCheck className="w-4 h-4" />
+            <CopyCheck className="w-4 h-4" aria-hidden="true" />
             Duplicate Detection
           </button>
 
@@ -772,12 +880,13 @@ export default function AdminIngestionMonitoringWorkspace({
             type="button"
             role="tab"
             aria-selected={activeTab === 'material_changes'}
+            tabIndex={activeTab === 'material_changes' ? 0 : -1}
             className={`${styles.tabBtn} ${
               activeTab === 'material_changes' ? styles.tabBtnActive : ''
             }`}
             onClick={() => setActiveTab('material_changes')}
           >
-            <GitCompare className="w-4 h-4" />
+            <GitCompare className="w-4 h-4" aria-hidden="true" />
             Material Changes
             {ingestionFeed.status === 'available' && (
               <span className={styles.tabCount}>{materialChanges.length}</span>
@@ -940,6 +1049,9 @@ export default function AdminIngestionMonitoringWorkspace({
             feed={ingestionFeed}
             runs={filteredIngestionRuns}
             totalRecordedCount={ingestionRuns.length}
+            isOffline={isOffline}
+            onRetry={() => void hydrateAll()}
+            onResetFilters={hasActiveFilters ? resetActiveTabFilters : undefined}
             onOpenSources={onOpenSources}
           />
         )}
@@ -951,6 +1063,9 @@ export default function AdminIngestionMonitoringWorkspace({
             totalRecordedCount={workerRuns.length}
             activeLeases={activeLeases}
             checkpoints={workerCheckpoints}
+            isOffline={isOffline}
+            onRetry={() => void hydrateAll()}
+            onResetFilters={hasActiveFilters ? resetActiveTabFilters : undefined}
           />
         )}
 
@@ -962,6 +1077,9 @@ export default function AdminIngestionMonitoringWorkspace({
             activeLeases={activeLeases}
             canManageSources={canManageSources}
             busyDeadLetterId={busyDeadLetterId}
+            isOffline={isOffline}
+            onRetry={() => void hydrateAll()}
+            onResetFilters={hasActiveFilters ? resetActiveTabFilters : undefined}
             onRecoverDeadLetter={handleRecoverDeadLetter}
           />
         )}
@@ -971,6 +1089,9 @@ export default function AdminIngestionMonitoringWorkspace({
             feed={sourcesFeed}
             rows={filteredFreshnessRows}
             totalRecordedCount={freshnessRows.length}
+            isOffline={isOffline}
+            onRetry={() => void hydrateAll()}
+            onResetFilters={hasActiveFilters ? resetActiveTabFilters : undefined}
             onOpenSources={onOpenSources}
           />
         )}
@@ -982,6 +1103,8 @@ export default function AdminIngestionMonitoringWorkspace({
             duplicateOpportunities={duplicateOpportunities}
             duplicateWorkerExecutions={duplicateWorkerExecutions}
             query={searchQuery}
+            isOffline={isOffline}
+            onRetry={() => void hydrateAll()}
             onOpenModeration={onOpenModeration}
           />
         )}
@@ -991,6 +1114,9 @@ export default function AdminIngestionMonitoringWorkspace({
             feed={ingestionFeed}
             items={filteredMaterialChanges}
             totalRecordedCount={materialChanges.length}
+            isOffline={isOffline}
+            onRetry={() => void hydrateAll()}
+            onResetFilters={hasActiveFilters ? resetActiveTabFilters : undefined}
             onOpenModeration={onOpenModeration}
           />
         )}

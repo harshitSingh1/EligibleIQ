@@ -88,6 +88,9 @@ export function CoverageBarChart({
         role="img"
         aria-label={`${title} bar chart`}
       >
+        <desc>
+          {items.map((item) => `${item.label}: ${formatMetricNumber(item.value)}`).join('; ')}
+        </desc>
         {items.map((item, idx) => {
           const y = idx * rowHeight + 6;
           const totalBarW = item.value > 0 ? Math.max(4, (item.value / maxValue) * barAreaWidth) : 0;
@@ -106,12 +109,19 @@ export function CoverageBarChart({
               className={styles.chartInteractiveRow}
               tabIndex={0}
               role="button"
+              aria-pressed={activeKey === item.key}
               aria-label={`${item.label}: ${formatMetricNumber(item.value)} ${primarySeriesLabel}`}
               onMouseEnter={() => setActiveKey(item.key)}
               onMouseLeave={() => setActiveKey(null)}
               onFocus={() => setActiveKey(item.key)}
               onBlur={() => setActiveKey(null)}
               onClick={() => setActiveKey((prev) => (prev === item.key ? null : item.key))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActiveKey((prev) => (prev === item.key ? null : item.key));
+                }
+              }}
             >
               <text x={0} y={y + 16} className={styles.chartAxisLabel}>
                 {shortLabel}
@@ -259,6 +269,9 @@ export function SegmentedDistributionChart({
         role="img"
         aria-label={`${title} segmented distribution`}
       >
+        <desc>
+          {segments.map((seg) => `${seg.label}: ${formatMetricNumber(seg.value)}`).join('; ')}
+        </desc>
         <rect
           x={0}
           y={3}
@@ -279,12 +292,19 @@ export function SegmentedDistributionChart({
               className={styles.chartInteractiveRow}
               tabIndex={0}
               role="button"
+              aria-pressed={activeKey === seg.key}
               aria-label={`${seg.label}: ${formatMetricNumber(seg.value)} (${formatMetricPercent((seg.value / total) * 100)})`}
               onMouseEnter={() => setActiveKey(seg.key)}
               onMouseLeave={() => setActiveKey(null)}
               onFocus={() => setActiveKey(seg.key)}
               onBlur={() => setActiveKey(null)}
               onClick={() => setActiveKey((prev) => (prev === seg.key ? null : seg.key))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActiveKey((prev) => (prev === seg.key ? null : seg.key));
+                }
+              }}
             >
               <rect
                 x={x}
@@ -359,6 +379,9 @@ export function DiscoveryFunnelChart({
         role="img"
         aria-label="Student discovery funnel separating external apply-link clicks from application starts and student-recorded outcomes"
       >
+        <desc>
+          {bars.map((b) => `${b.label}: ${formatMetricNumber(b.value)}`).join('; ')}
+        </desc>
         {bars.map((bar, idx) => {
           const x = idx * colW + 10;
           const w = colW - 20;
@@ -498,6 +521,9 @@ export function IngestionOutcomeChart({ runs }: { runs: IngestionRunPoint[] }) {
         role="img"
         aria-label="Recent durable ingestion runs outcome chart"
       >
+        <desc>
+          {ordered.map((r) => `${formatShortDate(r.startedAt)}: ${r.recordsDiscovered} discovered, ${r.recordsStaged} staged, ${r.recordsRejected} rejected`).join('; ')}
+        </desc>
         {ordered.map((run, idx) => {
           const xBase = idx * colW + 8;
           const groupW = Math.max(18, colW - 16);
@@ -523,12 +549,19 @@ export function IngestionOutcomeChart({ runs }: { runs: IngestionRunPoint[] }) {
               className={styles.chartInteractiveRow}
               tabIndex={0}
               role="button"
+              aria-pressed={activeId === run.id}
               aria-label={`Run on ${formatShortDate(run.startedAt)}: ${run.recordsDiscovered} discovered, ${run.recordsStaged} staged, ${run.recordsRejected} rejected`}
               onMouseEnter={() => setActiveId(run.id)}
               onMouseLeave={() => setActiveId(null)}
               onFocus={() => setActiveId(run.id)}
               onBlur={() => setActiveId(null)}
               onClick={() => setActiveId((prev) => (prev === run.id ? null : run.id))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActiveId((prev) => (prev === run.id ? null : run.id));
+                }
+              }}
             >
               <rect
                 x={xBase}
