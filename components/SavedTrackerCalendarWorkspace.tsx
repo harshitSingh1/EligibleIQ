@@ -508,9 +508,12 @@ export function SavedTrackerCalendarWorkspace({
     if (typeof window === 'undefined' || hasUserToggledCalendarViewRef.current) {
       return;
     }
-    if (window.matchMedia('(max-width: 767px)').matches) {
-      setCalendarViewMode('upcoming');
-    }
+    const timer = window.setTimeout(() => {
+      if (!hasUserToggledCalendarViewRef.current && window.matchMedia('(max-width: 767px)').matches) {
+        setCalendarViewMode('upcoming');
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const [upcomingEventTypeFilter, setUpcomingEventTypeFilter] = useState<
