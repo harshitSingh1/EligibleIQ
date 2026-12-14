@@ -2,7 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+
+const router: AppRouterInstance = {
+  back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {},
+};
+
+function renderToStaticMarkup(element: React.ReactNode) {
+  return renderMarkup(
+    <AppRouterContext.Provider value={router}>{element}</AppRouterContext.Provider>
+  );
+}
 import CareerHub from '@/components/career/CareerHub';
 import type { CareerHubId } from '@/lib/discovery/career-hubs';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
