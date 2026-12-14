@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+
+const router = {
+  back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {},
+};
+
+function renderToStaticMarkup(element: React.ReactNode) {
+  return renderMarkup(
+    <AppRouterContext.Provider value={router}>{element}</AppRouterContext.Provider>
+  );
+}
 import PathwayExplorer from '@/components/career/PathwayExplorer';
 import EligibilityExplorer from '@/components/career/EligibilityExplorer';
 import { ExamPassportEditor, ExamPassportOverview } from '@/components/career/ExamPassportCards';

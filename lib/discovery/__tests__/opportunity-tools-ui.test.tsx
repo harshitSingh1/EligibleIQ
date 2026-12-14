@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+
+const router = {
+  back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {},
+};
+
+function renderToStaticMarkup(element: React.ReactNode) {
+  return renderMarkup(
+    <AppRouterContext.Provider value={router}>{element}</AppRouterContext.Provider>
+  );
+}
 import fs from 'node:fs';
 import path from 'node:path';
 import OpportunityTools from '@/components/career/OpportunityTools';

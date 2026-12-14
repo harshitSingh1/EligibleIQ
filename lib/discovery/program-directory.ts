@@ -193,7 +193,7 @@ export const PROGRAMS: readonly RecurringProgram[] = [
       },
       {
         label: 'Find accepting employers',
-        detail: 'Apply directly to participating company notices, distinct from direct TCS drives.',
+        detail: 'Candidates who have appeared for TCS iON NQT can also access its account-based Job Listing Portal; employer eligibility and shortlisting remain separate from direct TCS drives.',
       },
     ],
     resources: [
@@ -421,7 +421,7 @@ export const PROGRAMS: readonly RecurringProgram[] = [
     hub: 'internships',
     categoryLabel: 'Academic internship portal',
     formatNote: 'Discovery platform · Host organizations set terms',
-    url: 'https://internship.aicte-india.org/',
+    url: 'https://internship.aicte-india.org/internships',
     overview: 'National student internship discovery portal where verified host organizations publish their own terms.',
     aliases: ['AICTE Internship Portal'],
     preparation: [
@@ -456,6 +456,710 @@ export const PROGRAMS: readonly RecurringProgram[] = [
       },
     ],
   },
+  ...[
+  {
+    "slug": "nptel-internships",
+    "name": "NPTEL Summer/Winter Internships",
+    "organization": "NPTEL",
+    "hub": "research-fellowships",
+    "categoryLabel": "Research internship pathway",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://nptel.ac.in/internship",
+    "overview": "NPTEL course performance and faculty-specific selection can lead to summer or winter research internships. Check eligible course and semester rules.",
+    "aliases": [
+      "NPTEL Summer/Winter Internships"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://nptel.ac.in/internship",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "isti-internships",
+    "name": "India Science, Technology & Innovation Internships",
+    "organization": "Government of India",
+    "hub": "research-fellowships",
+    "categoryLabel": "Research discovery directory",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.indiascienceandtechnology.gov.in/listingpage/internships?language=en",
+    "overview": "National research opportunity discovery directory. Confirm each current opening with its host institution.",
+    "aliases": [
+      "India Science, Technology & Innovation Internships"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.indiascienceandtechnology.gov.in/listingpage/internships?language=en",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "isro-internship",
+    "name": "ISRO Internship and Student Project Trainee",
+    "organization": "ISRO",
+    "hub": "internships",
+    "categoryLabel": "Research and academic projects",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.isro.gov.in/Internship.html",
+    "overview": "Centre-specific summer, winter and project training opportunities. Check the host centre's current conditions.",
+    "aliases": [
+      "ISRO Internship and Student Project Trainee"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.isro.gov.in/Internship.html",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "iirs-internship",
+    "name": "IIRS External Student Internship",
+    "organization": "ISRO IIRS",
+    "hub": "research-fellowships",
+    "categoryLabel": "Remote sensing research training",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.iirs.gov.in/content/external-student-internship/",
+    "overview": "Research and project training in remote sensing and related disciplines; eligibility and dates depend on official notices.",
+    "aliases": [
+      "IIRS External Student Internship"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.iirs.gov.in/content/external-student-internship/",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "iitgn-srip",
+    "name": "Summer Research Internship Programme",
+    "organization": "IIT Gandhinagar",
+    "hub": "research-fellowships",
+    "categoryLabel": "Faculty-guided research",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://srip.iitgn.ac.in/info/",
+    "overview": "Summer research projects with IIT Gandhinagar faculty for eligible undergraduate and master's students.",
+    "aliases": [
+      "Summer Research Internship Programme"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://srip.iitgn.ac.in/info/",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "iiser-pune-ssp",
+    "name": "Summer Student Programmes",
+    "organization": "IISER Pune",
+    "hub": "research-fellowships",
+    "categoryLabel": "Research experience",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.iiserpune.ac.in/SummerStudentProgrammes/",
+    "overview": "Research projects for eligible students. Consult the current programme notice.",
+    "aliases": [
+      "Summer Student Programmes"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.iiserpune.ac.in/SummerStudentProgrammes/",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "icts-fellowship",
+    "name": "S. N. Bhatt Memorial Excellence Fellowship",
+    "organization": "ICTS-TIFR",
+    "hub": "research-fellowships",
+    "categoryLabel": "Summer research fellowship",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.icts.res.in/academic/summer-research-program",
+    "overview": "Faculty-guided research for eligible science and engineering students.",
+    "aliases": [
+      "S. N. Bhatt Memorial Excellence Fellowship"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.icts.res.in/academic/summer-research-program",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "science-academies-srfp",
+    "name": "Science Academies Summer Research Fellowship",
+    "organization": "Indian Science Academies",
+    "hub": "research-fellowships",
+    "categoryLabel": "Summer fellowship",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.ias.ac.in/",
+    "overview": "Joint research fellowship administered by the national science academies. Confirm the current cycle through their official announcement.",
+    "aliases": [
+      "Science Academies Summer Research Fellowship"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.ias.ac.in/",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "c4gt-dmp",
+    "name": "Code for GovTech Dedicated Mentoring Program",
+    "organization": "Code for GovTech",
+    "hub": "open-source",
+    "categoryLabel": "Digital public goods mentorship",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://app.codeforgovtech.in/",
+    "overview": "Open-source mentoring focused on digital public goods. Check current cohort selection and project terms.",
+    "aliases": [
+      "Code for GovTech Dedicated Mentoring Program"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://app.codeforgovtech.in/",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "forage-simulations",
+    "name": "Forage Job Simulations",
+    "organization": "Forage",
+    "hub": "virtual-experience",
+    "categoryLabel": "Self-paced job simulation, not employment",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.theforage.com/simulations",
+    "overview": "Explore employer-designed virtual tasks across technology, finance, consulting, law and other fields. Simulations are not internships or job offers.",
+    "aliases": [
+      "Forage Job Simulations"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.theforage.com/simulations",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "aicte-eduskills",
+    "name": "AICTE EduSkills Virtual Internships",
+    "organization": "AICTE / EduSkills",
+    "hub": "virtual-experience",
+    "categoryLabel": "Training cohort",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://internship.aicte-india.org/internships/eduskills",
+    "overview": "Partner-led virtual learning and project cohorts; check actual host, eligibility, credentials and dates.",
+    "aliases": [
+      "AICTE EduSkills Virtual Internships"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://internship.aicte-india.org/internships/eduskills",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "barc-oces-dgfs",
+    "name": "BARC OCES and DGFS",
+    "organization": "BARC",
+    "hub": "exam-to-career",
+    "categoryLabel": "Scientific officer training and selection",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.barc.gov.in/careers/officers.html",
+    "overview": "Scientific officer training and graduate fellowship routes, with cycle-specific selection and discipline requirements.",
+    "aliases": [
+      "BARC OCES and DGFS"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.barc.gov.in/careers/officers.html",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "powergrid-recruitment",
+    "name": "POWERGRID Recruitment",
+    "organization": "POWERGRID",
+    "hub": "government-tech",
+    "categoryLabel": "Public-sector recruitment directory",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://powergrid.in/en/job-opportunities",
+    "overview": "Official recruitment notices, including selected GATE-linked and other recruitment pathways. Check individual advertisement.",
+    "aliases": [
+      "POWERGRID Recruitment"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://powergrid.in/en/job-opportunities",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "moef-internships",
+    "name": "MoEFCC Internship Scheme",
+    "organization": "Ministry of Environment, Forest and Climate Change",
+    "hub": "internships",
+    "categoryLabel": "Government internship scheme",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.portals.moef.gov.in/internship/eligibility",
+    "overview": "Summer and winter internship scheme with official eligibility and application instructions.",
+    "aliases": [
+      "MoEFCC Internship Scheme"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.portals.moef.gov.in/internship/eligibility",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "csir-cdri-internships",
+    "name": "CSIR-CDRI Internship Portal",
+    "organization": "CSIR-CDRI",
+    "hub": "research-fellowships",
+    "categoryLabel": "Research training",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.cdri.res.in/SkillDevelopment_InternshipPortal",
+    "overview": "Research training for general interns and eligible fellowship awardees.",
+    "aliases": [
+      "CSIR-CDRI Internship Portal"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.cdri.res.in/SkillDevelopment_InternshipPortal",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "ncs-career-schemes",
+    "name": "National Career Service Career Schemes",
+    "organization": "Ministry of Labour and Employment",
+    "hub": "freshers",
+    "categoryLabel": "Public career discovery directory",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://ncs.gov.in/careerSchemes",
+    "overview": "Official career schemes and links to employment, apprenticeship and scholarship resources.",
+    "aliases": [
+      "National Career Service Career Schemes"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://ncs.gov.in/careerSchemes",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "aicte-career",
+    "name": "AICTE Career Portal",
+    "organization": "AICTE",
+    "hub": "freshers",
+    "categoryLabel": "Account-based career portal",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://student-career-portal.aicte-india.org/",
+    "overview": "Career preparation, contests and opportunities. Account access may be required; no automatic extraction of private listings.",
+    "aliases": [
+      "AICTE Career Portal"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://student-career-portal.aicte-india.org/",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  },
+  {
+    "slug": "tcs-direct-nqt",
+    "name": "TCS All India NQT Hiring",
+    "organization": "Tata Consultancy Services",
+    "hub": "exam-to-career",
+    "categoryLabel": "Direct employer recruitment, separate from TCS iON score portal",
+    "formatNote": "Official resource · Current availability not asserted",
+    "url": "https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring",
+    "overview": "Direct TCS recruitment drive; batch, degree and application conditions are specific to each official notice.",
+    "aliases": [
+      "TCS All India NQT Hiring"
+    ],
+    "preparation": [
+      "Read current official notice",
+      "Check eligibility and dates",
+      "Prepare required documents"
+    ],
+    "stepDetails": [
+      {
+        "label": "Read current official notice",
+        "detail": "Confirm the actual cycle and application channel directly with the organizer."
+      },
+      {
+        "label": "Check eligibility and dates",
+        "detail": "Check degree, graduation year, location, experience and any qualification conditions in the notice."
+      },
+      {
+        "label": "Prepare required documents",
+        "detail": "Use only the organizer's stated application instructions."
+      }
+    ],
+    "resources": [
+      {
+        "label": "Official resource",
+        "url": "https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring",
+        "note": "Official discovery or preparation page; not evidence of a currently open application."
+      }
+    ]
+  }
+] satisfies RecurringProgram[],
 ];
 
 export function getProgram(slug: string) {

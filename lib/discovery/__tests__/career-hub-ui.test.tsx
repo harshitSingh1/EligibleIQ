@@ -2,7 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+
+const router = {
+  back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {},
+};
+
+function renderToStaticMarkup(element: React.ReactNode) {
+  return renderMarkup(
+    <AppRouterContext.Provider value={router}>{element}</AppRouterContext.Provider>
+  );
+}
 import CareerHub from '@/components/career/CareerHub';
 import type { CareerHubId } from '@/lib/discovery/career-hubs';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
@@ -168,7 +179,7 @@ describe('CareerHub UI states, links, and isolation', () => {
     for (const hub of ['freshers', 'exam-to-career', 'government-tech'] as const) {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
       expect(html).toContain('No verified openings right now');
-      expect(html).toContain('we never invent openings or deadlines');
+      expect(html.toLowerCase()).toContain('we never invent openings or deadlines');
       expect(html).not.toContain('/opportunities/');
     }
   });
@@ -177,7 +188,7 @@ describe('CareerHub UI states, links, and isolation', () => {
     for (const hub of ['freshers', 'exam-to-career', 'government-tech'] as const) {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={true} />);
       expect(html).toContain('Catalogue temporarily unavailable');
-      expect(html).toContain('Use the official career resources above while we reconnect.');
+      expect(html).toContain('Official career portals above remain available while we reconnect.');
       expect(html).toContain('https://');
       expect(html).not.toContain('No verified openings right now');
     }
@@ -459,7 +470,7 @@ describe('D02.07–09 route presentation', () => {
         expect(html).toContain('Practice simulation (not employment)');
       }
       if (hub === 'research-fellowships') {
-        expect(html).toContain('Step 1 — Pick your qualification');
+        expect(html).toContain('Step 1: Pick your qualification');
         expect(html).toContain('No assumed eligibility or funding');
         expect(html).toContain('Documented funding');
       }

@@ -94,7 +94,7 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
     );
 
     expect(appSource).toContain("useState<NavTab>('home')");
-    expect(appSource).toContain('aria-label="EligibleIQ — Return to Homepage"');
+    expect(appSource).toContain('aria-label="EligibleIQ - Return to Homepage"');
     expect(appSource).toContain('<EligibleIQHomepage');
     expect(appSource).not.toContain("{ id: 'home', label: 'Home' }");
   });
@@ -118,9 +118,9 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
 
     // 2. Truthful catalogue loading, unavailable, empty, and live states
     expect(homeSource).toContain('data-testid="homepage-catalogue-live-list"');
-    expect(homeSource).toContain('data-testid="homepage-catalogue-loading"');
-    expect(homeSource).toContain('data-testid="homepage-catalogue-unavailable"');
-    expect(homeSource).toContain('data-testid="homepage-catalogue-empty"');
+    expect(homeSource).toContain('testId="homepage-catalogue-loading"');
+    expect(homeSource).toContain('testId="homepage-catalogue-unavailable"');
+    expect(homeSource).toContain('testId="homepage-catalogue-empty"');
 
     // 3. Branch selection in illustrative eligibility demo
     expect(homeSource).toContain('Select branch');

@@ -185,7 +185,7 @@ export default function MyMatchesWorkspace({
           skeletonCount={4}
           testId="my-matches-loading"
           title="Checking verified opportunities"
-          description="Loading published opportunities and comparing them against your Eligibility Passport."
+          description="Loading published opportunities and comparing them against your Eligibility Passport. Synthetic records are never displayed."
         />
       ) : (error || isOffline) && opportunities.length === 0 ? (
         <ExperienceState
@@ -349,14 +349,19 @@ export default function MyMatchesWorkspace({
                       : 'Listings in "Needs checking" may fit once confirmed, or you can explore the full Opportunity Radar across all eligibility stages.'
               }
               onSecondaryAction={
-                hasSearchFilter
+                !hasSearchFilter && result.totalEvaluated === 0
+                  ? undefined
+                  : hasSearchFilter
                   ? () => setQuery('')
                   : result.profileCompletenessMessage
                     ? onPassport
                     : onDiscover
               }
+              secondaryActionHref={!hasSearchFilter && result.totalEvaluated === 0 ? '/career-pathways' : undefined}
               secondaryActionLabel={
-                hasSearchFilter
+                !hasSearchFilter && result.totalEvaluated === 0
+                  ? 'Explore career pathways'
+                  : hasSearchFilter
                   ? 'Clear search'
                   : result.profileCompletenessMessage
                     ? 'Update Passport'

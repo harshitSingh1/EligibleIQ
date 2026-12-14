@@ -250,7 +250,9 @@ function SkeletonView({
   title,
   description,
   headingLevel,
+  testId,
 }: {
+  testId?: string;
   layout: Exclude<ExperienceSkeletonLayout, 'none'>;
   count: number;
   title: string;
@@ -263,6 +265,7 @@ function SkeletonView({
   return (
     <section
       className={styles.skeletonWrapper}
+      data-testid={testId}
       aria-busy="true"
       aria-label={title}
       role="status"
@@ -369,6 +372,7 @@ export default function ExperienceState({
         title={title}
         description={description}
         headingLevel={headingLevel}
+        testId={testId}
       />
     );
   }

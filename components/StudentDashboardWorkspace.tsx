@@ -571,7 +571,7 @@ export function StudentDashboardWorkspace({
             kind={
               opportunities.length === 0
                 ? 'empty'
-                : completeness.percentage < 60
+                : completeness.overallPercentage < 60
                   ? 'missing-profile'
                   : 'no-matches'
             }
@@ -580,14 +580,14 @@ export function StudentDashboardWorkspace({
             title={
               opportunities.length === 0
                 ? 'No active catalogue matches published right now'
-                : completeness.percentage < 60
+                : completeness.overallPercentage < 60
                   ? 'Complete your Passport for tailored matches'
                   : 'No direct match openings under current filters'
             }
             description={
               opportunities.length === 0
                 ? 'Verified opportunities appear here as live listings are published. Explore recurring annual cohorts or career pathways meanwhile.'
-                : completeness.percentage < 60
+                : completeness.overallPercentage < 60
                   ? 'Add your degree, graduation year, and skills in your Passport to evaluate eligibility accurately.'
                   : 'Broaden your goals in Passport or explore full Discover filters and recurring annual cohorts.'
             }

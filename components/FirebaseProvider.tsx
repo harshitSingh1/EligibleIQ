@@ -722,7 +722,9 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    setIsOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+    const initialStatus = window.setTimeout(() => {
+      setIsOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+    }, 0);
     const handleOnline = () => {
       setIsOffline(false);
       if (!hasLoadedCatalogueRef.current || catalogueErrorRef.current) {
@@ -735,6 +737,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
+      window.clearTimeout(initialStatus);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
