@@ -1075,9 +1075,14 @@ export async function revalidateSingleOpportunityEvidence(
       matchedEntry.studentOpenTillIso < getIstCalendarDateKey(nowIso)
     ) {
       revalidationStatus = 'closed_or_deleted';
-    } else if (!matchedEntry && pdfHttpStatus !== 200 && pdfHttpStatus !== 206) {
+    } else if (!matchedEntry) {
+      // A reachable specifications PDF alone does NOT confirm that student applications are currently open.
       revalidationStatus = 'unreachable_or_blocked';
-      warnings.push('Could not confirm scheme status on live NSP portal or specification PDF.');
+      warnings.push(
+        pdfHttpStatus === 200 || pdfHttpStatus === 206
+          ? 'Specification PDF is reachable (HTTP 200/206), but no live open student application window was matched on scholarships.gov.in/All-Scholarships. A reachable PDF alone is not sufficient evidence that applications are open.'
+          : 'Could not confirm scheme status on live NSP portal or specification PDF.'
+      );
     }
 
     return {
@@ -1277,6 +1282,7 @@ export async function revalidateSingleOpportunityEvidence(
       const validPdf =
         (res.statusCode === 200 || res.statusCode === 206) &&
         (ct.includes('application/pdf') || res.bodyText.trimStart().startsWith('%PDF-'));
+      // A reachable specification PDF confirms document existence only, NEVER that applications are currently open.
       return {
         opportunityId: opp.id,
         title: opp.title,
@@ -1284,8 +1290,8 @@ export async function revalidateSingleOpportunityEvidence(
         currentStatus: opp.status,
         checkedUrl: primaryUrl,
         checkStrategy: 'pdf_range_get',
-        revalidationStatus: validPdf ? 'verified_open' : 'unreachable_or_blocked',
-        recommendedReviewStatus: validPdf ? 'ready_for_approval' : 'needs_availability_verification',
+        revalidationStatus: 'unreachable_or_blocked',
+        recommendedReviewStatus: 'needs_availability_verification',
         httpStatus: res.statusCode,
         finalUrl: res.finalUrl,
         redirectedToGeneric: false,
@@ -1293,12 +1299,16 @@ export async function revalidateSingleOpportunityEvidence(
         softClosedDetected: false,
         closedReason: null,
         extractedDeadline: null,
-        extractedAvailabilityStatus: validPdf ? opp.availabilityStatus ?? null : 'unknown_availability',
+        extractedAvailabilityStatus: 'unknown_availability',
         extractedCycleType: opp.applicationCycleType ?? null,
         employerNameMatched: null,
         titleMatched: null,
         materialDifferences: [],
-        warnings: validPdf ? [] : [`Expected PDF document, received HTTP ${res.statusCode} (${ct}).`],
+        warnings: validPdf
+          ? [
+              'Specification PDF is reachable, but a reachable PDF document alone is not sufficient evidence that student applications are currently open. Confirm open status on the official application portal.',
+            ]
+          : [`Expected PDF document, received HTTP ${res.statusCode} (${ct}).`],
         proposedPatch: validPdf ? { lastRevalidatedAt: nowIso } : null,
         appliedUpdate: false,
         auditEventId: null,

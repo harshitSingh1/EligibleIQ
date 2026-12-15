@@ -255,6 +255,63 @@ Confirms:
 
 ---
 
+## Step 9 — Published Catalogue Correction & Projection Reconciliation (C02.03A.03)
+
+Use this exact sequence when verified candidates are already in `published` status and require publication auditing, non-destructive metadata/lifecycle correction, and `publicOpportunities` projection reconciliation:
+
+### 9.1 Inspect Publication History (Strictly Read-Only)
+
+```powershell
+npx tsx scripts/catalogue-operations.ts audit-publications --email="$OwnerEmail" --out="tmp-publication-audit.json"
+```
+
+### 9.2 Preview Published Catalogue Corrections (Dry-Run — Zero Firestore Writes)
+
+```powershell
+npx tsx scripts/catalogue-operations.ts reconcile-published --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json" --out="tmp-reconcile-published-preview.json"
+```
+
+Review `tmp-reconcile-published-preview.json` to confirm:
+- Safe metadata corrections for the 13 live employer ATS opportunities (`Rolling applications` -> `Deadline unspecified` / `open_deadline_unspecified`) and 13 open NSP schemes.
+- Expiry transition for `opp-iitb-fossee-2026` (past `2026-11-28` deadline) with stale projection removal.
+- Non-public review/quarantine transitions (with projection removal) for `opp-gsoc-2027-prep` (recurring program directory candidate), `opp-jpmorgan-virtual-sim` (generic Forage homepage), `opp-nsp-depwd-top-class-disabilities-2026-27` (conflicting deadline), `opp-nsp-pm-usp-sss-jkl-2026-27` (renewal-only conflict), and `opp-nsp-mnre-nref-fellowship-2026-27` (missing NSP specification PDF link).
+
+### 9.3 Apply Authorized Published Catalogue Corrections
+
+```powershell
+npx tsx scripts/catalogue-operations.ts reconcile-published --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json" --apply --reason="C02.03A.03 owner-authorized published catalogue correction and availability gate enforcement" --out="tmp-reconcile-published-applied.json"
+```
+
+*(Preserves canonical document IDs, student bookmarks, application tracker relationships, and provenance; never deletes records, creates duplicates, or fabricates verification notes.)*
+
+### 9.4 Audit & Reconcile Stale or Drifted Public Projections
+
+```powershell
+# Read-only projection audit across all 6 anomaly classes
+npx tsx scripts/catalogue-operations.ts audit-projections --email="$OwnerEmail" --out="tmp-projection-audit.json"
+
+# Dry-run preview of projection reconciliation (zero writes)
+npx tsx scripts/catalogue-operations.ts reconcile-projections --email="$OwnerEmail"
+
+# Apply projection reconciliation (removes stale/orphaned projections; refreshes actionable published projections; NEVER publishes unpublished records)
+npx tsx scripts/catalogue-operations.ts reconcile-projections --email="$OwnerEmail" --apply --reason="C02.03A.03 publicOpportunities projection reconciliation"
+```
+
+### 9.5 Revalidate Live Public Catalogue & Inventory
+
+```powershell
+npx tsx scripts/catalogue-operations.ts verify-public-catalogue --email="$OwnerEmail"
+npx tsx scripts/catalogue-operations.ts inventory --email="$OwnerEmail"
+```
+
+### 9.6 Review Quarantined Candidates Requiring Renewed Owner Approval
+
+```powershell
+npx tsx scripts/catalogue-operations.ts review-candidates --email="$OwnerEmail" --out="tmp-renewed-approval-manifest.json"
+```
+
+---
+
 ## Portable Opportunity Import Schema (`eligibleiq.opportunity-candidates.v1`)
 
 Both **JSON** (envelope object `{ "schemaVersion": "eligibleiq.opportunity-candidates.v1", "candidates": [...] }` or plain JSON array) and **JSONL** (one candidate JSON object per line) are supported (limits: 5 MB max file size, 250 candidates per batch).

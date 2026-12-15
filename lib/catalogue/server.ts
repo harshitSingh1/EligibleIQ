@@ -18,7 +18,9 @@ import {
   ALLOWED_DEADLINE_TYPES,
   ALLOWED_SOURCE_TYPES,
   ALLOWED_WORK_MODES,
+  PUBLIC_CATALOGUE_ALLOWLIST_FIELDS,
   VERIFIED_STATUSES,
+  assessPublicAvailabilityEligibility,
   buildLegacyReconciliationPlan,
   coerceIsoTimestampLike,
   hasRecordedVerificationEvidence,
@@ -1432,7 +1434,7 @@ export async function upsertAdminOpportunityServer(
     let publicProjectionSynced = false;
     if (
       targetStatus === 'published' &&
-      isLivePublicRecord(canonicalDoc) &&
+      isActionablePublicRecord(canonicalDoc, nowIso) &&
       hasRecordedVerificationEvidence(canonicalDoc)
     ) {
       const safePublic = publicCatalogueRecord(canonicalDoc);
@@ -1696,6 +1698,17 @@ export async function moderateOpportunityServer(
       revisionCount: (existingRecord.revisionCount ?? 0) + 1,
       updatedAt: nowIso,
     };
+
+    if (input.targetStatus === 'published') {
+      const availability = assessPublicAvailabilityEligibility(updatedRecord, nowIso);
+      if (!availability.actionable) {
+        throw new CatalogueServiceError(
+          'VALIDATION_ERROR',
+          `Cannot publish opportunity "${oppId}": failed strict public availability gate (${availability.reasons.join(' | ')}).`,
+          400
+        );
+      }
+    }
 
     tx.set(oppRef, stripUndefined(updatedRecord), { merge: true });
 
@@ -2738,3 +2751,1006 @@ export async function repairIncompatibleCatalogueRecordsServer(
     results,
   };
 }
+
+// =============================================================================
+// C02.03A.03 — PUBLICATION HISTORY AUDIT, PROJECTION RECONCILIATION &
+// AUTHORIZED PUBLISHED CATALOGUE CORRECTION MUTATIONS
+// =============================================================================
+
+const PUBLICATION_AUDIT_RELEVANT_ACTIONS = new Set([
+  'opportunity_published',
+  'staging_approved_and_published',
+  'opportunity_submitted',
+  'opportunity_created',
+  'opportunity_edited',
+  'opportunity_expired',
+  'opportunity_quarantined',
+  'opportunity_rejected',
+  'opportunity_archived',
+  'opportunity_changes_requested',
+  'opportunity_schema_repaired',
+  'published_opportunity_reconciled',
+  'public_projection_synced',
+  'public_projection_removed',
+]);
+
+const PUBLICATION_TRANSITION_ACTIONS = new Set([
+  'opportunity_published',
+  'staging_approved_and_published',
+]);
+
+export interface PublicationAuditEventEntry {
+  auditEventId: string;
+  timestamp: string;
+  operationType: string;
+  actorRole: string;
+  targetEntityType: string;
+  targetEntityId: string;
+  targetLabel: string | null;
+  previousState: string | null;
+  newState: string | null;
+  reason: string | null;
+}
+
+export interface PublicationAuditBatchSummary {
+  operationType: string;
+  actorRole: string;
+  earliestTimestamp: string;
+  latestTimestamp: string;
+  eventCount: number;
+  affectedCandidateIds: string[];
+  auditEventIds: string[];
+  sampleReason: string | null;
+}
+
+export interface CataloguePublicationAuditReport {
+  readOnly: true;
+  auditedAt: string;
+  totalAuditLogsScanned: number;
+  relevantLifecycleEventsCount: number;
+  publicationEventsCount: number;
+  countsByOperationType: Record<string, number>;
+  countsByActorRole: Record<string, number>;
+  currentlyPublishedCount: number;
+  publishedWithAuditTrailIds: string[];
+  publishedWithoutPublicationAuditLogIds: string[];
+  publicationBatches: PublicationAuditBatchSummary[];
+  publicationEvents: PublicationAuditEventEntry[];
+  recentLifecycleEvents: PublicationAuditEventEntry[];
+  warnings: string[];
+}
+
+/**
+ * Strictly read-only publication history audit across `/adminAuditLogs` and canonical `/opportunities`.
+ * Reports publication timestamps, operation types, actor roles, affected candidate IDs, and
+ * audit event IDs without leaking personal emails, UIDs, credentials, or speculative claims.
+ */
+export async function auditCataloguePublicationsServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: {
+    db?: Firestore | null;
+    ids?: string[];
+    limit?: number;
+    nowIso?: string;
+    batchSize?: number;
+    maxRecords?: number;
+  } = {}
+): Promise<CataloguePublicationAuditReport> {
+  requireAdminPerm(actor, 'view_opportunities_cms');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const idFilter =
+    Array.isArray(options.ids) && options.ids.length > 0
+      ? new Set(options.ids.map((s) => s.trim()).filter(Boolean))
+      : null;
+
+  const rawLogs = await scanFirestoreQueryInBoundedBatches(
+    db.collection('adminAuditLogs') as unknown as CursorCapableQuery,
+    {
+      batchSize: options.batchSize,
+      maxRecords: options.maxRecords,
+      label: 'Publication audit log scan',
+    }
+  );
+
+  const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
+  const currentlyPublished = adminCat.opportunities.filter((o) => {
+    if (o.status !== 'published') return false;
+    if (idFilter && !idFilter.has(o.id)) return false;
+    return true;
+  });
+
+  const relevantEvents: PublicationAuditEventEntry[] = [];
+  const publicationEvents: PublicationAuditEventEntry[] = [];
+  const countsByOperationType: Record<string, number> = {};
+  const countsByActorRole: Record<string, number> = {};
+  const publishedIdsSeenInAudit = new Set<string>();
+
+  for (const docSnap of rawLogs) {
+    const raw = (docSnap.data() ?? {}) as Record<string, unknown>;
+    const action = typeof raw.action === 'string' ? raw.action.trim() : '';
+    const targetEntityType =
+      typeof raw.targetEntityType === 'string' ? raw.targetEntityType.trim() : '';
+    const targetEntityId =
+      typeof raw.targetEntityId === 'string' ? raw.targetEntityId.trim() : '';
+
+    if (
+      !PUBLICATION_AUDIT_RELEVANT_ACTIONS.has(action) &&
+      targetEntityType !== 'opportunity' &&
+      targetEntityType !== 'staging_item'
+    ) {
+      continue;
+    }
+    if (idFilter && targetEntityId && !idFilter.has(targetEntityId)) {
+      continue;
+    }
+
+    const timestamp =
+      coerceIsoTimestampLike(raw.timestamp).iso ||
+      (typeof raw.timestamp === 'string' ? raw.timestamp : '');
+    const actorRole =
+      typeof raw.actorRole === 'string' && raw.actorRole.trim()
+        ? raw.actorRole.trim()
+        : 'unknown_role';
+
+    const entry: PublicationAuditEventEntry = {
+      auditEventId: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : docSnap.id,
+      timestamp,
+      operationType: action || 'unknown_operation',
+      actorRole,
+      targetEntityType: targetEntityType || 'unknown',
+      targetEntityId: targetEntityId || 'unknown',
+      targetLabel: typeof raw.targetLabel === 'string' ? raw.targetLabel : null,
+      previousState: typeof raw.previousState === 'string' ? raw.previousState : null,
+      newState: typeof raw.newState === 'string' ? raw.newState : null,
+      reason: typeof raw.reason === 'string' ? raw.reason : null,
+    };
+
+    relevantEvents.push(entry);
+    countsByOperationType[entry.operationType] =
+      (countsByOperationType[entry.operationType] ?? 0) + 1;
+    countsByActorRole[entry.actorRole] = (countsByActorRole[entry.actorRole] ?? 0) + 1;
+
+    if (PUBLICATION_TRANSITION_ACTIONS.has(entry.operationType) || entry.newState === 'published') {
+      publicationEvents.push(entry);
+      if (targetEntityId) {
+        publishedIdsSeenInAudit.add(targetEntityId);
+      }
+    }
+  }
+
+  relevantEvents.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  publicationEvents.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+  // Group publication events by (operationType, actorRole, 10-minute window) for clear batch visibility
+  const batchMap = new Map<string, PublicationAuditBatchSummary>();
+  for (const ev of publicationEvents) {
+    const minuteBucket = ev.timestamp.slice(0, 15); // YYYY-MM-DDTHH:M (10-minute bucket)
+    const key = `${ev.operationType}|${ev.actorRole}|${minuteBucket}`;
+    const existing = batchMap.get(key);
+    if (!existing) {
+      batchMap.set(key, {
+        operationType: ev.operationType,
+        actorRole: ev.actorRole,
+        earliestTimestamp: ev.timestamp,
+        latestTimestamp: ev.timestamp,
+        eventCount: 1,
+        affectedCandidateIds: ev.targetEntityId ? [ev.targetEntityId] : [],
+        auditEventIds: [ev.auditEventId],
+        sampleReason: ev.reason,
+      });
+    } else {
+      existing.eventCount += 1;
+      if (ev.timestamp < existing.earliestTimestamp) existing.earliestTimestamp = ev.timestamp;
+      if (ev.timestamp > existing.latestTimestamp) existing.latestTimestamp = ev.timestamp;
+      if (ev.targetEntityId && !existing.affectedCandidateIds.includes(ev.targetEntityId)) {
+        existing.affectedCandidateIds.push(ev.targetEntityId);
+      }
+      existing.auditEventIds.push(ev.auditEventId);
+    }
+  }
+
+  const publishedWithAuditTrailIds: string[] = [];
+  const publishedWithoutPublicationAuditLogIds: string[] = [];
+  for (const pub of currentlyPublished) {
+    if (publishedIdsSeenInAudit.has(pub.id)) {
+      publishedWithAuditTrailIds.push(pub.id);
+    } else {
+      publishedWithoutPublicationAuditLogIds.push(pub.id);
+    }
+  }
+
+  const warnings: string[] = [];
+  if (publishedWithoutPublicationAuditLogIds.length > 0) {
+    warnings.push(
+      `${publishedWithoutPublicationAuditLogIds.length} currently published opportunity record(s) have no matching publication event in /adminAuditLogs.`
+    );
+  }
+  if (rawLogs.length === 0) {
+    warnings.push('No documents were found in /adminAuditLogs.');
+  }
+
+  const maxEvents =
+    typeof options.limit === 'number' && options.limit >= 1 ? Math.min(options.limit, 500) : 200;
+
+  return {
+    readOnly: true,
+    auditedAt: nowIso,
+    totalAuditLogsScanned: rawLogs.length,
+    relevantLifecycleEventsCount: relevantEvents.length,
+    publicationEventsCount: publicationEvents.length,
+    countsByOperationType,
+    countsByActorRole,
+    currentlyPublishedCount: currentlyPublished.length,
+    publishedWithAuditTrailIds: publishedWithAuditTrailIds.sort(),
+    publishedWithoutPublicationAuditLogIds: publishedWithoutPublicationAuditLogIds.sort(),
+    publicationBatches: Array.from(batchMap.values()).sort((a, b) =>
+      a.earliestTimestamp.localeCompare(b.earliestTimestamp)
+    ),
+    publicationEvents: publicationEvents.slice(-maxEvents),
+    recentLifecycleEvents: relevantEvents.slice(-maxEvents),
+    warnings,
+  };
+}
+
+export interface OutdatedProjectionMetadataItem {
+  id: string;
+  title: string;
+  changedFields: Array<{ field: string; projectedValue: unknown; canonicalValue: unknown }>;
+  leakedDisallowedFields: string[];
+}
+
+export interface PublicProjectionAuditReport {
+  readOnly: true;
+  auditedAt: string;
+  canonicalOpportunityCount: number;
+  canonicalPublishedCount: number;
+  canonicalActionablePublishedCount: number;
+  publicProjectionCount: number;
+  totalAnomalyCount: number;
+  publishedMissingProjectionIds: string[];
+  expiredRetainingProjectionIds: string[];
+  quarantinedRetainingProjectionIds: string[];
+  unverifiedOrNonActionableRetainingProjectionIds: Array<{
+    id: string;
+    status: string;
+    reasons: string[];
+  }>;
+  outdatedProjectionMetadataItems: OutdatedProjectionMetadataItem[];
+  orphanedProjectionIds: string[];
+  invalidProjectionDocIds: string[];
+}
+
+const PUBLIC_PROJECTION_EXTRA_ALLOWED_KEYS = new Set(['id', 'createdBy', 'publishedAt']);
+
+function stableProjectionValueSignature(value: unknown): string {
+  if (value === undefined || value === null) return '__UNSET__';
+  if (Array.isArray(value)) {
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return JSON.stringify(Object.fromEntries(entries));
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Strictly read-only audit comparing canonical `/opportunities` against `/publicOpportunities`.
+ * Checks all 6 projection integrity invariants:
+ *  1. Published actionable records missing projections
+ *  2. Expired records retaining projections
+ *  3. Quarantined / non-public records retaining projections
+ *  4. Unverified or non-actionable published records retaining projections
+ *  5. Outdated projected metadata or leaked non-allowlisted fields
+ *  6. Orphaned projections with no canonical opportunity
+ */
+export async function auditPublicProjectionsServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: {
+    db?: Firestore | null;
+    nowIso?: string;
+    batchSize?: number;
+    maxRecords?: number;
+  } = {}
+): Promise<PublicProjectionAuditReport> {
+  requireAdminPerm(actor, 'view_opportunities_cms');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const [canonicalDocs, projectionDocs] = await Promise.all([
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('opportunities') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Projection audit canonical scan',
+      }
+    ),
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('publicOpportunities') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Projection audit publicOpportunities scan',
+      }
+    ),
+  ]);
+
+  const canonicalById = new Map<
+    string,
+    { raw: Record<string, unknown>; parsed: OpportunityRecord | null; errors: string[] }
+  >();
+  let canonicalPublishedCount = 0;
+  let canonicalActionablePublishedCount = 0;
+
+  for (const docSnap of canonicalDocs) {
+    const raw = (docSnap.data() ?? {}) as Record<string, unknown>;
+    const diag = parseCatalogueRecordWithDiagnostics(docSnap.id, raw, { allowDraftStatus: true });
+    canonicalById.set(docSnap.id, { raw, parsed: diag.record, errors: diag.errors });
+    if (diag.record?.status === 'published') {
+      canonicalPublishedCount += 1;
+      if (isActionablePublicRecord(diag.record, nowIso)) {
+        canonicalActionablePublishedCount += 1;
+      }
+    }
+  }
+
+  const projectionById = new Map<string, Record<string, unknown>>();
+  for (const docSnap of projectionDocs) {
+    projectionById.set(docSnap.id, (docSnap.data() ?? {}) as Record<string, unknown>);
+  }
+
+  const publishedMissingProjectionIds: string[] = [];
+  const expiredRetainingProjectionIds: string[] = [];
+  const quarantinedRetainingProjectionIds: string[] = [];
+  const unverifiedOrNonActionableRetainingProjectionIds: Array<{
+    id: string;
+    status: string;
+    reasons: string[];
+  }> = [];
+  const outdatedProjectionMetadataItems: OutdatedProjectionMetadataItem[] = [];
+  const orphanedProjectionIds: string[] = [];
+  const invalidProjectionDocIds: string[] = [];
+
+  const allowlistSet = new Set<string>([
+    ...PUBLIC_CATALOGUE_ALLOWLIST_FIELDS,
+    ...PUBLIC_PROJECTION_EXTRA_ALLOWED_KEYS,
+  ]);
+
+  // Check every canonical document against projection
+  for (const [id, entry] of canonicalById.entries()) {
+    const projectedRaw = projectionById.get(id);
+    const hasProjection = projectedRaw !== undefined;
+
+    if (!entry.parsed) {
+      if (hasProjection) {
+        unverifiedOrNonActionableRetainingProjectionIds.push({
+          id,
+          status: typeof entry.raw.status === 'string' ? entry.raw.status : 'schema_invalid',
+          reasons: [`Canonical record failed schema validation: ${entry.errors.join(' | ')}`],
+        });
+      }
+      continue;
+    }
+
+    const opp = entry.parsed;
+    const availability = assessPublicAvailabilityEligibility(opp, nowIso);
+    const isActionable = availability.actionable;
+
+    if (opp.status === 'published' && isActionable) {
+      if (!hasProjection) {
+        publishedMissingProjectionIds.push(id);
+        continue;
+      }
+
+      // Check projection schema + field drift + allowlist leaks
+      const parsedProj = readCatalogueRecord(id, projectedRaw);
+      if (!parsedProj) {
+        invalidProjectionDocIds.push(id);
+        continue;
+      }
+
+      const expectedPublic = publicCatalogueRecord(opp) as unknown as Record<string, unknown>;
+      const changedFields: Array<{
+        field: string;
+        projectedValue: unknown;
+        canonicalValue: unknown;
+      }> = [];
+
+      for (const field of PUBLIC_CATALOGUE_ALLOWLIST_FIELDS) {
+        const expectedVal = expectedPublic[field];
+        const actualVal = projectedRaw[field];
+        if (
+          stableProjectionValueSignature(expectedVal) !== stableProjectionValueSignature(actualVal)
+        ) {
+          changedFields.push({
+            field,
+            projectedValue: actualVal ?? null,
+            canonicalValue: expectedVal ?? null,
+          });
+        }
+      }
+
+      const leakedDisallowedFields = Object.keys(projectedRaw).filter(
+        (k) => !allowlistSet.has(k)
+      );
+
+      if (changedFields.length > 0 || leakedDisallowedFields.length > 0) {
+        outdatedProjectionMetadataItems.push({
+          id,
+          title: opp.title,
+          changedFields,
+          leakedDisallowedFields,
+        });
+      }
+      continue;
+    }
+
+    // Non-actionable canonical record MUST NOT have a public projection
+    if (!hasProjection) continue;
+
+    if (
+      opp.status === 'expired' ||
+      opp.lifecycleState === 'expired' ||
+      opp.lifecycleState === 'rejected' ||
+      opp.lifecycleState === 'archived' ||
+      availability.isExpiredOrClosed
+    ) {
+      expiredRetainingProjectionIds.push(id);
+    } else if (opp.quarantinedForReview === true || opp.status === 'pending_review') {
+      quarantinedRetainingProjectionIds.push(id);
+    } else {
+      unverifiedOrNonActionableRetainingProjectionIds.push({
+        id,
+        status: opp.status,
+        reasons: availability.reasons,
+      });
+    }
+  }
+
+  // Check for orphaned projections (present in /publicOpportunities without canonical /opportunities/{id})
+  for (const projId of projectionById.keys()) {
+    if (!canonicalById.has(projId)) {
+      orphanedProjectionIds.push(projId);
+    }
+  }
+
+  publishedMissingProjectionIds.sort();
+  expiredRetainingProjectionIds.sort();
+  quarantinedRetainingProjectionIds.sort();
+  unverifiedOrNonActionableRetainingProjectionIds.sort((a, b) => a.id.localeCompare(b.id));
+  outdatedProjectionMetadataItems.sort((a, b) => a.id.localeCompare(b.id));
+  orphanedProjectionIds.sort();
+  invalidProjectionDocIds.sort();
+
+  const totalAnomalyCount =
+    publishedMissingProjectionIds.length +
+    expiredRetainingProjectionIds.length +
+    quarantinedRetainingProjectionIds.length +
+    unverifiedOrNonActionableRetainingProjectionIds.length +
+    outdatedProjectionMetadataItems.length +
+    orphanedProjectionIds.length +
+    invalidProjectionDocIds.length;
+
+  return {
+    readOnly: true,
+    auditedAt: nowIso,
+    canonicalOpportunityCount: canonicalDocs.length,
+    canonicalPublishedCount,
+    canonicalActionablePublishedCount,
+    publicProjectionCount: projectionDocs.length,
+    totalAnomalyCount,
+    publishedMissingProjectionIds,
+    expiredRetainingProjectionIds,
+    quarantinedRetainingProjectionIds,
+    unverifiedOrNonActionableRetainingProjectionIds,
+    outdatedProjectionMetadataItems,
+    orphanedProjectionIds,
+    invalidProjectionDocIds,
+  };
+}
+
+export interface ReconcileProjectionOutcome {
+  id: string;
+  action:
+    | 'removed_stale_projection'
+    | 'dry_run_would_remove_projection'
+    | 'synced_projection'
+    | 'dry_run_would_sync_projection';
+  category:
+    | 'expired_retaining_projection'
+    | 'quarantined_retaining_projection'
+    | 'unverified_or_non_actionable_projection'
+    | 'orphaned_projection'
+    | 'missing_projection_for_published'
+    | 'outdated_projection_metadata'
+    | 'invalid_projection_schema';
+  auditEventId: string | null;
+  message: string;
+}
+
+export interface ReconcilePublicProjectionsResult {
+  mode: 'dry_run' | 'apply';
+  newlyPublishedRecordsCount: 0;
+  canonicalDeletesCount: 0;
+  auditBefore: PublicProjectionAuditReport;
+  auditAfter: PublicProjectionAuditReport;
+  removedProjectionCount: number;
+  syncedProjectionCount: number;
+  outcomes: ReconcileProjectionOutcome[];
+}
+
+/**
+ * Reconciles `/publicOpportunities` projections to match canonical `/opportunities` strictly.
+ *
+ * Guarantees:
+ * - Dry-run by default (`mode: 'dry_run'`, zero Firestore writes); requires `mode: 'apply'`.
+ * - Removes expired, quarantined, unverified, non-actionable, and orphaned projections.
+ * - Syncs/refreshes projections ONLY for canonical records that are ALREADY `status === 'published'`
+ *   AND pass `isActionablePublicRecord(opp, nowIso)`.
+ * - NEVER publishes previously unpublished records merely to make counts match.
+ * - NEVER modifies or deletes canonical `/opportunities` documents.
+ */
+export async function reconcilePublicProjectionsServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: {
+    db?: Firestore | null;
+    mode?: 'dry_run' | 'apply';
+    ids?: string[];
+    nowIso?: string;
+    reason?: string;
+  } = {}
+): Promise<ReconcilePublicProjectionsResult> {
+  const mode = options.mode ?? 'dry_run';
+  const verified = requireAdminPerm(
+    actor,
+    mode === 'apply' ? 'approve_reject_opportunity' : 'view_opportunities_cms'
+  );
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const baseReason =
+    cleanOptionalText(options.reason, 'reason', 300) ||
+    'C02.03A.03 publicOpportunities projection reconciliation.';
+  const idFilter =
+    Array.isArray(options.ids) && options.ids.length > 0
+      ? new Set(options.ids.map((s) => s.trim()).filter(Boolean))
+      : null;
+
+  const auditBefore = await auditPublicProjectionsServer(actor, { db, nowIso });
+
+  const removalTargets: Array<{
+    id: string;
+    category: ReconcileProjectionOutcome['category'];
+    reason: string;
+  }> = [];
+
+  for (const id of auditBefore.expiredRetainingProjectionIds) {
+    if (idFilter && !idFilter.has(id)) continue;
+    removalTargets.push({
+      id,
+      category: 'expired_retaining_projection',
+      reason: 'Removed stale public projection for expired/closed canonical opportunity.',
+    });
+  }
+  for (const id of auditBefore.quarantinedRetainingProjectionIds) {
+    if (idFilter && !idFilter.has(id)) continue;
+    removalTargets.push({
+      id,
+      category: 'quarantined_retaining_projection',
+      reason: 'Removed stale public projection for quarantined/pending_review canonical opportunity.',
+    });
+  }
+  for (const item of auditBefore.unverifiedOrNonActionableRetainingProjectionIds) {
+    if (idFilter && !idFilter.has(item.id)) continue;
+    removalTargets.push({
+      id: item.id,
+      category: 'unverified_or_non_actionable_projection',
+      reason: `Removed stale public projection for non-actionable/unverified record (${item.reasons.join(' | ')}).`,
+    });
+  }
+  for (const id of auditBefore.orphanedProjectionIds) {
+    if (idFilter && !idFilter.has(id)) continue;
+    removalTargets.push({
+      id,
+      category: 'orphaned_projection',
+      reason: 'Removed orphaned publicOpportunities document with no matching canonical opportunity.',
+    });
+  }
+
+  const syncTargets: Array<{
+    id: string;
+    category: ReconcileProjectionOutcome['category'];
+    reason: string;
+  }> = [];
+
+  for (const id of auditBefore.publishedMissingProjectionIds) {
+    if (idFilter && !idFilter.has(id)) continue;
+    syncTargets.push({
+      id,
+      category: 'missing_projection_for_published',
+      reason: 'Synced missing publicOpportunities projection for already-published actionable opportunity.',
+    });
+  }
+  for (const item of auditBefore.outdatedProjectionMetadataItems) {
+    if (idFilter && !idFilter.has(item.id)) continue;
+    syncTargets.push({
+      id: item.id,
+      category: 'outdated_projection_metadata',
+      reason: `Refreshed drifted publicOpportunities projection fields (${item.changedFields.map((f) => f.field).join(', ')}${item.leakedDisallowedFields.length ? `; stripped disallowed fields: ${item.leakedDisallowedFields.join(', ')}` : ''}).`,
+    });
+  }
+  for (const id of auditBefore.invalidProjectionDocIds) {
+    if (idFilter && !idFilter.has(id)) continue;
+    syncTargets.push({
+      id,
+      category: 'invalid_projection_schema',
+      reason: 'Rebuilt schema-invalid publicOpportunities projection from valid published canonical record.',
+    });
+  }
+
+  const outcomes: ReconcileProjectionOutcome[] = [];
+  let removedProjectionCount = 0;
+  let syncedProjectionCount = 0;
+
+  if (mode === 'dry_run') {
+    for (const t of removalTargets) {
+      outcomes.push({
+        id: t.id,
+        action: 'dry_run_would_remove_projection',
+        category: t.category,
+        auditEventId: null,
+        message: `Dry-run: ${t.reason}`,
+      });
+    }
+    for (const t of syncTargets) {
+      outcomes.push({
+        id: t.id,
+        action: 'dry_run_would_sync_projection',
+        category: t.category,
+        auditEventId: null,
+        message: `Dry-run: ${t.reason}`,
+      });
+    }
+    return {
+      mode: 'dry_run',
+      newlyPublishedRecordsCount: 0,
+      canonicalDeletesCount: 0,
+      auditBefore,
+      auditAfter: auditBefore,
+      removedProjectionCount: 0,
+      syncedProjectionCount: 0,
+      outcomes,
+    };
+  }
+
+  for (const t of removalTargets) {
+    const auditEventId = `aud-${randomUUID()}`;
+    await db.runTransaction(async (tx) => {
+      const publicRef = db.collection('publicOpportunities').doc(t.id);
+      const canonicalSnap = await tx.get(db.collection('opportunities').doc(t.id));
+      const canonicalRaw = canonicalSnap.exists
+        ? (canonicalSnap.data() as Record<string, unknown>)
+        : null;
+      const canonicalParsed = canonicalRaw
+        ? readCatalogueRecord(t.id, canonicalRaw, { allowDraftStatus: true })
+        : null;
+
+      // Double-check inside transaction: never remove if record became actionable published concurrently
+      if (canonicalParsed && canonicalParsed.status === 'published' && isActionablePublicRecord(canonicalParsed, nowIso)) {
+        return;
+      }
+
+      tx.delete(publicRef);
+      tx.create(db.collection('adminAuditLogs').doc(auditEventId), {
+        id: auditEventId,
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorRole: verified.adminRole,
+        action: 'public_projection_removed',
+        targetEntityType: 'opportunity',
+        targetEntityId: t.id,
+        targetLabel: canonicalParsed
+          ? `${canonicalParsed.title} (${canonicalParsed.organization})`
+          : `Orphaned projection (${t.id})`,
+        previousState: 'projected_in_publicOpportunities',
+        newState: 'removed_from_publicOpportunities',
+        reason: `${baseReason} ${t.reason}`,
+        timestamp: nowIso,
+      });
+    });
+
+    removedProjectionCount += 1;
+    outcomes.push({
+      id: t.id,
+      action: 'removed_stale_projection',
+      category: t.category,
+      auditEventId,
+      message: t.reason,
+    });
+  }
+
+  for (const t of syncTargets) {
+    const auditEventId = `aud-${randomUUID()}`;
+    let actuallySynced = false;
+    await db.runTransaction(async (tx) => {
+      const canonicalRef = db.collection('opportunities').doc(t.id);
+      const publicRef = db.collection('publicOpportunities').doc(t.id);
+      const canonicalSnap = await tx.get(canonicalRef);
+      if (!canonicalSnap.exists) return;
+
+      const canonicalParsed = readCatalogueRecord(
+        t.id,
+        canonicalSnap.data() as Record<string, unknown>,
+        { allowDraftStatus: true }
+      );
+      // STRICT INVARIANT: ONLY sync projections for ALREADY published, strictly actionable records.
+      if (
+        !canonicalParsed ||
+        canonicalParsed.status !== 'published' ||
+        !isActionablePublicRecord(canonicalParsed, nowIso)
+      ) {
+        return;
+      }
+
+      tx.set(
+        publicRef,
+        stripUndefined({
+          ...publicCatalogueRecord(canonicalParsed),
+          publishedAt: nowIso,
+        })
+      );
+      tx.create(db.collection('adminAuditLogs').doc(auditEventId), {
+        id: auditEventId,
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorRole: verified.adminRole,
+        action: 'public_projection_synced',
+        targetEntityType: 'opportunity',
+        targetEntityId: t.id,
+        targetLabel: `${canonicalParsed.title} (${canonicalParsed.organization})`,
+        previousState: 'projection_missing_or_drifted',
+        newState: 'projection_synced',
+        reason: `${baseReason} ${t.reason}`,
+        timestamp: nowIso,
+      });
+      actuallySynced = true;
+    });
+
+    if (actuallySynced) {
+      syncedProjectionCount += 1;
+      outcomes.push({
+        id: t.id,
+        action: 'synced_projection',
+        category: t.category,
+        auditEventId,
+        message: t.reason,
+      });
+    }
+  }
+
+  invalidateCacheNamespace('public_opportunities');
+  const auditAfter = await auditPublicProjectionsServer(actor, { db, nowIso });
+
+  return {
+    mode: 'apply',
+    newlyPublishedRecordsCount: 0,
+    canonicalDeletesCount: 0,
+    auditBefore,
+    auditAfter,
+    removedProjectionCount,
+    syncedProjectionCount,
+    outcomes,
+  };
+}
+
+export interface ApplyPublishedReconciliationMutationInput {
+  opportunityId: string;
+  transition:
+    | 'safe_metadata_update_keep_published'
+    | 'transition_to_expired'
+    | 'transition_to_pending_review_quarantined';
+  updatedFields: Partial<OpportunityRecord>;
+  quarantineReason?: string;
+  reason: string;
+}
+
+/**
+ * Atomic transactional writer for C02.03A.03 published-catalogue correction.
+ *
+ * Guarantees:
+ * - Only mutates an EXISTING canonical `/opportunities/{id}` document that is currently `published`.
+ * - NEVER deletes canonical docs, NEVER creates duplicates, NEVER promotes unpublished records,
+ *   and NEVER fabricates verificationNotes.
+ * - Atomically updates `/opportunities/{id}`, refreshes or deletes `/publicOpportunities/{id}`,
+ *   and creates an immutable `/adminAuditLogs/{eventId}` entry inside a single transaction.
+ */
+export async function applyPublishedReconciliationMutationServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  input: ApplyPublishedReconciliationMutationInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<{
+  opportunity: OpportunityRecord;
+  publicProjectionSynced: boolean;
+  auditEventId: string;
+}> {
+  const requiredPerm: AdminPermission =
+    input.transition === 'transition_to_expired'
+      ? 'archive_expire_opportunity'
+      : input.transition === 'transition_to_pending_review_quarantined'
+        ? 'approve_reject_opportunity'
+        : 'edit_opportunity';
+  const verified = requireAdminPerm(actor, requiredPerm);
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const auditEventId = `aud-${randomUUID()}`;
+
+  const result = await db.runTransaction(async (tx) => {
+    const oppRef = db.collection('opportunities').doc(input.opportunityId);
+    const publicRef = db.collection('publicOpportunities').doc(input.opportunityId);
+    const snap = await tx.get(oppRef);
+    if (!snap.exists) {
+      throw new CatalogueServiceError(
+        'NOT_FOUND',
+        `Opportunity "${input.opportunityId}" was not found.`,
+        404
+      );
+    }
+
+    const raw = (snap.data() ?? {}) as Record<string, unknown>;
+    const existing = readCatalogueRecord(input.opportunityId, raw, { allowDraftStatus: true });
+    if (!existing) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        `Opportunity "${input.opportunityId}" failed schema validation.`,
+        400
+      );
+    }
+    if (existing.status !== 'published') {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        `Published reconciliation mutation only targets status="published" records (found "${existing.status}").`,
+        400
+      );
+    }
+
+    const mergedBase: Record<string, unknown> = {
+      ...existing,
+      ...input.updatedFields,
+      // Strictly preserve canonical identity, provenance, history, and existing verification notes (never fabricate!)
+      id: existing.id,
+      createdBy: existing.createdBy,
+      firstDiscoveredAt:
+        existing.firstDiscoveredAt ||
+        (typeof raw.firstDiscoveredAt === 'string' ? raw.firstDiscoveredAt : nowIso),
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowIso,
+      lastChecked: nowIso,
+      lastContentChangeAt: nowIso,
+      updatedAt: nowIso,
+      revisionCount:
+        typeof existing.revisionCount === 'number' && Number.isFinite(existing.revisionCount)
+          ? existing.revisionCount + 1
+          : 1,
+    };
+
+    if (input.transition === 'safe_metadata_update_keep_published') {
+      mergedBase.status = 'published';
+      mergedBase.lifecycleState = 'published';
+      mergedBase.verificationStatus = existing.verificationStatus;
+      mergedBase.lastVerifiedAt = existing.lastVerifiedAt;
+      if (existing.verifiedBy) mergedBase.verifiedBy = existing.verifiedBy;
+      if (existing.verificationNotes) mergedBase.verificationNotes = existing.verificationNotes;
+      mergedBase.quarantinedForReview = false;
+      delete mergedBase.quarantineReason;
+      delete mergedBase.sourceEvidenceConflict;
+    } else if (input.transition === 'transition_to_expired') {
+      mergedBase.status = 'expired';
+      mergedBase.lifecycleState = 'expired';
+      mergedBase.deadlineType = 'Closed';
+      mergedBase.availabilityStatus = 'closed_window';
+    } else {
+      mergedBase.status = 'pending_review';
+      mergedBase.lifecycleState = 'needs_review';
+      mergedBase.verificationStatus = 'needs_review';
+      mergedBase.quarantinedForReview = true;
+      mergedBase.quarantineReason =
+        input.quarantineReason || 'published_reconciliation_requires_renewed_approval';
+      // Preserve existing verificationNotes if any, never fabricate new approval notes
+      if (existing.verificationNotes) {
+        mergedBase.verificationNotes = existing.verificationNotes;
+      } else {
+        delete mergedBase.verificationNotes;
+      }
+    }
+
+    // Strip any undefined or empty-string optional fields
+    for (const [k, v] of Object.entries(mergedBase)) {
+      if (v === undefined) delete mergedBase[k];
+      if (v === null && k !== 'maxExperienceMonths') delete mergedBase[k];
+    }
+
+    const parsedNext = readCatalogueRecord(input.opportunityId, mergedBase, {
+      allowDraftStatus: true,
+    });
+    if (!parsedNext) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        `Merged reconciliation document for "${input.opportunityId}" failed schema validation.`,
+        400
+      );
+    }
+
+    if (
+      input.transition === 'safe_metadata_update_keep_published' &&
+      !isActionablePublicRecord(parsedNext, nowIso)
+    ) {
+      const avail = assessPublicAvailabilityEligibility(parsedNext, nowIso);
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        `Refused to keep "${input.opportunityId}" published because updated record failed strict public availability gate: ${avail.reasons.join(' | ')}`,
+        400
+      );
+    }
+
+    tx.set(oppRef, stripUndefined(mergedBase));
+
+    let publicProjectionSynced = false;
+    if (
+      input.transition === 'safe_metadata_update_keep_published' &&
+      isActionablePublicRecord(parsedNext, nowIso)
+    ) {
+      tx.set(
+        publicRef,
+        stripUndefined({
+          ...publicCatalogueRecord(parsedNext),
+          publishedAt: nowIso,
+        })
+      );
+      publicProjectionSynced = true;
+    } else {
+      tx.delete(publicRef);
+    }
+
+    const auditAction =
+      input.transition === 'transition_to_expired'
+        ? 'opportunity_expired'
+        : input.transition === 'transition_to_pending_review_quarantined'
+          ? 'opportunity_quarantined'
+          : 'published_opportunity_reconciled';
+
+    const newState =
+      input.transition === 'transition_to_expired'
+        ? 'expired'
+        : input.transition === 'transition_to_pending_review_quarantined'
+          ? 'quarantined_pending_review'
+          : 'published';
+
+    tx.create(db.collection('adminAuditLogs').doc(auditEventId), {
+      id: auditEventId,
+      actorUid: verified.uid,
+      actorEmail: verified.email,
+      actorRole: verified.adminRole,
+      action: auditAction,
+      targetEntityType: 'opportunity',
+      targetEntityId: existing.id,
+      targetLabel: `${parsedNext.title} (${parsedNext.organization})`,
+      previousState: existing.lifecycleState ?? existing.status,
+      newState,
+      reason: input.reason,
+      timestamp: nowIso,
+    });
+
+    return { opportunity: parsedNext, publicProjectionSynced };
+  });
+
+  invalidateCacheNamespace('public_opportunities');
+
+  return {
+    opportunity: result.opportunity,
+    publicProjectionSynced: result.publicProjectionSynced,
+    auditEventId,
+  };
+}
+

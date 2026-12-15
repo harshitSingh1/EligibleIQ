@@ -44,10 +44,13 @@ import { createFirestoreAdminRoleRepository } from '@/lib/backend/auth/admin-rol
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { collectCatalogueDiagnostics } from '@/lib/admin/catalogue-diagnostics';
 import {
+  auditCataloguePublicationsServer,
+  auditPublicProjectionsServer,
   diagnoseRawCatalogueRecordsServer,
   loadAdminOpportunityCatalogue,
   loadPublishedOpportunityCatalogue,
   reconcileLegacyCatalogueServer,
+  reconcilePublicProjectionsServer,
   repairIncompatibleCatalogueRecordsServer,
   type CatalogueDiagnosticOutcome,
 } from '@/lib/catalogue/server';
@@ -80,6 +83,7 @@ import {
   parsePortableCandidatesContent,
   publishApprovedCandidatesServer,
   reconcilePendingCandidatesFromDatasetServer,
+  reconcilePublishedCatalogueFromDatasetServer,
   type BulkPublishApprovalManifestV1,
   type BulkReviewCandidateReportItem,
 } from '@/lib/catalogue/bulk-import-and-review';
@@ -94,6 +98,10 @@ export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9
 
 export const SUPPORTED_CLI_OPERATIONS = [
   'inventory',
+  'audit-publications',
+  'audit-projections',
+  'reconcile-projections',
+  'reconcile-published',
   'diagnose-records',
   'repair-records',
   'reconcile-legacy',
@@ -389,6 +397,10 @@ Usage:
 
 Operations:
   inventory                Read authoritative Firestore collection counts & breakdowns
+  audit-publications       Read-only audit of /adminAuditLogs publication history (timestamps, operations, roles, IDs)
+  audit-projections        Read-only audit comparing canonical /opportunities vs /publicOpportunities projections
+  reconcile-projections    Dry-run or apply /publicOpportunities projection reconciliation (never publishes unpublished docs)
+  reconcile-published      Dry-run or apply dataset & availability-gate reconciliation for already-published records
   diagnose-records         Read-only raw Firestore diagnostics (raw vs parsed counts, rejected IDs & reasons, 29-candidate check)
   repair-records           Non-destructive schema compatibility repair (dry-run default; --apply required; never auto-publishes/deletes)
   reconcile-legacy         Dry-run or apply non-destructive legacy expiry/quarantine reconciliation
@@ -411,17 +423,17 @@ Required Identity Argument:
 Safety & Control Flags:
   --apply                  Execute mutations (default is dry-run with zero Firestore writes)
   --approve-publish        Required IN ADDITION to --apply for publish-approved
-  --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, or diagnose-records
+  --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, reconcile-published, or diagnose-records
   --format=json|jsonl|auto Override import format detection (default: auto)
   --scope=pending|published|all  Scope for revalidate-evidence (default: pending)
   --manifest=<path>        Reviewed approval manifest JSON path for publish-approved
-  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, or revalidate-evidence)
-  --out=<path>             Optional output path to save diagnostic report, review manifest, or revalidation report JSON
+  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, reconcile-published, audit-publications, reconcile-projections, or revalidate-evidence)
+  --out=<path>             Optional output path to save diagnostic, audit, reconciliation, review manifest, or revalidation report JSON
   --group=<group>          Optional Master Source Library group filter for onboard-sources
   --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
   --source-ids=s1,s2       Optional comma-separated approved source IDs for run-ingestion
   --max-sources=<1..20>    Bounded source cap for run-ingestion
-  --max-records=<1..100>   Bounded record cap for run-ingestion or revalidate-evidence
+  --max-records=<1..100>   Bounded record cap for run-ingestion, audit-publications, or revalidate-evidence
   --reason="<text>"        Audit log reason
 `.trim());
 }
@@ -501,6 +513,165 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     case 'inventory': {
       const diagnostics = await collectCatalogueDiagnostics({ db, nowIso });
       console.log(JSON.stringify({ operation: 'inventory', diagnostics }, null, 2));
+      return;
+    }
+
+    case 'audit-publications': {
+      // Strictly read-only — ignores --apply and performs zero Firestore writes.
+      const pubAudit = await auditCataloguePublicationsServer(actor, {
+        db,
+        ids: args.ids.length > 0 ? args.ids : undefined,
+        limit: args.maxRecords ?? 200,
+        nowIso,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(pubAudit, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'audit-publications',
+            readOnly: true,
+            reportSavedTo: args.out || null,
+            audit: pubAudit,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'audit-projections': {
+      // Strictly read-only — ignores --apply and performs zero Firestore writes.
+      const projAudit = await auditPublicProjectionsServer(actor, { db, nowIso });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(projAudit, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'audit-projections',
+            readOnly: true,
+            reportSavedTo: args.out || null,
+            audit: projAudit,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'reconcile-projections': {
+      const projRes = await reconcilePublicProjectionsServer(actor, {
+        db,
+        mode,
+        ids: args.ids.length > 0 ? args.ids : undefined,
+        nowIso,
+        reason: args.reason || undefined,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(projRes, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'reconcile-projections',
+            mode: projRes.mode,
+            reportSavedTo: args.out || null,
+            newlyPublishedRecordsCount: projRes.newlyPublishedRecordsCount,
+            canonicalDeletesCount: projRes.canonicalDeletesCount,
+            summary: {
+              anomaliesBefore: projRes.auditBefore.totalAnomalyCount,
+              anomaliesAfter: projRes.auditAfter.totalAnomalyCount,
+              publicProjectionCountBefore: projRes.auditBefore.publicProjectionCount,
+              publicProjectionCountAfter: projRes.auditAfter.publicProjectionCount,
+              removedProjectionCount: projRes.removedProjectionCount,
+              syncedProjectionCount: projRes.syncedProjectionCount,
+            },
+            outcomes: projRes.outcomes,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'reconcile-published': {
+      const datasetPathRel = args.file || 'data/verified-opportunity-candidates-c02-03a.json';
+      const resolvedPath = ensureSafeLocalPath(datasetPathRel);
+      const rawContent = fs.readFileSync(resolvedPath, 'utf8');
+      const parsed = parsePortableCandidatesContent(rawContent, args.format);
+      if (parsed.parseErrors.length > 0) {
+        console.error(
+          JSON.stringify(
+            {
+              operation: 'reconcile-published',
+              status: 'parse_failed',
+              file: datasetPathRel,
+              parseErrors: parsed.parseErrors,
+            },
+            null,
+            2
+          )
+        );
+        process.exit(1);
+      }
+
+      const recRes = await reconcilePublishedCatalogueFromDatasetServer(actor, parsed.candidates, {
+        db,
+        mode,
+        onlyIds: args.ids.length > 0 ? args.ids : undefined,
+        nowIso,
+        reason: args.reason || undefined,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(recRes, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'reconcile-published',
+            mode: recRes.mode,
+            file: datasetPathRel,
+            reportSavedTo: args.out || null,
+            destructiveDeletesPermitted: recRes.destructiveDeletesPermitted,
+            duplicateCreationPermitted: recRes.duplicateCreationPermitted,
+            autoPublishedUnpublishedCount: recRes.autoPublishedUnpublishedCount,
+            summary: {
+              evaluatedPublishedCount: recRes.evaluatedPublishedCount,
+              matchedInDatasetCount: recRes.matchedInDatasetCount,
+              safeMetadataCorrectionCount: recRes.safeMetadataCorrectionCount,
+              transitionToExpiredCount: recRes.transitionToExpiredCount,
+              transitionToPendingReviewCount: recRes.transitionToPendingReviewCount,
+              noChangesCount: recRes.noChangesCount,
+              skippedDatasetIdsNotPublishedCount: recRes.skippedDatasetIdsNotPublished.length,
+              datasetValidationErrorCount: recRes.datasetValidationErrors.length,
+            },
+            outcomes: recRes.outcomes,
+          },
+          null,
+          2
+        )
+      );
       return;
     }
 

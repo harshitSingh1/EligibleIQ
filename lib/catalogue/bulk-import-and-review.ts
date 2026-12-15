@@ -38,6 +38,7 @@ import {
   ALLOWED_DEADLINE_TYPES,
   ALLOWED_SOURCE_TYPES,
   ALLOWED_WORK_MODES,
+  assessPublicAvailabilityEligibility,
   isSafeMetadataText,
   isSafePublicHttpUrl,
   isValidIsoCalendarDate,
@@ -45,6 +46,8 @@ import {
 } from '@/lib/catalogue/records';
 import {
   CatalogueServiceError,
+  applyPublishedReconciliationMutationServer,
+  auditPublicProjectionsServer,
   loadAdminOpportunityCatalogue,
   upsertAdminOpportunityServer,
 } from '@/lib/catalogue/server';
@@ -1737,15 +1740,25 @@ export function evaluateCandidateForBulkReview(
   }
 
   // 10. Duplicate detection against published catalogue
+  // Only compare opportunity-specific URLs (never treat a shared government submission portal
+  // like scholarships.gov.in/ApplicationForm/ as a duplicate key across distinct schemes).
   const publishedCanonUrls = new Map<string, OpportunityRecord>();
   for (const pub of publishedOpportunities) {
-    for (const u of [pub.canonicalUrl, pub.officialUrl, pub.applicationUrl]) {
-      if (!u) continue;
+    for (const u of [pub.canonicalUrl, pub.officialUrl]) {
+      if (!u || !assessOpportunityUrlSpecificity(u).isSpecific) continue;
       const c = canonicalizeUrl(u).canonicalUrl;
       if (c) publishedCanonUrls.set(c, pub);
     }
   }
-  for (const u of links) {
+  const candidateSpecificUrls = Array.from(
+    new Set(
+      [rec.canonicalUrl, rec.officialUrl].filter(
+        (u): u is string =>
+          typeof u === 'string' && isSafePublicHttpUrl(u) && assessOpportunityUrlSpecificity(u).isSpecific
+      )
+    )
+  );
+  for (const u of candidateSpecificUrls) {
     const canon = canonicalizeUrl(u).canonicalUrl;
     const existingPub = canon ? publishedCanonUrls.get(canon) : undefined;
     if (existingPub && existingPub.id !== rec.candidateId) {
@@ -2309,16 +2322,7 @@ export async function publishApprovedCandidatesServer(
         continue;
       }
 
-      if (
-        [
-          'generic_source_url',
-          'upcoming_not_yet_open',
-          'conflicting_source_evidence',
-          'needs_deadline_verification',
-          'material_change_requires_review',
-          'duplicate',
-        ].includes(liveEval.reviewStatus)
-      ) {
+      if (liveEval.reviewStatus !== 'ready_for_approval') {
         blockedCount += 1;
         outcomes.push({
           candidateId: opp.id,
@@ -2330,7 +2334,7 @@ export async function publishApprovedCandidatesServer(
           publishedOpportunityId: null,
           publicProjectionSynced: false,
           auditEventId: null,
-          message: `Blocked publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons.join(' | ')}`,
+          message: `Blocked publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons.join(' | ') || 'Candidate is not ready_for_approval.'}`,
         });
         continue;
       }
@@ -2469,24 +2473,19 @@ export async function publishApprovedCandidatesServer(
         continue;
       }
 
-      if (
-        [
-          'generic_source_url',
-          'upcoming_not_yet_open',
-          'conflicting_source_evidence',
-          'needs_deadline_verification',
-          'duplicate',
-        ].includes(liveEval.reviewStatus)
-      ) {
+      if (liveEval.reviewStatus !== 'ready_for_approval') {
         blockedCount += 1;
         outcomes.push({
           candidateId: staging.id,
           sourceKind: 'ingestion_staging',
-          outcome: 'blocked_validation',
+          outcome:
+            liveEval.reviewStatus === 'material_change_requires_review'
+              ? 'blocked_material_change'
+              : 'blocked_validation',
           publishedOpportunityId: null,
           publicProjectionSynced: false,
           auditEventId: null,
-          message: `Blocked staging publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons.join(' | ')}`,
+          message: `Blocked staging publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons.join(' | ') || 'Candidate is not ready_for_approval.'}`,
         });
         continue;
       }
@@ -2808,3 +2807,784 @@ export async function reconcilePendingCandidatesFromDatasetServer(
     outcomes,
   };
 }
+
+// =============================================================================
+// C02.03A.03 — Published Catalogue Reconciliation Against Corrected Dataset &
+// Strict Public Availability Gates
+// =============================================================================
+
+export type PublishedReconciliationClassification =
+  | 'safe_metadata_correction'
+  | 'material_evidence_change_requires_renewed_approval'
+  | 'material_evidence_change_expire'
+  | 'no_changes';
+
+export type PublishedReconciliationAction =
+  | 'updated_published_metadata'
+  | 'dry_run_would_update_published_metadata'
+  | 'transitioned_to_expired'
+  | 'dry_run_would_expire'
+  | 'transitioned_to_pending_review'
+  | 'dry_run_would_quarantine_pending_review'
+  | 'no_changes';
+
+export interface PublishedFieldDiff {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface PublishedRecordReconciliationOutcome {
+  opportunityId: string;
+  title: string;
+  organization: string;
+  category: OpportunityRecord['category'];
+  matchedInDataset: boolean;
+  classification: PublishedReconciliationClassification;
+  action: PublishedReconciliationAction;
+  previousStatus: OpportunityRecord['status'];
+  nextStatus: OpportunityRecord['status'];
+  projectionChange: 'none' | 'refresh_projection' | 'sync_missing_projection' | 'remove_projection';
+  recurringProgramDirectoryCandidate: boolean;
+  reviewStatusAfterMerge: BulkReviewDecisionStatus;
+  evidenceConflicts: string[];
+  availabilityGateReasons: string[];
+  fieldDiffs: PublishedFieldDiff[];
+  auditEventId: string | null;
+  message: string;
+}
+
+export interface ReconcilePublishedCatalogueResult {
+  mode: 'dry_run' | 'apply';
+  destructiveDeletesPermitted: false;
+  duplicateCreationPermitted: false;
+  autoPublishedUnpublishedCount: 0;
+  evaluatedPublishedCount: number;
+  matchedInDatasetCount: number;
+  safeMetadataCorrectionCount: number;
+  transitionToExpiredCount: number;
+  transitionToPendingReviewCount: number;
+  noChangesCount: number;
+  skippedDatasetIdsNotPublished: Array<{ candidateId: string; currentStatus: string | null }>;
+  datasetValidationErrors: Array<{ candidateId: string; errors: string[] }>;
+  outcomes: PublishedRecordReconciliationOutcome[];
+}
+
+const PUBLISHED_DIFF_FIELDS = [
+  'title',
+  'organization',
+  'category',
+  'classification',
+  'summary',
+  'location',
+  'workMode',
+  'compensation',
+  'compensationType',
+  'officialUrl',
+  'applicationUrl',
+  'canonicalUrl',
+  'deadline',
+  'deadlineExactAt',
+  'deadlineType',
+  'availabilityStatus',
+  'applicationCycleType',
+  'sourceEvidenceConflict',
+  'openingDate',
+  'importantDates',
+  'applicationInstructions',
+  'supportingEvidence',
+  'ambiguousEligibilityNote',
+  'verificationMethod',
+  'experienceRequirementStatus',
+  'maxExperienceMonths',
+  'eligibleStages',
+  'eligibleDegrees',
+  'eligibleBatches',
+  'unknownEligibilityFields',
+  'requiredSkills',
+  'requiredExam',
+  'sourceType',
+  'sourceName',
+] as const;
+
+function normalizeDiffComparable(val: unknown): string {
+  if (val === undefined || val === null || val === '') return '__EMPTY__';
+  if (Array.isArray(val)) return JSON.stringify(val);
+  return JSON.stringify(val);
+}
+
+/**
+ * Reconciles ALREADY-PUBLISHED canonical `/opportunities` records against a corrected
+ * portable candidate dataset AND EligibleIQ's strict C02.03A.03 public availability gates.
+ *
+ * Guarantees:
+ * - Dry-run by default (`mode: 'dry_run'`, zero Firestore writes); explicit `mode: 'apply'` required.
+ * - Matches published records by stable canonical document ID (zero duplicates, zero deletes).
+ * - Preserves student bookmarks, application tracker references, canonical provenance, and history.
+ * - Distinguishes safe metadata corrections (e.g., employer `Rolling applications` ->
+ *   `Deadline unspecified`, corrected NSP evidence links/dates for verified open schemes)
+ *   from material evidence conflicts or non-actionable states (expired, upcoming/prep-guide,
+ *   generic portal homepage, renewal-only conflict, missing specification evidence) which
+ *   transition records out of public discovery into `expired` or non-public `pending_review`
+ *   (`quarantinedForReview: true`) and atomically remove their `/publicOpportunities` projection.
+ * - Never fabricates verification notes and never promotes unpublished records to published.
+ * - Fully idempotent when re-executed after `--apply`.
+ */
+export async function reconcilePublishedCatalogueFromDatasetServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  parsedCandidates: Array<{ index: number; candidate: PortableOpportunityCandidateV1 }>,
+  options: {
+    db?: Firestore | null;
+    mode?: 'dry_run' | 'apply';
+    onlyIds?: string[];
+    nowIso?: string;
+    reason?: string;
+  } = {}
+): Promise<ReconcilePublishedCatalogueResult> {
+  const mode = options.mode ?? 'dry_run';
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const idFilter =
+    Array.isArray(options.onlyIds) && options.onlyIds.length > 0
+      ? new Set(options.onlyIds.map((s) => s.trim()).filter(Boolean))
+      : null;
+
+  const [existingLoaded, projectionAudit] = await Promise.all([
+    loadAdminOpportunityCatalogue(actor, {
+      db: options.db,
+      referenceDate: nowIso,
+    }),
+    auditPublicProjectionsServer(actor, {
+      db: options.db,
+      nowIso,
+    }),
+  ]);
+
+  const existingById = new Map<string, OpportunityRecord>();
+  for (const opp of existingLoaded.opportunities) {
+    existingById.set(opp.id, opp);
+  }
+
+  const standaloneValidation = validateAndEvaluatePortableCandidates(parsedCandidates, [], nowIso);
+  const datasetById = new Map<
+    string,
+    { candidateId: string; normalizedPayload: Record<string, unknown> }
+  >();
+  const datasetValidationErrors: Array<{ candidateId: string; errors: string[] }> = [];
+
+  for (const evalItem of standaloneValidation.items) {
+    if (evalItem.status === 'rejected_invalid' || !evalItem.normalizedPayload) {
+      datasetValidationErrors.push({
+        candidateId: evalItem.candidateId,
+        errors: evalItem.errors,
+      });
+      continue;
+    }
+    datasetById.set(evalItem.candidateId, {
+      candidateId: evalItem.candidateId,
+      normalizedPayload: evalItem.normalizedPayload,
+    });
+  }
+
+  const skippedDatasetIdsNotPublished: Array<{ candidateId: string; currentStatus: string | null }> =
+    [];
+  for (const [candidateId] of datasetById.entries()) {
+    if (idFilter && !idFilter.has(candidateId)) continue;
+    const existing = existingById.get(candidateId);
+    if (!existing || existing.status !== 'published') {
+      skippedDatasetIdsNotPublished.push({
+        candidateId,
+        currentStatus: existing?.status ?? null,
+      });
+    }
+  }
+  skippedDatasetIdsNotPublished.sort((a, b) => a.candidateId.localeCompare(b.candidateId));
+
+  const missingProjectionSet = new Set(projectionAudit.publishedMissingProjectionIds);
+  const outdatedProjectionSet = new Set(
+    projectionAudit.outdatedProjectionMetadataItems.map((i) => i.id)
+  );
+  const invalidProjectionSet = new Set(projectionAudit.invalidProjectionDocIds);
+  const staleProjectionSet = new Set([
+    ...projectionAudit.expiredRetainingProjectionIds,
+    ...projectionAudit.quarantinedRetainingProjectionIds,
+    ...projectionAudit.unverifiedOrNonActionableRetainingProjectionIds.map((i) => i.id),
+  ]);
+
+  const publishedOpportunities = existingLoaded.opportunities
+    .filter((o) => o.status === 'published' && (!idFilter || idFilter.has(o.id)))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const allPublished = existingLoaded.opportunities.filter((o) => o.status === 'published');
+
+  const outcomes: PublishedRecordReconciliationOutcome[] = [];
+  let matchedInDatasetCount = 0;
+  let safeMetadataCorrectionCount = 0;
+  let transitionToExpiredCount = 0;
+  let transitionToPendingReviewCount = 0;
+  let noChangesCount = 0;
+
+  for (const existing of publishedOpportunities) {
+    const datasetMatch = datasetById.get(existing.id);
+    const hasProjection =
+      !missingProjectionSet.has(existing.id) &&
+      (staleProjectionSet.has(existing.id) ||
+        outdatedProjectionSet.has(existing.id) ||
+        invalidProjectionSet.has(existing.id) ||
+        projectionAudit.publicProjectionCount > 0);
+    const needsProjectionRefresh =
+      missingProjectionSet.has(existing.id) ||
+      outdatedProjectionSet.has(existing.id) ||
+      invalidProjectionSet.has(existing.id);
+
+    const otherPublished = allPublished.filter((o) => o.id !== existing.id);
+
+    if (datasetMatch) {
+      matchedInDatasetCount += 1;
+      const payload = datasetMatch.normalizedPayload;
+
+      // Build candidate patch from corrected dataset while preserving canonical provenance & unknown eligibility
+      const updatedFields: Partial<OpportunityRecord> = {};
+      const fieldDiffs: PublishedFieldDiff[] = [];
+
+      for (const field of PUBLISHED_DIFF_FIELDS) {
+        const beforeVal = (existing as unknown as Record<string, unknown>)[field];
+        const afterVal = payload[field];
+        if (normalizeDiffComparable(beforeVal) !== normalizeDiffComparable(afterVal)) {
+          fieldDiffs.push({
+            field,
+            before: beforeVal ?? null,
+            after: afterVal ?? null,
+          });
+        }
+        if (afterVal !== undefined) {
+          (updatedFields as Record<string, unknown>)[field] = afterVal;
+        } else if (field === 'sourceEvidenceConflict' || field === 'deadlineExactAt') {
+          (updatedFields as Record<string, unknown>)[field] = undefined;
+        }
+      }
+
+      const mergedForEval: OpportunityRecord = {
+        ...existing,
+        ...updatedFields,
+        id: existing.id,
+      };
+      if (updatedFields.sourceEvidenceConflict === undefined) {
+        delete mergedForEval.sourceEvidenceConflict;
+      }
+      if (updatedFields.deadlineExactAt === undefined) {
+        delete mergedForEval.deadlineExactAt;
+      }
+
+      const nextFingerprint = computeOpportunityEvidenceFingerprint(mergedForEval);
+      updatedFields.evidenceFingerprint = nextFingerprint;
+      mergedForEval.evidenceFingerprint = nextFingerprint;
+
+      const liveEval = evaluateCandidateForBulkReview(
+        {
+          candidateId: mergedForEval.id,
+          sourceKind: 'opportunity_pending_review',
+          title: mergedForEval.title,
+          organization: mergedForEval.organization,
+          category: mergedForEval.category,
+          classification: mergedForEval.classification,
+          summary: mergedForEval.summary,
+          deadline: mergedForEval.deadline,
+          deadlineExactAt: mergedForEval.deadlineExactAt,
+          deadlineType: mergedForEval.deadlineType,
+          availabilityStatus: mergedForEval.availabilityStatus,
+          applicationCycleType: mergedForEval.applicationCycleType,
+          openingDate: mergedForEval.openingDate,
+          importantDates: mergedForEval.importantDates,
+          officialUrl: mergedForEval.officialUrl,
+          applicationUrl: mergedForEval.applicationUrl,
+          canonicalUrl: mergedForEval.canonicalUrl,
+          sourceType: mergedForEval.sourceType,
+          sourceName: mergedForEval.sourceName,
+          eligibleStages: mergedForEval.eligibleStages,
+          eligibleDegrees: mergedForEval.eligibleDegrees,
+          eligibleBatches: mergedForEval.eligibleBatches,
+          minExperienceMonths: mergedForEval.minExperienceMonths,
+          maxExperienceMonths: mergedForEval.maxExperienceMonths,
+          experienceRequirementStatus: mergedForEval.experienceRequirementStatus,
+          unknownEligibilityFields: mergedForEval.unknownEligibilityFields,
+          ambiguousEligibilityNote: mergedForEval.ambiguousEligibilityNote,
+          compensation: mergedForEval.compensation,
+          verificationMethod: mergedForEval.verificationMethod,
+          verificationNotes: existing.verificationNotes,
+          supportingEvidence: mergedForEval.supportingEvidence,
+          sourceEvidenceConflict: mergedForEval.sourceEvidenceConflict,
+        },
+        otherPublished,
+        nowIso
+      );
+
+      const availability = assessPublicAvailabilityEligibility(mergedForEval, nowIso);
+      const evidenceConflicts = [
+        ...(mergedForEval.sourceEvidenceConflict ? [mergedForEval.sourceEvidenceConflict] : []),
+        ...liveEval.reviewReasons.filter((r) => !availability.reasons.includes(r)),
+      ];
+
+      // Decision 1: Closed or expired (when NOT an explicit source conflict awaiting owner resolution) -> expire & remove projection
+      if (
+        liveEval.reviewStatus === 'closed_or_expired' ||
+        availability.isExpiredOrClosed
+      ) {
+        transitionToExpiredCount += 1;
+        const reason =
+          cleanText(options.reason || '') ||
+          `C02.03A.03 published reconciliation: transitioned closed/expired record ${existing.id} to expired and removed public projection.`;
+
+        if (mode === 'dry_run') {
+          outcomes.push({
+            opportunityId: existing.id,
+            title: mergedForEval.title,
+            organization: mergedForEval.organization,
+            category: mergedForEval.category,
+            matchedInDataset: true,
+            classification: 'material_evidence_change_expire',
+            action: 'dry_run_would_expire',
+            previousStatus: 'published',
+            nextStatus: 'expired',
+            projectionChange: hasProjection ? 'remove_projection' : 'none',
+            recurringProgramDirectoryCandidate: false,
+            reviewStatusAfterMerge: liveEval.reviewStatus,
+            evidenceConflicts,
+            availabilityGateReasons: availability.reasons,
+            fieldDiffs,
+            auditEventId: null,
+            message: `Dry-run: would transition published record "${existing.id}" to expired and remove public projection.`,
+          });
+          continue;
+        }
+
+        const mut = await applyPublishedReconciliationMutationServer(
+          actor,
+          {
+            opportunityId: existing.id,
+            transition: 'transition_to_expired',
+            updatedFields,
+            reason,
+          },
+          { db: options.db, nowIso }
+        );
+        outcomes.push({
+          opportunityId: existing.id,
+          title: mut.opportunity.title,
+          organization: mut.opportunity.organization,
+          category: mut.opportunity.category,
+          matchedInDataset: true,
+          classification: 'material_evidence_change_expire',
+          action: 'transitioned_to_expired',
+          previousStatus: 'published',
+          nextStatus: mut.opportunity.status,
+          projectionChange: 'remove_projection',
+          recurringProgramDirectoryCandidate: false,
+          reviewStatusAfterMerge: liveEval.reviewStatus,
+          evidenceConflicts,
+          availabilityGateReasons: availability.reasons,
+          fieldDiffs,
+          auditEventId: mut.auditEventId,
+          message: `Transitioned "${existing.id}" to expired and removed public projection.`,
+        });
+        continue;
+      }
+
+      // Decision 2: Material evidence conflict / insufficient evidence / non-actionable -> quarantine to pending_review
+      if (liveEval.reviewStatus !== 'ready_for_approval' || !availability.actionable) {
+        transitionToPendingReviewCount += 1;
+        const recurringCandidate = availability.recommendedLifecycle === 'move_to_recurring_programs';
+        const reason =
+          cleanText(options.reason || '') ||
+          `C02.03A.03 published reconciliation: material evidence issue (${liveEval.reviewStatus}) requires renewed owner approval; transitioned ${existing.id} to non-public pending_review and removed public projection.`;
+
+        if (mode === 'dry_run') {
+          outcomes.push({
+            opportunityId: existing.id,
+            title: mergedForEval.title,
+            organization: mergedForEval.organization,
+            category: mergedForEval.category,
+            matchedInDataset: true,
+            classification: 'material_evidence_change_requires_renewed_approval',
+            action: 'dry_run_would_quarantine_pending_review',
+            previousStatus: 'published',
+            nextStatus: 'pending_review',
+            projectionChange: hasProjection ? 'remove_projection' : 'none',
+            recurringProgramDirectoryCandidate: recurringCandidate,
+            reviewStatusAfterMerge: liveEval.reviewStatus,
+            evidenceConflicts,
+            availabilityGateReasons: availability.reasons,
+            fieldDiffs,
+            auditEventId: null,
+            message: `Dry-run: would apply corrected evidence fields, transition "${existing.id}" to non-public pending_review (quarantined) due to ${liveEval.reviewStatus}, and remove public projection.`,
+          });
+          continue;
+        }
+
+        const mut = await applyPublishedReconciliationMutationServer(
+          actor,
+          {
+            opportunityId: existing.id,
+            transition: 'transition_to_pending_review_quarantined',
+            updatedFields,
+            quarantineReason: liveEval.reviewStatus,
+            reason,
+          },
+          { db: options.db, nowIso }
+        );
+        outcomes.push({
+          opportunityId: existing.id,
+          title: mut.opportunity.title,
+          organization: mut.opportunity.organization,
+          category: mut.opportunity.category,
+          matchedInDataset: true,
+          classification: 'material_evidence_change_requires_renewed_approval',
+          action: 'transitioned_to_pending_review',
+          previousStatus: 'published',
+          nextStatus: mut.opportunity.status,
+          projectionChange: 'remove_projection',
+          recurringProgramDirectoryCandidate: recurringCandidate,
+          reviewStatusAfterMerge: liveEval.reviewStatus,
+          evidenceConflicts,
+          availabilityGateReasons: availability.reasons,
+          fieldDiffs,
+          auditEventId: mut.auditEventId,
+          message: `Transitioned "${existing.id}" to non-public pending_review (quarantined: ${liveEval.reviewStatus}) and removed public projection.`,
+        });
+        continue;
+      }
+
+      // Decision 3: Evidence-backed & currently open -> safe metadata correction or no_changes
+      if (fieldDiffs.length === 0 && !needsProjectionRefresh) {
+        noChangesCount += 1;
+        outcomes.push({
+          opportunityId: existing.id,
+          title: existing.title,
+          organization: existing.organization,
+          category: existing.category,
+          matchedInDataset: true,
+          classification: 'no_changes',
+          action: 'no_changes',
+          previousStatus: 'published',
+          nextStatus: 'published',
+          projectionChange: 'none',
+          recurringProgramDirectoryCandidate: false,
+          reviewStatusAfterMerge: liveEval.reviewStatus,
+          evidenceConflicts: [],
+          availabilityGateReasons: [],
+          fieldDiffs: [],
+          auditEventId: null,
+          message: 'Published record and public projection already match corrected dataset.',
+        });
+        continue;
+      }
+
+      safeMetadataCorrectionCount += 1;
+      const projectionChange: PublishedRecordReconciliationOutcome['projectionChange'] =
+        missingProjectionSet.has(existing.id) ? 'sync_missing_projection' : 'refresh_projection';
+      const reason =
+        cleanText(options.reason || '') ||
+        `C02.03A.03 safe metadata correction for verified open published opportunity ${existing.id} (${fieldDiffs.map((d) => d.field).join(', ') || 'projection refresh'}).`;
+
+      if (mode === 'dry_run') {
+        outcomes.push({
+          opportunityId: existing.id,
+          title: mergedForEval.title,
+          organization: mergedForEval.organization,
+          category: mergedForEval.category,
+          matchedInDataset: true,
+          classification: 'safe_metadata_correction',
+          action: 'dry_run_would_update_published_metadata',
+          previousStatus: 'published',
+          nextStatus: 'published',
+          projectionChange,
+          recurringProgramDirectoryCandidate: false,
+          reviewStatusAfterMerge: liveEval.reviewStatus,
+          evidenceConflicts: [],
+          availabilityGateReasons: [],
+          fieldDiffs,
+          auditEventId: null,
+          message: `Dry-run: would apply safe metadata correction to published record "${existing.id}" (${fieldDiffs.map((d) => d.field).join(', ') || 'projection refresh'}) and refresh public projection.`,
+        });
+        continue;
+      }
+
+      const mut = await applyPublishedReconciliationMutationServer(
+        actor,
+        {
+          opportunityId: existing.id,
+          transition: 'safe_metadata_update_keep_published',
+          updatedFields,
+          reason,
+        },
+        { db: options.db, nowIso }
+      );
+      outcomes.push({
+        opportunityId: existing.id,
+        title: mut.opportunity.title,
+        organization: mut.opportunity.organization,
+        category: mut.opportunity.category,
+        matchedInDataset: true,
+        classification: 'safe_metadata_correction',
+        action: 'updated_published_metadata',
+        previousStatus: 'published',
+        nextStatus: mut.opportunity.status,
+        projectionChange,
+        recurringProgramDirectoryCandidate: false,
+        reviewStatusAfterMerge: liveEval.reviewStatus,
+        evidenceConflicts: [],
+        availabilityGateReasons: [],
+        fieldDiffs,
+        auditEventId: mut.auditEventId,
+        message: `Updated published metadata for "${existing.id}" (${fieldDiffs.map((d) => d.field).join(', ') || 'projection refresh'}) and atomically refreshed public projection.`,
+      });
+      continue;
+    }
+
+    // Published record NOT in the corrected dataset (e.g. opp-jncasr-srfp-2027, opp-gsoc-2027-prep,
+    // opp-iitb-fossee-2026, opp-jpmorgan-virtual-sim): evaluate against strict availability gates!
+    const availability = assessPublicAvailabilityEligibility(existing, nowIso);
+    const liveEval = evaluateCandidateForBulkReview(
+      {
+        candidateId: existing.id,
+        sourceKind: 'opportunity_pending_review',
+        title: existing.title,
+        organization: existing.organization,
+        category: existing.category,
+        classification: existing.classification,
+        summary: existing.summary,
+        deadline: existing.deadline,
+        deadlineExactAt: existing.deadlineExactAt,
+        deadlineType: existing.deadlineType,
+        availabilityStatus: existing.availabilityStatus,
+        applicationCycleType: existing.applicationCycleType,
+        openingDate: existing.openingDate,
+        importantDates: existing.importantDates,
+        officialUrl: existing.officialUrl,
+        applicationUrl: existing.applicationUrl,
+        canonicalUrl: existing.canonicalUrl,
+        sourceType: existing.sourceType,
+        sourceName: existing.sourceName,
+        eligibleStages: existing.eligibleStages,
+        eligibleDegrees: existing.eligibleDegrees,
+        eligibleBatches: existing.eligibleBatches,
+        minExperienceMonths: existing.minExperienceMonths,
+        maxExperienceMonths: existing.maxExperienceMonths,
+        experienceRequirementStatus: existing.experienceRequirementStatus,
+        unknownEligibilityFields: existing.unknownEligibilityFields,
+        ambiguousEligibilityNote: existing.ambiguousEligibilityNote,
+        compensation: existing.compensation,
+        verificationMethod: existing.verificationMethod,
+        verificationNotes: existing.verificationNotes,
+        supportingEvidence: existing.supportingEvidence,
+        sourceEvidenceConflict: existing.sourceEvidenceConflict,
+      },
+      otherPublished,
+      nowIso
+    );
+
+    if (availability.actionable && liveEval.reviewStatus === 'ready_for_approval') {
+      noChangesCount += 1;
+      outcomes.push({
+        opportunityId: existing.id,
+        title: existing.title,
+        organization: existing.organization,
+        category: existing.category,
+        matchedInDataset: false,
+        classification: 'no_changes',
+        action: 'no_changes',
+        previousStatus: 'published',
+        nextStatus: 'published',
+        projectionChange: 'none',
+        recurringProgramDirectoryCandidate: false,
+        reviewStatusAfterMerge: liveEval.reviewStatus,
+        evidenceConflicts: [],
+        availabilityGateReasons: [],
+        fieldDiffs: [],
+        auditEventId: null,
+        message: 'Published record outside dataset passed strict public availability gates; retained live untouched.',
+      });
+      continue;
+    }
+
+    if (
+      availability.isExpiredOrClosed ||
+      liveEval.isExpired ||
+      liveEval.reviewStatus === 'closed_or_expired'
+    ) {
+      transitionToExpiredCount += 1;
+      const fieldDiffs: PublishedFieldDiff[] = [
+        { field: 'status', before: 'published', after: 'expired' },
+        { field: 'deadlineType', before: existing.deadlineType, after: 'Closed' },
+        {
+          field: 'availabilityStatus',
+          before: existing.availabilityStatus ?? null,
+          after: 'closed_window',
+        },
+      ];
+      const reason =
+        cleanText(options.reason || '') ||
+        `C02.03A.03 published reconciliation: record "${existing.id}" has expired deadline (${existing.deadlineExactAt || existing.deadline}); transitioned to expired and removed stale public projection.`;
+
+      if (mode === 'dry_run') {
+        outcomes.push({
+          opportunityId: existing.id,
+          title: existing.title,
+          organization: existing.organization,
+          category: existing.category,
+          matchedInDataset: false,
+          classification: 'material_evidence_change_expire',
+          action: 'dry_run_would_expire',
+          previousStatus: 'published',
+          nextStatus: 'expired',
+          projectionChange: hasProjection ? 'remove_projection' : 'none',
+          recurringProgramDirectoryCandidate: false,
+          reviewStatusAfterMerge: liveEval.reviewStatus,
+          evidenceConflicts: liveEval.reviewReasons,
+          availabilityGateReasons: availability.reasons,
+          fieldDiffs,
+          auditEventId: null,
+          message: `Dry-run: would transition expired published record "${existing.id}" to expired and remove stale public projection.`,
+        });
+        continue;
+      }
+
+      const mut = await applyPublishedReconciliationMutationServer(
+        actor,
+        {
+          opportunityId: existing.id,
+          transition: 'transition_to_expired',
+          updatedFields: {
+            deadlineType: 'Closed',
+            availabilityStatus: 'closed_window',
+          },
+          reason,
+        },
+        { db: options.db, nowIso }
+      );
+      outcomes.push({
+        opportunityId: existing.id,
+        title: mut.opportunity.title,
+        organization: mut.opportunity.organization,
+        category: mut.opportunity.category,
+        matchedInDataset: false,
+        classification: 'material_evidence_change_expire',
+        action: 'transitioned_to_expired',
+        previousStatus: 'published',
+        nextStatus: mut.opportunity.status,
+        projectionChange: 'remove_projection',
+        recurringProgramDirectoryCandidate: false,
+        reviewStatusAfterMerge: liveEval.reviewStatus,
+        evidenceConflicts: liveEval.reviewReasons,
+        availabilityGateReasons: availability.reasons,
+        fieldDiffs,
+        auditEventId: mut.auditEventId,
+        message: `Transitioned expired published record "${existing.id}" to expired and removed stale public projection.`,
+      });
+      continue;
+    }
+
+    // Non-dataset published record failing public availability (e.g., opp-gsoc-2027-prep, opp-jpmorgan-virtual-sim)
+    transitionToPendingReviewCount += 1;
+    const recurringCandidate = availability.recommendedLifecycle === 'move_to_recurring_programs';
+    const nextAvailabilityStatus: OpportunityAvailabilityStatus | undefined =
+      availability.isUpcomingOrPrepGuide
+        ? 'upcoming_window'
+        : availability.hasGenericPortalUrl || availability.hasUnknownAvailability
+          ? 'unknown_availability'
+          : existing.availabilityStatus;
+
+    const updatedFields: Partial<OpportunityRecord> = {
+      ...(nextAvailabilityStatus ? { availabilityStatus: nextAvailabilityStatus } : {}),
+    };
+    const fieldDiffs: PublishedFieldDiff[] = [
+      { field: 'status', before: 'published', after: 'pending_review' },
+      { field: 'quarantinedForReview', before: Boolean(existing.quarantinedForReview), after: true },
+      ...(nextAvailabilityStatus && nextAvailabilityStatus !== existing.availabilityStatus
+        ? [
+            {
+              field: 'availabilityStatus',
+              before: existing.availabilityStatus ?? null,
+              after: nextAvailabilityStatus,
+            },
+          ]
+        : []),
+    ];
+    const quarantineReason = recurringCandidate
+      ? 'recurring_program_prep_guide_not_open_window'
+      : liveEval.reviewStatus;
+    const reason =
+      cleanText(options.reason || '') ||
+      `C02.03A.03 published reconciliation: record "${existing.id}" failed strict public availability gate (${quarantineReason}); transitioned to non-public pending_review and removed public projection.`;
+
+    if (mode === 'dry_run') {
+      outcomes.push({
+        opportunityId: existing.id,
+        title: existing.title,
+        organization: existing.organization,
+        category: existing.category,
+        matchedInDataset: false,
+        classification: 'material_evidence_change_requires_renewed_approval',
+        action: 'dry_run_would_quarantine_pending_review',
+        previousStatus: 'published',
+        nextStatus: 'pending_review',
+        projectionChange: hasProjection ? 'remove_projection' : 'none',
+        recurringProgramDirectoryCandidate: recurringCandidate,
+        reviewStatusAfterMerge: liveEval.reviewStatus,
+        evidenceConflicts: liveEval.reviewReasons,
+        availabilityGateReasons: availability.reasons,
+        fieldDiffs,
+        auditEventId: null,
+        message: `Dry-run: would transition "${existing.id}" to non-public pending_review (${quarantineReason}) and remove public projection.${recurringCandidate ? ' Belongs in recurring program directory until current official window opens.' : ''}`,
+      });
+      continue;
+    }
+
+    const mut = await applyPublishedReconciliationMutationServer(
+      actor,
+      {
+        opportunityId: existing.id,
+        transition: 'transition_to_pending_review_quarantined',
+        updatedFields,
+        quarantineReason,
+        reason,
+      },
+      { db: options.db, nowIso }
+    );
+    outcomes.push({
+      opportunityId: existing.id,
+      title: mut.opportunity.title,
+      organization: mut.opportunity.organization,
+      category: mut.opportunity.category,
+      matchedInDataset: false,
+      classification: 'material_evidence_change_requires_renewed_approval',
+      action: 'transitioned_to_pending_review',
+      previousStatus: 'published',
+      nextStatus: mut.opportunity.status,
+      projectionChange: 'remove_projection',
+      recurringProgramDirectoryCandidate: recurringCandidate,
+      reviewStatusAfterMerge: liveEval.reviewStatus,
+      evidenceConflicts: liveEval.reviewReasons,
+      availabilityGateReasons: availability.reasons,
+      fieldDiffs,
+      auditEventId: mut.auditEventId,
+      message: `Transitioned "${existing.id}" to non-public pending_review (quarantined: ${quarantineReason}) and removed public projection.`,
+    });
+  }
+
+  return {
+    mode,
+    destructiveDeletesPermitted: false,
+    duplicateCreationPermitted: false,
+    autoPublishedUnpublishedCount: 0,
+    evaluatedPublishedCount: publishedOpportunities.length,
+    matchedInDatasetCount,
+    safeMetadataCorrectionCount,
+    transitionToExpiredCount,
+    transitionToPendingReviewCount,
+    noChangesCount,
+    skippedDatasetIdsNotPublished,
+    datasetValidationErrors,
+    outcomes,
+  };
+}
+

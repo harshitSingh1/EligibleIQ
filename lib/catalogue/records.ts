@@ -2,7 +2,9 @@ import {
   ACADEMIC_STAGES,
   INITIAL_OPPORTUNITIES,
   OPPORTUNITY_CATEGORIES,
+  detectContradictoryDeadlineFields,
   getDeadlineMetrics,
+  getIstCalendarDateKey,
   isExplicitRollingDeadline,
   isOpportunityDeadlineExpired,
   type OpportunityRecord,
@@ -906,22 +908,279 @@ export function isLivePublicRecord(opp: OpportunityRecord): boolean {
   return true;
 }
 
+export interface PublicAvailabilityAssessment {
+  actionable: boolean;
+  isExpiredOrClosed: boolean;
+  isUpcomingOrPrepGuide: boolean;
+  isHistoricallyEstimated: boolean;
+  hasContradictoryDeadline: boolean;
+  hasUnsupportedRollingDeadline: boolean;
+  hasSourceEvidenceConflict: boolean;
+  hasGenericPortalUrl: boolean;
+  hasUnknownAvailability: boolean;
+  hasUndisclosedRenewalOnly: boolean;
+  recommendedLifecycle:
+    | 'keep_live'
+    | 'transition_to_expired'
+    | 'quarantine_for_verification'
+    | 'move_to_recurring_programs';
+  reasons: string[];
+}
+
+const GENERIC_NON_SPECIFIC_PORTAL_HOSTS = new Set([
+  'summerofcode.withgoogle.com',
+  'theforage.com',
+  'forage.com',
+]);
+
+const GENERIC_NON_SPECIFIC_QUERY_ID_KEYS = [
+  'gh_jid',
+  'jobid',
+  'job_id',
+  'jid',
+  'postingid',
+  'reqid',
+  'requisition',
+  'opportunityid',
+  'schemeid',
+  'id',
+];
+
+function detectGenericPortalHomepageForPublicGate(rawUrl: string): {
+  isGeneric: boolean;
+  reason: string | null;
+} {
+  if (!isSafePublicHttpUrl(rawUrl)) {
+    return { isGeneric: true, reason: 'Official URL failed safe public http(s) URL validation.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { isGeneric: true, reason: 'Official URL is malformed.' };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const normalizedPath =
+    parsed.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '').toLowerCase() || '/';
+  const hasIndividualQueryId = GENERIC_NON_SPECIFIC_QUERY_ID_KEYS.some((key) => {
+    const val = parsed.searchParams.get(key);
+    return typeof val === 'string' && val.trim().length >= 2;
+  });
+  if (hasIndividualQueryId) {
+    return { isGeneric: false, reason: null };
+  }
+
+  if (GENERIC_NON_SPECIFIC_PORTAL_HOSTS.has(host)) {
+    const segments = normalizedPath.split('/').filter(Boolean);
+    if (
+      segments.length === 0 ||
+      (segments.length === 1 &&
+        ['simulations', 'programs', 'about', 'rules', 'how-it-works', 'virtual-internships'].includes(
+          segments[0]
+        ))
+    ) {
+      return {
+        isGeneric: true,
+        reason: `Generic program homepage "${rawUrl}" does not point to an individual open opportunity or simulation page.`,
+      };
+    }
+  }
+
+  if (
+    host === 'scholarships.gov.in' &&
+    (normalizedPath === '/' ||
+      normalizedPath === '/all-scholarships' ||
+      normalizedPath === '/applicationform')
+  ) {
+    return {
+      isGeneric: true,
+      reason: `Generic NSP portal URL "${rawUrl}" lacks a scheme-specific guideline or specification document.`,
+    };
+  }
+
+  if (normalizedPath === '/') {
+    return {
+      isGeneric: true,
+      reason: `Root homepage URL "${rawUrl}" does not point to an individual opportunity notice.`,
+    };
+  }
+
+  return { isGeneric: false, reason: null };
+}
+
+function hasVerifiedRollingBasis(opp: OpportunityRecord): boolean {
+  const evidenceText = `${opp.supportingEvidence || ''} ${opp.verificationNotes || ''}`;
+  const hasOmittedDeadlineDisclaimer =
+    /no\s+fixed\s+closing\s+date\s+published|deadline\s+(?:is\s+)?(?:omitted|not\s+published|not\s+specified|unspecified)/i.test(
+      evidenceText
+    );
+  if (hasOmittedDeadlineDisclaimer) {
+    return false;
+  }
+  if (opp.availabilityStatus === 'explicit_rolling') {
+    return true;
+  }
+  return /\b(official(?:ly)?\s+(?:states?|says?|confirms?)\s+.*rolling|explicit(?:ly)?\s+rolling|rolling\s+admissions|accepted\s+on\s+a\s+rolling\s+basis|open\s+year[- ]round|continuous\s+intake)\b/i.test(
+    evidenceText
+  );
+}
+
+/**
+ * Evaluates whether a published record satisfies EligibleIQ's strict public availability gate.
+ * Verified provenance alone NEVER establishes that student applications are currently open.
+ */
+export function assessPublicAvailabilityEligibility(
+  opp: OpportunityRecord,
+  referenceDate?: Date | string
+): PublicAvailabilityAssessment {
+  const reasons: string[] = [];
+
+  if (!isLivePublicRecord(opp)) {
+    reasons.push('Record failed baseline live publication/verification evidence gate.');
+  }
+
+  const contradiction = detectContradictoryDeadlineFields(
+    {
+      deadline: opp.deadline,
+      deadlineExactAt: opp.deadlineExactAt,
+      deadlineType: opp.deadlineType,
+      availabilityStatus: opp.availabilityStatus,
+    },
+    referenceDate
+  );
+  if (contradiction.isContradictory) {
+    reasons.push(...contradiction.reasons);
+  }
+
+  const isExpiredOrClosed =
+    opp.deadlineType === 'Closed' ||
+    opp.availabilityStatus === 'closed_window' ||
+    isOpportunityDeadlineExpired(opp, referenceDate);
+  if (isExpiredOrClosed) {
+    reasons.push(
+      `Opportunity deadline (${opp.deadlineExactAt || opp.deadline}) is closed or expired under IST evaluation.`
+    );
+  }
+
+  const isHistoricallyEstimated = opp.deadlineType === 'Historically estimated';
+  if (isHistoricallyEstimated) {
+    reasons.push(
+      `Deadline "${opp.deadline}" is historically estimated rather than officially announced for the current cycle.`
+    );
+  }
+
+  const combinedPrepText = `${opp.title} ${opp.classification || ''}`;
+  const isPrepGuide =
+    /-prep(?:$|[-_])/i.test(opp.id) ||
+    /\b(prep(?:aration)?\s+guide|prep\s+tracker|program\s+prep|readiness\s+guide|application\s+prep)\b/i.test(
+      combinedPrepText
+    );
+  const todayIst = getIstCalendarDateKey(referenceDate);
+  const hasFutureOpeningDate =
+    typeof opp.openingDate === 'string' &&
+    isValidIsoCalendarDate(opp.openingDate) &&
+    opp.openingDate.trim() > todayIst;
+  const isUpcomingOrPrepGuide =
+    isPrepGuide ||
+    opp.deadlineType === 'Upcoming' ||
+    opp.availabilityStatus === 'upcoming_window' ||
+    hasFutureOpeningDate;
+  if (isPrepGuide) {
+    reasons.push(
+      'Preparation guide belongs in the recurring program directory until a current official application window opens.'
+    );
+  } else if (opp.deadlineType === 'Upcoming' || opp.availabilityStatus === 'upcoming_window') {
+    reasons.push('Opportunity is marked as an upcoming window that is not yet open.');
+  } else if (hasFutureOpeningDate) {
+    reasons.push(
+      `Application opening date (${opp.openingDate!.trim()}) is in the future relative to ${todayIst} IST.`
+    );
+  }
+
+  const hasUnknownAvailability =
+    opp.deadlineType === 'Unknown availability' || opp.availabilityStatus === 'unknown_availability';
+  if (hasUnknownAvailability) {
+    reasons.push('Opportunity availability status is unknown and requires official confirmation.');
+  }
+
+  const hasSourceEvidenceConflict =
+    typeof opp.sourceEvidenceConflict === 'string' && opp.sourceEvidenceConflict.trim().length > 0;
+  if (hasSourceEvidenceConflict) {
+    reasons.push(`Unresolved source evidence conflict: ${opp.sourceEvidenceConflict!.trim()}`);
+  }
+
+  const hasUndisclosedRenewalOnly =
+    opp.applicationCycleType === 'renewal_only' && !/\brenewal\b/i.test(opp.title);
+  if (hasUndisclosedRenewalOnly) {
+    reasons.push(
+      'Renewal-only scholarship window must not be shown without explicit Renewal-only disclosure.'
+    );
+  }
+
+  const genericUrlCheck = detectGenericPortalHomepageForPublicGate(opp.officialUrl);
+  if (genericUrlCheck.isGeneric && genericUrlCheck.reason) {
+    reasons.push(genericUrlCheck.reason);
+  }
+
+  const hasUnsupportedRollingDeadline =
+    !isExpiredOrClosed &&
+    opp.deadlineType === 'Rolling applications' &&
+    !hasVerifiedRollingBasis(opp);
+  if (hasUnsupportedRollingDeadline) {
+    reasons.push(
+      'Unsupported "Rolling applications" classification without explicit rolling evidence; use "Deadline unspecified" (open_deadline_unspecified) or provide official rolling confirmation.'
+    );
+  }
+
+  const actionable =
+    isLivePublicRecord(opp) &&
+    !isExpiredOrClosed &&
+    !contradiction.isContradictory &&
+    !isHistoricallyEstimated &&
+    !isUpcomingOrPrepGuide &&
+    !hasUnknownAvailability &&
+    !hasSourceEvidenceConflict &&
+    !hasUndisclosedRenewalOnly &&
+    !genericUrlCheck.isGeneric &&
+    !hasUnsupportedRollingDeadline;
+
+  const recommendedLifecycle: PublicAvailabilityAssessment['recommendedLifecycle'] = actionable
+    ? 'keep_live'
+    : isExpiredOrClosed
+      ? 'transition_to_expired'
+      : isPrepGuide
+        ? 'move_to_recurring_programs'
+        : 'quarantine_for_verification';
+
+  return {
+    actionable,
+    isExpiredOrClosed,
+    isUpcomingOrPrepGuide,
+    isHistoricallyEstimated,
+    hasContradictoryDeadline: contradiction.isContradictory,
+    hasUnsupportedRollingDeadline,
+    hasSourceEvidenceConflict,
+    hasGenericPortalUrl: genericUrlCheck.isGeneric,
+    hasUnknownAvailability,
+    hasUndisclosedRenewalOnly,
+    recommendedLifecycle,
+    reasons,
+  };
+}
+
 /**
  * Strict student-facing actionable opportunity gate:
  * - Must satisfy `isLivePublicRecord(opp)` (published, non-demo, non-quarantined, safe URLs,
  *   and recorded verification evidence).
- * - Must not be expired under IST (`Asia/Kolkata`) deadline evaluation.
+ * - Must satisfy `assessPublicAvailabilityEligibility(opp, referenceDate)` (open window, not expired,
+ *   not historically estimated, not upcoming/prep-guide, no contradictory dates, no unsupported rolling,
+ *   no unresolved source conflict, no generic homepage URL).
  */
 export function isActionablePublicRecord(
   opp: OpportunityRecord,
   referenceDate?: Date | string
 ): boolean {
-  if (!isLivePublicRecord(opp)) return false;
-  if (opp.availabilityStatus === 'closed_window' || opp.availabilityStatus === 'upcoming_window') {
-    return false;
-  }
-  if (isOpportunityDeadlineExpired(opp, referenceDate)) return false;
-  return true;
+  return assessPublicAvailabilityEligibility(opp, referenceDate).actionable;
 }
 
 export function publicCatalogueRecord(opp: OpportunityRecord): OpportunityRecord {
@@ -1175,37 +1434,51 @@ export function classifyCatalogueRecordForLegacyReconciliation(
   }
 
   if (hasEvidence && isLivePublicRecord(opp)) {
-    const actionable = !isPastDeadline;
-    if (isPastDeadline) {
-      reasons.push(`Verified record deadline (${opp.deadline}) has passed in IST.`);
+    const availability = assessPublicAvailabilityEligibility(opp, options?.referenceDate);
+    const actionable = availability.actionable;
+    if (!actionable) {
+      reasons.push(...availability.reasons);
     }
+    const shouldExpire = isPastDeadline || availability.isExpiredOrClosed;
+    const shouldQuarantine = !actionable && !shouldExpire;
     const inconsistent =
       publicProjectionExists !== null &&
       ((actionable && !publicProjectionExists) || (!actionable && publicProjectionExists));
     return {
       ...baseMeta,
       classification: 'verified_live',
-      publiclyDiscoverable: true,
+      publiclyDiscoverable: actionable,
       actionablePublicly: actionable,
       hasVerificationEvidence: true,
       verificationMetadataMissing: false,
       publicProjectionInconsistent: inconsistent,
-      requiresReview: isPastDeadline,
-      shouldQuarantineNonDestructively: false,
-      shouldTransitionToExpired: isPastDeadline,
-      recommendedAction: isPastDeadline
+      requiresReview: !actionable,
+      shouldQuarantineNonDestructively: shouldQuarantine,
+      shouldTransitionToExpired: shouldExpire,
+      recommendedAction: shouldExpire
         ? 'transition_to_expired'
-        : publicProjectionExists === false
-          ? 'sync_public_projection'
-          : 'keep_live',
+        : shouldQuarantine
+          ? 'quarantine_for_verification'
+          : publicProjectionExists === false
+            ? 'sync_public_projection'
+            : 'keep_live',
       reasons,
-      suggestedNonDestructivePatch: isPastDeadline
+      suggestedNonDestructivePatch: shouldExpire
         ? {
             status: 'expired',
             lifecycleState: 'expired',
             deadlineType: 'Closed',
+            availabilityStatus: 'closed_window',
           }
-        : null,
+        : shouldQuarantine
+          ? {
+              quarantinedForReview: true,
+              quarantineReason: 'public_availability_gate_failed',
+              status: 'pending_review',
+              lifecycleState: 'needs_review',
+              verificationStatus: 'needs_review',
+            }
+          : null,
     };
   }
 
