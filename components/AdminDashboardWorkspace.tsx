@@ -109,6 +109,7 @@ import {
   isDurableSourceFailing,
   isDurableSourceStale,
 } from '@/lib/admin/admin-overview';
+import type { CatalogueDiagnosticsPayload } from '@/lib/admin/catalogue-diagnostics-types';
 import {
   filterAndSortAdminOpportunities,
   hasExplicitVerificationEvidence,
@@ -298,6 +299,12 @@ export function AdminDashboardWorkspace({
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [overviewPayload, setOverviewPayload] =
     useState<AdminOverviewPayload | null>(null);
+  const [diagnosticsStatus, setDiagnosticsStatus] = useState<
+    'idle' | 'loading' | 'ready' | 'unavailable'
+  >('idle');
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const [catalogueDiagnostics, setCatalogueDiagnostics] =
+    useState<CatalogueDiagnosticsPayload | null>(null);
   const [overviewRefreshCounter, setOverviewRefreshCounter] = useState<number>(0);
   const prevAdminUidRef = useRef<string | null>(null);
   const roleRegistryError =
@@ -460,6 +467,9 @@ export function AdminDashboardWorkspace({
         setOverviewPayload(null);
         setOverviewStatus('idle');
         setOverviewError(null);
+        setCatalogueDiagnostics(null);
+        setDiagnosticsStatus('idle');
+        setDiagnosticsError(null);
         try {
           localStorage.removeItem(LEGACY_REMOVED_ROLE_STORAGE_KEY);
           for (const key of Object.values(ADMIN_STORAGE_KEYS)) {
@@ -488,6 +498,9 @@ export function AdminDashboardWorkspace({
         setOverviewPayload(null);
         setOverviewStatus('idle');
         setOverviewError(null);
+        setCatalogueDiagnostics(null);
+        setDiagnosticsStatus('idle');
+        setDiagnosticsError(null);
         setOrgDecisionReasons({});
         setOrgInternalNotes({});
         setOrgSubmissionFeedback({});
@@ -681,23 +694,86 @@ export function AdminDashboardWorkspace({
         setOverviewError(
           'Sign in with a verified administrative session to load live server records.'
         );
+        setCatalogueDiagnostics(null);
+        setDiagnosticsStatus('unavailable');
+        setDiagnosticsError(
+          'Sign in with a verified administrative session to inspect collection counts.'
+        );
         return;
       }
 
       setOverviewStatus('loading');
       setOverviewError(null);
+      setDiagnosticsStatus('loading');
+      setDiagnosticsError(null);
 
       try {
         const token = await user.getIdToken(false);
-        const res = await fetch('/api/v1/admin/overview', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          cache: 'no-store',
-          credentials: 'same-origin',
-          signal: controller.signal,
-        });
+        const [overviewFetch, diagnosticsFetch] = await Promise.allSettled([
+          fetch('/api/v1/admin/overview', {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: controller.signal,
+          }),
+          fetch('/api/v1/admin/catalogue-diagnostics', {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: controller.signal,
+          }),
+        ]);
+        if (cancelled) return;
+
+        if (diagnosticsFetch.status === 'fulfilled') {
+          try {
+            const diagRes = diagnosticsFetch.value;
+            const diagBody = (await diagRes.json()) as {
+              success?: boolean;
+              data?: CatalogueDiagnosticsPayload;
+              error?: { message?: string };
+            };
+            if (!cancelled) {
+              if (diagRes.ok && diagBody.success && diagBody.data) {
+                setCatalogueDiagnostics(diagBody.data);
+                setDiagnosticsStatus('ready');
+                setDiagnosticsError(null);
+              } else {
+                setDiagnosticsStatus((prev) => (prev === 'ready' ? 'ready' : 'unavailable'));
+                setDiagnosticsError(
+                  sanitizeUserFacingError(
+                    diagBody.error?.message,
+                    'Collection diagnostics are temporarily unavailable.'
+                  )
+                );
+              }
+            }
+          } catch {
+            if (!cancelled) {
+              setDiagnosticsStatus((prev) => (prev === 'ready' ? 'ready' : 'unavailable'));
+              setDiagnosticsError('Collection diagnostics could not be parsed.');
+            }
+          }
+        } else if (
+          !(
+            diagnosticsFetch.reason instanceof Error &&
+            diagnosticsFetch.reason.name === 'AbortError'
+          )
+        ) {
+          setDiagnosticsStatus((prev) => (prev === 'ready' ? 'ready' : 'unavailable'));
+          setDiagnosticsError('Collection diagnostics endpoint could not be reached.');
+        }
+
+        if (overviewFetch.status !== 'fulfilled') {
+          throw overviewFetch.reason;
+        }
+        const res = overviewFetch.value;
         const body = (await res.json()) as {
           success?: boolean;
           data?: AdminOverviewPayload;
@@ -2368,6 +2444,9 @@ export function AdminDashboardWorkspace({
               overviewStatus={overviewStatus}
               overviewError={overviewError}
               overviewPayload={overviewPayload}
+              diagnosticsStatus={diagnosticsStatus}
+              diagnosticsError={diagnosticsError}
+              catalogueDiagnostics={catalogueDiagnostics}
               referenceTimeMs={overviewReferenceTimeMs}
               onRefresh={() => setOverviewRefreshCounter((c) => c + 1)}
               onNavigate={handleOverviewNavigate}

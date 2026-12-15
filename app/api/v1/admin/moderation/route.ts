@@ -144,9 +144,9 @@ export async function GET(req: NextRequest) {
     listStagingItemsFromFirestore({ limit: 150 }),
     listRawRecordsFromFirestore({ limit: 150 }),
     db.collection('organizations').limit(200).get(),
-    db.collection('organizationSubmissions').limit(200).get(),
+    db.collection('organizationOpportunitySubmissions').limit(200).get(),
     db.collection('campaigns').limit(200).get(),
-    db.collection('issueReports').limit(200).get(),
+    db.collection('reports').limit(200).get(),
     db.collection('adminAuditLogs').orderBy('timestamp', 'desc').limit(120).get(),
   ]);
 
@@ -510,7 +510,7 @@ export async function POST(req: NextRequest) {
       batch.set(db.collection('adminAuditLogs').doc(auditEvent.id), auditEvent);
 
       // Sync linked organization submission if present so partner portal sees feedback
-      const subRef = db.collection('organizationSubmissions').doc(oppId);
+      const subRef = db.collection('organizationOpportunitySubmissions').doc(oppId);
       const subDoc = await subRef.get();
       if (subDoc.exists) {
         batch.update(subRef, {
@@ -809,7 +809,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const reportRef = db.collection('issueReports').doc(reportId);
+    const reportRef = db.collection('reports').doc(reportId);
     const snap = await reportRef.get();
     if (!snap.exists) {
       return jsonError('NOT_FOUND', `Student report "${reportId}" was not found.`, {

@@ -1,0 +1,57 @@
+import { NextRequest } from 'next/server';
+import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
+import {
+  generateRequestId,
+  getFirebaseAdminFirestore,
+  jsonError,
+  jsonSuccess,
+  requireServerAdminPermission,
+} from '@/lib/backend';
+import { collectCatalogueDiagnostics } from '@/lib/admin/catalogue-diagnostics';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Narrowly scoped, read-only, strictly RBAC-protected catalogue diagnostics endpoint.
+ * Returns non-secret aggregate counts and root-cause status across authoritative
+ * Firestore collections without exposing document bodies, PII, or credentials.
+ */
+export async function GET(req: NextRequest) {
+  const requestId =
+    req.headers.get('x-request-id') || generateRequestId('adm_diag');
+  const authResult = await verifyRequestAuthToken(
+    req.headers.get('authorization')
+  );
+
+  const permCheck = requireServerAdminPermission(
+    authResult,
+    'view_admin_dashboard'
+  );
+  if (!permCheck.allowed) {
+    return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+  }
+
+  const db = getFirebaseAdminFirestore();
+  if (!db) {
+    return jsonError(
+      'EXTERNAL_PROVIDER_UNCONFIGURED',
+      'Authoritative Firestore storage is currently unavailable.',
+      { status: 503, requestId }
+    );
+  }
+
+  try {
+    const diagnostics = await collectCatalogueDiagnostics({ db });
+    return jsonSuccess(diagnostics, {
+      requestId,
+      cacheStatus: 'BYPASS',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch {
+    return jsonError(
+      'UPSTREAM_UNAVAILABLE',
+      'Authoritative catalogue diagnostics could not be collected.',
+      { status: 503, requestId }
+    );
+  }
+}

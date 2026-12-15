@@ -841,6 +841,64 @@
   color: var(--d06-ink-muted);
 }
 
+/* Authoritative Collection Inventory Panel */
+.diagnosticsPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--d06-border);
+  background: var(--d06-surface-soft);
+}
+
+.diagnosticsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.diagnosticsCell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--d06-border);
+  background: var(--d06-surface);
+}
+
+.diagnosticsName {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.76rem;
+  color: var(--d06-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagnosticsCount {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--d06-ink);
+}
+
+.diagnosticsUnavailable {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--d06-coral);
+}
+
+.diagnosticsFindings {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .heroBand {

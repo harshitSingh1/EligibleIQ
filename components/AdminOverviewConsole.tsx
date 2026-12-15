@@ -40,6 +40,10 @@ import ExperienceState, {
   RefreshFreshnessBar,
   sanitizeUserFacingError,
 } from '@/components/ExperienceState';
+import type {
+  CatalogueDiagnosticsPayload,
+  CollectionCountSummary,
+} from '@/lib/admin/catalogue-diagnostics-types';
 import styles from './AdminD06.module.css';
 
 interface AdminOverviewConsoleProps {
@@ -48,6 +52,9 @@ interface AdminOverviewConsoleProps {
   overviewStatus: 'idle' | 'loading' | 'ready' | 'unavailable';
   overviewError: string | null;
   overviewPayload: AdminOverviewPayload | null;
+  diagnosticsStatus?: 'idle' | 'loading' | 'ready' | 'unavailable';
+  diagnosticsError?: string | null;
+  catalogueDiagnostics?: CatalogueDiagnosticsPayload | null;
   referenceTimeMs: number;
   onRefresh: () => void;
   onNavigate: (target: AdminPriorityNavigationTarget) => void;
@@ -91,6 +98,9 @@ export function AdminOverviewConsole({
   overviewStatus,
   overviewError,
   overviewPayload,
+  diagnosticsStatus = 'idle',
+  diagnosticsError = null,
+  catalogueDiagnostics = null,
   referenceTimeMs,
   onRefresh,
   onNavigate,
@@ -824,6 +834,112 @@ export function AdminOverviewConsole({
             </div>
           </div>
         )}
+
+        {/* Authoritative Firestore Collection Inventory */}
+        <div className={styles.diagnosticsPanel} data-testid="admin-collection-diagnostics">
+          <div className={styles.healthPanelHeader}>
+            <h3 className={styles.healthPanelTitle}>Authoritative collection inventory</h3>
+            <span className={styles.healthPanelValue}>
+              {catalogueDiagnostics
+                ? `${catalogueDiagnostics.firebaseTarget.projectId} · ${catalogueDiagnostics.firebaseTarget.firestoreDatabaseId}`
+                : diagnosticsStatus === 'loading'
+                  ? 'Querying Firestore...'
+                  : 'Diagnostics unavailable'}
+            </span>
+          </div>
+
+          {diagnosticsStatus === 'loading' && !catalogueDiagnostics ? (
+            <p className={styles.priorityDetail}>
+              Collecting aggregate counts across canonical catalogue, projection, sources,
+              programs/exams, and ingestion collections...
+            </p>
+          ) : !catalogueDiagnostics ? (
+            <p className={styles.priorityDetail}>
+              {sanitizeUserFacingError(
+                diagnosticsError,
+                'Authoritative collection counts could not be retrieved.'
+              )}
+            </p>
+          ) : (
+            <>
+              <div className={styles.diagnosticsGrid}>
+                {(
+                  [
+                    ['opportunities', catalogueDiagnostics.collections.opportunities],
+                    ['publicOpportunities', catalogueDiagnostics.collections.publicOpportunities],
+                    ['sources', catalogueDiagnostics.collections.sources],
+                    ['recurringPrograms', catalogueDiagnostics.collections.recurringPrograms],
+                    ['examDefinitions', catalogueDiagnostics.collections.examDefinitions],
+                    ['ingestionRuns', catalogueDiagnostics.collections.ingestionRuns],
+                    ['ingestionRawRecords', catalogueDiagnostics.collections.ingestionRawRecords],
+                    ['ingestionStagingItems', catalogueDiagnostics.collections.ingestionStagingItems],
+                    ['ingestionCheckpoints', catalogueDiagnostics.collections.ingestionCheckpoints],
+                  ] as Array<[string, CollectionCountSummary]>
+                ).map(([name, summary]) => (
+                  <div key={name} className={styles.diagnosticsCell}>
+                    <span className={styles.diagnosticsName}>{name}</span>
+                    <span
+                      className={
+                        summary.status === 'available'
+                          ? styles.diagnosticsCount
+                          : styles.diagnosticsUnavailable
+                      }
+                    >
+                      {summary.status === 'available' && summary.total !== null
+                        ? summary.total
+                        : 'Unavailable'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {catalogueDiagnostics.collections.opportunities.breakdown && (
+                <div className={styles.healthSummaryRow}>
+                  <span>
+                    Published:{' '}
+                    <strong>{catalogueDiagnostics.collections.opportunities.breakdown.published}</strong>
+                  </span>
+                  <span>
+                    Pending review:{' '}
+                    <strong>{catalogueDiagnostics.collections.opportunities.breakdown.pending_review}</strong>
+                  </span>
+                  <span>
+                    Draft:{' '}
+                    <strong>{catalogueDiagnostics.collections.opportunities.breakdown.draft}</strong>
+                  </span>
+                  <span>
+                    Live public eligible:{' '}
+                    <strong>{catalogueDiagnostics.collections.opportunities.breakdown.livePublicEligible}</strong>
+                  </span>
+                  <span>
+                    Missing evidence:{' '}
+                    <strong>
+                      {catalogueDiagnostics.collections.opportunities.breakdown.missingVerificationEvidence}
+                    </strong>
+                  </span>
+                  <span>
+                    Sources active/approved:{' '}
+                    <strong>
+                      {catalogueDiagnostics.collections.sources.breakdown
+                        ? `${catalogueDiagnostics.collections.sources.breakdown.active}/${catalogueDiagnostics.collections.sources.breakdown.approved}`
+                        : 'Unavailable'}
+                    </strong>
+                  </span>
+                </div>
+              )}
+
+              {catalogueDiagnostics.diagnosis.findings.length > 0 && (
+                <ul className={styles.diagnosticsFindings}>
+                  {catalogueDiagnostics.diagnosis.findings.map((f) => (
+                    <li key={f.code} className={styles.priorityDetail}>
+                      {f.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
       </section>
 
       {/* Section 3: Collapsible Authoritative Audit Activity */}
