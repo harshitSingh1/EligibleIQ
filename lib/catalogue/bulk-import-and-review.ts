@@ -545,12 +545,14 @@ export function validateAndEvaluatePortableCandidates(
     }
     if (
       c.availabilityStatus !== undefined &&
+      c.availabilityStatus !== null &&
       !ALLOWED_AVAILABILITY_STATUSES.includes(c.availabilityStatus)
     ) {
       errors.push(`Invalid availabilityStatus "${String(c.availabilityStatus)}".`);
     }
     if (
       c.applicationCycleType !== undefined &&
+      c.applicationCycleType !== null &&
       !ALLOWED_APPLICATION_CYCLE_TYPES.includes(c.applicationCycleType)
     ) {
       errors.push(`Invalid applicationCycleType "${String(c.applicationCycleType)}".`);
@@ -572,7 +574,7 @@ export function validateAndEvaluatePortableCandidates(
         deadline,
         deadlineExactAt: c.deadlineExactAt,
         deadlineType: c.deadlineType,
-        availabilityStatus: c.availabilityStatus,
+        availabilityStatus: c.availabilityStatus ?? undefined,
       },
       referenceNowIso
     );
@@ -583,7 +585,7 @@ export function validateAndEvaluatePortableCandidates(
     }
 
     let deadlineExactAt: string | null = null;
-    if (c.deadlineExactAt !== undefined && c.deadlineExactAt !== '') {
+    if (c.deadlineExactAt !== undefined && c.deadlineExactAt !== null && c.deadlineExactAt !== '') {
       const parsedExact = parseExactOfficialDeadlineTimestamp(c.deadlineExactAt);
       if (!parsedExact) {
         errors.push(
@@ -604,12 +606,12 @@ export function validateAndEvaluatePortableCandidates(
       }
     }
 
-    if (c.assessmentDate !== undefined && c.assessmentDate !== '') {
+    if (c.assessmentDate !== undefined && c.assessmentDate !== null && c.assessmentDate !== '') {
       if (!isValidIsoCalendarDate(c.assessmentDate)) {
         errors.push('assessmentDate must be a valid YYYY-MM-DD date.');
       }
     }
-    if (c.applicationFee !== undefined && c.applicationFee !== '') {
+    if (c.applicationFee !== undefined && c.applicationFee !== null && c.applicationFee !== '') {
       if (!isSafeMetadataText(c.applicationFee, 160)) {
         errors.push('applicationFee contains unsafe text or exceeds 160 chars.');
       }
@@ -2577,6 +2579,19 @@ export interface ReconcilePendingDatasetResult {
   skippedCount: number;
   invalidCount: number;
   autoPublishedCount: 0;
+  catalogueDiagnostics: {
+    rawOpportunityCount: number;
+    rawPendingReviewCount: number;
+    parsedPendingReviewCount: number;
+    rejectedDocumentsCount: number;
+    rejectedDocuments: Array<{
+      id: string;
+      rawStatus: string | null;
+      rawLifecycleState: string | null;
+      reasons: string[];
+    }>;
+    warnings: string[];
+  };
   outcomes: PendingRecordCorrectionOutcome[];
 }
 
@@ -2616,6 +2631,9 @@ export async function reconcilePendingCandidatesFromDatasetServer(
   for (const opp of existingLoaded.opportunities) {
     existingById.set(opp.id, opp);
   }
+  const rejectedById = new Map(
+    existingLoaded.rejectedDocuments.map((doc) => [doc.id, doc])
+  );
 
   // Validate candidate payloads standalone (against empty existing list so IDs are not rejected as duplicates)
   const standaloneValidation = validateAndEvaluatePortableCandidates(
@@ -2670,6 +2688,7 @@ export async function reconcilePendingCandidatesFromDatasetServer(
 
     const existing = existingById.get(evalItem.candidateId);
     if (!existing || existing.status !== 'pending_review') {
+      const rejectedMatch = !existing ? rejectedById.get(evalItem.candidateId) : undefined;
       skippedCount += 1;
       outcomes.push({
         candidateId: evalItem.candidateId,
@@ -2679,9 +2698,11 @@ export async function reconcilePendingCandidatesFromDatasetServer(
         previousFingerprint: existing ? computeOpportunityEvidenceFingerprint(existing) : null,
         nextFingerprint: null,
         auditEventId: null,
-        message: !existing
-          ? `Record "${evalItem.candidateId}" does not exist in Firestore yet (use import-candidates to stage new records).`
-          : `Record "${evalItem.candidateId}" has status "${existing.status}" (only pending_review records are modified by correct-pending).`,
+        message: rejectedMatch
+          ? `Record "${evalItem.candidateId}" EXISTS in Firestore (rawStatus="${rejectedMatch.rawStatus ?? 'unset'}") but failed readCatalogueRecord validation (${rejectedMatch.reasons.join(' | ')}). Run diagnose-records and repair-records before correct-pending.`
+          : !existing
+            ? `Record "${evalItem.candidateId}" does not exist in Firestore yet (use import-candidates to stage new records).`
+            : `Record "${evalItem.candidateId}" has status "${existing.status}" (only pending_review records are modified by correct-pending).`,
       });
       continue;
     }
@@ -2761,6 +2782,13 @@ export async function reconcilePendingCandidatesFromDatasetServer(
     });
   }
 
+  const diagWarnings: string[] = [];
+  if (existingLoaded.rejectedDocuments.length > 0) {
+    diagWarnings.push(
+      `${existingLoaded.rejectedDocuments.length} raw Firestore opportunity document(s) were rejected by readCatalogueRecord (raw pending_review=${existingLoaded.rawPendingReviewCount}, parsed pending_review=${existingLoaded.parsedPendingReviewCount}). Run diagnose-records and repair-records before re-running correct-pending.`
+    );
+  }
+
   return {
     mode,
     totalInDataset: parsedCandidates.length,
@@ -2769,6 +2797,14 @@ export async function reconcilePendingCandidatesFromDatasetServer(
     skippedCount,
     invalidCount,
     autoPublishedCount: 0,
+    catalogueDiagnostics: {
+      rawOpportunityCount: existingLoaded.rawOpportunityCount,
+      rawPendingReviewCount: existingLoaded.rawPendingReviewCount,
+      parsedPendingReviewCount: existingLoaded.parsedPendingReviewCount,
+      rejectedDocumentsCount: existingLoaded.rejectedDocuments.length,
+      rejectedDocuments: existingLoaded.rejectedDocuments,
+      warnings: diagWarnings,
+    },
     outcomes,
   };
 }

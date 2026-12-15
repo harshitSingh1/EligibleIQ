@@ -170,6 +170,36 @@ npx tsx scripts/catalogue-operations.ts revalidate-evidence --email="$OwnerEmail
 npx tsx scripts/catalogue-operations.ts revalidate-evidence --email="$OwnerEmail" --scope=pending --max-records=50 --apply --reason="C02.03A.01 live official evidence revalidation"
 ```
 
+## Step 5D — Raw Database Diagnostics & Non-Destructive Schema Repair (`diagnose-records` & `repair-records`)
+
+If `review-candidates` or `revalidate-evidence` ever reports `0` pending records unexpectedly (or emits a `parser_incompatibility` / `invalid_persisted_records` warning), **do not reimport the dataset or delete documents**. Run the strictly read-only raw database diagnostic first:
+
+```powershell
+# 1. Read-only raw Firestore inspection (zero writes; checks raw vs parsed counts, rejected IDs/reasons, and all 29 dataset IDs)
+npx tsx scripts/catalogue-operations.ts diagnose-records --email="$OwnerEmail" --out="tmp-diagnose-records.json"
+```
+
+If `diagnose-records` reports schema-incompatible or nullable fields (for example `deadlineExactAt: null`, omitted `maxExperienceMonths`, Firestore `Timestamp` fields, or missing optional arrays), preview and apply the non-destructive repair:
+
+```powershell
+# 2. Dry-run preview of field-level repairs (zero writes; shows exact before/after diffs)
+npx tsx scripts/catalogue-operations.ts repair-records --email="$OwnerEmail" --out="tmp-repair-preview.json"
+
+# 3. Apply non-destructive schema repairs (preserves IDs, provenance, audit logs, and pending_review status; NEVER auto-publishes or deletes)
+npx tsx scripts/catalogue-operations.ts repair-records --email="$OwnerEmail" --apply --reason="C02.03A.02 non-destructive schema repair for persisted pending records"
+```
+
+After repairing schema incompatibilities, re-run `correct-pending` (dry-run then `--apply`), `revalidate-evidence`, and `review-candidates` to confirm all pending records reappear cleanly:
+
+```powershell
+# 4. Re-check pending dataset corrections (dry-run first)
+npx tsx scripts/catalogue-operations.ts correct-pending --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json"
+npx tsx scripts/catalogue-operations.ts correct-pending --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json" --apply --reason="C02.03A.02 verify pending dataset alignment after schema repair"
+
+# 5. Re-run live evidence revalidation (dry-run)
+npx tsx scripts/catalogue-operations.ts revalidate-evidence --email="$OwnerEmail" --scope=pending --max-records=50 --out="tmp-revalidation-report.json"
+```
+
 ---
 
 ## Step 6 — Generate Compact 4-Group Review Report & Expiring Approval Manifest

@@ -203,8 +203,60 @@ export function isValidIsoTimestamp(value: unknown): boolean {
 }
 
 const ISO_CALENDAR_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+// Block NUL/non-whitespace control chars and script/event payloads while allowing benign \t, \n, \r in multiline notes.
 const UNSAFE_METADATA_TEXT_RE =
-  /[\u0000-\u001F\u007F]|<\s*script\b|javascript\s*:|data\s*:\s*text\/html|on(?:error|load|click|focus|mouseover)\s*=/i;
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|<\s*script\b|javascript\s*:|data\s*:\s*text\/html|on(?:error|load|click|focus|mouseover)\s*=/i;
+
+export function coerceIsoTimestampLike(value: unknown): {
+  iso: string | null;
+  wasTimestampObject: boolean;
+} {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (isValidIsoTimestamp(trimmed)) {
+      return { iso: trimmed, wasTimestampObject: false };
+    }
+    return { iso: null, wasTimestampObject: false };
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as {
+      toDate?: unknown;
+      seconds?: unknown;
+      _seconds?: unknown;
+      nanoseconds?: unknown;
+      _nanoseconds?: unknown;
+    };
+    if (typeof obj.toDate === 'function') {
+      try {
+        const dt = (obj.toDate as () => Date)();
+        if (dt instanceof Date && Number.isFinite(dt.getTime()) && dt.getTime() > 0) {
+          return { iso: dt.toISOString(), wasTimestampObject: true };
+        }
+      } catch {
+        return { iso: null, wasTimestampObject: true };
+      }
+    }
+    const sec =
+      typeof obj.seconds === 'number'
+        ? obj.seconds
+        : typeof obj._seconds === 'number'
+          ? obj._seconds
+          : null;
+    if (sec !== null && Number.isFinite(sec) && sec > 0) {
+      const nanos =
+        typeof obj.nanoseconds === 'number'
+          ? obj.nanoseconds
+          : typeof obj._nanoseconds === 'number'
+            ? obj._nanoseconds
+            : 0;
+      const dt = new Date(sec * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1e6));
+      if (Number.isFinite(dt.getTime()) && dt.getTime() > 0) {
+        return { iso: dt.toISOString(), wasTimestampObject: true };
+      }
+    }
+  }
+  return { iso: null, wasTimestampObject: false };
+}
 
 export function isValidIsoCalendarDate(value: unknown): boolean {
   if (typeof value !== 'string') return false;
@@ -236,188 +288,573 @@ export function isFixtureOpportunityId(id: string): boolean {
   return fixtureIds.has(id);
 }
 
+export interface CatalogueRecordRepairIssue {
+  field: string;
+  code:
+    | 'nullable_optional_field'
+    | 'missing_max_experience_months'
+    | 'firestore_timestamp_field'
+    | 'missing_optional_array'
+    | 'missing_required_exam'
+    | 'blank_optional_string'
+    | 'legacy_admin_status_value';
+  description: string;
+}
+
+export interface CatalogueRecordParseDiagnostics {
+  record: OpportunityRecord | null;
+  errors: string[];
+  repairableIssues: CatalogueRecordRepairIssue[];
+  rawStatus: string | null;
+  rawLifecycleState: string | null;
+}
+
+const NULLABLE_OPTIONAL_METADATA_FIELDS = [
+  'deadlineExactAt',
+  'availabilityStatus',
+  'applicationCycleType',
+  'experienceRequirementStatus',
+  'unknownEligibilityFields',
+  'canonicalUrl',
+  'applicationUrl',
+  'assessmentDate',
+  'applicationFee',
+  'applicationInstructions',
+  'importantDates',
+  'sourceEvidenceConflict',
+  'evidenceFingerprint',
+  'lastRevalidatedAt',
+  'openingDate',
+  'selectionProcess',
+  'ambiguousEligibilityNote',
+  'minExperienceMonths',
+  'minCgpa',
+  'minPercentage',
+  'verificationMethod',
+  'verificationNotes',
+  'supportingEvidence',
+  'primarySourceId',
+] as const;
+
+/**
+ * Validates and normalizes a raw Firestore catalogue document while returning exact
+ * per-field failure reasons and non-destructive schema-compatibility findings.
+ *
+ * - Accepts legitimate optional `null` / `''` values without losing records, normalizing them
+ *   out of the returned `OpportunityRecord` (while recording a repairable issue for cleanup).
+ * - Accepts omitted `maxExperienceMonths` (`undefined`) by normalizing safely to `null`
+ *   (never fabricating `0`).
+ * - Accepts Firestore Timestamp objects for `lastChecked`, `lastVerifiedAt`, and `deadlineExactAt`.
+ * - Preserves strict public publication gates (`isLivePublicRecord`, `hasRecordedVerificationEvidence`,
+ *   `isActionablePublicRecord`) untouched.
+ */
+export function parseCatalogueRecordWithDiagnostics(
+  id: string,
+  raw: Record<string, unknown>,
+  options: { allowDraftStatus?: boolean } = {}
+): CatalogueRecordParseDiagnostics {
+  const errors: string[] = [];
+  const repairableIssues: CatalogueRecordRepairIssue[] = [];
+  const rawStatus =
+    typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim() : null;
+  const rawLifecycleState =
+    typeof raw.lifecycleState === 'string' && raw.lifecycleState.trim()
+      ? raw.lifecycleState.trim()
+      : null;
+
+  if (!DOC_ID_REGEX.test(id)) {
+    errors.push(`Invalid document ID format "${id}".`);
+  }
+
+  // Coerce `lastChecked` if stored as Firestore Timestamp
+  let normalizedLastChecked: string | null = null;
+  if (typeof raw.lastChecked === 'string' && raw.lastChecked.trim().length > 0) {
+    normalizedLastChecked = raw.lastChecked.trim();
+  } else {
+    const coerced = coerceIsoTimestampLike(raw.lastChecked);
+    if (coerced.iso) {
+      normalizedLastChecked = coerced.iso;
+      if (coerced.wasTimestampObject) {
+        repairableIssues.push({
+          field: 'lastChecked',
+          code: 'firestore_timestamp_field',
+          description: 'lastChecked is stored as a Firestore Timestamp object instead of an ISO string.',
+        });
+      }
+    } else {
+      errors.push('Missing or invalid required string field "lastChecked".');
+    }
+  }
+
+  // Coerce optional `lastVerifiedAt` if stored as Firestore Timestamp
+  let normalizedLastVerifiedAt: string | undefined;
+  if (raw.lastVerifiedAt !== undefined && raw.lastVerifiedAt !== null && raw.lastVerifiedAt !== '') {
+    const coerced = coerceIsoTimestampLike(raw.lastVerifiedAt);
+    if (coerced.iso) {
+      normalizedLastVerifiedAt = coerced.iso;
+      if (coerced.wasTimestampObject) {
+        repairableIssues.push({
+          field: 'lastVerifiedAt',
+          code: 'firestore_timestamp_field',
+          description: 'lastVerifiedAt is stored as a Firestore Timestamp object instead of an ISO string.',
+        });
+      }
+    } else if (typeof raw.lastVerifiedAt === 'string') {
+      normalizedLastVerifiedAt = raw.lastVerifiedAt.trim();
+    }
+  } else if (raw.lastVerifiedAt === null) {
+    repairableIssues.push({
+      field: 'lastVerifiedAt',
+      code: 'nullable_optional_field',
+      description: 'Optional field "lastVerifiedAt" is persisted as null.',
+    });
+  }
+
+  // Check remaining required strings (handle missing/blank requiredExam explicitly for admin diagnostics)
+  let normalizedRequiredExam: string | null = null;
+  for (const k of requiredStrings) {
+    if (k === 'lastChecked') continue;
+    if (k === 'requiredExam') {
+      if (typeof raw.requiredExam === 'string' && raw.requiredExam.trim().length > 0) {
+        normalizedRequiredExam = raw.requiredExam.trim();
+      } else if (
+        options.allowDraftStatus &&
+        (raw.requiredExam === undefined || raw.requiredExam === null || raw.requiredExam === '')
+      ) {
+        normalizedRequiredExam = 'None';
+        repairableIssues.push({
+          field: 'requiredExam',
+          code: 'missing_required_exam',
+          description: 'Field "requiredExam" is missing or empty; defaults safely to "None".',
+        });
+      } else {
+        errors.push('Missing or invalid required string field "requiredExam".');
+      }
+      continue;
+    }
+    const val = raw[k];
+    if (typeof val !== 'string' || val.trim().length === 0) {
+      const valueDesc =
+        val === undefined ? 'undefined' : val === null ? 'null' : val === '' ? 'empty string' : typeof val;
+      errors.push(`Missing or invalid required string field "${k}" (${valueDesc}).`);
+    }
+  }
+
+  // Track nullable optional metadata fields that were persisted as `null`
+  for (const field of NULLABLE_OPTIONAL_METADATA_FIELDS) {
+    if (raw[field] === null) {
+      repairableIssues.push({
+        field,
+        code: 'nullable_optional_field',
+        description: `Optional field "${field}" is persisted as null instead of omitted.`,
+      });
+    }
+  }
+
+  // Validate string arrays (eligibleStages, eligibleDegrees, requiredSkills)
+  const normalizedArrays: Record<(typeof stringArrays)[number], string[]> = {
+    eligibleStages: [],
+    eligibleDegrees: [],
+    requiredSkills: [],
+  };
+  for (const k of stringArrays) {
+    const val = raw[k];
+    if ((val === undefined || val === null) && options.allowDraftStatus) {
+      normalizedArrays[k] = [];
+      repairableIssues.push({
+        field: k,
+        code: 'missing_optional_array',
+        description: `Optional array field "${k}" is ${val === null ? 'null' : 'missing'}; normalized to [].`,
+      });
+    } else if (!Array.isArray(val) || !val.every((v) => typeof v === 'string')) {
+      errors.push(`Field "${k}" must be an array of strings.`);
+    } else {
+      normalizedArrays[k] = val as string[];
+    }
+  }
+
+  // Validate eligibleBatches
+  let normalizedEligibleBatches: number[] = [];
+  if ((raw.eligibleBatches === undefined || raw.eligibleBatches === null) && options.allowDraftStatus) {
+    normalizedEligibleBatches = [];
+    repairableIssues.push({
+      field: 'eligibleBatches',
+      code: 'missing_optional_array',
+      description: `Optional array field "eligibleBatches" is ${raw.eligibleBatches === null ? 'null' : 'missing'}; normalized to [].`,
+    });
+  } else if (
+    !Array.isArray(raw.eligibleBatches) ||
+    !raw.eligibleBatches.every((v) => typeof v === 'number' && Number.isFinite(v))
+  ) {
+    errors.push('Field "eligibleBatches" must be an array of finite numbers.');
+  } else {
+    normalizedEligibleBatches = raw.eligibleBatches as number[];
+  }
+
+  // Validate maxExperienceMonths: null or finite >= 0 (if omitted/undefined, safely normalize to null, never 0!)
+  let normalizedMaxExperienceMonths: number | null = null;
+  if (raw.maxExperienceMonths === undefined) {
+    normalizedMaxExperienceMonths = null;
+    repairableIssues.push({
+      field: 'maxExperienceMonths',
+      code: 'missing_max_experience_months',
+      description: 'Field "maxExperienceMonths" is undefined; normalized safely to null (unknown).',
+    });
+  } else if (raw.maxExperienceMonths === null) {
+    normalizedMaxExperienceMonths = null;
+  } else if (
+    typeof raw.maxExperienceMonths === 'number' &&
+    Number.isFinite(raw.maxExperienceMonths) &&
+    raw.maxExperienceMonths >= 0
+  ) {
+    normalizedMaxExperienceMonths = raw.maxExperienceMonths;
+  } else {
+    errors.push(
+      `Invalid "maxExperienceMonths" value (${String(raw.maxExperienceMonths)}); expected null or non-negative finite number.`
+    );
+  }
+
+  // Validate optional experienceRequirementStatus (skip undefined, null, '')
+  let normalizedExpStatus: OpportunityRecord['experienceRequirementStatus'] | undefined;
+  if (
+    raw.experienceRequirementStatus !== undefined &&
+    raw.experienceRequirementStatus !== null &&
+    raw.experienceRequirementStatus !== ''
+  ) {
+    if (
+      !['zero_experience_explicit', 'explicit_range', 'unknown'].includes(
+        String(raw.experienceRequirementStatus)
+      )
+    ) {
+      errors.push(
+        `Invalid "experienceRequirementStatus" value "${String(raw.experienceRequirementStatus)}".`
+      );
+    } else {
+      normalizedExpStatus = raw.experienceRequirementStatus as OpportunityRecord['experienceRequirementStatus'];
+    }
+  } else if (raw.experienceRequirementStatus === '') {
+    repairableIssues.push({
+      field: 'experienceRequirementStatus',
+      code: 'blank_optional_string',
+      description: 'Optional field "experienceRequirementStatus" is an empty string.',
+    });
+  }
+
+  // Validate optional unknownEligibilityFields (skip undefined, null)
+  let normalizedUnknownFields: string[] | undefined;
+  if (raw.unknownEligibilityFields !== undefined && raw.unknownEligibilityFields !== null) {
+    if (
+      !Array.isArray(raw.unknownEligibilityFields) ||
+      !raw.unknownEligibilityFields.every((v) => typeof v === 'string' && v.trim().length > 0)
+    ) {
+      errors.push('Field "unknownEligibilityFields" must be an array of non-empty strings.');
+    } else {
+      normalizedUnknownFields = raw.unknownEligibilityFields as string[];
+    }
+  }
+
+  // Validate optional deadlineExactAt (skip undefined, null, ''; coerce Firestore Timestamp)
+  let normalizedDeadlineExactAt: string | undefined;
+  if (raw.deadlineExactAt !== undefined && raw.deadlineExactAt !== null && raw.deadlineExactAt !== '') {
+    const coerced = coerceIsoTimestampLike(raw.deadlineExactAt);
+    if (!coerced.iso) {
+      errors.push(`Invalid ISO-8601 timestamp in "deadlineExactAt": "${String(raw.deadlineExactAt)}".`);
+    } else {
+      normalizedDeadlineExactAt = coerced.iso;
+      if (coerced.wasTimestampObject) {
+        repairableIssues.push({
+          field: 'deadlineExactAt',
+          code: 'firestore_timestamp_field',
+          description: 'deadlineExactAt is stored as a Firestore Timestamp object instead of an ISO string.',
+        });
+      }
+    }
+  } else if (raw.deadlineExactAt === '') {
+    repairableIssues.push({
+      field: 'deadlineExactAt',
+      code: 'blank_optional_string',
+      description: 'Optional field "deadlineExactAt" is an empty string.',
+    });
+  }
+
+  // Validate enums
+  if (
+    typeof raw.category === 'string' &&
+    !OPPORTUNITY_CATEGORIES.includes(raw.category as OpportunityRecord['category'])
+  ) {
+    errors.push(`Invalid "category" value "${raw.category}".`);
+  }
+  if (
+    typeof raw.workMode === 'string' &&
+    !ALLOWED_WORK_MODES.includes(raw.workMode as (typeof ALLOWED_WORK_MODES)[number])
+  ) {
+    errors.push(`Invalid "workMode" value "${raw.workMode}".`);
+  }
+  if (
+    typeof raw.compensationType === 'string' &&
+    !ALLOWED_COMPENSATION_TYPES.includes(
+      raw.compensationType as (typeof ALLOWED_COMPENSATION_TYPES)[number]
+    )
+  ) {
+    errors.push(`Invalid "compensationType" value "${raw.compensationType}".`);
+  }
+  if (
+    typeof raw.deadlineType === 'string' &&
+    !ALLOWED_DEADLINE_TYPES.includes(raw.deadlineType as (typeof ALLOWED_DEADLINE_TYPES)[number])
+  ) {
+    errors.push(`Invalid "deadlineType" value "${raw.deadlineType}".`);
+  }
+
+  let normalizedAvailabilityStatus: OpportunityRecord['availabilityStatus'] | undefined;
+  if (
+    raw.availabilityStatus !== undefined &&
+    raw.availabilityStatus !== null &&
+    raw.availabilityStatus !== ''
+  ) {
+    if (
+      !ALLOWED_AVAILABILITY_STATUSES.includes(
+        String(raw.availabilityStatus) as (typeof ALLOWED_AVAILABILITY_STATUSES)[number]
+      )
+    ) {
+      errors.push(`Invalid "availabilityStatus" value "${String(raw.availabilityStatus)}".`);
+    } else {
+      normalizedAvailabilityStatus = raw.availabilityStatus as OpportunityRecord['availabilityStatus'];
+    }
+  } else if (raw.availabilityStatus === '') {
+    repairableIssues.push({
+      field: 'availabilityStatus',
+      code: 'blank_optional_string',
+      description: 'Optional field "availabilityStatus" is an empty string.',
+    });
+  }
+
+  let normalizedApplicationCycleType: OpportunityRecord['applicationCycleType'] | undefined;
+  if (
+    raw.applicationCycleType !== undefined &&
+    raw.applicationCycleType !== null &&
+    raw.applicationCycleType !== ''
+  ) {
+    if (
+      !ALLOWED_APPLICATION_CYCLE_TYPES.includes(
+        String(raw.applicationCycleType) as (typeof ALLOWED_APPLICATION_CYCLE_TYPES)[number]
+      )
+    ) {
+      errors.push(`Invalid "applicationCycleType" value "${String(raw.applicationCycleType)}".`);
+    } else {
+      normalizedApplicationCycleType = raw.applicationCycleType as OpportunityRecord['applicationCycleType'];
+    }
+  } else if (raw.applicationCycleType === '') {
+    repairableIssues.push({
+      field: 'applicationCycleType',
+      code: 'blank_optional_string',
+      description: 'Optional field "applicationCycleType" is an empty string.',
+    });
+  }
+
+  if (
+    typeof raw.sourceType === 'string' &&
+    !ALLOWED_SOURCE_TYPES.includes(raw.sourceType as (typeof ALLOWED_SOURCE_TYPES)[number])
+  ) {
+    errors.push(`Invalid "sourceType" value "${raw.sourceType}".`);
+  }
+
+  if (
+    normalizedArrays.eligibleStages.some(
+      (stage) => !ACADEMIC_STAGES.includes(stage as OpportunityRecord['eligibleStages'][number])
+    )
+  ) {
+    errors.push(
+      `Invalid stage value in "eligibleStages": [${normalizedArrays.eligibleStages.join(', ')}].`
+    );
+  }
+
+  // Validate status (admin reads also recognize legacy non-public statuses safely without losing records)
+  const rawStatusValue = typeof raw.status === 'string' ? raw.status.trim() : '';
+  const allowedStatuses = options.allowDraftStatus
+    ? ['published', 'pending_review', 'expired', 'draft', 'rejected', 'archived', 'quarantined']
+    : ['published', 'pending_review', 'expired'];
+  if (rawStatusValue && !allowedStatuses.includes(rawStatusValue)) {
+    errors.push(`Unsupported "status" value "${rawStatusValue}".`);
+  }
+  if (
+    options.allowDraftStatus &&
+    ['rejected', 'archived', 'quarantined'].includes(rawStatusValue)
+  ) {
+    repairableIssues.push({
+      field: 'status',
+      code: 'legacy_admin_status_value',
+      description: `Legacy non-public status "${rawStatusValue}" normalized for admin inspection.`,
+    });
+  }
+
+  // Validate URLs
+  if (typeof raw.officialUrl === 'string' && raw.officialUrl.trim() && !isSafePublicHttpUrl(raw.officialUrl)) {
+    errors.push(`Unsafe or invalid public URL in "officialUrl".`);
+  }
+  let normalizedCanonicalUrl: string | undefined;
+  let normalizedApplicationUrl: string | undefined;
+  for (const field of ['canonicalUrl', 'applicationUrl'] as const) {
+    const val = raw[field];
+    if (val === undefined || val === null || val === '') continue;
+    if (typeof val !== 'string' || !isSafePublicHttpUrl(val)) {
+      errors.push(`Unsafe or invalid public URL in "${field}".`);
+    } else if (field === 'canonicalUrl') {
+      normalizedCanonicalUrl = val.trim();
+    } else {
+      normalizedApplicationUrl = val.trim();
+    }
+  }
+
+  // Validate optional metadata text & date fields (skip undefined, null, '')
+  let cleanAssessmentDate: string | undefined;
+  if (raw.assessmentDate !== undefined && raw.assessmentDate !== null && raw.assessmentDate !== '') {
+    if (!isValidIsoCalendarDate(raw.assessmentDate)) {
+      errors.push(`Invalid YYYY-MM-DD date in "assessmentDate": "${String(raw.assessmentDate)}".`);
+    } else {
+      cleanAssessmentDate = (raw.assessmentDate as string).trim();
+    }
+  }
+
+  let cleanApplicationFee: string | undefined;
+  if (raw.applicationFee !== undefined && raw.applicationFee !== null && raw.applicationFee !== '') {
+    if (!isSafeMetadataText(raw.applicationFee, 160)) {
+      errors.push('Field "applicationFee" exceeds 160 chars or contains unsafe characters.');
+    } else {
+      cleanApplicationFee = (raw.applicationFee as string).trim();
+    }
+  }
+
+  let cleanApplicationInstructions: string | undefined;
+  if (
+    raw.applicationInstructions !== undefined &&
+    raw.applicationInstructions !== null &&
+    raw.applicationInstructions !== ''
+  ) {
+    if (!isSafeMetadataText(raw.applicationInstructions, 1500)) {
+      errors.push('Field "applicationInstructions" exceeds 1500 chars or contains unsafe characters.');
+    } else {
+      cleanApplicationInstructions = (raw.applicationInstructions as string).trim();
+    }
+  }
+
+  let cleanImportantDates: string | undefined;
+  if (raw.importantDates !== undefined && raw.importantDates !== null && raw.importantDates !== '') {
+    if (!isSafeMetadataText(raw.importantDates, 800)) {
+      errors.push('Field "importantDates" exceeds 800 chars or contains unsafe characters.');
+    } else {
+      cleanImportantDates = (raw.importantDates as string).trim();
+    }
+  }
+
+  if (errors.length > 0) {
+    return {
+      record: null,
+      errors,
+      repairableIssues,
+      rawStatus,
+      rawLifecycleState,
+    };
+  }
+
+  const normalizedStatus: OpportunityRecord['status'] =
+    rawStatusValue === 'draft' || rawStatusValue === 'quarantined'
+      ? 'pending_review'
+      : rawStatusValue === 'rejected' || rawStatusValue === 'archived'
+        ? 'expired'
+        : (rawStatusValue as OpportunityRecord['status']);
+
+  const normalizedLifecycle =
+    rawStatusValue === 'draft' && !raw.lifecycleState
+      ? 'discovered'
+      : rawStatusValue === 'quarantined' && !raw.lifecycleState
+        ? 'needs_review'
+        : rawStatusValue === 'rejected' && !raw.lifecycleState
+          ? 'rejected'
+          : rawStatusValue === 'archived' && !raw.lifecycleState
+            ? 'archived'
+            : raw.lifecycleState;
+
+  // Build normalized record without leaking persisted `null` values onto optional properties
+  const cleanedRaw: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (val === null && key !== 'maxExperienceMonths') continue;
+    cleanedRaw[key] = val;
+  }
+
+  const record = {
+    ...cleanedRaw,
+    id,
+    lastChecked: normalizedLastChecked!,
+    requiredExam: normalizedRequiredExam!,
+    eligibleStages: normalizedArrays.eligibleStages,
+    eligibleDegrees: normalizedArrays.eligibleDegrees,
+    requiredSkills: normalizedArrays.requiredSkills,
+    eligibleBatches: normalizedEligibleBatches,
+    maxExperienceMonths: normalizedMaxExperienceMonths,
+    status: normalizedStatus,
+    ...(normalizedLifecycle !== undefined ? { lifecycleState: normalizedLifecycle } : {}),
+    ...(rawStatusValue === 'quarantined' ? { quarantinedForReview: true } : {}),
+    ...(normalizedLastVerifiedAt !== undefined ? { lastVerifiedAt: normalizedLastVerifiedAt } : {}),
+    ...(normalizedExpStatus !== undefined
+      ? { experienceRequirementStatus: normalizedExpStatus }
+      : {}),
+    ...(normalizedUnknownFields !== undefined
+      ? { unknownEligibilityFields: normalizedUnknownFields }
+      : {}),
+    ...(normalizedDeadlineExactAt !== undefined
+      ? { deadlineExactAt: normalizedDeadlineExactAt }
+      : {}),
+    ...(normalizedAvailabilityStatus !== undefined
+      ? { availabilityStatus: normalizedAvailabilityStatus }
+      : {}),
+    ...(normalizedApplicationCycleType !== undefined
+      ? { applicationCycleType: normalizedApplicationCycleType }
+      : {}),
+    ...(normalizedCanonicalUrl !== undefined ? { canonicalUrl: normalizedCanonicalUrl } : {}),
+    ...(normalizedApplicationUrl !== undefined ? { applicationUrl: normalizedApplicationUrl } : {}),
+    ...(cleanAssessmentDate !== undefined ? { assessmentDate: cleanAssessmentDate } : {}),
+    ...(cleanApplicationFee !== undefined ? { applicationFee: cleanApplicationFee } : {}),
+    ...(cleanApplicationInstructions !== undefined
+      ? { applicationInstructions: cleanApplicationInstructions }
+      : {}),
+    ...(cleanImportantDates !== undefined ? { importantDates: cleanImportantDates } : {}),
+    createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '',
+  } as unknown as OpportunityRecord;
+
+  // Explicitly delete empty-string optional fields so callers see clean `undefined`
+  for (const optKey of [
+    'deadlineExactAt',
+    'availabilityStatus',
+    'applicationCycleType',
+    'experienceRequirementStatus',
+    'canonicalUrl',
+    'applicationUrl',
+    'assessmentDate',
+    'applicationFee',
+    'applicationInstructions',
+    'importantDates',
+  ] as const) {
+    if ((record as unknown as Record<string, unknown>)[optKey] === '') {
+      delete (record as unknown as Record<string, unknown>)[optKey];
+    }
+  }
+
+  return {
+    record,
+    errors: [],
+    repairableIssues,
+    rawStatus,
+    rawLifecycleState,
+  };
+}
+
 /** Reject malformed catalogue records rather than filling gaps with sample data. */
 export function readCatalogueRecord(
   id: string,
   raw: Record<string, unknown>,
   options: { allowDraftStatus?: boolean } = {}
 ): OpportunityRecord | null {
-  if (
-    !DOC_ID_REGEX.test(id) ||
-    !requiredStrings.every(
-      (k) => typeof raw[k] === 'string' && (raw[k] as string).trim().length > 0
-    )
-  ) {
-    return null;
-  }
-  if (
-    !stringArrays.every(
-      (k) =>
-        Array.isArray(raw[k]) &&
-        (raw[k] as unknown[]).every((v) => typeof v === 'string')
-    )
-  ) {
-    return null;
-  }
-  if (
-    !Array.isArray(raw.eligibleBatches) ||
-    !raw.eligibleBatches.every((v) => typeof v === 'number' && Number.isFinite(v))
-  ) {
-    return null;
-  }
-  if (
-    raw.maxExperienceMonths !== null &&
-    (typeof raw.maxExperienceMonths !== 'number' ||
-      !Number.isFinite(raw.maxExperienceMonths) ||
-      raw.maxExperienceMonths < 0)
-  ) {
-    return null;
-  }
-  if (
-    raw.experienceRequirementStatus !== undefined &&
-    !['zero_experience_explicit', 'explicit_range', 'unknown'].includes(
-      String(raw.experienceRequirementStatus)
-    )
-  ) {
-    return null;
-  }
-  if (
-    raw.unknownEligibilityFields !== undefined &&
-    (!Array.isArray(raw.unknownEligibilityFields) ||
-      !raw.unknownEligibilityFields.every((v) => typeof v === 'string' && v.trim().length > 0))
-  ) {
-    return null;
-  }
-  if (raw.deadlineExactAt !== undefined && raw.deadlineExactAt !== '') {
-    if (!isValidIsoTimestamp(raw.deadlineExactAt)) {
-      return null;
-    }
-  }
-  if (!OPPORTUNITY_CATEGORIES.includes(raw.category as OpportunityRecord['category'])) {
-    return null;
-  }
-  if (!ALLOWED_WORK_MODES.includes(String(raw.workMode) as (typeof ALLOWED_WORK_MODES)[number])) {
-    return null;
-  }
-  if (
-    !ALLOWED_COMPENSATION_TYPES.includes(
-      String(raw.compensationType) as (typeof ALLOWED_COMPENSATION_TYPES)[number]
-    )
-  ) {
-    return null;
-  }
-  if (
-    !ALLOWED_DEADLINE_TYPES.includes(
-      String(raw.deadlineType) as (typeof ALLOWED_DEADLINE_TYPES)[number]
-    )
-  ) {
-    return null;
-  }
-  if (
-    raw.availabilityStatus !== undefined &&
-    raw.availabilityStatus !== '' &&
-    !ALLOWED_AVAILABILITY_STATUSES.includes(
-      String(raw.availabilityStatus) as (typeof ALLOWED_AVAILABILITY_STATUSES)[number]
-    )
-  ) {
-    return null;
-  }
-  if (
-    raw.applicationCycleType !== undefined &&
-    raw.applicationCycleType !== '' &&
-    !ALLOWED_APPLICATION_CYCLE_TYPES.includes(
-      String(raw.applicationCycleType) as (typeof ALLOWED_APPLICATION_CYCLE_TYPES)[number]
-    )
-  ) {
-    return null;
-  }
-  if (
-    !ALLOWED_SOURCE_TYPES.includes(
-      String(raw.sourceType) as (typeof ALLOWED_SOURCE_TYPES)[number]
-    )
-  ) {
-    return null;
-  }
-  const eligibleStages = raw.eligibleStages as string[];
-  if (
-    eligibleStages.some(
-      (stage) => !ACADEMIC_STAGES.includes(stage as OpportunityRecord['eligibleStages'][number])
-    )
-  ) {
-    return null;
-  }
-
-  const rawStatus = String(raw.status);
-  const allowedStatuses = options.allowDraftStatus
-    ? ['published', 'pending_review', 'expired', 'draft']
-    : ['published', 'pending_review', 'expired'];
-  if (!allowedStatuses.includes(rawStatus)) return null;
-
-  if (!isSafePublicHttpUrl(raw.officialUrl)) return null;
-  for (const field of ['canonicalUrl', 'applicationUrl'] as const) {
-    if (raw[field] === undefined || raw[field] === '') continue;
-    if (typeof raw[field] !== 'string' || !isSafePublicHttpUrl(raw[field])) {
-      return null;
-    }
-  }
-
-  if (raw.assessmentDate !== undefined && raw.assessmentDate !== '') {
-    if (!isValidIsoCalendarDate(raw.assessmentDate)) {
-      return null;
-    }
-  }
-  if (raw.applicationFee !== undefined && raw.applicationFee !== '') {
-    if (!isSafeMetadataText(raw.applicationFee, 160)) {
-      return null;
-    }
-  }
-  if (raw.applicationInstructions !== undefined && raw.applicationInstructions !== '') {
-    if (!isSafeMetadataText(raw.applicationInstructions, 1500)) {
-      return null;
-    }
-  }
-  if (raw.importantDates !== undefined && raw.importantDates !== '') {
-    if (!isSafeMetadataText(raw.importantDates, 800)) {
-      return null;
-    }
-  }
-
-  const normalizedStatus: OpportunityRecord['status'] =
-    rawStatus === 'draft' ? 'pending_review' : (rawStatus as OpportunityRecord['status']);
-  const normalizedLifecycle =
-    rawStatus === 'draft' && !raw.lifecycleState ? 'discovered' : raw.lifecycleState;
-
-  const cleanAssessmentDate =
-    typeof raw.assessmentDate === 'string' && isValidIsoCalendarDate(raw.assessmentDate)
-      ? raw.assessmentDate.trim()
-      : undefined;
-  const cleanApplicationFee =
-    typeof raw.applicationFee === 'string' && isSafeMetadataText(raw.applicationFee, 160)
-      ? raw.applicationFee.trim()
-      : undefined;
-  const cleanApplicationInstructions =
-    typeof raw.applicationInstructions === 'string' &&
-    isSafeMetadataText(raw.applicationInstructions, 1500)
-      ? raw.applicationInstructions.trim()
-      : undefined;
-  const cleanImportantDates =
-    typeof raw.importantDates === 'string' && isSafeMetadataText(raw.importantDates, 800)
-      ? raw.importantDates.trim()
-      : undefined;
-
-  return {
-    ...raw,
-    id,
-    status: normalizedStatus,
-    ...(normalizedLifecycle !== undefined ? { lifecycleState: normalizedLifecycle } : {}),
-    ...(cleanAssessmentDate ? { assessmentDate: cleanAssessmentDate } : {}),
-    ...(cleanApplicationFee ? { applicationFee: cleanApplicationFee } : {}),
-    ...(cleanApplicationInstructions
-      ? { applicationInstructions: cleanApplicationInstructions }
-      : {}),
-    ...(cleanImportantDates ? { importantDates: cleanImportantDates } : {}),
-    createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '',
-  } as unknown as OpportunityRecord;
+  return parseCatalogueRecordWithDiagnostics(id, raw, options).record;
 }
 
 /**

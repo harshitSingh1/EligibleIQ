@@ -20,6 +20,7 @@ import {
   ALLOWED_WORK_MODES,
   VERIFIED_STATUSES,
   buildLegacyReconciliationPlan,
+  coerceIsoTimestampLike,
   hasRecordedVerificationEvidence,
   isActionablePublicRecord,
   isLivePublicRecord,
@@ -27,8 +28,10 @@ import {
   isSafePublicHttpUrl,
   isValidIsoCalendarDate,
   isValidIsoTimestamp,
+  parseCatalogueRecordWithDiagnostics,
   publicCatalogueRecord,
   readCatalogueRecord,
+  type CatalogueRecordRepairIssue,
   type LegacyReconciliationPlanSummary,
 } from './records';
 
@@ -216,7 +219,7 @@ function cleanStringList(
   maxItemLen: number,
   required = false
 ): string[] {
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     if (required) {
       throw new CatalogueServiceError('VALIDATION_ERROR', `Field "${field}" is required.`, 400);
     }
@@ -416,7 +419,10 @@ export function validateOpportunityPayloadInput(input: Record<string, unknown>):
 
   const eligibleDegrees = cleanStringList(input.eligibleDegrees, 'eligibleDegrees', 10, 60, false);
 
-  if (!Array.isArray(input.eligibleBatches) || input.eligibleBatches.length > 10) {
+  const rawBatches = input.eligibleBatches === undefined || input.eligibleBatches === null
+    ? []
+    : input.eligibleBatches;
+  if (!Array.isArray(rawBatches) || rawBatches.length > 10) {
     throw new CatalogueServiceError(
       'VALIDATION_ERROR',
       'eligibleBatches must be an array of up to 10 graduation years.',
@@ -424,7 +430,7 @@ export function validateOpportunityPayloadInput(input: Record<string, unknown>):
     );
   }
   const eligibleBatches: number[] = [];
-  for (const year of input.eligibleBatches) {
+  for (const year of rawBatches) {
     if (typeof year !== 'number' || !Number.isInteger(year) || year < 2015 || year > 2040) {
       throw new CatalogueServiceError(
         'VALIDATION_ERROR',
@@ -478,7 +484,7 @@ export function validateOpportunityPayloadInput(input: Record<string, unknown>):
 
   const rawExpStatus = input.experienceRequirementStatus;
   let experienceRequirementStatus: OpportunityRecord['experienceRequirementStatus'];
-  if (rawExpStatus !== undefined && rawExpStatus !== '') {
+  if (rawExpStatus !== undefined && rawExpStatus !== null && rawExpStatus !== '') {
     if (!['zero_experience_explicit', 'explicit_range', 'unknown'].includes(String(rawExpStatus))) {
       throw new CatalogueServiceError(
         'VALIDATION_ERROR',
@@ -955,9 +961,25 @@ export async function checkPublicOpportunityStatus(
   return { state: 'not_found' };
 }
 
+export interface AdminCatalogueRejectedDocument {
+  id: string;
+  rawStatus: string | null;
+  rawLifecycleState: string | null;
+  reasons: string[];
+}
+
+export interface AdminCatalogueRepairableDocumentSummary {
+  id: string;
+  rawStatus: string | null;
+  issues: CatalogueRecordRepairIssue[];
+}
+
 /**
  * Loads full administrative catalogue view (including drafts, pending_review, expired,
  * rejected, quarantined, and verification metadata) strictly for verified admins.
+ *
+ * Also returns raw-vs-parsed diagnostics so callers can never silently treat schema-rejected
+ * records as an empty collection.
  */
 export async function loadAdminOpportunityCatalogue(
   actor: VerifiedServerIdentity | null | undefined,
@@ -971,6 +993,13 @@ export async function loadAdminOpportunityCatalogue(
   opportunities: OpportunityRecord[];
   legacyReconciliationPlan: LegacyReconciliationPlanSummary;
   publicProjectionCount: number | null;
+  rawOpportunityCount: number;
+  rawStatusDistribution: Record<string, number>;
+  rawLifecycleDistribution: Record<string, number>;
+  rawPendingReviewCount: number;
+  parsedPendingReviewCount: number;
+  rejectedDocuments: AdminCatalogueRejectedDocument[];
+  documentsWithRepairableIssues: AdminCatalogueRepairableDocumentSummary[];
 }> {
   requireAdminPerm(actor, 'view_opportunities_cms');
   const db = getDbOrThrow(options.db);
@@ -994,14 +1023,45 @@ export async function loadAdminOpportunityCatalogue(
   ]);
 
   const opportunities: OpportunityRecord[] = [];
+  const rawStatusDistribution: Record<string, number> = {};
+  const rawLifecycleDistribution: Record<string, number> = {};
+  const rejectedDocuments: AdminCatalogueRejectedDocument[] = [];
+  const documentsWithRepairableIssues: AdminCatalogueRepairableDocumentSummary[] = [];
+  let rawPendingReviewCount = 0;
+
   for (const docSnap of opportunityDocs) {
-    const record = readCatalogueRecord(docSnap.id, docSnap.data(), {
+    const raw = (docSnap.data() ?? {}) as Record<string, unknown>;
+    const parsed = parseCatalogueRecordWithDiagnostics(docSnap.id, raw, {
       allowDraftStatus: true,
     });
-    if (record) {
-      opportunities.push(record);
+    const statusKey = parsed.rawStatus ?? '(missing)';
+    const lifecycleKey = parsed.rawLifecycleState ?? '(unset)';
+    rawStatusDistribution[statusKey] = (rawStatusDistribution[statusKey] ?? 0) + 1;
+    rawLifecycleDistribution[lifecycleKey] = (rawLifecycleDistribution[lifecycleKey] ?? 0) + 1;
+    if (parsed.rawStatus === 'pending_review') {
+      rawPendingReviewCount += 1;
+    }
+
+    if (parsed.record) {
+      opportunities.push(parsed.record);
+      if (parsed.repairableIssues.length > 0) {
+        documentsWithRepairableIssues.push({
+          id: docSnap.id,
+          rawStatus: parsed.rawStatus,
+          issues: parsed.repairableIssues,
+        });
+      }
+    } else {
+      rejectedDocuments.push({
+        id: docSnap.id,
+        rawStatus: parsed.rawStatus,
+        rawLifecycleState: parsed.rawLifecycleState,
+        reasons: parsed.errors,
+      });
     }
   }
+
+  const parsedPendingReviewCount = opportunities.filter((o) => o.status === 'pending_review').length;
   const publicProjectionIds = publicProjectionDocs
     ? new Set(publicProjectionDocs.map((d) => d.id))
     : null;
@@ -1012,6 +1072,13 @@ export async function loadAdminOpportunityCatalogue(
       publicProjectionIds,
     }),
     publicProjectionCount: publicProjectionDocs ? publicProjectionDocs.length : null,
+    rawOpportunityCount: opportunityDocs.length,
+    rawStatusDistribution,
+    rawLifecycleDistribution,
+    rawPendingReviewCount,
+    parsedPendingReviewCount,
+    rejectedDocuments,
+    documentsWithRepairableIssues,
   };
 }
 
@@ -1337,9 +1404,10 @@ export async function upsertAdminOpportunityServer(
             verifiedBy: verified.uid,
             quarantinedForReview: false,
           }
-        : existingData?.lastVerifiedAt
-          ? { lastVerifiedAt: String(existingData.lastVerifiedAt) }
-          : {}),
+        : (() => {
+            const existingVerifiedIso = coerceIsoTimestampLike(existingData?.lastVerifiedAt).iso;
+            return existingVerifiedIso ? { lastVerifiedAt: existingVerifiedIso } : {};
+          })()),
       ...(verificationMethod ? { verificationMethod } : {}),
       ...(verificationNotes ? { verificationNotes } : {}),
       ...(supportingEvidence ? { supportingEvidence } : {}),
@@ -1913,6 +1981,760 @@ export async function reconcileLegacyCatalogueServer(
       skippedCount,
       failedCount,
     },
+    results,
+  };
+}
+
+// =============================================================================
+// C02.03A.02 — Read-Only Raw Catalogue Diagnostics & Non-Destructive Schema Repair
+// =============================================================================
+
+export type CatalogueDiagnosticOutcome =
+  | 'ok'
+  | 'genuinely_empty_collection'
+  | 'no_matching_statuses'
+  | 'invalid_persisted_records'
+  | 'parser_incompatibility';
+
+export interface CandidatePresenceCheckRow {
+  id: string;
+  existsInRawFirestore: boolean;
+  rawStatus: string | null;
+  rawLifecycleState: string | null;
+  parsesCleanly: boolean;
+  hasRepairableSchemaIssues: boolean;
+  repairableIssueFields: string[];
+  rejectionReasons: string[];
+}
+
+export interface RawCatalogueDiagnosticsReport {
+  readOnly: true;
+  evaluatedAt: string;
+  diagnosticStatus: CatalogueDiagnosticOutcome;
+  opportunities: {
+    rawDocumentCount: number;
+    rawStatusDistribution: Record<string, number>;
+    rawLifecycleDistribution: Record<string, number>;
+    rawPendingReviewCount: number;
+    parsedOpportunityCount: number;
+    parsedStatusDistribution: Record<string, number>;
+    parsedPendingReviewCount: number;
+    rejectedDocumentCount: number;
+    rejectedDocumentIds: string[];
+    rejectedDocuments: AdminCatalogueRejectedDocument[];
+    documentsWithRepairableIssuesCount: number;
+    documentsWithRepairableIssues: AdminCatalogueRepairableDocumentSummary[];
+  };
+  publicOpportunities: {
+    rawDocumentCount: number | null;
+  };
+  ingestionStagingItems: {
+    rawDocumentCount: number;
+    rawStatusDistribution: Record<string, number>;
+    parsedValidCount: number;
+    parsedPendingReviewCount: number;
+    rejectedDocumentCount: number;
+    rejectedDocuments: Array<{ id: string; reasons: string[] }>;
+  };
+  expectedCandidatesCheck: {
+    expectedTotalCount: number;
+    presentInRawFirestoreCount: number;
+    missingFromRawFirestoreCount: number;
+    missingCandidateIds: string[];
+    presentButRejectedCount: number;
+    presentWithRepairableIssuesCount: number;
+    items: CandidatePresenceCheckRow[];
+  };
+  warnings: string[];
+}
+
+/**
+ * Strictly read-only raw Firestore diagnostics (C02.03A.02).
+ *
+ * Inspects raw `/opportunities`, `/publicOpportunities`, and `/ingestionStagingItems`
+ * without executing any writes and without printing credentials, user PII, or full raw
+ * document contents.
+ */
+export async function diagnoseRawCatalogueRecordsServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: {
+    db?: Firestore | null;
+    expectedCandidateIds?: string[];
+    nowIso?: string;
+    batchSize?: number;
+    maxRecords?: number;
+  } = {}
+): Promise<RawCatalogueDiagnosticsReport> {
+  requireAdminPerm(actor, 'view_opportunities_cms');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  const [opportunityDocs, publicDocs, stagingDocs] = await Promise.all([
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('opportunities') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Raw opportunities diagnostic scan',
+      }
+    ),
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('publicOpportunities') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Raw publicOpportunities diagnostic scan',
+      }
+    ).catch(() => null),
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('ingestionStagingItems') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Raw ingestionStagingItems diagnostic scan',
+      }
+    ).catch(() => []),
+  ]);
+
+  const rawStatusDistribution: Record<string, number> = {};
+  const rawLifecycleDistribution: Record<string, number> = {};
+  const parsedStatusDistribution: Record<string, number> = {};
+  const rejectedDocuments: AdminCatalogueRejectedDocument[] = [];
+  const documentsWithRepairableIssues: AdminCatalogueRepairableDocumentSummary[] = [];
+  const rawById = new Map<
+    string,
+    {
+      rawStatus: string | null;
+      rawLifecycleState: string | null;
+      parsesCleanly: boolean;
+      repairableIssueFields: string[];
+      rejectionReasons: string[];
+    }
+  >();
+
+  let rawPendingReviewCount = 0;
+  let parsedOpportunityCount = 0;
+  let parsedPendingReviewCount = 0;
+
+  for (const docSnap of opportunityDocs) {
+    const raw = (docSnap.data() ?? {}) as Record<string, unknown>;
+    const diag = parseCatalogueRecordWithDiagnostics(docSnap.id, raw, {
+      allowDraftStatus: true,
+    });
+
+    const statusKey = diag.rawStatus ?? '(missing)';
+    const lifecycleKey = diag.rawLifecycleState ?? '(unset)';
+    rawStatusDistribution[statusKey] = (rawStatusDistribution[statusKey] ?? 0) + 1;
+    rawLifecycleDistribution[lifecycleKey] = (rawLifecycleDistribution[lifecycleKey] ?? 0) + 1;
+    if (diag.rawStatus === 'pending_review') {
+      rawPendingReviewCount += 1;
+    }
+
+    if (diag.record) {
+      parsedOpportunityCount += 1;
+      const pStatus = diag.record.status;
+      parsedStatusDistribution[pStatus] = (parsedStatusDistribution[pStatus] ?? 0) + 1;
+      if (pStatus === 'pending_review') {
+        parsedPendingReviewCount += 1;
+      }
+      if (diag.repairableIssues.length > 0) {
+        documentsWithRepairableIssues.push({
+          id: docSnap.id,
+          rawStatus: diag.rawStatus,
+          issues: diag.repairableIssues,
+        });
+      }
+    } else {
+      rejectedDocuments.push({
+        id: docSnap.id,
+        rawStatus: diag.rawStatus,
+        rawLifecycleState: diag.rawLifecycleState,
+        reasons: diag.errors,
+      });
+    }
+
+    rawById.set(docSnap.id, {
+      rawStatus: diag.rawStatus,
+      rawLifecycleState: diag.rawLifecycleState,
+      parsesCleanly: diag.record !== null,
+      repairableIssueFields: diag.repairableIssues.map((i) => i.field),
+      rejectionReasons: diag.errors,
+    });
+  }
+
+  // Inspect raw vs parsed staging items without leaking raw payload text
+  const stagingStatusDistribution: Record<string, number> = {};
+  const rejectedStaging: Array<{ id: string; reasons: string[] }> = [];
+  let parsedStagingValidCount = 0;
+  let parsedStagingPendingCount = 0;
+
+  for (const docSnap of stagingDocs) {
+    const raw = (docSnap.data() ?? {}) as Record<string, unknown>;
+    const st = typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim() : '(missing)';
+    stagingStatusDistribution[st] = (stagingStatusDistribution[st] ?? 0) + 1;
+
+    const reasons: string[] = [];
+    if (!['pending_review', 'approved_published', 'rejected'].includes(st)) {
+      reasons.push(`Unsupported staging status "${st}".`);
+    }
+    const proposed = raw.proposedOpportunity;
+    if (!proposed || typeof proposed !== 'object' || Array.isArray(proposed)) {
+      reasons.push('Missing or malformed proposedOpportunity object.');
+    } else {
+      const p = proposed as Record<string, unknown>;
+      if (typeof p.title !== 'string' || !p.title.trim()) {
+        reasons.push('proposedOpportunity.title is missing or empty.');
+      }
+      if (typeof p.officialUrl !== 'string' || !isSafePublicHttpUrl(p.officialUrl)) {
+        reasons.push('proposedOpportunity.officialUrl is missing or unsafe.');
+      }
+    }
+
+    if (reasons.length === 0) {
+      parsedStagingValidCount += 1;
+      if (st === 'pending_review') parsedStagingPendingCount += 1;
+    } else {
+      rejectedStaging.push({ id: docSnap.id, reasons });
+    }
+  }
+
+  // Check expected imported candidate IDs (e.g., the 29 dataset candidates)
+  const uniqueExpectedIds = Array.from(
+    new Set((options.expectedCandidateIds ?? []).map((s) => s.trim()).filter(Boolean))
+  );
+  const candidateRows: CandidatePresenceCheckRow[] = [];
+  const missingCandidateIds: string[] = [];
+  let presentButRejectedCount = 0;
+  let presentWithRepairableIssuesCount = 0;
+
+  for (const expectedId of uniqueExpectedIds) {
+    const found = rawById.get(expectedId);
+    if (!found) {
+      missingCandidateIds.push(expectedId);
+      candidateRows.push({
+        id: expectedId,
+        existsInRawFirestore: false,
+        rawStatus: null,
+        rawLifecycleState: null,
+        parsesCleanly: false,
+        hasRepairableSchemaIssues: false,
+        repairableIssueFields: [],
+        rejectionReasons: ['Document ID not found in raw Firestore opportunities collection.'],
+      });
+    } else {
+      if (!found.parsesCleanly) presentButRejectedCount += 1;
+      if (found.repairableIssueFields.length > 0) presentWithRepairableIssuesCount += 1;
+      candidateRows.push({
+        id: expectedId,
+        existsInRawFirestore: true,
+        rawStatus: found.rawStatus,
+        rawLifecycleState: found.rawLifecycleState,
+        parsesCleanly: found.parsesCleanly,
+        hasRepairableSchemaIssues: found.repairableIssueFields.length > 0,
+        repairableIssueFields: found.repairableIssueFields,
+        rejectionReasons: found.rejectionReasons,
+      });
+    }
+  }
+
+  const warnings: string[] = [];
+  let diagnosticStatus: CatalogueDiagnosticOutcome = 'ok';
+
+  if (opportunityDocs.length === 0) {
+    diagnosticStatus = 'genuinely_empty_collection';
+    warnings.push(
+      'Raw Firestore "opportunities" collection contains 0 documents. Confirm target Firebase project and named database ID.'
+    );
+  } else if (rejectedDocuments.length > 0) {
+    diagnosticStatus =
+      rawPendingReviewCount > 0 && parsedPendingReviewCount === 0
+        ? 'parser_incompatibility'
+        : 'invalid_persisted_records';
+    warnings.push(
+      `${rejectedDocuments.length} of ${opportunityDocs.length} raw opportunity document(s) failed readCatalogueRecord validation (raw pending_review=${rawPendingReviewCount}, parsed pending_review=${parsedPendingReviewCount}). Run repair-records (dry-run first) to inspect safe schema repairs.`
+    );
+  } else if (parsedPendingReviewCount === 0) {
+    diagnosticStatus = 'no_matching_statuses';
+    warnings.push(
+      `Raw Firestore contains ${opportunityDocs.length} valid opportunity document(s), but 0 have status="pending_review". Raw status distribution: ${JSON.stringify(rawStatusDistribution)}.`
+    );
+  }
+
+  if (documentsWithRepairableIssues.length > 0) {
+    warnings.push(
+      `${documentsWithRepairableIssues.length} parsed document(s) contain legacy/nullable schema anomalies (such as null optional fields, undefined maxExperienceMonths, or Firestore Timestamp values) that can be cleanly normalized via repair-records.`
+    );
+  }
+  if (missingCandidateIds.length > 0) {
+    warnings.push(
+      `${missingCandidateIds.length} of ${uniqueExpectedIds.length} expected dataset candidate ID(s) are not present in raw Firestore.`
+    );
+  }
+
+  return {
+    readOnly: true,
+    evaluatedAt: nowIso,
+    diagnosticStatus,
+    opportunities: {
+      rawDocumentCount: opportunityDocs.length,
+      rawStatusDistribution,
+      rawLifecycleDistribution,
+      rawPendingReviewCount,
+      parsedOpportunityCount,
+      parsedStatusDistribution,
+      parsedPendingReviewCount,
+      rejectedDocumentCount: rejectedDocuments.length,
+      rejectedDocumentIds: rejectedDocuments.map((d) => d.id),
+      rejectedDocuments,
+      documentsWithRepairableIssuesCount: documentsWithRepairableIssues.length,
+      documentsWithRepairableIssues,
+    },
+    publicOpportunities: {
+      rawDocumentCount: publicDocs ? publicDocs.length : null,
+    },
+    ingestionStagingItems: {
+      rawDocumentCount: stagingDocs.length,
+      rawStatusDistribution: stagingStatusDistribution,
+      parsedValidCount: parsedStagingValidCount,
+      parsedPendingReviewCount: parsedStagingPendingCount,
+      rejectedDocumentCount: rejectedStaging.length,
+      rejectedDocuments: rejectedStaging,
+    },
+    expectedCandidatesCheck: {
+      expectedTotalCount: uniqueExpectedIds.length,
+      presentInRawFirestoreCount: uniqueExpectedIds.length - missingCandidateIds.length,
+      missingFromRawFirestoreCount: missingCandidateIds.length,
+      missingCandidateIds,
+      presentButRejectedCount,
+      presentWithRepairableIssuesCount,
+      items: candidateRows,
+    },
+    warnings,
+  };
+}
+
+export interface CatalogueFieldRepairDiff {
+  field: string;
+  before: unknown;
+  after: unknown;
+  reason: string;
+}
+
+export interface CatalogueRecordRepairItemResult {
+  id: string;
+  rawStatus: string | null;
+  preservedStatus: string | null;
+  outcome:
+    | 'repaired'
+    | 'dry_run_would_repair'
+    | 'no_repair_needed'
+    | 'unrepairable_retained_privately';
+  fieldDiffs: CatalogueFieldRepairDiff[];
+  remainingErrors: string[];
+  auditEventId: string | null;
+  message: string;
+}
+
+export interface RepairIncompatibleCatalogueResult {
+  mode: 'dry_run' | 'apply';
+  destructiveDeletesPermitted: false;
+  autoPublishedCount: 0;
+  deletedCount: 0;
+  evaluatedCount: number;
+  repairableCount: number;
+  repairedCount: number;
+  noRepairNeededCount: number;
+  unrepairableRetainedCount: number;
+  results: CatalogueRecordRepairItemResult[];
+}
+
+const REPAIRABLE_NULLABLE_FIELDS = [
+  'deadlineExactAt',
+  'availabilityStatus',
+  'applicationCycleType',
+  'experienceRequirementStatus',
+  'unknownEligibilityFields',
+  'canonicalUrl',
+  'applicationUrl',
+  'assessmentDate',
+  'applicationFee',
+  'applicationInstructions',
+  'importantDates',
+  'sourceEvidenceConflict',
+  'evidenceFingerprint',
+  'lastRevalidatedAt',
+  'openingDate',
+  'selectionProcess',
+  'ambiguousEligibilityNote',
+  'minExperienceMonths',
+  'minCgpa',
+  'minPercentage',
+  'lastVerifiedAt',
+  'verificationMethod',
+  'verificationNotes',
+  'supportingEvidence',
+  'primarySourceId',
+] as const;
+
+const REPAIRABLE_CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/**
+ * Computes a deterministic, strictly non-destructive schema repair for a single raw
+ * Firestore opportunity document without fabricating deadlines, URLs, or verification evidence.
+ */
+function buildNonDestructiveSchemaRepair(
+  id: string,
+  raw: Record<string, unknown>
+): {
+  repairedDoc: Record<string, unknown>;
+  fieldDiffs: CatalogueFieldRepairDiff[];
+} {
+  const repairedDoc: Record<string, unknown> = { ...raw };
+  const fieldDiffs: CatalogueFieldRepairDiff[] = [];
+
+  // 1. Remove incompatible null / empty-string values on optional fields (never fabricates values)
+  for (const field of REPAIRABLE_NULLABLE_FIELDS) {
+    if (!(field in repairedDoc)) continue;
+    const val = repairedDoc[field];
+    if (val === null || val === '') {
+      fieldDiffs.push({
+        field,
+        before: val,
+        after: '(removed)',
+        reason: `Removed incompatible ${val === null ? 'null' : 'empty string'} from optional field "${field}".`,
+      });
+      delete repairedDoc[field];
+    }
+  }
+
+  // 2. Convert Firestore Timestamp-like objects on timestamp fields to ISO-8601 strings
+  for (const tsField of ['lastChecked', 'lastVerifiedAt', 'deadlineExactAt', 'lastRevalidatedAt'] as const) {
+    if (!(tsField in repairedDoc) || repairedDoc[tsField] === undefined) continue;
+    const coerced = coerceIsoTimestampLike(repairedDoc[tsField]);
+    if (coerced.iso && coerced.wasTimestampObject) {
+      fieldDiffs.push({
+        field: tsField,
+        before: '(Firestore Timestamp)',
+        after: coerced.iso,
+        reason: `Converted Firestore Timestamp object in "${tsField}" to ISO-8601 string.`,
+      });
+      repairedDoc[tsField] = coerced.iso;
+    }
+  }
+
+  // 3. Ensure omitted maxExperienceMonths is explicitly null (unknown — NEVER fabricated as 0)
+  if (repairedDoc.maxExperienceMonths === undefined) {
+    fieldDiffs.push({
+      field: 'maxExperienceMonths',
+      before: '(undefined)',
+      after: null,
+      reason: 'Normalized missing maxExperienceMonths to null (unknown; never fabricated as 0).',
+    });
+    repairedDoc.maxExperienceMonths = null;
+  }
+
+  // 4. Normalize missing/null optional eligibility arrays to []
+  for (const arrField of ['eligibleStages', 'eligibleDegrees', 'requiredSkills', 'eligibleBatches'] as const) {
+    if (repairedDoc[arrField] === undefined || repairedDoc[arrField] === null) {
+      fieldDiffs.push({
+        field: arrField,
+        before: repairedDoc[arrField] === null ? null : '(undefined)',
+        after: [],
+        reason: `Normalized missing/null optional array "${arrField}" to [].`,
+      });
+      repairedDoc[arrField] = [];
+    }
+  }
+
+  // 5. Normalize missing/blank requiredExam safely to "None"
+  if (
+    repairedDoc.requiredExam === undefined ||
+    repairedDoc.requiredExam === null ||
+    (typeof repairedDoc.requiredExam === 'string' && repairedDoc.requiredExam.trim() === '')
+  ) {
+    fieldDiffs.push({
+      field: 'requiredExam',
+      before: repairedDoc.requiredExam === undefined ? '(undefined)' : repairedDoc.requiredExam,
+      after: 'None',
+      reason: 'Normalized missing/blank requiredExam to "None".',
+    });
+    repairedDoc.requiredExam = 'None';
+  }
+
+  // 6. Normalize empty deadline ONLY when deadlineType already unambiguously specifies a non-date window
+  if (
+    repairedDoc.deadline === undefined ||
+    repairedDoc.deadline === null ||
+    (typeof repairedDoc.deadline === 'string' && repairedDoc.deadline.trim() === '')
+  ) {
+    const dt = typeof repairedDoc.deadlineType === 'string' ? repairedDoc.deadlineType.trim() : '';
+    const unambiguousMap: Record<string, string> = {
+      'Deadline unspecified': 'Unspecified',
+      'Unknown availability': 'Unspecified',
+      'Rolling applications': 'Rolling',
+      Upcoming: 'Upcoming',
+      Closed: 'Closed',
+    };
+    if (dt && unambiguousMap[dt]) {
+      fieldDiffs.push({
+        field: 'deadline',
+        before: repairedDoc.deadline === undefined ? '(undefined)' : repairedDoc.deadline,
+        after: unambiguousMap[dt],
+        reason: `Normalized empty deadline to "${unambiguousMap[dt]}" matching existing deadlineType="${dt}" (no date fabricated).`,
+      });
+      repairedDoc.deadline = unambiguousMap[dt];
+    }
+  }
+
+  // 7. Normalize legacy non-public status values safely into canonical private status + lifecycleState
+  if (repairedDoc.status === 'quarantined') {
+    fieldDiffs.push({
+      field: 'status',
+      before: 'quarantined',
+      after: 'pending_review',
+      reason: 'Normalized legacy status="quarantined" to canonical private status="pending_review" with quarantinedForReview=true.',
+    });
+    repairedDoc.status = 'pending_review';
+    repairedDoc.quarantinedForReview = true;
+    if (!repairedDoc.lifecycleState) {
+      repairedDoc.lifecycleState = 'needs_review';
+    }
+  } else if (repairedDoc.status === 'rejected' || repairedDoc.status === 'archived') {
+    const prev = String(repairedDoc.status);
+    fieldDiffs.push({
+      field: 'status',
+      before: prev,
+      after: 'expired',
+      reason: `Normalized legacy non-public status="${prev}" to status="expired" with lifecycleState="${prev}".`,
+    });
+    repairedDoc.status = 'expired';
+    if (!repairedDoc.lifecycleState) {
+      repairedDoc.lifecycleState = prev;
+    }
+  }
+
+  // 8. Strip non-printable ASCII control characters (preserving newlines/tabs) from metadata text fields
+  for (const textField of ['applicationFee', 'applicationInstructions', 'importantDates'] as const) {
+    const val = repairedDoc[textField];
+    if (typeof val === 'string' && REPAIRABLE_CONTROL_CHAR_RE.test(val)) {
+      const cleaned = val.replace(REPAIRABLE_CONTROL_CHAR_RE, '').trim();
+      fieldDiffs.push({
+        field: textField,
+        before: '(string with control chars)',
+        after: cleaned ? '(sanitized string)' : '(removed)',
+        reason: `Removed non-printable control characters from "${textField}".`,
+      });
+      if (cleaned) {
+        repairedDoc[textField] = cleaned;
+      } else {
+        delete repairedDoc[textField];
+      }
+    }
+  }
+
+  // Ensure document ID field matches Firestore doc ID
+  repairedDoc.id = id;
+
+  return { repairedDoc, fieldDiffs };
+}
+
+/**
+ * Authorized, non-destructive schema repair service for persisted `/opportunities` records (C02.03A.02).
+ *
+ * Guarantees:
+ * - Dry-run by default (`mode: 'dry_run'`, zero Firestore writes); explicit `mode: 'apply'` required.
+ * - Preserves document IDs, provenance, verification evidence, audit history, and private `pending_review` status.
+ * - NEVER auto-publishes records, NEVER writes to `/publicOpportunities`, NEVER deletes records,
+ *   and NEVER creates duplicate records.
+ * - Retains unrepairable records privately untouched with exact per-document failure reasons.
+ */
+export async function repairIncompatibleCatalogueRecordsServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: {
+    db?: Firestore | null;
+    mode?: 'dry_run' | 'apply';
+    ids?: string[];
+    nowIso?: string;
+    reason?: string;
+    batchSize?: number;
+    maxRecords?: number;
+  } = {}
+): Promise<RepairIncompatibleCatalogueResult> {
+  const mode = options.mode ?? 'dry_run';
+  const verified = requireAdminPerm(actor, mode === 'apply' ? 'edit_opportunity' : 'view_opportunities_cms');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const baseReason =
+    cleanOptionalText(options.reason, 'reason', 300) ||
+    'C02.03A.02 non-destructive schema compatibility repair for persisted opportunity records.';
+  const idFilter =
+    Array.isArray(options.ids) && options.ids.length > 0
+      ? new Set(options.ids.map((s) => s.trim()).filter(Boolean))
+      : null;
+
+  const rawDocs = await scanFirestoreQueryInBoundedBatches(
+    db.collection('opportunities') as unknown as CursorCapableQuery,
+    {
+      batchSize: options.batchSize,
+      maxRecords: options.maxRecords,
+      label: 'Catalogue schema repair scan',
+    }
+  );
+
+  const results: CatalogueRecordRepairItemResult[] = [];
+  let evaluatedCount = 0;
+  let repairableCount = 0;
+  let repairedCount = 0;
+  let noRepairNeededCount = 0;
+  let unrepairableRetainedCount = 0;
+
+  for (const docSnap of rawDocs) {
+    if (idFilter && !idFilter.has(docSnap.id)) continue;
+    evaluatedCount += 1;
+
+    const raw = (docSnap.data() ?? {}) as Record<string, unknown>;
+    const beforeDiag = parseCatalogueRecordWithDiagnostics(docSnap.id, raw, {
+      allowDraftStatus: true,
+    });
+
+    const needsRepair =
+      beforeDiag.record === null || beforeDiag.repairableIssues.length > 0;
+
+    if (!needsRepair) {
+      noRepairNeededCount += 1;
+      results.push({
+        id: docSnap.id,
+        rawStatus: beforeDiag.rawStatus,
+        preservedStatus: beforeDiag.rawStatus,
+        outcome: 'no_repair_needed',
+        fieldDiffs: [],
+        remainingErrors: [],
+        auditEventId: null,
+        message: 'Record already conforms to canonical catalogue schema.',
+      });
+      continue;
+    }
+
+    const { repairedDoc, fieldDiffs } = buildNonDestructiveSchemaRepair(docSnap.id, raw);
+    const afterDiag = parseCatalogueRecordWithDiagnostics(docSnap.id, repairedDoc, {
+      allowDraftStatus: true,
+    });
+
+    if (!afterDiag.record) {
+      unrepairableRetainedCount += 1;
+      results.push({
+        id: docSnap.id,
+        rawStatus: beforeDiag.rawStatus,
+        preservedStatus: beforeDiag.rawStatus,
+        outcome: 'unrepairable_retained_privately',
+        fieldDiffs,
+        remainingErrors: afterDiag.errors,
+        auditEventId: null,
+        message: `Retained privately untouched: record still fails validation after safe schema normalization (${afterDiag.errors.join(' | ')}).`,
+      });
+      continue;
+    }
+
+    if (fieldDiffs.length === 0) {
+      noRepairNeededCount += 1;
+      results.push({
+        id: docSnap.id,
+        rawStatus: beforeDiag.rawStatus,
+        preservedStatus: afterDiag.record.status,
+        outcome: 'no_repair_needed',
+        fieldDiffs: [],
+        remainingErrors: [],
+        auditEventId: null,
+        message: 'No persisted field modifications required.',
+      });
+      continue;
+    }
+
+    // Safety invariant: repair NEVER promotes a non-published record to published!
+    if (beforeDiag.rawStatus !== 'published' && repairedDoc.status === 'published') {
+      repairedDoc.status = 'pending_review';
+      repairedDoc.lifecycleState = 'needs_review';
+    }
+
+    repairableCount += 1;
+
+    if (mode === 'dry_run') {
+      results.push({
+        id: docSnap.id,
+        rawStatus: beforeDiag.rawStatus,
+        preservedStatus: String(repairedDoc.status ?? beforeDiag.rawStatus ?? ''),
+        outcome: 'dry_run_would_repair',
+        fieldDiffs,
+        remainingErrors: [],
+        auditEventId: null,
+        message: `Dry-run: would repair ${fieldDiffs.length} field(s) non-destructively while preserving status="${String(repairedDoc.status)}".`,
+      });
+      continue;
+    }
+
+    const auditEventId = `aud-${randomUUID()}`;
+    const docToPersist = stripUndefined({
+      ...repairedDoc,
+      updatedAt: nowIso,
+      revisionCount:
+        typeof raw.revisionCount === 'number' && Number.isFinite(raw.revisionCount)
+          ? raw.revisionCount + 1
+          : 1,
+    });
+
+    await db.runTransaction(async (tx) => {
+      const oppRef = db.collection('opportunities').doc(docSnap.id);
+      const latestSnap = await tx.get(oppRef);
+      if (!latestSnap.exists) {
+        throw new CatalogueServiceError(
+          'NOT_FOUND',
+          `Opportunity "${docSnap.id}" no longer exists during repair transaction.`,
+          404
+        );
+      }
+      // Replace persisted doc with cleaned schema fields while preserving provenance & non-public status;
+      // NEVER touch /publicOpportunities and NEVER delete records.
+      tx.set(oppRef, docToPersist);
+      tx.create(db.collection('adminAuditLogs').doc(auditEventId), {
+        id: auditEventId,
+        actorUid: verified.uid,
+        actorEmail: verified.email,
+        actorRole: verified.adminRole,
+        action: 'opportunity_schema_repaired',
+        targetEntityType: 'opportunity',
+        targetEntityId: docSnap.id,
+        targetLabel: `${afterDiag.record!.title} (${afterDiag.record!.organization})`,
+        previousState: beforeDiag.rawLifecycleState ?? beforeDiag.rawStatus ?? 'unknown',
+        newState: String(repairedDoc.lifecycleState ?? repairedDoc.status ?? 'pending_review'),
+        repairedFields: fieldDiffs.map((d) => d.field),
+        reason: `${baseReason} Repaired fields: ${fieldDiffs.map((d) => d.field).join(', ')}.`,
+        timestamp: nowIso,
+      });
+    });
+
+    repairedCount += 1;
+    results.push({
+      id: docSnap.id,
+      rawStatus: beforeDiag.rawStatus,
+      preservedStatus: String(repairedDoc.status ?? beforeDiag.rawStatus ?? ''),
+      outcome: 'repaired',
+      fieldDiffs,
+      remainingErrors: [],
+      auditEventId,
+      message: `Repaired ${fieldDiffs.length} schema field(s) non-destructively; preserved status="${String(repairedDoc.status)}" and recorded audit event ${auditEventId}.`,
+    });
+  }
+
+  return {
+    mode,
+    destructiveDeletesPermitted: false,
+    autoPublishedCount: 0,
+    deletedCount: 0,
+    evaluatedCount,
+    repairableCount,
+    repairedCount,
+    noRepairNeededCount,
+    unrepairableRetainedCount,
     results,
   };
 }

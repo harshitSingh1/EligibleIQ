@@ -27,6 +27,8 @@ import { isValidIsoCalendarDate } from '@/lib/catalogue/records';
 import {
   loadAdminOpportunityCatalogue,
   upsertAdminOpportunityServer,
+  type AdminCatalogueRejectedDocument,
+  type CatalogueDiagnosticOutcome,
 } from '@/lib/catalogue/server';
 import {
   assessOpportunityUrlSpecificity,
@@ -113,6 +115,16 @@ export interface CatalogueEvidenceRevalidationReport {
   mode: 'dry_run' | 'apply';
   scope: RevalidationScope;
   revalidatedAt: string;
+  diagnosticStatus: CatalogueDiagnosticOutcome;
+  catalogueDiagnostics: {
+    rawOpportunityCount: number;
+    rawPendingReviewCount: number;
+    parsedOpportunityCount: number;
+    parsedPendingReviewCount: number;
+    rejectedDocumentsCount: number;
+    rejectedDocuments: AdminCatalogueRejectedDocument[];
+    warnings: string[];
+  };
   totalEvaluated: number;
   countsByStatus: Record<EvidenceRevalidationStatus, number>;
   appliedUpdatesCount: number;
@@ -1568,15 +1580,22 @@ export async function revalidateCatalogueEvidenceServer(
       itemReport.proposedPatch &&
       Object.keys(itemReport.proposedPatch).length > 0
     ) {
-      const merged = {
+      const mergedRaw: Record<string, unknown> = {
         ...opp,
         ...itemReport.proposedPatch,
       };
+      // Strip any optional null properties (except maxExperienceMonths) before upsert
+      for (const [k, v] of Object.entries(mergedRaw)) {
+        if (v === null && k !== 'maxExperienceMonths') {
+          delete mergedRaw[k];
+        }
+      }
+      const merged = mergedRaw as unknown as OpportunityRecord;
       const nextFingerprint = computeOpportunityEvidenceFingerprint(merged);
       const res = await upsertAdminOpportunityServer(
         actor,
         {
-          ...merged,
+          ...mergedRaw,
           id: opp.id,
           evidenceFingerprint: nextFingerprint,
           lastRevalidatedAt: nowIso,
@@ -1596,10 +1615,43 @@ export async function revalidateCatalogueEvidenceServer(
     items.push(itemReport);
   }
 
+  const diagWarnings: string[] = [];
+  let diagnosticStatus: CatalogueDiagnosticOutcome = 'ok';
+
+  if (loaded.rawOpportunityCount === 0) {
+    diagnosticStatus = 'genuinely_empty_collection';
+    diagWarnings.push(
+      'Raw Firestore "opportunities" collection contains 0 documents. Verify target Firebase project and named database ID.'
+    );
+  } else if (loaded.rejectedDocuments.length > 0) {
+    diagnosticStatus =
+      items.length === 0 && scope !== 'published' && loaded.rawPendingReviewCount > 0
+        ? 'parser_incompatibility'
+        : 'invalid_persisted_records';
+    diagWarnings.push(
+      `${loaded.rejectedDocuments.length} raw Firestore opportunity document(s) were rejected by readCatalogueRecord (raw pending_review=${loaded.rawPendingReviewCount}, parsed pending_review=${loaded.parsedPendingReviewCount}). Run diagnose-records and repair-records before re-running revalidate-evidence.`
+    );
+  } else if (items.length === 0) {
+    diagnosticStatus = 'no_matching_statuses';
+    diagWarnings.push(
+      `Firestore contains ${loaded.rawOpportunityCount} valid opportunity document(s), but 0 matched scope="${scope}"${idFilter ? ' and the provided --ids filter' : ''}. Raw status distribution: ${JSON.stringify(loaded.rawStatusDistribution)}.`
+    );
+  }
+
   return {
     mode,
     scope,
     revalidatedAt: nowIso,
+    diagnosticStatus,
+    catalogueDiagnostics: {
+      rawOpportunityCount: loaded.rawOpportunityCount,
+      rawPendingReviewCount: loaded.rawPendingReviewCount,
+      parsedOpportunityCount: loaded.opportunities.length,
+      parsedPendingReviewCount: loaded.parsedPendingReviewCount,
+      rejectedDocumentsCount: loaded.rejectedDocuments.length,
+      rejectedDocuments: loaded.rejectedDocuments,
+      warnings: diagWarnings,
+    },
     totalEvaluated: items.length,
     countsByStatus,
     appliedUpdatesCount,

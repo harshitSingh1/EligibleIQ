@@ -44,9 +44,12 @@ import { createFirestoreAdminRoleRepository } from '@/lib/backend/auth/admin-rol
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { collectCatalogueDiagnostics } from '@/lib/admin/catalogue-diagnostics';
 import {
+  diagnoseRawCatalogueRecordsServer,
   loadAdminOpportunityCatalogue,
   loadPublishedOpportunityCatalogue,
   reconcileLegacyCatalogueServer,
+  repairIncompatibleCatalogueRecordsServer,
+  type CatalogueDiagnosticOutcome,
 } from '@/lib/catalogue/server';
 import {
   hasRecordedVerificationEvidence,
@@ -91,6 +94,8 @@ export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9
 
 export const SUPPORTED_CLI_OPERATIONS = [
   'inventory',
+  'diagnose-records',
+  'repair-records',
   'reconcile-legacy',
   'onboard-sources',
   'onboard-programs',
@@ -384,6 +389,8 @@ Usage:
 
 Operations:
   inventory                Read authoritative Firestore collection counts & breakdowns
+  diagnose-records         Read-only raw Firestore diagnostics (raw vs parsed counts, rejected IDs & reasons, 29-candidate check)
+  repair-records           Non-destructive schema compatibility repair (dry-run default; --apply required; never auto-publishes/deletes)
   reconcile-legacy         Dry-run or apply non-destructive legacy expiry/quarantine reconciliation
   onboard-sources          Preview or apply Master Source Library batch onboarding (Draft/Pending)
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
@@ -404,12 +411,12 @@ Required Identity Argument:
 Safety & Control Flags:
   --apply                  Execute mutations (default is dry-run with zero Firestore writes)
   --approve-publish        Required IN ADDITION to --apply for publish-approved
-  --file=<path>            Portable JSON/JSONL file path for import-candidates / correct-pending
+  --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, or diagnose-records
   --format=json|jsonl|auto Override import format detection (default: auto)
   --scope=pending|published|all  Scope for revalidate-evidence (default: pending)
   --manifest=<path>        Reviewed approval manifest JSON path for publish-approved
-  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, correct-pending, or revalidate-evidence)
-  --out=<path>             Optional output path to save review manifest or revalidation report JSON
+  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, or revalidate-evidence)
+  --out=<path>             Optional output path to save diagnostic report, review manifest, or revalidation report JSON
   --group=<group>          Optional Master Source Library group filter for onboard-sources
   --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
   --source-ids=s1,s2       Optional comma-separated approved source IDs for run-ingestion
@@ -494,6 +501,99 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     case 'inventory': {
       const diagnostics = await collectCatalogueDiagnostics({ db, nowIso });
       console.log(JSON.stringify({ operation: 'inventory', diagnostics }, null, 2));
+      return;
+    }
+
+    case 'diagnose-records': {
+      // Strictly read-only — ignores --apply and performs zero Firestore writes.
+      let expectedCandidateIds: string[] = [];
+      const candidateFileRel = args.file || 'data/verified-opportunity-candidates-c02-03a.json';
+      try {
+        const resolvedDatasetPath = ensureSafeLocalPath(candidateFileRel);
+        if (fs.existsSync(resolvedDatasetPath)) {
+          const rawDataset = fs.readFileSync(resolvedDatasetPath, 'utf8');
+          const parsedDataset = parsePortableCandidatesContent(rawDataset, args.format);
+          expectedCandidateIds = parsedDataset.candidates
+            .map((entry) => (typeof entry.candidate.id === 'string' ? entry.candidate.id.trim() : ''))
+            .filter(Boolean);
+        }
+      } catch {
+        // Optional dataset ID check; proceed with raw Firestore diagnostics even if local file is absent.
+      }
+
+      const diagReport = await diagnoseRawCatalogueRecordsServer(actor, {
+        db,
+        expectedCandidateIds,
+        nowIso,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(diagReport, null, 2), 'utf8');
+      }
+
+      if (diagReport.warnings.length > 0) {
+        for (const w of diagReport.warnings) {
+          console.error(`[catalogue-operations][diagnose-records][WARNING] ${w}`);
+        }
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'diagnose-records',
+            readOnly: true,
+            reportSavedTo: args.out || null,
+            datasetChecked: expectedCandidateIds.length > 0 ? candidateFileRel : null,
+            report: diagReport,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'repair-records': {
+      const repairResult = await repairIncompatibleCatalogueRecordsServer(actor, {
+        db,
+        mode,
+        ids: args.ids.length > 0 ? args.ids : undefined,
+        nowIso,
+        reason: args.reason || undefined,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(repairResult, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'repair-records',
+            mode: repairResult.mode,
+            reportSavedTo: args.out || null,
+            destructiveDeletesPermitted: false,
+            autoPublishedCount: repairResult.autoPublishedCount,
+            deletedCount: repairResult.deletedCount,
+            summary: {
+              evaluatedCount: repairResult.evaluatedCount,
+              repairableCount: repairResult.repairableCount,
+              repairedCount: repairResult.repairedCount,
+              noRepairNeededCount: repairResult.noRepairNeededCount,
+              unrepairableRetainedCount: repairResult.unrepairableRetainedCount,
+            },
+            repairedOrRepairableRecords: repairResult.results.filter(
+              (r) => r.outcome !== 'no_repair_needed'
+            ),
+          },
+          null,
+          2
+        )
+      );
       return;
     }
 
@@ -929,12 +1029,19 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         reason: args.reason || undefined,
       });
 
+      if (corrRes.catalogueDiagnostics.warnings.length > 0) {
+        for (const w of corrRes.catalogueDiagnostics.warnings) {
+          console.error(`[catalogue-operations][correct-pending][WARNING] ${w}`);
+        }
+      }
+
       console.log(
         JSON.stringify(
           {
             operation: 'correct-pending',
             mode: corrRes.mode,
             file: args.file,
+            catalogueDiagnostics: corrRes.catalogueDiagnostics,
             summary: {
               totalInDataset: corrRes.totalInDataset,
               wouldUpdateOrUpdatedCount: corrRes.wouldUpdateOrUpdatedCount,
@@ -969,6 +1076,12 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         fs.writeFileSync(outPath, JSON.stringify(revalReport, null, 2), 'utf8');
       }
 
+      if (revalReport.catalogueDiagnostics.warnings.length > 0) {
+        for (const w of revalReport.catalogueDiagnostics.warnings) {
+          console.error(`[catalogue-operations][revalidate-evidence][WARNING] ${w}`);
+        }
+      }
+
       console.log(
         JSON.stringify(
           {
@@ -976,6 +1089,8 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
             mode: revalReport.mode,
             scope: revalReport.scope,
             revalidatedAt: revalReport.revalidatedAt,
+            diagnosticStatus: revalReport.diagnosticStatus,
+            catalogueDiagnostics: revalReport.catalogueDiagnostics,
             reportSavedTo: args.out || null,
             summary: {
               totalEvaluated: revalReport.totalEvaluated,
@@ -1008,6 +1123,13 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           2
         )
       );
+
+      if (revalReport.diagnosticStatus === 'parser_incompatibility') {
+        console.error(
+          '[catalogue-operations][revalidate-evidence][ERROR] Raw Firestore contains pending records that were rejected by readCatalogueRecord. Run diagnose-records and repair-records before revalidating.'
+        );
+        process.exitCode = 2;
+      }
       return;
     }
 
@@ -1018,12 +1140,39 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         status: 'pending_review',
         limit: 250,
       });
+      const pendingOpps = adminCat.opportunities.filter((o) => o.status === 'pending_review');
       const report = buildBulkReviewReport({
-        pendingOpportunities: adminCat.opportunities.filter((o) => o.status === 'pending_review'),
+        pendingOpportunities: pendingOpps,
         pendingStagingItems: pendingStaging,
         publishedOpportunities: adminCat.opportunities.filter((o) => o.status === 'published'),
         referenceNowIso: nowIso,
       });
+
+      const reviewWarnings: string[] = [];
+      let diagnosticStatus: CatalogueDiagnosticOutcome = 'ok';
+      if (adminCat.rawOpportunityCount === 0 && pendingStaging.length === 0) {
+        diagnosticStatus = 'genuinely_empty_collection';
+        reviewWarnings.push(
+          'Raw Firestore "opportunities" collection and pending staging items are both empty (0 documents).'
+        );
+      } else if (adminCat.rejectedDocuments.length > 0) {
+        diagnosticStatus =
+          adminCat.rawPendingReviewCount > 0 && pendingOpps.length === 0
+            ? 'parser_incompatibility'
+            : 'invalid_persisted_records';
+        reviewWarnings.push(
+          `${adminCat.rejectedDocuments.length} raw Firestore opportunity document(s) were rejected by readCatalogueRecord (raw pending_review=${adminCat.rawPendingReviewCount}, parsed pending_review=${pendingOpps.length}). Run diagnose-records and repair-records before trusting an empty review manifest.`
+        );
+      } else if (report.totalPendingCandidates === 0) {
+        diagnosticStatus = 'no_matching_statuses';
+        reviewWarnings.push(
+          `Firestore contains ${adminCat.rawOpportunityCount} valid opportunity document(s), but 0 have status="pending_review" (raw status distribution: ${JSON.stringify(adminCat.rawStatusDistribution)}).`
+        );
+      }
+
+      for (const w of reviewWarnings) {
+        console.error(`[catalogue-operations][review-candidates][WARNING] ${w}`);
+      }
 
       if (args.out) {
         const outPath = ensureSafeLocalPath(args.out);
@@ -1058,6 +1207,17 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           {
             operation: 'review-candidates',
             generatedAt: report.generatedAt,
+            diagnosticStatus,
+            catalogueDiagnostics: {
+              rawOpportunityCount: adminCat.rawOpportunityCount,
+              rawStatusDistribution: adminCat.rawStatusDistribution,
+              rawPendingReviewCount: adminCat.rawPendingReviewCount,
+              parsedOpportunityCount: adminCat.opportunities.length,
+              parsedPendingReviewCount: pendingOpps.length,
+              rejectedDocumentsCount: adminCat.rejectedDocuments.length,
+              rejectedDocuments: adminCat.rejectedDocuments,
+              warnings: reviewWarnings,
+            },
             manifestExpiresAt: report.approvalManifestTemplate.manifestExpiresAt,
             approvalManifestSavedTo: args.out || null,
             summary: {
@@ -1080,6 +1240,13 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           2
         )
       );
+
+      if (diagnosticStatus === 'parser_incompatibility') {
+        console.error(
+          '[catalogue-operations][review-candidates][ERROR] Raw Firestore contains pending_review records rejected by readCatalogueRecord. Run diagnose-records and repair-records.'
+        );
+        process.exitCode = 2;
+      }
       return;
     }
 
