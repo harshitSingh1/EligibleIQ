@@ -174,7 +174,7 @@ import {
   OrganizationOpportunitySubmission,
   OrganizationVerificationStatus,
 } from '@/lib/organizations/organization-engine';
-import { ORG_STORAGE_KEYS } from './OrganizationPortalWorkspace';
+import { ORG_STORAGE_KEYS } from '@/lib/organizations/storage-keys';
 import {
   AccessibleModal,
   Button,

@@ -18,14 +18,14 @@ import {
   checkRateLimit,
   generateRequestId,
   getCachedValue,
-  getPlatformSettingsForBackend,
   jsonError,
   jsonSuccess,
   parseBoundedJsonBody,
   parsePaginationParams,
-  queryPublicOpportunities,
   setCachedValue,
-} from '@/lib/backend';
+} from '@/lib/backend/core/api-utils';
+import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
+import { queryPublicOpportunities } from '@/lib/backend/services/domain-services';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('opp');

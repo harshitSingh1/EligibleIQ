@@ -2,11 +2,11 @@ import { NextRequest } from 'next/server';
 import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import {
   generateRequestId,
-  getFirebaseAdminFirestore,
   jsonError,
   jsonSuccess,
-  requireServerAdminPermission,
-} from '@/lib/backend';
+} from '@/lib/backend/core/api-utils';
+import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
+import { requireServerAdminPermission } from '@/lib/backend/auth/auth-service';
 import { collectCatalogueDiagnostics } from '@/lib/admin/catalogue-diagnostics';
 
 export const dynamic = 'force-dynamic';

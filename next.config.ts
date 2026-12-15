@@ -34,12 +34,14 @@ const NO_STORE_HEADERS = [
   },
 ];
 
+const isLowMemoryDev = process.env.ELIGIBLEIQ_LOW_MEMORY_DEV === 'true';
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   serverExternalPackages: ['@electric-sql/pglite', 'firebase-admin'],
   onDemandEntries: {
-    maxInactiveAge: 25 * 1000,
-    pagesBufferLength: 2,
+    maxInactiveAge: isLowMemoryDev ? 10 * 1000 : 25 * 1000,
+    pagesBufferLength: isLowMemoryDev ? 1 : 2,
   },
   experimental: {
     webpackMemoryOptimizations: true,
@@ -124,7 +126,7 @@ const nextConfig: NextConfig = {
         ignored: /.*/,
       };
     }
-    if (!dev) {
+    if (!dev || isLowMemoryDev) {
       config.cache = false;
     }
     return config;
