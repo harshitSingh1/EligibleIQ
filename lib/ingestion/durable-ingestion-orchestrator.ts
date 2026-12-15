@@ -195,12 +195,23 @@ function getDbOrThrow(dbOverride?: Firestore | null): Firestore {
   return db;
 }
 
+type AutomatedConnectorType =
+  | 'official_api'
+  | 'greenhouse_job_board'
+  | 'rss_atom_feed'
+  | 'permitted_web_crawler';
+
 function resolveConnectorTypeForSource(
   source: DurableSourceDocument
-): 'official_api' | 'rss_atom_feed' | 'permitted_web_crawler' | null {
+): AutomatedConnectorType | null {
   if (source.connectorConfig?.connectorType) {
     const ct = source.connectorConfig.connectorType;
-    if (ct === 'official_api' || ct === 'rss_atom_feed' || ct === 'permitted_web_crawler') {
+    if (
+      ct === 'official_api' ||
+      ct === 'greenhouse_job_board' ||
+      ct === 'rss_atom_feed' ||
+      ct === 'permitted_web_crawler'
+    ) {
       return ct;
     }
     return null;
@@ -220,10 +231,16 @@ function resolveConnectorTypeForSource(
 
 function buildEffectiveConnectorConfig(
   source: DurableSourceDocument,
-  connectorType: 'official_api' | 'rss_atom_feed' | 'permitted_web_crawler',
+  connectorType: AutomatedConnectorType,
   robotsOverride?: string
 ): SourceConnectorConfig {
   const existing = source.connectorConfig;
+  const defaultMaxBytes =
+    connectorType === 'greenhouse_job_board'
+      ? 4 * 1024 * 1024
+      : connectorType === 'permitted_web_crawler'
+        ? 512 * 1024
+        : 1024 * 1024;
   return {
     id: existing?.id || `cfg-${source.id}`,
     sourceId: source.id,
@@ -237,8 +254,9 @@ function buildEffectiveConnectorConfig(
     fieldMapping: existing?.fieldMapping,
     crawlPolicy: {
       maxDepth: existing?.crawlPolicy?.maxDepth ?? 1,
-      maxResponseBytes: existing?.crawlPolicy?.maxResponseBytes ?? 1024 * 1024,
-      requireRobotsTxt: existing?.crawlPolicy?.requireRobotsTxt ?? connectorType === 'permitted_web_crawler',
+      maxResponseBytes: existing?.crawlPolicy?.maxResponseBytes ?? defaultMaxBytes,
+      requireRobotsTxt:
+        existing?.crawlPolicy?.requireRobotsTxt ?? connectorType === 'permitted_web_crawler',
       robotsTxtOverrideContent: robotsOverride ?? existing?.crawlPolicy?.robotsTxtOverrideContent,
     },
     geminiExtractionEnabled: existing?.geminiExtractionEnabled ?? false,
@@ -294,8 +312,9 @@ function normalizeCandidateToStagedPayload(params: {
     applicationFee?: string;
   };
   eligibilitySummary: string;
+  preserveEmptyEligibility?: boolean;
 }): DurableStagedOpportunityPayload {
-  const { source, raw, candidate } = params;
+  const { source, raw, candidate, preserveEmptyEligibility } = params;
   const officialUrl = cleanText(candidate.officialDetailUrl || raw.sourceUrl || source.officialWebsiteUrl);
   const applicationUrl = cleanText(candidate.officialApplicationUrl || raw.rawApplicationUrl || '');
   const canonicalUrl = cleanText(candidate.canonicalUrl || raw.canonicalUrl || '');
@@ -304,7 +323,11 @@ function normalizeCandidateToStagedPayload(params: {
     ACADEMIC_STAGES.includes(s)
   );
   const effectiveStages: OpportunityRecord['eligibleStages'] =
-    normalizedStages.length > 0 ? normalizedStages : ['Third Year', 'Final Year'];
+    normalizedStages.length > 0
+      ? normalizedStages
+      : preserveEmptyEligibility
+        ? []
+        : ['Third Year', 'Final Year'];
 
   const effectiveBatches = (candidate.eligibleBatches || []).filter(
     (y) => Number.isInteger(y) && y >= 2015 && y <= 2040
@@ -1010,56 +1033,62 @@ export async function runDurableIngestionBatch(
 
         // Stage 5 & 6: Normalization + strict schema validation
         const normalizedCandidate = connector.normalizeRecord(raw, source, startedAt);
+        const isStrictAtsConnector = connectorType === 'greenhouse_job_board';
         const proposedPayload = normalizeCandidateToStagedPayload({
           source,
           raw,
-          candidate: {
-            ...normalizedCandidate,
-            title: extraction.identity.title || normalizedCandidate.title,
-            organization:
-              extraction.identity.organizationName &&
-              extraction.identity.organizationName !== 'Unknown Organization'
-                ? extraction.identity.organizationName
-                : normalizedCandidate.organization,
-            summary:
-              extraction.description.shortSummary ||
-              extraction.description.cleanedDescription ||
-              normalizedCandidate.summary,
-            deadline:
-              extraction.opportunityDetails.deadline.normalizedIsoDate ||
-              extraction.opportunityDetails.deadline.rawDateText ||
-              normalizedCandidate.deadline,
-            ...(extraction.opportunityDetails.assessmentDate || normalizedCandidate.assessmentDate
-              ? {
-                  assessmentDate:
-                    extraction.opportunityDetails.assessmentDate ||
-                    normalizedCandidate.assessmentDate,
-                }
-              : {}),
-            ...(extraction.opportunityDetails.applicationFee || normalizedCandidate.applicationFee
-              ? {
-                  applicationFee:
-                    extraction.opportunityDetails.applicationFee ||
-                    normalizedCandidate.applicationFee,
-                }
-              : {}),
-            compensation:
-              extraction.opportunityDetails.compensation.formattedLabel ||
-              extraction.opportunityDetails.compensation.rawText ||
-              normalizedCandidate.compensation,
-            eligibleStages:
-              extraction.eligibility.studyStages.length > 0
-                ? (extraction.eligibility.studyStages as OpportunityRecord['eligibleStages'])
-                : normalizedCandidate.eligibleStages,
-            eligibleDegrees:
-              extraction.eligibility.eligibleDegrees.length > 0
-                ? extraction.eligibility.eligibleDegrees
-                : normalizedCandidate.eligibleDegrees,
-            eligibleBatches:
-              extraction.eligibility.eligibleBatches.length > 0
-                ? extraction.eligibility.eligibleBatches
-                : normalizedCandidate.eligibleBatches,
-          },
+          preserveEmptyEligibility: isStrictAtsConnector,
+          candidate: isStrictAtsConnector
+            ? normalizedCandidate
+            : {
+                ...normalizedCandidate,
+                title: extraction.identity.title || normalizedCandidate.title,
+                organization:
+                  extraction.identity.organizationName &&
+                  extraction.identity.organizationName !== 'Unknown Organization'
+                    ? extraction.identity.organizationName
+                    : normalizedCandidate.organization,
+                summary:
+                  extraction.description.shortSummary ||
+                  extraction.description.cleanedDescription ||
+                  normalizedCandidate.summary,
+                deadline:
+                  extraction.opportunityDetails.deadline.normalizedIsoDate ||
+                  extraction.opportunityDetails.deadline.rawDateText ||
+                  normalizedCandidate.deadline,
+                ...(extraction.opportunityDetails.assessmentDate ||
+                normalizedCandidate.assessmentDate
+                  ? {
+                      assessmentDate:
+                        extraction.opportunityDetails.assessmentDate ||
+                        normalizedCandidate.assessmentDate,
+                    }
+                  : {}),
+                ...(extraction.opportunityDetails.applicationFee ||
+                normalizedCandidate.applicationFee
+                  ? {
+                      applicationFee:
+                        extraction.opportunityDetails.applicationFee ||
+                        normalizedCandidate.applicationFee,
+                    }
+                  : {}),
+                compensation:
+                  extraction.opportunityDetails.compensation.formattedLabel ||
+                  extraction.opportunityDetails.compensation.rawText ||
+                  normalizedCandidate.compensation,
+                eligibleStages:
+                  extraction.eligibility.studyStages.length > 0
+                    ? (extraction.eligibility.studyStages as OpportunityRecord['eligibleStages'])
+                    : normalizedCandidate.eligibleStages,
+                eligibleDegrees:
+                  extraction.eligibility.eligibleDegrees.length > 0
+                    ? extraction.eligibility.eligibleDegrees
+                    : normalizedCandidate.eligibleDegrees,
+                eligibleBatches:
+                  extraction.eligibility.eligibleBatches.length > 0
+                    ? extraction.eligibility.eligibleBatches
+                    : normalizedCandidate.eligibleBatches,
+              },
           eligibilitySummary: raw.rawEligibilityText || '',
         });
 

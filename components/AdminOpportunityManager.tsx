@@ -187,7 +187,7 @@ export function AdminOpportunityManager({
     () =>
       analyzeCatalogueCoverage({
         opportunities: productionOpportunities,
-        nowMs: referenceTimeMs ?? undefined,
+        referenceTimeMs: referenceTimeMs ?? undefined,
         availability:
           loadError && productionOpportunities.length === 0 ? 'unavailable' : undefined,
       }),

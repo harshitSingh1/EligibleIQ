@@ -35,8 +35,11 @@ import {
   RegisteredSource,
 } from '@/lib/ingestion/ingestion-types';
 
+import { GreenhouseJobBoardConnector } from '@/lib/ingestion/connectors/greenhouse-connector';
+
 export type ConnectorType =
   | 'official_api'
+  | 'greenhouse_job_board'
   | 'rss_atom_feed'
   | 'permitted_web_crawler'
   | 'manual_and_org_submission';
@@ -129,7 +132,11 @@ export type ConnectorSecureFetcherFn = (
   options: {
     method?: 'GET' | 'HEAD';
     approvedSource: SourceRegistryRecord;
-    expectedConnectorType: 'official_api' | 'rss_atom_feed' | 'permitted_web_crawler';
+    expectedConnectorType:
+      | 'official_api'
+      | 'greenhouse_job_board'
+      | 'rss_atom_feed'
+      | 'permitted_web_crawler';
     headers?: Record<string, string>;
     timeoutMs?: number;
     maxResponseBytes?: number;
@@ -1314,45 +1321,153 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
 
     const { source, config } = context;
     const nowIso = new Date().toISOString();
+    const maxBytes = config.crawlPolicy?.maxResponseBytes ?? 512 * 1024;
 
-    const titleMatch =
-      safeHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) ||
-      safeHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    const rawTitle = titleMatch
-      ? cleanText(titleMatch[1].replace(/<[^>]+>/g, ' '))
-      : `${source.name} Notice`;
+    // Remove navigation/header/footer chrome when extracting primary content so
+    // real institutional pages do not pollute descriptions with site menus.
+    const chromeStrippedHtml = safeHtml
+      .replace(/<nav\b[^>]*>[\s\S]*?<\/nav>/gi, ' ')
+      .replace(/<header\b[^>]*>[\s\S]*?<\/header>/gi, ' ')
+      .replace(/<footer\b[^>]*>[\s\S]*?<\/footer>/gi, ' ')
+      .replace(/<aside\b[^>]*>[\s\S]*?<\/aside>/gi, ' ');
+
+    const mainRegionMatch =
+      chromeStrippedHtml.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i) ||
+      chromeStrippedHtml.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+
+    const preferredContentHtml =
+      mainRegionMatch && mainRegionMatch[1] && mainRegionMatch[1].length >= 160
+        ? mainRegionMatch[1]
+        : chromeStrippedHtml;
+
+    const sanitizedPreferred = sanitizeUntrustedHtmlToText(preferredContentHtml, {
+      maxBytes,
+      maxTextChars: 30_000,
+    });
+    const sanitizedFull = sanitizeUntrustedHtmlToText(safeHtml, {
+      maxBytes,
+      maxTextChars: 30_000,
+    });
+
+    const preferredText = sanitizedPreferred.ok ? cleanText(sanitizedPreferred.text) : '';
+    const fullBodyText = sanitizedFull.ok ? cleanText(sanitizedFull.text) : '';
+    const bodyText = preferredText.length >= 120 ? preferredText : fullBodyText;
+
+    const extractSubstantiveH1 = (htmlFragment: string): string => {
+      const matches = Array.from(htmlFragment.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi));
+      for (const m of matches) {
+        const text = cleanText((m[1] || '').replace(/<[^>]+>/g, ' '));
+        if (text.length >= 10) return text;
+      }
+      return '';
+    };
+    const titleTagMatch = safeHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const cleanedTitleTag = titleTagMatch
+      ? cleanText(titleTagMatch[1].replace(/<[^>]+>/g, ' '))
+          .split(/\s+[|\u2013\u2014]\s+/)[0]
+          .trim()
+      : '';
+    const firstAnyH1Match =
+      preferredContentHtml.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i) ||
+      safeHtml.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+    const firstAnyH1 = firstAnyH1Match
+      ? cleanText(firstAnyH1Match[1].replace(/<[^>]+>/g, ' '))
+      : '';
+
+    const rawTitle =
+      extractSubstantiveH1(preferredContentHtml) ||
+      extractSubstantiveH1(chromeStrippedHtml) ||
+      extractSubstantiveH1(safeHtml) ||
+      cleanedTitleTag ||
+      firstAnyH1 ||
+      `${source.name} Notice`;
 
     const metaDescMatch = safeHtml.match(
       /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i
     );
-    const sanitizedBody = sanitizeUntrustedHtmlToText(safeHtml, {
-      maxBytes: config.crawlPolicy?.maxResponseBytes ?? 512 * 1024,
-      maxTextChars: 30_000,
-    });
-    const bodyText = sanitizedBody.ok ? cleanText(sanitizedBody.text) : '';
     const rawDescription = metaDescMatch
       ? cleanText(metaDescMatch[1])
-      : bodyText.slice(0, 500);
+      : bodyText.slice(0, 600);
 
-    const deadlineMatch = bodyText.match(
-      /(?:deadline|last date|closing date|applications close on)[:\s]+([^.|;\n]{4,50})/i
+    // Prioritize explicit application deadline over secondary deadlines (e.g., referee deadline)
+    const primaryDeadlineMatch = bodyText.match(
+      /(?:application\s+deadline|last\s+date\s+(?:for\s+application|to\s+apply)|closing\s+date|applications\s+close\s+on)[:\s-]+([^.|;\n]{4,60})/i
     );
-    const rawDeadlineText = deadlineMatch ? cleanText(deadlineMatch[1]) : '';
+    const fallbackDeadlineMatch = bodyText.match(
+      /(?:deadline|last\s+date)[:\s-]+([^.|;\n]{4,60})/i
+    );
+    const rawDeadlineText = primaryDeadlineMatch
+      ? cleanText(primaryDeadlineMatch[1])
+      : fallbackDeadlineMatch
+        ? cleanText(fallbackDeadlineMatch[1])
+        : '';
 
-    const stipendMatch = bodyText.match(
-      /(?:stipend|fellowship amount|compensation|grant)[:\s]+([^.|;\n]{3,60})/i
+    // Truthful closed-cycle handling: if an official recurring program page explicitly states
+    // applications are closed / no current openings and provides no active application deadline,
+    // emit zero candidate records rather than fabricating an active opportunity.
+    const explicitClosedNotice =
+      /\b(?:applications?\s+(?:are|is)\s+(?:now\s+|currently\s+)?closed|application\s+window\s+(?:is\s+)?closed|no\s+(?:current|active|open)\s+(?:openings|vacancies|positions|calls?)|not\s+accepting\s+applications|submissions?\s+(?:are|is)\s+(?:now\s+)?closed)\b/i.test(
+        bodyText
+      );
+    const explicitOpenNotice =
+      /\b(?:applications?\s+(?:are|is)\s+(?:now\s+)?open|apply\s+online|accepting\s+applications)\b/i.test(
+        bodyText
+      );
+    if (explicitClosedNotice && !rawDeadlineText && !explicitOpenNotice) {
+      return [];
+    }
+
+    const stipendColonMatch = bodyText.match(
+      /(?:stipend|fellowship\s+amount|compensation|grant)[:\s]+([^.|;\n]{3,80})/i
     );
-    const rawCompText = stipendMatch ? cleanText(stipendMatch[1]) : '';
+    const stipendSentenceMatch = bodyText.match(
+      /([^.|;\n]{0,80}\b(?:stipends?|fellowship\s+amount|accommodation)\b[^.|;\n]{0,80})/i
+    );
+    const rawCompText = stipendColonMatch
+      ? cleanText(stipendColonMatch[1])
+      : stipendSentenceMatch
+        ? cleanText(stipendSentenceMatch[1])
+        : '';
 
     const eligMatch = bodyText.match(
-      /(?:eligibility|eligible candidates|who can apply)[:\s]+([^.|;\n]{5,140})/i
+      /(?:eligibility|eligible\s+candidates|who\s+can\s+apply)[:\s]+([^;\n]{10,280})/i
     );
     const rawEligText = eligMatch ? cleanText(eligMatch[1]) : '';
+
+    // Extract an explicit official "Apply Online" / "Application Portal" link when hosted on an allowed domain
+    let rawApplicationUrl = config.endpointUrl;
+    const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let anchorMatch: RegExpExecArray | null;
+    while ((anchorMatch = anchorRe.exec(preferredContentHtml)) !== null) {
+      const hrefRaw = (anchorMatch[1] || '').trim();
+      const labelText = cleanText((anchorMatch[2] || '').replace(/<[^>]+>/g, ' '));
+      if (
+        !hrefRaw ||
+        hrefRaw.startsWith('#') ||
+        /^(?:javascript|mailto|tel):/i.test(hrefRaw)
+      ) {
+        continue;
+      }
+      if (/\b(?:apply\s*(?:online|now|here)?|application\s*(?:form|portal))\b/i.test(labelText)) {
+        try {
+          const resolvedUrl = new URL(hrefRaw, config.endpointUrl).toString();
+          const safeCheck = validateSafeIngestionUrl(resolvedUrl, {
+            allowedDomains: source.allowedDomains,
+          });
+          if (safeCheck.safe) {
+            rawApplicationUrl = resolvedUrl;
+            break;
+          }
+        } catch {
+          // Ignore malformed anchor hrefs and keep canonical endpoint URL
+        }
+      }
+    }
 
     const canonical =
       canonicalizeUrl(config.endpointUrl).canonicalUrl || source.officialWebsiteUrl;
     const contentHashSha256 = computeContentSha256(
-      `${canonical}|${rawTitle}|${rawDeadlineText}|${rawCompText}|${rawEligText}`
+      `${canonical}|${rawTitle}|${rawDeadlineText}|${rawCompText}|${rawEligText}|${rawApplicationUrl}`
     );
 
     return [
@@ -1367,7 +1482,7 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
         rawOrganization: source.name,
         rawDeadlineText,
         rawDescription,
-        rawApplicationUrl: config.endpointUrl,
+        rawApplicationUrl,
         rawEligibilityText: rawEligText,
         rawCompensationText: rawCompText,
         rawLocationText: source.countryOrRegionScope,
@@ -1376,6 +1491,7 @@ export class PermittedWebCrawlerConnector implements SourceConnector {
           extractedFromUrl: config.endpointUrl,
           title: rawTitle,
           deadlineText: rawDeadlineText,
+          applicationUrl: rawApplicationUrl,
         },
         minimalSnippetText: bodyText.slice(0, 280),
         fetchedAt: nowIso,
@@ -1551,6 +1667,7 @@ export class SourceConnectorRegistry {
 
   constructor() {
     this.register(new OfficialApiConnector());
+    this.register(new GreenhouseJobBoardConnector());
     this.register(new RssAtomFeedConnector());
     this.register(new PermittedWebCrawlerConnector());
     this.register(new ManualAndOrgSubmissionConnector());

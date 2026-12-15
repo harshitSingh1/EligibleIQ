@@ -14,7 +14,6 @@
  *   bun scripts/activate-first-opportunity.ts --email=sharshitsingh007@gmail.com --apply --publish
  *   bun scripts/activate-first-opportunity.ts --email=sharshitsingh007@gmail.com --apply --submit-review
  */
-import { createHash } from 'node:crypto';
 import { getFirebaseAdminAuth, getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import { createFirestoreAdminRoleRepository } from '@/lib/backend/auth/admin-role-registry';
 import { ROLE_PERMISSIONS_MAP, type AdminRole } from '@/lib/admin/admin-engine';
@@ -134,13 +133,11 @@ async function main() {
     email,
     emailVerified: true,
     displayName: user.displayName || email,
-    provider: 'firebase',
-    authMethod: 'google',
     adminRole,
+    adminRecordId: roleRecord ? roleRecord.uid : null,
     adminPermissions: ROLE_PERMISSIONS_MAP[adminRole] ?? [],
     issuedAtSec: nowSec,
     expiresAtSec: nowSec + 3600,
-    tokenHash: createHash('sha256').update(`${user.uid}:${nowSec}`).digest('hex'),
     roleStorageAvailable: true,
   };
 
@@ -216,7 +213,7 @@ async function main() {
   );
 }
 
-if (import.meta.main) {
+if ((import.meta as ImportMeta & { main?: boolean }).main) {
   main().catch((err) => {
     console.error(
       err instanceof Error

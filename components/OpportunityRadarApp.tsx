@@ -3053,7 +3053,7 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {activeTab === 'home' && (
           <EligibleIQHomepage
-            opportunities={opportunities}
+            opportunities={activePublicOpportunities}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
@@ -3066,7 +3066,7 @@ export default function OpportunityRadarApp({
               if (stage === 'Remove') {
                 handleRemoveApplication(oppId);
               } else {
-                const target = opportunities.find((o) => o.id === oppId);
+                const target = activePublicOpportunities.find((o) => o.id === oppId);
                 if (target) handleSaveOrUpdateApplication(target, stage);
               }
             }}
@@ -3104,7 +3104,7 @@ export default function OpportunityRadarApp({
         {activeTab === 'dashboard' && <div className="eiq-personal-shortcuts"><button type="button" onClick={()=>setActiveTab('matches')}>My Matches ↗</button><button type="button" onClick={()=>{setTrackerSubTab('saved');setActiveTab('tracker');}}>Saved opportunities ↗</button></div>}
         {activeTab === 'dashboard' && (
           <StudentDashboardWorkspace
-            opportunities={opportunities}
+            opportunities={activePublicOpportunities}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
@@ -3119,7 +3119,7 @@ export default function OpportunityRadarApp({
               if (stage === 'Remove') {
                 handleRemoveApplication(oppId);
               } else {
-                const target = opportunities.find((o) => o.id === oppId);
+                const target = activePublicOpportunities.find((o) => o.id === oppId);
                 if (target) handleSaveOrUpdateApplication(target, stage);
               }
             }}
@@ -3178,7 +3178,7 @@ export default function OpportunityRadarApp({
         )}
         {activeTab === 'discover' && (
           <OpportunityDiscoveryWorkspace
-            opportunities={opportunities}
+            opportunities={activePublicOpportunities}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
@@ -3194,7 +3194,7 @@ export default function OpportunityRadarApp({
               if (stage === 'Remove') {
                 handleRemoveApplication(oppId);
               } else {
-                const target = opportunities.find((o) => o.id === oppId);
+                const target = activePublicOpportunities.find((o) => o.id === oppId);
                 if (target) handleSaveOrUpdateApplication(target, stage);
               }
             }}
@@ -3593,7 +3593,11 @@ export default function OpportunityRadarApp({
          ===================================================================== */}
       <OpportunityDetailDrawer
         inspectedOppId={inspectedOppId}
-        opportunities={opportunities}
+        opportunities={
+          activeTab === 'pipeline' || activeTab === 'admin'
+            ? opportunities
+            : activePublicOpportunities
+        }
         profile={profile}
         applications={applications}
         isAdmin={isAdmin}

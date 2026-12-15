@@ -44,6 +44,7 @@ import type {
   CatalogueDiagnosticsPayload,
   CollectionCountSummary,
 } from '@/lib/admin/catalogue-diagnostics-types';
+import { auth } from '@/lib/firebase';
 import styles from './AdminD06.module.css';
 
 interface AdminOverviewConsoleProps {
@@ -132,8 +133,20 @@ export function AdminOverviewConsole({
     });
   }, [overviewPayload, actorRole, visibleSectionIds, referenceTimeMs]);
 
+  const [reconcilingMode, setReconcilingMode] = useState<'dry_run' | 'apply' | null>(null);
+  const [reconcileNotice, setReconcileNotice] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const catalogueHealth = useMemo(() => {
     if (!overviewPayload) return null;
+    const publicProjDomain = overviewPayload.domains.publicOpportunities;
+    const publicProjAvail =
+      publicProjDomain?.status ??
+      (typeof overviewPayload.records.publicProjectionCount === 'number'
+        ? 'available'
+        : 'unavailable');
     return computeAuthoritativeCatalogueHealth({
       opportunities: overviewPayload.records.opportunities,
       availability: overviewPayload.domains.catalogue.status,
@@ -142,6 +155,11 @@ export function AdminOverviewConsole({
       closingSoonWindowDays:
         overviewPayload.policyThresholds?.closingSoonWindowDays,
       staleThresholdDays: overviewPayload.policyThresholds?.staleThresholdDays,
+      publicProjectionCount: overviewPayload.records.publicProjectionCount ?? null,
+      publicProjectionAvailability: publicProjAvail,
+      publicProjectionInconsistencyCount:
+        overviewPayload.records.legacyReconciliationPlan
+          ?.publicProjectionInconsistentCount ?? null,
     });
   }, [overviewPayload, referenceTimeMs]);
 
@@ -149,6 +167,7 @@ export function AdminOverviewConsole({
     if (!overviewPayload) return [];
     const labels: Record<keyof AdminOverviewPayload['domains'], string> = {
       catalogue: 'Opportunity catalogue',
+      publicOpportunities: 'Public projections',
       reports: 'Student reports',
       organizations: 'Organizations',
       submissions: 'Organization submissions',
@@ -160,10 +179,10 @@ export function AdminOverviewConsole({
     return (
       Object.entries(overviewPayload.domains) as [
         keyof AdminOverviewPayload['domains'],
-        { status: 'available' | 'unavailable'; message?: string },
+        { status: 'available' | 'unavailable'; message?: string } | undefined,
       ][]
     )
-      .filter(([, state]) => state.status === 'unavailable')
+      .filter(([, state]) => state?.status === 'unavailable')
       .map(([key]) => labels[key]);
   }, [overviewPayload]);
 
@@ -185,6 +204,89 @@ export function AdminOverviewConsole({
   const canViewAuditLog =
     visibleSectionIds.includes('audit_log') &&
     hasAdminPermission(actorRole, 'view_audit_log');
+  const canReconcileLegacy =
+    hasAdminPermission(actorRole, 'approve_reject_opportunity') &&
+    hasAdminPermission(actorRole, 'archive_expire_opportunity');
+
+  const legacyPlan = overviewPayload?.records.legacyReconciliationPlan ?? null;
+  const legacyActionableItems = useMemo(() => {
+    if (!legacyPlan?.items) return [];
+    return legacyPlan.items.filter(
+      (item) =>
+        item.recommendedAction === 'transition_to_expired' ||
+        item.recommendedAction === 'quarantine_for_verification' ||
+        item.recommendedAction === 'remove_stale_projection'
+    );
+  }, [legacyPlan]);
+
+  const handleRunLegacyReconciliation = async (mode: 'dry_run' | 'apply') => {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) {
+      setReconcileNotice({
+        tone: 'error',
+        text: 'Sign in with your verified administrator account to run reconciliation.',
+      });
+      return;
+    }
+    setReconcilingMode(mode);
+    setReconcileNotice(null);
+    try {
+      const token = await currentUser.getIdToken(false);
+      const res = await fetch('/api/v1/admin/opportunities', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'reconcile_legacy',
+          mode,
+          reason:
+            'Authorized C02.02A.02 non-destructive reconciliation of expired and unverified legacy listings.',
+        }),
+      });
+      const json = (await res.json()) as {
+        success?: boolean;
+        error?: { message?: string };
+        data?: {
+          summary?: {
+            evaluated: number;
+            expiredCount: number;
+            quarantinedCount: number;
+            staleProjectionsRemovedCount: number;
+            failedCount: number;
+          };
+        };
+      };
+      if (!res.ok || !json.success || !json.data?.summary) {
+        setReconcileNotice({
+          tone: 'error',
+          text: json.error?.message || `Reconciliation request failed (HTTP ${res.status}).`,
+        });
+        return;
+      }
+      const s = json.data.summary;
+      if (mode === 'dry_run') {
+        setReconcileNotice({
+          tone: 'success',
+          text: `Dry-run preview: ${s.evaluated} record(s) queued — ${s.expiredCount} would transition to expired, ${s.quarantinedCount} would move to quarantined review, ${s.staleProjectionsRemovedCount} stale public projection(s) would be removed. Zero records deleted.`,
+        });
+      } else {
+        setReconcileNotice({
+          tone: s.failedCount > 0 ? 'error' : 'success',
+          text: `Applied non-destructive reconciliation: ${s.expiredCount} expired, ${s.quarantinedCount} quarantined for verification, ${s.staleProjectionsRemovedCount} stale projection(s) removed${s.failedCount > 0 ? `, ${s.failedCount} failed` : ''}. Canonical records preserved.`,
+        });
+        onRefresh();
+      }
+    } catch (err) {
+      setReconcileNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Failed to execute legacy reconciliation.',
+      });
+    } finally {
+      setReconcilingMode(null);
+    }
+  };
 
   const isLoading = overviewStatus === 'loading' || overviewStatus === 'idle';
   const isFullUnavailable =
@@ -568,26 +670,61 @@ export function AdminOverviewConsole({
               <div className={styles.healthPanelHeader}>
                 <h3 className={styles.healthPanelTitle}>Opportunity coverage</h3>
                 <span className={styles.healthPanelValue}>
-                  {catalogueHealth.publishedCount} live / {catalogueHealth.totalRecords} total
+                  {catalogueHealth.actionableVerifiedCount} actionable verified /{' '}
+                  {catalogueHealth.totalRecords} canonical
                 </span>
               </div>
 
               <div className={styles.healthSummaryRow}>
                 <span>
-                  Categories with live listings:{' '}
+                  Published lifecycle:{' '}
+                  <strong>{catalogueHealth.publishedCount}</strong>
+                </span>
+                <span>
+                  Verified (with evidence):{' '}
+                  <strong>{catalogueHealth.verification.verifiedCount}</strong>
+                </span>
+                <span>
+                  Actionable student-facing:{' '}
+                  <strong>{catalogueHealth.actionableVerifiedCount}</strong>
+                </span>
+                <span>
+                  Expired / past IST deadline:{' '}
+                  <strong>{catalogueHealth.expiredOrPastDeadlineCount}</strong>
+                  {catalogueHealth.pastDeadlinePublishedCount > 0
+                    ? ` (${catalogueHealth.pastDeadlinePublishedCount} still marked published)`
+                    : ''}
+                </span>
+                <span>
+                  Missing verification evidence:{' '}
+                  <strong>{catalogueHealth.missingVerificationEvidenceCount}</strong>
+                </span>
+                <span>
+                  Pending moderation:{' '}
+                  <strong>{catalogueHealth.pendingReviewCount}</strong>
+                </span>
+                <span>
+                  Public projections:{' '}
+                  <strong>
+                    {catalogueHealth.publicProjectionAvailability === 'available' &&
+                    catalogueHealth.publicProjectionCount !== null
+                      ? catalogueHealth.publicProjectionCount
+                      : 'Unavailable'}
+                  </strong>
+                </span>
+                {catalogueHealth.publicProjectionInconsistencyCount !== null &&
+                  catalogueHealth.publicProjectionInconsistencyCount > 0 && (
+                    <span>
+                      Projection mismatches:{' '}
+                      <strong>{catalogueHealth.publicProjectionInconsistencyCount}</strong>
+                    </span>
+                  )}
+                <span>
+                  Categories with actionable listings:{' '}
                   <strong>
                     {catalogueHealth.coveredCategoriesCount} of{' '}
                     {catalogueHealth.totalCategoriesCount}
                   </strong>
-                </span>
-                <span>
-                  Pending: <strong>{catalogueHealth.pendingReviewCount}</strong>
-                </span>
-                <span>
-                  Draft: <strong>{catalogueHealth.draftCount}</strong>
-                </span>
-                <span>
-                  Expired: <strong>{catalogueHealth.expiredCount}</strong>
                 </span>
               </div>
 
@@ -597,7 +734,8 @@ export function AdminOverviewConsole({
                     <div className={styles.coverageMeta}>
                       <span className={styles.coverageName}>{cat.category}</span>
                       <span className={styles.coverageCount}>
-                        {cat.published} live ({cat.total} total)
+                        {cat.actionable} actionable ({cat.published} published · {cat.total}{' '}
+                        total)
                       </span>
                     </div>
                     <div className={styles.coverageTrack}>
@@ -831,6 +969,109 @@ export function AdminOverviewConsole({
                     </button>
                   </div>
                 )}
+            </div>
+          </div>
+        )}
+
+        {/* Non-Destructive Legacy Catalogue Reconciliation (C02.02A.02) */}
+        {legacyPlan && legacyActionableItems.length > 0 && (
+          <div className={styles.diagnosticsPanel} data-testid="admin-legacy-reconciliation">
+            <div className={styles.healthPanelHeader}>
+              <div>
+                <h3 className={styles.healthPanelTitle}>
+                  Legacy catalogue reconciliation ({legacyActionableItems.length} record
+                  {legacyActionableItems.length === 1 ? '' : 's'} require action)
+                </h3>
+                <p className={styles.priorityDetail}>
+                  Non-destructive governance audit: transitions past-deadline records to{' '}
+                  <strong>expired</strong>, moves unverified published listings to{' '}
+                  <strong>quarantined review</strong>, and removes stale{' '}
+                  <code>/publicOpportunities</code> projections without deleting canonical records
+                  or fabricating verification evidence.
+                </p>
+              </div>
+              {canReconcileLegacy && (
+                <div className={styles.heroActions}>
+                  <button
+                    type="button"
+                    className={styles.secondaryActionBtn}
+                    disabled={reconcilingMode !== null}
+                    onClick={() => void handleRunLegacyReconciliation('dry_run')}
+                  >
+                    <span>
+                      {reconcilingMode === 'dry_run'
+                        ? 'Previewing...'
+                        : 'Dry-run preview'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.primaryActionBtn}
+                    disabled={reconcilingMode !== null}
+                    onClick={() => void handleRunLegacyReconciliation('apply')}
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>
+                      {reconcilingMode === 'apply'
+                        ? 'Reconciling...'
+                        : `Reconcile ${legacyActionableItems.length} record${legacyActionableItems.length === 1 ? '' : 's'}`}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {reconcileNotice && (
+              <div
+                className={
+                  reconcileNotice.tone === 'error'
+                    ? styles.stateLabelCritical
+                    : styles.stateLabelViolet
+                }
+                role="status"
+                style={{ marginBottom: '0.75rem', display: 'block' }}
+              >
+                {reconcileNotice.text}
+              </div>
+            )}
+
+            <div className={styles.healthSummaryRow}>
+              <span>
+                Actionable verified: <strong>{legacyPlan.actionableVerifiedCount}</strong>
+              </span>
+              <span>
+                Past IST deadline: <strong>{legacyPlan.expiredCandidateIds.length}</strong>
+              </span>
+              <span>
+                Missing evidence (quarantine):{' '}
+                <strong>{legacyPlan.quarantineCandidateIds.length}</strong>
+              </span>
+              <span>
+                Stale public projections:{' '}
+                <strong>{legacyPlan.staleProjectionIds.length}</strong>
+              </span>
+            </div>
+
+            <div className={styles.breakdownList}>
+              {legacyActionableItems.slice(0, 15).map((item) => (
+                <div key={item.id} className={styles.breakdownRow}>
+                  <span className={styles.breakdownLabelWrap}>
+                    <strong>{item.title}</strong> ({item.organization} ·{' '}
+                    {item.opportunityTypeClassification}) — deadline:{' '}
+                    <code>{item.deadline || 'unspecified'}</code> ({item.deadlineLabel}) ·
+                    evidence: {item.hasVerificationEvidence ? 'recorded' : 'missing'} ·
+                    projection:{' '}
+                    {item.publicProjectionExists === null
+                      ? 'unknown'
+                      : item.publicProjectionExists
+                        ? 'present'
+                        : 'absent'}
+                  </span>
+                  <span className={styles.breakdownValue}>
+                    {item.recommendedAction.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         )}

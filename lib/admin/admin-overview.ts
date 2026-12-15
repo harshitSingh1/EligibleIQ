@@ -7,6 +7,8 @@
 
 import {
   OPPORTUNITY_CATEGORIES,
+  getOpportunityDeadlineEndMs,
+  isOpportunityDeadlineExpired,
   type IssueReportRecord,
   type OpportunityCategory,
   type OpportunityRecord,
@@ -19,6 +21,11 @@ import {
   type AdminRole,
   type OpportunityLifecycleStatus,
 } from '@/lib/admin/admin-engine';
+import {
+  hasRecordedVerificationEvidence,
+  isActionablePublicRecord,
+  type LegacyReconciliationPlanSummary,
+} from '@/lib/catalogue/records';
 import type {
   OrganizationAccount,
   OrganizationCampaignRecord,
@@ -59,6 +66,7 @@ export interface AdminOverviewDomainState {
 
 export interface AdminOverviewDomains {
   catalogue: AdminOverviewDomainState;
+  publicOpportunities?: AdminOverviewDomainState;
   reports: AdminOverviewDomainState;
   organizations: AdminOverviewDomainState;
   submissions: AdminOverviewDomainState;
@@ -79,6 +87,8 @@ export interface AdminOverviewPayload {
   domains: AdminOverviewDomains;
   records: {
     opportunities: OpportunityRecord[];
+    publicProjectionCount?: number | null;
+    legacyReconciliationPlan?: LegacyReconciliationPlanSummary | null;
     reports: IssueReportRecord[];
     orgAccounts: OrganizationAccount[];
     orgSubmissions: OrganizationOpportunitySubmission[];
@@ -137,6 +147,7 @@ export interface CategoryCoverageItem {
   category: OpportunityCategory;
   total: number;
   published: number;
+  actionable: number;
   sharePercent: number;
 }
 
@@ -173,6 +184,13 @@ export interface CatalogueHealthReport {
   unavailableReason?: string;
   totalRecords: number;
   publishedCount: number;
+  actionableVerifiedCount: number;
+  pastDeadlinePublishedCount: number;
+  expiredOrPastDeadlineCount: number;
+  missingVerificationEvidenceCount: number;
+  publicProjectionCount: number | null;
+  publicProjectionAvailability: AdminOverviewDomainStatus;
+  publicProjectionInconsistencyCount: number | null;
   pendingReviewCount: number;
   draftCount: number;
   expiredCount: number;
@@ -626,13 +644,25 @@ export function computeAuthoritativeCatalogueHealth(params: {
   referenceTimeMs?: number;
   closingSoonWindowDays?: number;
   staleThresholdDays?: number;
+  publicProjectionCount?: number | null;
+  publicProjectionAvailability?: AdminOverviewDomainStatus;
+  publicProjectionInconsistencyCount?: number | null;
 }): CatalogueHealthReport {
   const { opportunities, availability, unavailableReason } = params;
   const referenceTimeMs = params.referenceTimeMs ?? Date.now();
+  const referenceDate = new Date(referenceTimeMs);
   const closingSoonMs =
     Math.min(30, Math.max(1, params.closingSoonWindowDays ?? 7)) * ONE_DAY_MS;
   const staleWindowMs =
     Math.min(90, Math.max(15, params.staleThresholdDays ?? 30)) * ONE_DAY_MS;
+  const publicProjectionAvailability: AdminOverviewDomainStatus =
+    params.publicProjectionAvailability ??
+    (typeof params.publicProjectionCount === 'number' ? 'available' : 'unavailable');
+  const publicProjectionCount =
+    publicProjectionAvailability === 'available' &&
+    typeof params.publicProjectionCount === 'number'
+      ? params.publicProjectionCount
+      : null;
 
   if (availability === 'unavailable') {
     return {
@@ -641,6 +671,13 @@ export function computeAuthoritativeCatalogueHealth(params: {
         unavailableReason || 'Authoritative catalogue data is temporarily unavailable.',
       totalRecords: 0,
       publishedCount: 0,
+      actionableVerifiedCount: 0,
+      pastDeadlinePublishedCount: 0,
+      expiredOrPastDeadlineCount: 0,
+      missingVerificationEvidenceCount: 0,
+      publicProjectionCount,
+      publicProjectionAvailability,
+      publicProjectionInconsistencyCount: null,
       pendingReviewCount: 0,
       draftCount: 0,
       expiredCount: 0,
@@ -674,6 +711,9 @@ export function computeAuthoritativeCatalogueHealth(params: {
   const totalRecords = realOpps.length;
 
   let publishedCount = 0;
+  let actionableVerifiedCount = 0;
+  let pastDeadlinePublishedCount = 0;
+  let missingVerificationEvidenceCount = 0;
   let pendingReviewCount = 0;
   let draftCount = 0;
   let expiredCount = 0;
@@ -697,18 +737,35 @@ export function computeAuthoritativeCatalogueHealth(params: {
   let unverifiedCount = 0;
   let officialSourceCount = 0;
 
-  const categoryTotals = new Map<OpportunityCategory, { total: number; published: number }>();
+  const categoryTotals = new Map<
+    OpportunityCategory,
+    { total: number; published: number; actionable: number }
+  >();
 
   for (const opp of realOpps) {
     const lifecycle = getCanonicalLifecycleStatus(opp);
+    const hasEvidence = hasRecordedVerificationEvidence(opp);
+    const isPastDeadline = isOpportunityDeadlineExpired(opp, referenceDate);
+    const isActionable = isActionablePublicRecord(opp, referenceDate);
+
     if (lifecycle === 'published') publishedCount += 1;
     else if (lifecycle === 'pending_review') pendingReviewCount += 1;
     else if (lifecycle === 'draft' || lifecycle === 'approved') draftCount += 1;
     else if (lifecycle === 'expired') expiredCount += 1;
     else archivedOrRejectedCount += 1;
 
-    if (lifecycle === 'published') {
-      const dlMs = parseDeadlineEndOfDayIstMs(opp.deadline);
+    if (isActionable) {
+      actionableVerifiedCount += 1;
+    }
+    if (lifecycle === 'published' && isPastDeadline) {
+      pastDeadlinePublishedCount += 1;
+    }
+    if (!hasEvidence) {
+      missingVerificationEvidenceCount += 1;
+    }
+
+    if (isActionable) {
+      const dlMs = getOpportunityDeadlineEndMs(opp.deadline);
       if (dlMs !== null) {
         const diff = dlMs - referenceTimeMs;
         if (diff >= 0 && diff <= closingSoonMs) {
@@ -717,12 +774,17 @@ export function computeAuthoritativeCatalogueHealth(params: {
       }
     }
 
-    const catEntry = categoryTotals.get(opp.category) || { total: 0, published: 0 };
+    const catEntry = categoryTotals.get(opp.category) || {
+      total: 0,
+      published: 0,
+      actionable: 0,
+    };
     catEntry.total += 1;
     if (lifecycle === 'published') catEntry.published += 1;
+    if (isActionable) catEntry.actionable += 1;
     categoryTotals.set(opp.category, catEntry);
 
-    const lastCheckedMs = parseIsoDateMs(opp.lastChecked || opp.lastVerifiedAt);
+    const lastCheckedMs = parseIsoDateMs(opp.lastVerifiedAt || opp.lastChecked);
     if (lastCheckedMs === null) {
       neverChecked += 1;
     } else {
@@ -741,11 +803,6 @@ export function computeAuthoritativeCatalogueHealth(params: {
       opp.eligibleStages.length > 0 &&
       ((Array.isArray(opp.eligibleDegrees) && opp.eligibleDegrees.length > 0) ||
         (Array.isArray(opp.eligibleBatches) && opp.eligibleBatches.length > 0));
-    const hasVerificationEvidence =
-      Boolean(opp.verificationNotes && opp.verificationNotes.trim().length > 0) ||
-      Boolean(opp.supportingEvidence && opp.supportingEvidence.trim().length > 0) ||
-      Boolean(opp.verificationMethod && opp.verificationMethod.trim().length > 0) ||
-      Boolean(opp.lastVerifiedAt && opp.lastVerifiedAt.trim().length > 0);
 
     let hasGap = false;
     if (!hasOfficialUrl) {
@@ -764,18 +821,15 @@ export function computeAuthoritativeCatalogueHealth(params: {
       missingEligibility += 1;
       hasGap = true;
     }
-    if (!hasVerificationEvidence && (lifecycle === 'published' || lifecycle === 'pending_review')) {
+    if (!hasEvidence && (lifecycle === 'published' || lifecycle === 'pending_review')) {
       missingVerificationNotes += 1;
       hasGap = true;
     }
     if (hasGap) totalWithAnyGap += 1;
 
-    if (
-      opp.verificationStatus === 'officially_verified' ||
-      opp.verificationStatus === 'verified_third_party'
-    ) {
+    if (hasEvidence) {
       verifiedCount += 1;
-    } else if (opp.verificationStatus === 'needs_review') {
+    } else if (opp.verificationStatus === 'needs_review' || opp.quarantinedForReview) {
       needsReviewCount += 1;
     } else {
       unverifiedCount += 1;
@@ -794,17 +848,26 @@ export function computeAuthoritativeCatalogueHealth(params: {
       category,
       total: counts.total,
       published: counts.published,
+      actionable: counts.actionable,
       sharePercent: totalRecords > 0 ? Math.round((counts.total / totalRecords) * 100) : 0,
     }))
-    .sort((a, b) => b.published - a.published || b.total - a.total);
+    .sort((a, b) => b.actionable - a.actionable || b.published - a.published || b.total - a.total);
 
-  const coveredCategoriesCount = coverageByCategory.filter((c) => c.published > 0).length;
+  const coveredCategoriesCount = coverageByCategory.filter((c) => c.actionable > 0).length;
 
   const freshCount = checkedWithin7Days + checked8To30Days;
   const freshnessPercent =
     totalRecords > 0 ? Math.round((freshCount / totalRecords) * 100) : null;
   const verifiedRatePercent =
     totalRecords > 0 ? Math.round((verifiedCount / totalRecords) * 100) : null;
+
+  const expiredOrPastDeadlineCount = expiredCount + pastDeadlinePublishedCount;
+  const publicProjectionInconsistencyCount =
+    publicProjectionAvailability === 'available' && publicProjectionCount !== null
+      ? typeof params.publicProjectionInconsistencyCount === 'number'
+        ? params.publicProjectionInconsistencyCount
+        : Math.abs(publicProjectionCount - actionableVerifiedCount)
+      : null;
 
   const gaps: CatalogueMetadataGapItem[] = [
     {
@@ -833,7 +896,7 @@ export function computeAuthoritativeCatalogueHealth(params: {
     },
     {
       key: 'missing_verification_notes',
-      label: 'Missing verification evidence notes',
+      label: 'Missing recorded verification evidence',
       count: missingVerificationNotes,
       targetFilter: 'needs_verification',
     },
@@ -843,6 +906,13 @@ export function computeAuthoritativeCatalogueHealth(params: {
     availability: 'available',
     totalRecords,
     publishedCount,
+    actionableVerifiedCount,
+    pastDeadlinePublishedCount,
+    expiredOrPastDeadlineCount,
+    missingVerificationEvidenceCount,
+    publicProjectionCount,
+    publicProjectionAvailability,
+    publicProjectionInconsistencyCount,
     pendingReviewCount,
     draftCount,
     expiredCount,

@@ -152,6 +152,7 @@ export async function GET(req: NextRequest) {
 
   const domains: AdminOverviewDomains = {
     catalogue: { status: 'available' },
+    publicOpportunities: { status: 'available' },
     reports: { status: 'available' },
     organizations: { status: 'available' },
     submissions: { status: 'available' },
@@ -163,6 +164,7 @@ export async function GET(req: NextRequest) {
 
   const [
     catalogueRes,
+    publicOppsRes,
     reportsRes,
     orgsRes,
     submissionsRes,
@@ -174,7 +176,14 @@ export async function GET(req: NextRequest) {
   ] = await Promise.allSettled([
     canViewCatalogue
       ? loadAdminOpportunityCatalogue(actor)
-      : Promise.resolve({ opportunities: [] as OpportunityRecord[] }),
+      : Promise.resolve({
+          opportunities: [] as OpportunityRecord[],
+          legacyReconciliationPlan: null,
+          publicProjectionCount: null,
+        }),
+    canViewCatalogue
+      ? db.collection('publicOpportunities').limit(MAX_ADMIN_COLLECTION_SCAN).get()
+      : Promise.resolve(null),
     db.collection('reports').limit(MAX_ADMIN_COLLECTION_SCAN).get(),
     db.collection('organizations').limit(MAX_ADMIN_COLLECTION_SCAN).get(),
     db
@@ -191,6 +200,8 @@ export async function GET(req: NextRequest) {
   ]);
 
   let opportunities: OpportunityRecord[] = [];
+  let legacyReconciliationPlan: AdminOverviewPayload['records']['legacyReconciliationPlan'] =
+    null;
   if (!canViewCatalogue) {
     domains.catalogue = {
       status: 'unavailable',
@@ -200,10 +211,26 @@ export async function GET(req: NextRequest) {
     opportunities = catalogueRes.value.opportunities.filter(
       (o) => !o.isDemoData
     );
+    legacyReconciliationPlan = catalogueRes.value.legacyReconciliationPlan ?? null;
   } else {
     domains.catalogue = {
       status: 'unavailable',
       message: 'Opportunity catalogue could not be read from Firestore.',
+    };
+  }
+
+  let publicProjectionCount: number | null = null;
+  if (!canViewCatalogue) {
+    domains.publicOpportunities = {
+      status: 'unavailable',
+      message: 'Your role does not include public projection access.',
+    };
+  } else if (publicOppsRes.status === 'fulfilled' && publicOppsRes.value) {
+    publicProjectionCount = publicOppsRes.value.size;
+  } else {
+    domains.publicOpportunities = {
+      status: 'unavailable',
+      message: 'Public opportunity projections could not be read from Firestore.',
     };
   }
 
@@ -333,6 +360,8 @@ export async function GET(req: NextRequest) {
     domains,
     records: {
       opportunities,
+      publicProjectionCount,
+      legacyReconciliationPlan,
       reports,
       orgAccounts,
       orgSubmissions,

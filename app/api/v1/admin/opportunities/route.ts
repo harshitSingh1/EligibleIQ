@@ -4,9 +4,12 @@ import {
   CatalogueServiceError,
   loadAdminOpportunityCatalogue,
   moderateOpportunityServer,
+  queryAdminOpportunityCataloguePage,
+  reconcileLegacyCatalogueServer,
   upsertAdminOpportunityServer,
   type AdminUpsertOpportunityInput,
   type ModerateOpportunityServerInput,
+  type ReconcileLegacyCatalogueInput,
 } from '@/lib/catalogue/server';
 import {
   generateRequestId,
@@ -27,12 +30,48 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const sp = req.nextUrl.searchParams;
+  const hasPaginationOrFilterParams =
+    sp.has('page') ||
+    sp.has('pageSize') ||
+    sp.has('status') ||
+    sp.has('category') ||
+    sp.has('search');
+
   try {
+    if (hasPaginationOrFilterParams) {
+      const page = Math.max(1, Number.parseInt(sp.get('page') || '1', 10) || 1);
+      const pageSize = Math.max(
+        1,
+        Math.min(200, Number.parseInt(sp.get('pageSize') || '100', 10) || 100)
+      );
+      const paged = await queryAdminOpportunityCataloguePage(authResult.identity, {
+        page,
+        pageSize,
+        status: sp.get('status') || undefined,
+        category: sp.get('category') || undefined,
+        search: sp.get('search') || undefined,
+      });
+      return jsonSuccess(
+        {
+          opportunities: paged.opportunities,
+          legacyReconciliationPlan: paged.legacyReconciliationPlan,
+          publicProjectionCount: paged.publicProjectionCount,
+        },
+        {
+          requestId,
+          pagination: paged.pagination,
+          cacheStatus: 'BYPASS',
+        }
+      );
+    }
+
     const result = await loadAdminOpportunityCatalogue(authResult.identity);
     return jsonSuccess(
       {
         opportunities: result.opportunities,
         legacyReconciliationPlan: result.legacyReconciliationPlan,
+        publicProjectionCount: result.publicProjectionCount,
       },
       { requestId, cacheStatus: 'BYPASS' }
     );
@@ -97,6 +136,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
+type AdminOpportunityPatchBody =
+  | ({ action: 'reconcile_legacy' } & ReconcileLegacyCatalogueInput)
+  | (ModerateOpportunityServerInput & { action?: 'moderate' });
+
 export async function PATCH(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_opp_mod');
   const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
@@ -109,13 +152,29 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  const parsed = await parseBoundedJsonBody<ModerateOpportunityServerInput>(req, 32 * 1024);
+  const parsed = await parseBoundedJsonBody<AdminOpportunityPatchBody>(req, 32 * 1024);
   if (!parsed.ok) {
     return jsonError(parsed.code, parsed.message, { requestId });
   }
 
   try {
-    const result = await moderateOpportunityServer(authResult.identity, parsed.data);
+    if (parsed.data.action === 'reconcile_legacy') {
+      const mode = parsed.data.mode === 'apply' ? 'apply' : 'dry_run';
+      const reconciliation = await reconcileLegacyCatalogueServer(
+        authResult.identity,
+        {
+          mode,
+          opportunityIds: parsed.data.opportunityIds,
+          reason: parsed.data.reason,
+        }
+      );
+      return jsonSuccess(reconciliation, { requestId, cacheStatus: 'BYPASS' });
+    }
+
+    const result = await moderateOpportunityServer(
+      authResult.identity,
+      parsed.data as ModerateOpportunityServerInput
+    );
     return jsonSuccess(
       {
         opportunity: result.opportunity,

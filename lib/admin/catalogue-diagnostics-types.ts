@@ -17,7 +17,10 @@ export interface OpportunitiesDiagnosticsSummary extends CollectionCountSummary 
     archived: number;
     quarantined: number;
     demo: number;
+    verifiedWithEvidence: number;
     missingVerificationEvidence: number;
+    pastDeadlinePublished: number;
+    actionableVerified: number;
     livePublicEligible: number;
     schemaInvalid: number;
   } | null;

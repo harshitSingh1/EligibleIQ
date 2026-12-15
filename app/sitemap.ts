@@ -41,7 +41,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   // 2. Published, open, and deadline-verified opportunities only
-  const catalogue = await loadPublishedOpportunityCatalogue().catch(() => []);
+  const catalogue = await loadPublishedOpportunityCatalogue({
+    strictVerifiedOnly: true,
+    excludeExpired: true,
+  }).catch(() => []);
   const opportunityRoutes: MetadataRoute.Sitemap = filterIndexableOpportunities(
     catalogue
   ).map((opp) => ({

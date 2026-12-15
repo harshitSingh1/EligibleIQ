@@ -33,6 +33,7 @@ import {
   sanitizeStringArray,
 } from '@/lib/firebase';
 import {
+  isActionablePublicRecord,
   isLivePublicRecord,
   isSafePublicHttpUrl,
   publicCatalogueRecord,
@@ -620,62 +621,121 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       }
       setCatalogueError(null);
       try {
+        const MAX_CLIENT_PAGES = 25;
+        const ADMIN_PAGE_SIZE = 200;
+        const PUBLIC_PAGE_SIZE = 100;
+
+        type PaginatedCatalogueResponse = {
+          success?: boolean;
+          data?: { opportunities?: OpportunityRecord[] };
+          meta?: {
+            pagination?: {
+              hasNextPage?: boolean;
+              nextCursor?: string | null;
+            };
+          };
+        };
+
         if (canReadAdminCatalogue && firebaseUser) {
           const token = await firebaseUser.getIdToken(false);
           if (isStale()) return;
 
-          const res = await fetch('/api/v1/admin/opportunities', {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-            cache: 'no-store',
-            credentials: 'same-origin',
-            signal: controller.signal,
-          });
-          if (isStale()) return;
-          if (res.ok) {
-            const payload = (await res.json()) as {
-              success?: boolean;
-              data?: { opportunities?: OpportunityRecord[] };
-            };
+          const adminById = new Map<string, OpportunityRecord>();
+          let adminAuthorized = true;
+          let adminPage = 1;
+
+          while (adminPage <= MAX_CLIENT_PAGES) {
+            const res = await fetch(
+              `/api/v1/admin/opportunities?page=${adminPage}&pageSize=${ADMIN_PAGE_SIZE}`,
+              {
+                method: 'GET',
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+                cache: 'no-store',
+                credentials: 'same-origin',
+                signal: controller.signal,
+              }
+            );
             if (isStale()) return;
-            if (payload?.success && Array.isArray(payload.data?.opportunities)) {
-              setOpportunities(payload.data.opportunities.filter((o) => !o.isDemoData));
-              hasLoadedCatalogueRef.current = true;
-              setCatalogueLastUpdatedAt(new Date().toISOString());
-              setCatalogueError(null);
-              setIsCatalogueLoading(false);
-              setIsCatalogueRefreshing(false);
-              return;
+            if (!res.ok) {
+              // If admin access was downgraded or revoked server-side, fall through to strict public endpoint
+              if (res.status !== 401 && res.status !== 403) {
+                throw new Error('Admin catalogue unavailable');
+              }
+              adminAuthorized = false;
+              break;
             }
+            const payload = (await res.json()) as PaginatedCatalogueResponse;
+            if (isStale()) return;
+            if (!payload?.success || !Array.isArray(payload.data?.opportunities)) {
+              throw new Error('Admin catalogue unavailable');
+            }
+            for (const opp of payload.data.opportunities) {
+              if (!opp.isDemoData && opp.id) {
+                adminById.set(opp.id, opp);
+              }
+            }
+            const hasNext = Boolean(payload.meta?.pagination?.hasNextPage);
+            if (!hasNext || payload.data.opportunities.length === 0) {
+              break;
+            }
+            adminPage += 1;
           }
-          // If admin access was downgraded or revoked server-side, fall through to strict public endpoint
-          if (res.status !== 401 && res.status !== 403) {
-            throw new Error('Admin catalogue unavailable');
+
+          if (adminAuthorized) {
+            setOpportunities(Array.from(adminById.values()));
+            hasLoadedCatalogueRef.current = true;
+            setCatalogueLastUpdatedAt(new Date().toISOString());
+            setCatalogueError(null);
+            setIsCatalogueLoading(false);
+            setIsCatalogueRefreshing(false);
+            return;
           }
         }
 
-        const publicRes = await fetch('/api/v1/opportunities?page=1&pageSize=200', {
-          method: 'GET',
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (isStale()) return;
-        if (!publicRes.ok) {
-          throw new Error(`Public catalogue HTTP ${publicRes.status}`);
+        const publicById = new Map<string, OpportunityRecord>();
+        let publicPage = 1;
+        let nextCursor: string | null = null;
+
+        while (publicPage <= MAX_CLIENT_PAGES) {
+          const params = new URLSearchParams({
+            page: String(publicPage),
+            pageSize: String(PUBLIC_PAGE_SIZE),
+          });
+          if (nextCursor) {
+            params.set('cursor', nextCursor);
+          }
+          const publicRes = await fetch(`/api/v1/opportunities?${params.toString()}`, {
+            method: 'GET',
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          if (isStale()) return;
+          if (!publicRes.ok) {
+            throw new Error(`Public catalogue HTTP ${publicRes.status}`);
+          }
+          const publicPayload = (await publicRes.json()) as PaginatedCatalogueResponse;
+          if (isStale()) return;
+          if (!publicPayload?.success || !Array.isArray(publicPayload.data?.opportunities)) {
+            throw new Error('Invalid public catalogue response');
+          }
+          const pageItems = publicPayload.data.opportunities;
+          for (const opp of pageItems) {
+            if (isActionablePublicRecord(opp) && opp.id && !publicById.has(opp.id)) {
+              publicById.set(opp.id, publicCatalogueRecord(opp));
+            }
+          }
+          const pagination = publicPayload.meta?.pagination;
+          const hasNext = Boolean(pagination?.hasNextPage);
+          nextCursor = typeof pagination?.nextCursor === 'string' ? pagination.nextCursor : null;
+          if (!hasNext || pageItems.length === 0) {
+            break;
+          }
+          publicPage += 1;
         }
-        const publicPayload = (await publicRes.json()) as {
-          success?: boolean;
-          data?: { opportunities?: OpportunityRecord[] };
-        };
-        if (isStale()) return;
-        const liveItems = Array.isArray(publicPayload?.data?.opportunities)
-          ? publicPayload.data.opportunities
-              .filter(isLivePublicRecord)
-              .map(publicCatalogueRecord)
-          : [];
-        setOpportunities(liveItems);
+
+        setOpportunities(Array.from(publicById.values()));
         hasLoadedCatalogueRef.current = true;
         setCatalogueLastUpdatedAt(new Date().toISOString());
         setCatalogueError(null);

@@ -1,14 +1,12 @@
 import { Metadata } from 'next';
 import {
   CatalogueServiceError,
-  checkPublicOpportunityStatus,
-  loadPublishedOpportunityCatalogue,
+  loadRelatedPublicOpportunitiesServer,
+  lookupPublicOpportunityByIdOrSlugServer,
 } from '@/lib/catalogue/server';
 import { cache } from 'react';
-import {
-  resolvePublicOpportunity,
-  buildOpportunityJsonLd,
-} from '@/lib/seo/public-discovery-engine';
+import { buildOpportunityJsonLd } from '@/lib/seo/public-discovery-engine';
+import { evaluateCanonicalDeadlineIntelligence } from '@/lib/tracker/deadline-notification-engine';
 import { PublicOpportunityDetailClient } from './PublicOpportunityDetailClient';
 import { configuredSiteOrigin } from '@/lib/seo/site-origin';
 import {
@@ -22,10 +20,11 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { notFound } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
-const loadCatalogueSafe = cache(async () => {
+
+const lookupOpportunitySafe = cache(async (identifier: string) => {
   try {
-    const items = await loadPublishedOpportunityCatalogue();
-    return { ok: true as const, items };
+    const result = await lookupPublicOpportunityByIdOrSlugServer(identifier);
+    return { ok: true as const, result };
   } catch (err) {
     const isUnavailable =
       err instanceof CatalogueServiceError ||
@@ -43,8 +42,8 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const catalogueRes = await loadCatalogueSafe();
-  if (!catalogueRes.ok) {
+  const lookupRes = await lookupOpportunitySafe(id);
+  if (!lookupRes.ok) {
     return {
       title: 'Opportunity Catalogue Temporarily Unavailable | EligibleIQ',
       description: 'Opportunity details cannot be loaded right now.',
@@ -52,20 +51,16 @@ export async function generateMetadata({
     };
   }
 
-  const resolved = resolvePublicOpportunity(id, catalogueRes.items);
+  if (lookupRes.result.state === 'expired') {
+    return {
+      title: `${lookupRes.result.title ? `${lookupRes.result.title} (Closed)` : 'Opportunity Closed'} | EligibleIQ`,
+      description:
+        'Applications for this opportunity have closed or the listing has expired. Explore active opportunities on EligibleIQ.',
+      robots: { index: false, follow: true },
+    };
+  }
 
-  if (!resolved) {
-    const expiredCheck = await checkPublicOpportunityStatus(id).catch(() => ({
-      state: 'not_found' as const,
-    }));
-    if (expiredCheck.state === 'expired') {
-      return {
-        title: `${expiredCheck.title ? `${expiredCheck.title} (Closed)` : 'Opportunity Closed'} | EligibleIQ`,
-        description:
-          'Applications for this opportunity have closed or the listing has expired. Explore active opportunities on EligibleIQ.',
-        robots: { index: false, follow: true },
-      };
-    }
+  if (lookupRes.result.state !== 'active') {
     return {
       title: 'Opportunity Unavailable | EligibleIQ',
       description: 'The requested opportunity could not be found or is no longer published.',
@@ -76,7 +71,8 @@ export async function generateMetadata({
     };
   }
 
-  const { opp, deadlineIntelligence } = resolved;
+  const opp = lookupRes.result.opportunity;
+  const deadlineIntelligence = evaluateCanonicalDeadlineIntelligence({ opportunity: opp });
   const baseUrl = configuredSiteOrigin();
   if (!baseUrl) return { title: opp.title + ' | EligibleIQ', robots: { index: false, follow: false } };
   const canonicalUrl = `${baseUrl}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
@@ -116,9 +112,9 @@ export default async function PublicOpportunityPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const catalogueRes = await loadCatalogueSafe();
+  const lookupRes = await lookupOpportunitySafe(id);
 
-  if (!catalogueRes.ok) {
+  if (!lookupRes.ok) {
     return (
       <div className="min-h-screen flex flex-col bg-[var(--eiq-canvas)] text-[var(--eiq-ink)]">
         <header className="eiq-glass-nav sticky top-0 z-30">
@@ -131,7 +127,7 @@ export default async function PublicOpportunityPage({
         </header>
         <main className="flex-1 flex items-center justify-center px-4">
           <ExperienceState
-            kind={catalogueRes.kind}
+            kind={lookupRes.kind}
             headingLevel="h1"
             focusOnMount={true}
             eyebrow="Storage unavailable"
@@ -148,73 +144,69 @@ export default async function PublicOpportunityPage({
     );
   }
 
-  const resolved = resolvePublicOpportunity(id, catalogueRes.items);
+  if (lookupRes.result.state === 'expired') {
+    const expiredCheck = lookupRes.result;
+    const discoverHref = expiredCheck.category
+      ? `/?tab=discover&category=${encodeURIComponent(expiredCheck.category)}`
+      : '/?tab=discover';
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--eiq-canvas)] text-[var(--eiq-ink)]">
+        <header className="eiq-glass-nav sticky top-0 z-30">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <Link href="/">
+              <BrandLogo size="sm" showWordmark={true} />
+            </Link>
+            <ThemeToggle />
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center px-4">
+          <ExperienceState
+            kind="expired"
+            headingLevel="h1"
+            focusOnMount={true}
+            eyebrow="Listing closed"
+            title={
+              expiredCheck.title
+                ? `${expiredCheck.title} has expired`
+                : 'This opportunity has closed or expired'
+            }
+            description={
+              expiredCheck.organization
+                ? `This listing from ${expiredCheck.organization} is no longer accepting applications or has been archived from active discovery.`
+                : 'The deadline for this listing has passed or the cycle was closed by the organizer. Explore active verified opportunities below.'
+            }
+            actionHref={discoverHref}
+            actionLabel={
+              expiredCheck.category
+                ? `Browse active ${expiredCheck.category}`
+                : 'Explore active opportunities'
+            }
+            secondaryActionHref="/programs"
+            secondaryActionLabel="Browse recurring programs"
+          />
+        </main>
+        <PublicSiteFooter />
+      </div>
+    );
+  }
 
-  if (!resolved) {
-    const expiredCheck = await checkPublicOpportunityStatus(id).catch(() => ({
-      state: 'not_found' as const,
-      title: undefined,
-      organization: undefined,
-      category: undefined,
-    }));
-
-    if (expiredCheck.state === 'expired') {
-      const discoverHref = expiredCheck.category
-        ? `/?tab=discover&category=${encodeURIComponent(expiredCheck.category)}`
-        : '/?tab=discover';
-      return (
-        <div className="min-h-screen flex flex-col bg-[var(--eiq-canvas)] text-[var(--eiq-ink)]">
-          <header className="eiq-glass-nav sticky top-0 z-30">
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-              <Link href="/">
-                <BrandLogo size="sm" showWordmark={true} />
-              </Link>
-              <ThemeToggle />
-            </div>
-          </header>
-          <main className="flex-1 flex items-center justify-center px-4">
-            <ExperienceState
-              kind="expired"
-              headingLevel="h1"
-              focusOnMount={true}
-              eyebrow="Listing closed"
-              title={
-                expiredCheck.title
-                  ? `${expiredCheck.title} has expired`
-                  : 'This opportunity has closed or expired'
-              }
-              description={
-                expiredCheck.organization
-                  ? `This listing from ${expiredCheck.organization} is no longer accepting applications or has been archived from active discovery.`
-                  : 'The deadline for this listing has passed or the cycle was closed by the organizer. Explore active verified opportunities below.'
-              }
-              actionHref={discoverHref}
-              actionLabel={
-                expiredCheck.category
-                  ? `Browse active ${expiredCheck.category}`
-                  : 'Explore active opportunities'
-              }
-              secondaryActionHref="/programs"
-              secondaryActionLabel="Browse recurring programs"
-            />
-          </main>
-          <PublicSiteFooter />
-        </div>
-      );
-    }
-
+  if (lookupRes.result.state !== 'active') {
     notFound();
   }
 
-  const [jsonLd, authoritativeOrgProfile] = await Promise.all([
+  const opp = lookupRes.result.opportunity;
+  const deadlineIntelligence = evaluateCanonicalDeadlineIntelligence({ opportunity: opp });
+
+  const [jsonLd, authoritativeOrgProfile, relatedOpportunities] = await Promise.all([
     Promise.resolve(
       configuredSiteOrigin() &&
-        resolved.deadlineIntelligence.isApplicationsOpen &&
-        !resolved.deadlineIntelligence.hasUncertainty
-        ? buildOpportunityJsonLd(resolved.opp)
+        deadlineIntelligence.isApplicationsOpen &&
+        !deadlineIntelligence.hasUncertainty
+        ? buildOpportunityJsonLd(opp)
         : null
     ),
-    loadPublicOrganizationForOpportunity(resolved.opp).catch(() => null),
+    loadPublicOrganizationForOpportunity(opp).catch(() => null),
+    loadRelatedPublicOpportunitiesServer(opp, { maxResults: 3 }).catch(() => []),
   ]);
 
   return (
@@ -224,11 +216,12 @@ export default async function PublicOpportunityPage({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />}
       <PublicOpportunityDetailClient
-        opportunity={resolved.opp}
-        deadlineIntelligence={resolved.deadlineIntelligence}
-        relatedOpportunities={resolved.relatedOpportunities}
+        opportunity={opp}
+        deadlineIntelligence={deadlineIntelligence}
+        relatedOpportunities={relatedOpportunities}
         organizationProfile={authoritativeOrgProfile}
       />
     </>
   );
 }
+

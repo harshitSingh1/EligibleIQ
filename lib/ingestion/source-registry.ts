@@ -1155,6 +1155,7 @@ export class OpportunitySourceRegistryManager {
 export interface SourceGovernanceValidationOptions {
   expectedConnectorType?:
     | 'official_api'
+    | 'greenhouse_job_board'
     | 'rss_atom_feed'
     | 'permitted_web_crawler'
     | 'organization_submission'
@@ -1174,6 +1175,7 @@ const CONNECTOR_TO_ACQUISITION_METHODS: Record<
   SourceAcquisitionMethod[]
 > = {
   official_api: ['official_api', 'authorized_partner_feed'],
+  greenhouse_job_board: ['official_api', 'authorized_partner_feed'],
   rss_atom_feed: ['rss_atom_feed'],
   permitted_web_crawler: ['permitted_public_web_crawler'],
   organization_submission: ['organization_portal_submission'],

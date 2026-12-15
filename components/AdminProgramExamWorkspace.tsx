@@ -393,12 +393,49 @@ export default function AdminProgramExamWorkspace({
       }
       setActionBanner({
         type: 'info',
-        text: `Idempotent onboarding complete: ${data.createdCount ?? createdList.length} draft record(s) created, ${data.skippedExistingCount ?? 0} existing record(s) preserved.`,
+        text: `Idempotent onboarding complete: ${data.createdCount ?? createdList.length} draft program record(s) created, ${data.skippedExistingCount ?? 0} existing record(s) preserved. Baseline guides remain separate from live actionable openings.`,
       });
+      onRefreshParentOverview?.();
     } catch (err) {
       setActionBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Unable to onboard baseline programs.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOnboardAllCanonicalExams = async (examNamesToOnboard: string[]) => {
+    if (examNamesToOnboard.length === 0) return;
+    setBusyId('onboard-batch-exams');
+    setActionBanner(null);
+    try {
+      const data = await callMutation({
+        action: 'onboard_canonical_exams',
+        canonicalExamNames: examNamesToOnboard,
+      });
+      const createdList = Array.isArray(data.createdExams)
+        ? (data.createdExams as AuthoritativeExamDefinition[])
+        : [];
+      if (createdList.length > 0) {
+        setExams((prev) => {
+          const createdIds = new Set(createdList.map((e) => e.id));
+          return [...createdList, ...prev.filter((e) => !createdIds.has(e.id))];
+        });
+      }
+      if (data.auditEvent) {
+        setAuditLogs((prev) => [data.auditEvent as AdminAuditEvent, ...prev]);
+      }
+      setActionBanner({
+        type: 'info',
+        text: `Idempotent exam onboarding complete: ${data.createdCount ?? createdList.length} draft examination definition(s) created, ${data.skippedExistingCount ?? 0} existing record(s) preserved.`,
+      });
+      onRefreshParentOverview?.();
+    } catch (err) {
+      setActionBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to onboard baseline examinations.',
       });
     } finally {
       setBusyId(null);
@@ -974,27 +1011,48 @@ export default function AdminProgramExamWorkspace({
                         to onboard)
                       </h3>
                       <p className={styles.panelSub}>
-                        These expanded baseline program guides currently render from the canonical
-                        directory. Adopt individual entries or idempotently onboard filtered guides
-                        as Draft records without overwriting existing edits.
+                        These expanded baseline program guides are reference blueprints separate from
+                        live actionable openings. Adopt individual entries or idempotently onboard
+                        missing guides as Draft records without overwriting existing edits or
+                        auto-publishing future cycles.
                       </p>
                     </div>
-                    {canEdit && filteredBaselinePrograms.length > 0 && (
-                      <button
-                        type="button"
-                        className={styles.primaryBtn}
-                        disabled={busyId === 'onboard-batch-programs'}
-                        onClick={() =>
-                          void handleOnboardFilteredBaseline(
-                            filteredBaselinePrograms.map((p) => p.slug)
-                          )
-                        }
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                        {busyId === 'onboard-batch-programs'
-                          ? 'Onboarding...'
-                          : `Onboard Filtered (${filteredBaselinePrograms.length})`}
-                      </button>
+                    {canEdit && unadoptedCanonicalPrograms.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {filteredBaselinePrograms.length > 0 &&
+                          filteredBaselinePrograms.length < unadoptedCanonicalPrograms.length && (
+                            <button
+                              type="button"
+                              className={styles.secondaryBtn}
+                              disabled={busyId === 'onboard-batch-programs'}
+                              onClick={() =>
+                                void handleOnboardFilteredBaseline(
+                                  filteredBaselinePrograms.map((p) => p.slug)
+                                )
+                              }
+                            >
+                              <Plus size={14} aria-hidden="true" />
+                              {busyId === 'onboard-batch-programs'
+                                ? 'Onboarding...'
+                                : `Onboard Filtered (${filteredBaselinePrograms.length})`}
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          className={styles.primaryBtn}
+                          disabled={busyId === 'onboard-batch-programs'}
+                          onClick={() =>
+                            void handleOnboardFilteredBaseline(
+                              unadoptedCanonicalPrograms.map((p) => p.slug)
+                            )
+                          }
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                          {busyId === 'onboard-batch-programs'
+                            ? 'Onboarding...'
+                            : `Onboard All Missing (${unadoptedCanonicalPrograms.length})`}
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className={styles.toolbar}>
@@ -1225,11 +1283,28 @@ export default function AdminProgramExamWorkspace({
                         to adopt)
                       </h3>
                       <p className={styles.panelSub}>
-                        Adopt any Exam Passport preset into Firestore to record official paper
-                        codes, qualification years, supporting evidence, and explicit opportunity
-                        mappings.
+                        Adopt individual Exam Passport presets or idempotently onboard all missing
+                        definitions into Firestore as Draft records to manage official paper codes,
+                        qualification years, supporting evidence, and explicit opportunity mappings.
                       </p>
                     </div>
+                    {canEdit && unadoptedCanonicalExams.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        disabled={busyId === 'onboard-batch-exams'}
+                        onClick={() =>
+                          void handleOnboardAllCanonicalExams(
+                            unadoptedCanonicalExams.map((e) => e.exam)
+                          )
+                        }
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        {busyId === 'onboard-batch-exams'
+                          ? 'Onboarding...'
+                          : `Onboard All Missing Exams (${unadoptedCanonicalExams.length})`}
+                      </button>
+                    )}
                   </div>
                   <div className={styles.baselineGrid}>
                     {unadoptedCanonicalExams.map((item) => (

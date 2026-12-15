@@ -32,11 +32,14 @@ import {
 } from '@/lib/ingestion/durable-firestore-store';
 import {
   onboardMasterCandidateDurableServer,
+  onboardMasterCandidatesBatchDurableServer,
+  previewMasterSourceBatchOnboardingServer,
   registerDurableSourceServer,
   transitionDurableSourceLifecycleServer,
   updateDurableSourceServer,
   verifyAndActivateDurableSourceServer,
 } from '@/lib/ingestion/durable-source-governance';
+import type { MasterSourceCandidateGroup } from '@/lib/ingestion/master-source-library';
 
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_src');
@@ -118,6 +121,8 @@ export async function POST(req: NextRequest) {
     action?:
       | 'register_source'
       | 'onboard_master_candidate'
+      | 'preview_master_batch'
+      | 'onboard_master_batch'
       | 'update_durable_source'
       | 'verify_and_activate_source'
       | 'transition_source_lifecycle'
@@ -126,6 +131,8 @@ export async function POST(req: NextRequest) {
     mode?: 'durable' | 'legacy';
     persistToFirestore?: boolean;
     candidateId?: string;
+    candidateIds?: string[];
+    onboardAllEligible?: boolean;
     deterministicSourceId?: string;
     masterCandidateId?: string | null;
     candidateGroup?: string | null;
@@ -294,6 +301,60 @@ export async function POST(req: NextRequest) {
       return jsonError(
         'INTERNAL_SERVER_ERROR',
         'Failed to onboard Master Library candidate into Firestore.',
+        { requestId }
+      );
+    }
+  }
+
+  if (parsed.data.action === 'preview_master_batch') {
+    try {
+      const preview = await previewMasterSourceBatchOnboardingServer({
+        candidateIds: parsed.data.candidateIds,
+        candidateGroup: (parsed.data.candidateGroup || undefined) as
+          | MasterSourceCandidateGroup
+          | 'all'
+          | undefined,
+        onboardAllEligible: parsed.data.onboardAllEligible,
+        submitForVerificationImmediately: parsed.data.submitForVerificationImmediately,
+      });
+      return jsonSuccess(
+        { mode: 'durable', preview },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Failed to preview Master Library batch onboarding.',
+        { requestId }
+      );
+    }
+  }
+
+  if (parsed.data.action === 'onboard_master_batch') {
+    try {
+      const result = await onboardMasterCandidatesBatchDurableServer(governanceActor, {
+        candidateIds: parsed.data.candidateIds,
+        candidateGroup: (parsed.data.candidateGroup || undefined) as
+          | MasterSourceCandidateGroup
+          | 'all'
+          | undefined,
+        onboardAllEligible: parsed.data.onboardAllEligible,
+        submitForVerificationImmediately: parsed.data.submitForVerificationImmediately,
+      });
+      return jsonSuccess(
+        { mode: 'durable', ...result },
+        { requestId, cacheStatus: 'BYPASS' }
+      );
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError) {
+        return jsonError(err.code, err.message, { requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Failed to batch onboard Master Library candidates into Firestore.',
         { requestId }
       );
     }

@@ -25,6 +25,7 @@ import {
   listAdminExamsServer,
   listAdminProgramsServer,
   listProgramExamAuditLogsServer,
+  onboardCanonicalExamsBatchServer,
   onboardCanonicalProgramsBatchServer,
   transitionAdminExamLifecycleServer,
   transitionAdminProgramLifecycleServer,
@@ -32,6 +33,7 @@ import {
   upsertAdminProgramServer,
 } from '@/lib/programs-exams/server';
 import type {
+  ExamDefinitionCategory,
   ExamDefinitionUpsertInput,
   ProgramExamLifecycleStatus,
   ProgramUpsertInput,
@@ -326,6 +328,27 @@ export async function POST(req: NextRequest) {
         return jsonError('VALIDATION_ERROR', 'Provide a canonicalExamName.', { requestId });
       }
       const result = await adoptCanonicalExamServer({ actor, canonicalExamName });
+      return jsonSuccess(result, { requestId });
+    }
+
+    if (action === 'onboard_canonical_exams') {
+      if (!canEdit) {
+        return jsonError('FORBIDDEN', 'Permission required to onboard canonical examinations.', {
+          requestId,
+        });
+      }
+      const canonicalExamNames = Array.isArray(body.canonicalExamNames)
+        ? body.canonicalExamNames.filter((s): s is string => typeof s === 'string')
+        : undefined;
+      const category =
+        typeof body.category === 'string' && body.category !== 'all'
+          ? (body.category.trim() as ExamDefinitionCategory)
+          : undefined;
+      const result = await onboardCanonicalExamsBatchServer({
+        actor,
+        canonicalExamNames,
+        category,
+      });
       return jsonSuccess(result, { requestId });
     }
 

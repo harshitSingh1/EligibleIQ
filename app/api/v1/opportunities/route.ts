@@ -56,8 +56,10 @@ export async function GET(req: NextRequest) {
   const location = sp.get('location') || '';
   const skill = sp.get('skill') || '';
   const paidOnly = sp.get('paidOnly') === 'true';
-  const excludeExpired = sp.get('excludeExpired') === 'true';
+  const excludeExpired =
+    sp.get('excludeExpired') !== 'false' && sp.get('includeExpired') !== 'true';
   const evaluateForProfile = sp.get('evaluateEligibility') === 'true';
+  const cursor = (sp.get('cursor') || '').trim().slice(0, 256) || null;
 
   const cacheKey = JSON.stringify({
     category,
@@ -70,6 +72,8 @@ export async function GET(req: NextRequest) {
     skill,
     paidOnly,
     excludeExpired,
+    strictVerifiedOnly: true,
+    cursor,
     ...paginationParams,
   });
 
@@ -81,7 +85,10 @@ export async function GET(req: NextRequest) {
   let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>> = [];
   if (!cached) {
     try {
-      catalogue = await loadPublishedOpportunityCatalogue();
+      catalogue = await loadPublishedOpportunityCatalogue({
+        strictVerifiedOnly: true,
+        excludeExpired,
+      });
     } catch (error) {
       if (error instanceof CatalogueServiceError) {
         return jsonError(error.code, error.message, {
@@ -116,6 +123,7 @@ export async function GET(req: NextRequest) {
         sortOrder: paginationParams.sortOrder,
         page: paginationParams.page,
         pageSize: paginationParams.pageSize,
+        cursor,
       },
       catalogue
     );

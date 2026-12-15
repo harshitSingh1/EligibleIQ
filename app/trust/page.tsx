@@ -61,7 +61,10 @@ export default async function Page() {
   let sanitizedExample: PublicSanitizedExample | null = null;
 
   try {
-    const records = await loadPublishedOpportunityCatalogue();
+    const records = await loadPublishedOpportunityCatalogue({
+      strictVerifiedOnly: true,
+      excludeExpired: true,
+    });
     if (records.length > 0) {
       const nowDate = new Date();
       const nowMs = nowDate.getTime();

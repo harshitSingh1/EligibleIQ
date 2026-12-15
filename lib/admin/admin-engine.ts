@@ -26,7 +26,11 @@ import {
 } from '@/lib/opportunities-data';
 import { INITIAL_REGISTERED_SOURCES } from '@/lib/ingestion/ingestion-data';
 import { RegisteredSource } from '@/lib/ingestion/ingestion-types';
-import { isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
+import {
+  isActionablePublicRecord,
+  isLivePublicRecord,
+  publicCatalogueRecord,
+} from '@/lib/catalogue/records';
 
 // ============================================================================
 // 1. ROLE-BASED ACCESS CONTROL (RBAC) & AUTHORIZATION (PHASE 2)
@@ -465,11 +469,12 @@ export function mapLifecycleToOpportunityFields(
  * - Strips any private reviewer/moderation notes.
  */
 export function filterPublicPublishedOpportunities(
-  opportunities: OpportunityRecord[]
+  opportunities: OpportunityRecord[],
+  referenceDate?: Date | string
 ): OpportunityRecord[] {
   return opportunities
     .filter((opp) => {
-      if (!isLivePublicRecord(opp)) return false;
+      if (!isActionablePublicRecord(opp, referenceDate)) return false;
       const lifecycle = getCanonicalLifecycleStatus(opp);
       return lifecycle === 'published';
     })

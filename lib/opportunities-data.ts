@@ -1111,9 +1111,39 @@ function resolveReferenceTimestampMs(referenceDate?: Date | string): number | nu
   return Date.now();
 }
 
+export function isExplicitRollingDeadline(
+  deadline?: string | null,
+  deadlineType?: OpportunityRecord['deadlineType'] | string | null
+): boolean {
+  if (deadlineType === 'Rolling applications') return true;
+  const normalized = (deadline || '').trim().toLowerCase();
+  return normalized === 'rolling' || normalized === 'rolling applications';
+}
+
+/**
+ * Returns the canonical UTC timestamp (ms) when an opportunity deadline closes:
+ * - Date-only `YYYY-MM-DD` stays actionable through 23:59:59.999 IST (`+05:30`).
+ * - ISO timestamps with explicit time/offset use their exact closing instant.
+ * - Explicit rolling or missing/unparseable deadlines return `null`.
+ */
+export function getOpportunityDeadlineEndMs(deadline?: string | null): number | null {
+  const trimmed = (deadline || '').trim();
+  if (!trimmed || isExplicitRollingDeadline(trimmed)) {
+    return null;
+  }
+  const exactCalendar = parseValidatedCalendarDateParts(trimmed);
+  if (exactCalendar) {
+    const endOfIstDayMs = Date.parse(`${exactCalendar.key}T23:59:59.999+05:30`);
+    return Number.isNaN(endOfIstDayMs) ? null : endOfIstDayMs;
+  }
+  const parsedMs = Date.parse(trimmed);
+  return Number.isNaN(parsedMs) ? null : parsedMs;
+}
+
 /**
  * Computes deadline urgency relative to the actual current IST (`Asia/Kolkata`) date
  * or an explicitly injected reference date/timestamp for deterministic testing.
+ * Never infers rolling availability from missing deadline information.
  */
 export function getDeadlineMetrics(
   deadline: string,
@@ -1123,14 +1153,28 @@ export function getDeadlineMetrics(
   label: string;
   isClosingSoon: boolean;
   isExpired: boolean;
+  isRolling: boolean;
+  isMissingDeadline: boolean;
 } {
   const trimmed = (deadline || '').trim();
-  if (!trimmed || trimmed.toLowerCase() === 'rolling') {
+  if (!trimmed) {
+    return {
+      daysRemaining: null,
+      label: 'Deadline unspecified',
+      isClosingSoon: false,
+      isExpired: false,
+      isRolling: false,
+      isMissingDeadline: true,
+    };
+  }
+  if (isExplicitRollingDeadline(trimmed)) {
     return {
       daysRemaining: null,
       label: 'Rolling window',
       isClosingSoon: false,
       isExpired: false,
+      isRolling: true,
+      isMissingDeadline: false,
     };
   }
 
@@ -1150,6 +1194,8 @@ export function getDeadlineMetrics(
         label: trimmed,
         isClosingSoon: false,
         isExpired: false,
+        isRolling: false,
+        isMissingDeadline: false,
       };
     }
 
@@ -1168,6 +1214,8 @@ export function getDeadlineMetrics(
       label: `Closed ${Math.abs(diffDays)}d ago`,
       isClosingSoon: false,
       isExpired: true,
+      isRolling: false,
+      isMissingDeadline: false,
     };
   }
   if (diffDays === 0 && sameDayAlreadyPassed) {
@@ -1176,6 +1224,8 @@ export function getDeadlineMetrics(
       label: 'Closed today',
       isClosingSoon: false,
       isExpired: true,
+      isRolling: false,
+      isMissingDeadline: false,
     };
   }
   if (diffDays === 0) {
@@ -1184,6 +1234,8 @@ export function getDeadlineMetrics(
       label: 'Closes today',
       isClosingSoon: true,
       isExpired: false,
+      isRolling: false,
+      isMissingDeadline: false,
     };
   }
   if (diffDays <= 14) {
@@ -1192,6 +1244,8 @@ export function getDeadlineMetrics(
       label: `Closes in ${diffDays}d`,
       isClosingSoon: true,
       isExpired: false,
+      isRolling: false,
+      isMissingDeadline: false,
     };
   }
   return {
@@ -1199,6 +1253,38 @@ export function getDeadlineMetrics(
     label: `Closes in ${diffDays}d`,
     isClosingSoon: false,
     isExpired: false,
+    isRolling: false,
+    isMissingDeadline: false,
   };
 }
+
+/**
+ * Authoritative IST expiration check for an opportunity record.
+ * - Returns true if status/lifecycle/deadlineType explicitly marks the listing closed/expired.
+ * - Returns false for explicitly rolling opportunities.
+ * - Returns false for missing deadlines (never inferred as rolling).
+ * - For date-only `YYYY-MM-DD`, stays actionable through 23:59:59 IST (`Asia/Kolkata`).
+ */
+export function isOpportunityDeadlineExpired(
+  opp: Pick<OpportunityRecord, 'deadline' | 'deadlineType' | 'status' | 'lifecycleState'>,
+  referenceDate?: Date | string
+): boolean {
+  if (
+    opp.status === 'expired' ||
+    opp.lifecycleState === 'expired' ||
+    opp.lifecycleState === 'closed' ||
+    opp.deadlineType === 'Closed'
+  ) {
+    return true;
+  }
+  if (isExplicitRollingDeadline(opp.deadline, opp.deadlineType)) {
+    return false;
+  }
+  const trimmed = (opp.deadline || '').trim();
+  if (!trimmed) {
+    return false;
+  }
+  return getDeadlineMetrics(trimmed, referenceDate).isExpired;
+}
+
 

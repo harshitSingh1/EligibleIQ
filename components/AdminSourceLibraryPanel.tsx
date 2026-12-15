@@ -45,6 +45,14 @@ import type { OpportunityCategory } from '@/lib/opportunities-data';
 import ExperienceState from './ExperienceState';
 import styles from './AdminD06SourceStudio.module.css';
 
+interface BatchPreviewSummary {
+  totalSelected: number;
+  willCreateCount: number;
+  duplicateSkippedCount: number;
+  validationFailedCount: number;
+  targetLifecycleState: 'Draft' | 'Pending Verification';
+}
+
 interface AdminSourceLibraryPanelProps {
   durableSources: DurableSourceDocument[];
   sourcesAvailable: boolean;
@@ -56,6 +64,18 @@ interface AdminSourceLibraryPanelProps {
     candidateId: string,
     submitForVerificationImmediately: boolean
   ) => Promise<void>;
+  onPreviewBatch?: (params: {
+    candidateIds?: string[];
+    candidateGroup?: string;
+    onboardAllEligible?: boolean;
+    submitForVerificationImmediately?: boolean;
+  }) => Promise<BatchPreviewSummary>;
+  onBatchOnboard?: (params: {
+    candidateIds?: string[];
+    candidateGroup?: string;
+    onboardAllEligible?: boolean;
+    submitForVerificationImmediately?: boolean;
+  }) => Promise<void>;
   onCustomizeInForm: (prefill: SourceOnboardingPrefill) => void;
   onInspectExistingSource: (sourceId: string) => void;
 }
@@ -75,6 +95,8 @@ export default function AdminSourceLibraryPanel({
   canManage,
   busyCandidateId,
   onQuickOnboard,
+  onPreviewBatch,
+  onBatchOnboard,
   onCustomizeInForm,
   onInspectExistingSource,
 }: AdminSourceLibraryPanelProps) {
@@ -155,6 +177,87 @@ export default function AdminSourceLibraryPanel({
       statusFilter !== 'all' ||
       search.trim()
   );
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchPreview, setBatchPreview] = useState<BatchPreviewSummary | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const visibleUnregisteredIds = useMemo(
+    () =>
+      enrichedCandidates
+        .filter(({ match }) => match.status === 'unregistered')
+        .map(({ candidate }) => candidate.id),
+    [enrichedCandidates]
+  );
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const activeSelectedIds = useMemo(() => {
+    const unregisteredGlobal = new Set(
+      MASTER_SOURCE_CANDIDATES.filter(
+        (c) =>
+          !sourcesAvailable ||
+          matchMasterCandidateToDurableSources(c, durableSources).status === 'unregistered'
+      ).map((c) => c.id)
+    );
+    return selectedIds.filter((id) => unregisteredGlobal.has(id));
+  }, [selectedIds, durableSources, sourcesAvailable]);
+
+  const toggleSelectCandidate = (candidateId: string) => {
+    setBatchPreview(null);
+    setPreviewError(null);
+    setSelectedIds((prev) =>
+      prev.includes(candidateId)
+        ? prev.filter((id) => id !== candidateId)
+        : [...prev, candidateId]
+    );
+  };
+
+  const handleSelectAllVisibleUnregistered = () => {
+    setBatchPreview(null);
+    setPreviewError(null);
+    setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleUnregisteredIds])));
+  };
+
+  const handleClearSelection = () => {
+    setBatchPreview(null);
+    setPreviewError(null);
+    setSelectedIds([]);
+  };
+
+  const runPreview = async (params: {
+    candidateIds?: string[];
+    candidateGroup?: string;
+    onboardAllEligible?: boolean;
+    submitForVerificationImmediately?: boolean;
+  }) => {
+    if (!onPreviewBatch) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const res = await onPreviewBatch(params);
+      setBatchPreview(res);
+    } catch (err) {
+      setPreviewError(
+        err instanceof Error ? err.message : 'Failed to preview duplicates.'
+      );
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const runBatchApply = async (params: {
+    candidateIds?: string[];
+    candidateGroup?: string;
+    onboardAllEligible?: boolean;
+    submitForVerificationImmediately?: boolean;
+  }) => {
+    if (!onBatchOnboard) return;
+    setBatchPreview(null);
+    setPreviewError(null);
+    await onBatchOnboard(params);
+    setSelectedIds([]);
+  };
 
   const resetFilters = () => {
     setGroupFilter('all');
@@ -251,7 +354,17 @@ export default function AdminSourceLibraryPanel({
         <div className="space-y-3">
           <div className={styles.libraryCardHeader}>
             <div className={styles.libraryCardTitleRow}>
-              <h3 className={styles.sourceName}>{candidate.sourceName}</h3>
+              <div className="flex items-center gap-2 min-w-0">
+                {canManage && !isAlreadyRegistered && sourcesAvailable && (
+                  <input
+                    type="checkbox"
+                    checked={selectedIdSet.has(candidate.id)}
+                    onChange={() => toggleSelectCandidate(candidate.id)}
+                    aria-label={`Select ${candidate.sourceName} for batch onboarding`}
+                  />
+                )}
+                <h3 className={styles.sourceName}>{candidate.sourceName}</h3>
+              </div>
               {renderRegistrationBadge(match)}
             </div>
             <span className={styles.fieldHint}>
@@ -543,6 +656,160 @@ export default function AdminSourceLibraryPanel({
           <option value="registered_other">Paused / Degraded / Disabled</option>
         </select>
       </div>
+
+      {canManage && sourcesAvailable && onBatchOnboard && (
+        <section
+          className={styles.libraryIntroCard}
+          aria-label="Master source batch onboarding controls"
+          data-testid="master-source-batch-toolbar"
+        >
+          <div className={styles.outcomeTop}>
+            <div>
+              <h3 className={styles.sectionHeading}>
+                Batch Source Onboarding ({summary.unregisteredCount} unregistered of{' '}
+                {summary.totalCandidates})
+              </h3>
+              <p className={styles.sectionSubtext}>
+                Select individual sources, all visible sources in a category/group, or onboard all
+                eligible missing candidates idempotently. Newly onboarded sources enter{' '}
+                <strong>Draft</strong> or <strong>Pending Verification</strong> with unverified
+                permissions and never auto-enable crawling.
+              </p>
+            </div>
+            <div className={styles.actionRow}>
+              {visibleUnregisteredIds.length > 0 && (
+                <button
+                  type="button"
+                  className={`${styles.btnGhost} ${styles.btnSmall}`}
+                  disabled={busyCandidateId !== null}
+                  onClick={handleSelectAllVisibleUnregistered}
+                >
+                  Select visible unregistered ({visibleUnregisteredIds.length})
+                </button>
+              )}
+              {activeSelectedIds.length > 0 && (
+                <button
+                  type="button"
+                  className={`${styles.btnGhost} ${styles.btnSmall}`}
+                  disabled={busyCandidateId !== null}
+                  onClick={handleClearSelection}
+                >
+                  Clear selection ({activeSelectedIds.length})
+                </button>
+              )}
+              {onPreviewBatch && (
+                <button
+                  type="button"
+                  className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                  disabled={previewBusy || busyCandidateId !== null}
+                  onClick={() =>
+                    void runPreview(
+                      activeSelectedIds.length > 0
+                        ? { candidateIds: activeSelectedIds }
+                        : groupFilter !== 'all'
+                          ? { candidateGroup: groupFilter }
+                          : { onboardAllEligible: true }
+                    )
+                  }
+                >
+                  {previewBusy
+                    ? 'Checking duplicates...'
+                    : activeSelectedIds.length > 0
+                      ? `Preview ${activeSelectedIds.length} selected`
+                      : groupFilter !== 'all'
+                        ? `Preview group (${getMasterGroupLabel(groupFilter)})`
+                        : 'Preview all missing'}
+                </button>
+              )}
+              {activeSelectedIds.length > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    className={`${styles.btnPrimary} ${styles.btnSmall}`}
+                    disabled={busyCandidateId !== null}
+                    onClick={() =>
+                      void runBatchApply({
+                        candidateIds: activeSelectedIds,
+                        submitForVerificationImmediately: false,
+                      })
+                    }
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    {busyCandidateId === '__batch__'
+                      ? 'Onboarding...'
+                      : `Onboard ${activeSelectedIds.length} Selected as Draft`}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                    disabled={busyCandidateId !== null}
+                    onClick={() =>
+                      void runBatchApply({
+                        candidateIds: activeSelectedIds,
+                        submitForVerificationImmediately: true,
+                      })
+                    }
+                  >
+                    Submit {activeSelectedIds.length} for Verification
+                  </button>
+                </>
+              ) : (
+                summary.unregisteredCount > 0 && (
+                  <button
+                    type="button"
+                    className={`${styles.btnPrimary} ${styles.btnSmall}`}
+                    disabled={busyCandidateId !== null}
+                    onClick={() =>
+                      void runBatchApply(
+                        groupFilter !== 'all'
+                          ? {
+                              candidateGroup: groupFilter,
+                              submitForVerificationImmediately: false,
+                            }
+                          : {
+                              onboardAllEligible: true,
+                              submitForVerificationImmediately: false,
+                            }
+                      )
+                    }
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    {busyCandidateId === '__batch__'
+                      ? 'Onboarding...'
+                      : groupFilter !== 'all'
+                        ? `Onboard All Missing in ${getMasterGroupLabel(groupFilter)}`
+                        : `Onboard All Missing (${summary.unregisteredCount}) as Draft`}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {previewError && (
+            <div className={styles.backoffCallout} role="alert">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{previewError}</span>
+            </div>
+          )}
+
+          {batchPreview && (
+            <div className={styles.backoffCallout} role="status">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                <strong>Duplicate preview ({batchPreview.targetLifecycleState}):</strong> Evaluated{' '}
+                {batchPreview.totalSelected} candidate(s) —{' '}
+                <strong>{batchPreview.willCreateCount}</strong> new source(s) will be created,{' '}
+                <strong>{batchPreview.duplicateSkippedCount}</strong> existing duplicate(s) will be
+                skipped untouched
+                {batchPreview.validationFailedCount > 0
+                  ? `, ${batchPreview.validationFailedCount} failed validation`
+                  : ''}
+                .
+              </span>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className={styles.actionRow}>
         <span className={styles.fieldHint}>

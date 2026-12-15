@@ -42,6 +42,7 @@ export interface PaginationMeta {
   totalPages: number;
   hasNextPage: boolean;
   hasPrevPage: boolean;
+  nextCursor?: string | null;
 }
 
 export interface ApiResponseMeta {

@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
-import type { ApiErrorCode } from '@/lib/backend/core/api-utils';
+import type { ApiErrorCode, PaginationMeta } from '@/lib/backend/core/api-utils';
 import { invalidateCacheNamespace } from '@/lib/backend/core/api-utils';
 import { hasAdminPermission, type AdminPermission } from '@/lib/admin/admin-engine';
 import {
   ACADEMIC_STAGES,
   OPPORTUNITY_CATEGORIES,
+  isOpportunityDeadlineExpired,
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
 import {
@@ -18,6 +19,7 @@ import {
   VERIFIED_STATUSES,
   buildLegacyReconciliationPlan,
   hasRecordedVerificationEvidence,
+  isActionablePublicRecord,
   isLivePublicRecord,
   isSafeMetadataText,
   isSafePublicHttpUrl,
@@ -28,7 +30,92 @@ import {
 } from './records';
 
 const DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
-const CATALOGUE_SCAN_LIMIT = 500;
+export const CATALOGUE_FIRESTORE_BATCH_SIZE = 250;
+export const CATALOGUE_MAX_SCAN_RECORDS = 5000;
+const LEGACY_MOCK_SCAN_LIMIT = 500;
+
+interface BoundedQueryDoc {
+  id: string;
+  data: () => Record<string, unknown>;
+}
+
+interface CursorCapableQuery {
+  orderBy?: (field: unknown, direction?: 'asc' | 'desc') => CursorCapableQuery;
+  startAfter?: (...values: unknown[]) => CursorCapableQuery;
+  limit: (n: number) => CursorCapableQuery;
+  get: () => Promise<{ size: number; docs: BoundedQueryDoc[] }>;
+}
+
+/**
+ * Reads a Firestore collection/query in deterministic, bounded cursor chunks ordered by
+ * `FieldPath.documentId()` so catalogues larger than 500 records never fail while still
+ * strictly prohibiting unbounded single reads or runaway memory growth.
+ */
+async function scanFirestoreQueryInBoundedBatches(
+  baseQuery: CursorCapableQuery,
+  options: {
+    batchSize?: number;
+    maxRecords?: number;
+    label: string;
+  }
+): Promise<BoundedQueryDoc[]> {
+  const batchSize = Math.max(25, Math.min(500, options.batchSize ?? CATALOGUE_FIRESTORE_BATCH_SIZE));
+  const maxRecords = Math.max(batchSize, options.maxRecords ?? CATALOGUE_MAX_SCAN_RECORDS);
+
+  const supportsCursorOrdering =
+    typeof baseQuery.orderBy === 'function' &&
+    typeof baseQuery.startAfter === 'function';
+
+  if (!supportsCursorOrdering) {
+    // Fallback strictly for minimal legacy mock DBs in tests that omit orderBy/startAfter
+    const snap = await baseQuery.limit(LEGACY_MOCK_SCAN_LIMIT + 1).get();
+    if (snap.size > LEGACY_MOCK_SCAN_LIMIT) {
+      throw new CatalogueServiceError(
+        'UPSTREAM_UNAVAILABLE',
+        `${options.label} exceeds bounded single-page scan and requires cursor pagination.`,
+        503
+      );
+    }
+    return snap.docs;
+  }
+
+  const collected: BoundedQueryDoc[] = [];
+  const seenIds = new Set<string>();
+  let lastDocId: string | null = null;
+  const maxChunks = Math.ceil(maxRecords / batchSize) + 1;
+
+  for (let chunk = 0; chunk < maxChunks; chunk += 1) {
+    let orderedQuery = baseQuery.orderBy!(FieldPath.documentId(), 'asc');
+    if (lastDocId !== null) {
+      orderedQuery = orderedQuery.startAfter!(lastDocId);
+    }
+    const snap = await orderedQuery.limit(batchSize).get();
+    if (!snap.docs || snap.docs.length === 0) {
+      break;
+    }
+
+    for (const docSnap of snap.docs) {
+      if (seenIds.has(docSnap.id)) continue;
+      seenIds.add(docSnap.id);
+      collected.push(docSnap);
+      if (collected.length > maxRecords) {
+        throw new CatalogueServiceError(
+          'UPSTREAM_UNAVAILABLE',
+          `${options.label} exceeds bounded safety cap (${maxRecords} records); narrow query filters or enable indexed cursor partitioning.`,
+          503
+        );
+      }
+    }
+
+    const nextCursorId = snap.docs[snap.docs.length - 1]?.id ?? null;
+    if (!nextCursorId || nextCursorId === lastDocId || snap.docs.length < batchSize) {
+      break;
+    }
+    lastDocId = nextCursorId;
+  }
+
+  return collected;
+}
 
 export class CatalogueServiceError extends Error {
   constructor(
@@ -451,41 +538,186 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
 
 /**
  * Loads the live public opportunity catalogue from authoritative Firestore.
+ * Defaults to strict verification (`strictVerifiedOnly = true`) and excludes IST-expired
+ * listings (`excludeExpired = true`) so student-facing discovery only returns verified,
+ * currently actionable opportunities.
  * Never substitutes static fixtures or exposes private administrative metadata.
  */
 export async function loadPublishedOpportunityCatalogue(
-  options: { db?: Firestore | null; strictVerifiedOnly?: boolean } = {}
+  options: {
+    db?: Firestore | null;
+    strictVerifiedOnly?: boolean;
+    excludeExpired?: boolean;
+    referenceDate?: Date | string;
+    batchSize?: number;
+    maxRecords?: number;
+  } = {}
 ): Promise<OpportunityRecord[]> {
   const db = getDbOrThrow(options.db);
-  const snapshot = await db
-    .collection('opportunities')
-    .where('status', '==', 'published')
-    .limit(CATALOGUE_SCAN_LIMIT + 1)
-    .get();
-  if (snapshot.size > CATALOGUE_SCAN_LIMIT) {
-    throw new CatalogueServiceError(
-      'UPSTREAM_UNAVAILABLE',
-      'Opportunity catalogue exceeds bounded single-page scan and requires pagination.',
-      503
-    );
-  }
+  const strictVerifiedOnly = options.strictVerifiedOnly !== false;
+  const excludeExpired = options.excludeExpired !== false;
+  const docs = await scanFirestoreQueryInBoundedBatches(
+    db
+      .collection('opportunities')
+      .where('status', '==', 'published') as unknown as CursorCapableQuery,
+    {
+      batchSize: options.batchSize,
+      maxRecords: options.maxRecords,
+      label: 'Public opportunity catalogue',
+    }
+  );
   const results: OpportunityRecord[] = [];
-  for (const docSnap of snapshot.docs) {
+  for (const docSnap of docs) {
     const record = readCatalogueRecord(docSnap.id, docSnap.data());
     if (!record || !isLivePublicRecord(record)) continue;
-    if (options.strictVerifiedOnly && !hasRecordedVerificationEvidence(record)) continue;
+    if (strictVerifiedOnly && !hasRecordedVerificationEvidence(record)) continue;
+    if (excludeExpired && isOpportunityDeadlineExpired(record, options.referenceDate)) {
+      continue;
+    }
     results.push(publicCatalogueRecord(record));
   }
   return results;
 }
 
+export type PublicOpportunityLookupResult =
+  | { state: 'active'; opportunity: OpportunityRecord }
+  | { state: 'expired'; title?: string; organization?: string; category?: string }
+  | { state: 'not_found' };
+
 /**
- * Checks whether a non-published ID/slug corresponds to an expired opportunity
- * without exposing draft, pending_review, rejected, or synthetic demo listings.
+ * Efficient O(1) document-ID or indexed slug lookup for individual public opportunity views.
+ * Never scans the full catalogue. Checks the allowlisted `publicOpportunities` projection first,
+ * falls back to authoritative `opportunities` with identical strict verification & IST expiry gates,
+ * and distinguishes expired verified listings (`state: 'expired'`) from hidden/draft/unverified ones.
+ */
+export async function lookupPublicOpportunityByIdOrSlugServer(
+  idOrSlug: string,
+  options: { db?: Firestore | null; referenceDate?: Date | string } = {}
+): Promise<PublicOpportunityLookupResult> {
+  const cleanId = (idOrSlug || '').trim();
+  if (!cleanId) return { state: 'not_found' };
+  const db = getDbOrThrow(options.db);
+
+  const evaluateCandidate = (
+    docId: string,
+    data: Record<string, unknown>
+  ): PublicOpportunityLookupResult | null => {
+    if (data?.isDemoData === true || data?.quarantinedForReview === true) {
+      return null;
+    }
+    const parsed = readCatalogueRecord(docId, data);
+    if (parsed && isLivePublicRecord(parsed) && hasRecordedVerificationEvidence(parsed)) {
+      if (isOpportunityDeadlineExpired(parsed, options.referenceDate)) {
+        return {
+          state: 'expired',
+          title: parsed.title,
+          organization: parsed.organization,
+          category: parsed.category,
+        };
+      }
+      return {
+        state: 'active',
+        opportunity: publicCatalogueRecord(parsed),
+      };
+    }
+    if (data?.status === 'expired' || data?.lifecycleState === 'expired') {
+      return {
+        state: 'expired',
+        title: typeof data.title === 'string' ? data.title : undefined,
+        organization: typeof data.organization === 'string' ? data.organization : undefined,
+        category: typeof data.category === 'string' ? data.category : undefined,
+      };
+    }
+    return null;
+  };
+
+  if (DOC_ID_REGEX.test(cleanId)) {
+    const publicDocRef = db.collection('publicOpportunities').doc(cleanId);
+    if (typeof publicDocRef.get === 'function') {
+      const pubSnap = await publicDocRef.get().catch(() => null);
+      if (pubSnap?.exists) {
+        const res = evaluateCandidate(pubSnap.id, pubSnap.data() as Record<string, unknown>);
+        if (res?.state === 'active') return res;
+      }
+    }
+
+    const oppDocRef = db.collection('opportunities').doc(cleanId);
+    if (typeof oppDocRef.get === 'function') {
+      const oppSnap = await oppDocRef.get();
+      if (oppSnap.exists) {
+        const res = evaluateCandidate(oppSnap.id, oppSnap.data() as Record<string, unknown>);
+        if (res) return res;
+      }
+    }
+  }
+
+  const publicSlugSnap = await db
+    .collection('publicOpportunities')
+    .where('slug', '==', cleanId)
+    .limit(2)
+    .get()
+    .catch(() => null);
+  if (publicSlugSnap) {
+    for (const docSnap of publicSlugSnap.docs) {
+      const res = evaluateCandidate(docSnap.id, docSnap.data() as Record<string, unknown>);
+      if (res?.state === 'active') return res;
+    }
+  }
+
+  const oppSlugSnap = await db
+    .collection('opportunities')
+    .where('slug', '==', cleanId)
+    .limit(2)
+    .get();
+  for (const docSnap of oppSlugSnap.docs) {
+    const res = evaluateCandidate(docSnap.id, docSnap.data() as Record<string, unknown>);
+    if (res) return res;
+  }
+
+  return { state: 'not_found' };
+}
+
+/**
+ * Loads up to `maxResults` related verified, actionable opportunities in the same category
+ * using a tightly bounded single-field query (zero composite index required, never scans full catalogue).
+ */
+export async function loadRelatedPublicOpportunitiesServer(
+  target: Pick<OpportunityRecord, 'id' | 'category'>,
+  options: {
+    db?: Firestore | null;
+    maxResults?: number;
+    referenceDate?: Date | string;
+  } = {}
+): Promise<OpportunityRecord[]> {
+  const db = getDbOrThrow(options.db);
+  const maxResults = Math.max(1, Math.min(10, options.maxResults ?? 3));
+  const scanCap = Math.min(40, Math.max(15, maxResults * 8));
+
+  const snapshot = await db
+    .collection('opportunities')
+    .where('status', '==', 'published')
+    .limit(scanCap)
+    .get();
+
+  const related: OpportunityRecord[] = [];
+  for (const docSnap of snapshot.docs) {
+    if (docSnap.id === target.id) continue;
+    const record = readCatalogueRecord(docSnap.id, docSnap.data());
+    if (!record || record.category !== target.category) continue;
+    if (!isActionablePublicRecord(record, options.referenceDate)) continue;
+    related.push(publicCatalogueRecord(record));
+    if (related.length >= maxResults) break;
+  }
+  return related;
+}
+
+/**
+ * Checks whether a non-active ID/slug corresponds to an expired opportunity
+ * without exposing draft, pending_review, unverified legacy, rejected, or synthetic demo listings.
  */
 export async function checkPublicOpportunityStatus(
   idOrSlug: string,
-  options: { db?: Firestore | null } = {}
+  options: { db?: Firestore | null; referenceDate?: Date | string } = {}
 ): Promise<{
   state: 'expired' | 'not_found';
   title?: string;
@@ -496,33 +728,21 @@ export async function checkPublicOpportunityStatus(
   if (!cleanId) return { state: 'not_found' };
   const db = getDbOrThrow(options.db);
 
-  if (DOC_ID_REGEX.test(cleanId)) {
-    const snap = await db.collection('opportunities').doc(cleanId).get();
-    if (snap.exists) {
-      const data = snap.data() as Record<string, unknown>;
-      const isExpired =
-        data?.isDemoData !== true &&
-        (data?.status === 'expired' || data?.lifecycleState === 'expired');
-      if (isExpired) {
-        return {
-          state: 'expired',
-          title: typeof data.title === 'string' ? data.title : undefined,
-          organization: typeof data.organization === 'string' ? data.organization : undefined,
-          category: typeof data.category === 'string' ? data.category : undefined,
-        };
-      }
+  const evaluateDocForExpired = (
+    docId: string,
+    data: Record<string, unknown>
+  ): {
+    state: 'expired' | 'not_found';
+    title?: string;
+    organization?: string;
+    category?: string;
+  } | null => {
+    if (data?.isDemoData === true || data?.quarantinedForReview === true) {
+      return null;
     }
-  }
-
-  const slugSnap = await db
-    .collection('opportunities')
-    .where('slug', '==', cleanId)
-    .where('status', '==', 'expired')
-    .limit(1)
-    .get();
-  if (!slugSnap.empty) {
-    const data = slugSnap.docs[0].data() as Record<string, unknown>;
-    if (data?.isDemoData !== true) {
+    const explicitlyExpired =
+      data?.status === 'expired' || data?.lifecycleState === 'expired';
+    if (explicitlyExpired) {
       return {
         state: 'expired',
         title: typeof data.title === 'string' ? data.title : undefined,
@@ -530,6 +750,46 @@ export async function checkPublicOpportunityStatus(
         category: typeof data.category === 'string' ? data.category : undefined,
       };
     }
+    // Also detect verified published records whose IST deadline has passed
+    const parsed = readCatalogueRecord(docId, data);
+    if (
+      parsed &&
+      isLivePublicRecord(parsed) &&
+      hasRecordedVerificationEvidence(parsed) &&
+      isOpportunityDeadlineExpired(parsed, options.referenceDate)
+    ) {
+      return {
+        state: 'expired',
+        title: parsed.title,
+        organization: parsed.organization,
+        category: parsed.category,
+      };
+    }
+    return null;
+  };
+
+  if (DOC_ID_REGEX.test(cleanId)) {
+    const snap = await db.collection('opportunities').doc(cleanId).get();
+    if (snap.exists) {
+      const evaluated = evaluateDocForExpired(
+        snap.id,
+        snap.data() as Record<string, unknown>
+      );
+      if (evaluated) return evaluated;
+    }
+  }
+
+  const slugSnap = await db
+    .collection('opportunities')
+    .where('slug', '==', cleanId)
+    .limit(2)
+    .get();
+  for (const docSnap of slugSnap.docs) {
+    const evaluated = evaluateDocForExpired(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>
+    );
+    if (evaluated) return evaluated;
   }
 
   return { state: 'not_found' };
@@ -541,26 +801,40 @@ export async function checkPublicOpportunityStatus(
  */
 export async function loadAdminOpportunityCatalogue(
   actor: VerifiedServerIdentity | null | undefined,
-  options: { db?: Firestore | null } = {}
+  options: {
+    db?: Firestore | null;
+    referenceDate?: Date | string;
+    batchSize?: number;
+    maxRecords?: number;
+  } = {}
 ): Promise<{
   opportunities: OpportunityRecord[];
   legacyReconciliationPlan: LegacyReconciliationPlanSummary;
+  publicProjectionCount: number | null;
 }> {
   requireAdminPerm(actor, 'view_opportunities_cms');
   const db = getDbOrThrow(options.db);
-  const snapshot = await db
-    .collection('opportunities')
-    .limit(CATALOGUE_SCAN_LIMIT + 1)
-    .get();
-  if (snapshot.size > CATALOGUE_SCAN_LIMIT) {
-    throw new CatalogueServiceError(
-      'UPSTREAM_UNAVAILABLE',
-      'Admin opportunity catalogue exceeds bounded scan limit and requires pagination.',
-      503
-    );
-  }
+  const [opportunityDocs, publicProjectionDocs] = await Promise.all([
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('opportunities') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Admin opportunity catalogue',
+      }
+    ),
+    scanFirestoreQueryInBoundedBatches(
+      db.collection('publicOpportunities') as unknown as CursorCapableQuery,
+      {
+        batchSize: options.batchSize,
+        maxRecords: options.maxRecords,
+        label: 'Public opportunity projections',
+      }
+    ).catch(() => null),
+  ]);
+
   const opportunities: OpportunityRecord[] = [];
-  for (const docSnap of snapshot.docs) {
+  for (const docSnap of opportunityDocs) {
     const record = readCatalogueRecord(docSnap.id, docSnap.data(), {
       allowDraftStatus: true,
     });
@@ -568,9 +842,101 @@ export async function loadAdminOpportunityCatalogue(
       opportunities.push(record);
     }
   }
+  const publicProjectionIds = publicProjectionDocs
+    ? new Set(publicProjectionDocs.map((d) => d.id))
+    : null;
   return {
     opportunities,
-    legacyReconciliationPlan: buildLegacyReconciliationPlan(opportunities),
+    legacyReconciliationPlan: buildLegacyReconciliationPlan(opportunities, {
+      referenceDate: options.referenceDate,
+      publicProjectionIds,
+    }),
+    publicProjectionCount: publicProjectionDocs ? publicProjectionDocs.length : null,
+  };
+}
+
+export interface AdminCataloguePageFilters {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  category?: string;
+  search?: string;
+}
+
+/**
+ * Separate, bounded administrative catalogue pagination with deterministic ordering
+ * (updatedAt/lastChecked descending, id ascending tie-breaker) and filter support.
+ */
+export async function queryAdminOpportunityCataloguePage(
+  actor: VerifiedServerIdentity | null | undefined,
+  filters: AdminCataloguePageFilters = {},
+  options: { db?: Firestore | null; referenceDate?: Date | string } = {}
+): Promise<{
+  opportunities: OpportunityRecord[];
+  pagination: PaginationMeta;
+  legacyReconciliationPlan: LegacyReconciliationPlanSummary;
+  publicProjectionCount: number | null;
+}> {
+  const loaded = await loadAdminOpportunityCatalogue(actor, options);
+  let filtered = [...loaded.opportunities];
+
+  if (filters.status && filters.status !== 'all') {
+    const st = filters.status.trim().toLowerCase();
+    filtered = filtered.filter(
+      (o) =>
+        (o.status || '').toLowerCase() === st ||
+        (o.lifecycleState || '').toLowerCase() === st
+    );
+  }
+  if (filters.category && filters.category !== 'All' && filters.category !== 'all') {
+    filtered = filtered.filter((o) => o.category === filters.category);
+  }
+  if (filters.search && filters.search.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    filtered = filtered.filter(
+      (o) =>
+        o.title.toLowerCase().includes(q) ||
+        o.organization.toLowerCase().includes(q) ||
+        o.id.toLowerCase().includes(q)
+    );
+  }
+
+  filtered.sort((a, b) => {
+    const aMs = Date.parse(a.lastVerifiedAt || a.lastChecked || '') || 0;
+    const bMs = Date.parse(b.lastVerifiedAt || b.lastChecked || '') || 0;
+    if (bMs !== aMs) return bMs - aMs;
+    return a.id.localeCompare(b.id);
+  });
+
+  const pageSize = Math.max(1, Math.min(200, Math.floor(filters.pageSize ?? 50)));
+  const totalItems = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const requestedPage = Math.max(1, Math.floor(filters.page ?? 1));
+  const startIndex = (requestedPage - 1) * pageSize;
+  const sliced =
+    requestedPage > totalPages && totalItems > 0
+      ? []
+      : filtered.slice(startIndex, startIndex + pageSize);
+  const lastItem = sliced[sliced.length - 1];
+  const hasNextPage = startIndex + sliced.length < totalItems;
+  const nextCursor =
+    hasNextPage && lastItem
+      ? Buffer.from(JSON.stringify({ afterId: lastItem.id }), 'utf8').toString('base64url')
+      : null;
+
+  return {
+    opportunities: sliced,
+    pagination: {
+      page: requestedPage,
+      pageSize,
+      totalItems,
+      totalPages,
+      hasNextPage,
+      hasPrevPage: requestedPage > 1,
+      nextCursor,
+    },
+    legacyReconciliationPlan: loaded.legacyReconciliationPlan,
+    publicProjectionCount: loaded.publicProjectionCount,
   };
 }
 
@@ -1108,7 +1474,7 @@ export async function moderateOpportunityServer(
     let publicProjectionSynced = false;
     if (
       input.targetStatus === 'published' &&
-      isLivePublicRecord(updatedRecord) &&
+      isActionablePublicRecord(updatedRecord, nowIso) &&
       hasRecordedVerificationEvidence(updatedRecord)
     ) {
       tx.set(
@@ -1156,5 +1522,237 @@ export async function moderateOpportunityServer(
     opportunity: result.opportunity,
     publicProjectionSynced: result.publicProjectionSynced,
     auditEventId,
+  };
+}
+
+export interface ReconcileLegacyCatalogueInput {
+  mode: 'dry_run' | 'apply';
+  opportunityIds?: string[];
+  reason?: string;
+}
+
+export interface ReconcileLegacyActionResult {
+  opportunityId: string;
+  title: string;
+  previousStatus: string;
+  action: 'expired' | 'quarantined' | 'removed_stale_projection' | 'skipped' | 'failed';
+  auditEventId?: string;
+  message: string;
+}
+
+export interface ReconcileLegacyCatalogueResult {
+  mode: 'dry_run' | 'apply';
+  destructiveDeletesPermitted: false;
+  fabricatesVerificationEvidence: false;
+  planBefore: LegacyReconciliationPlanSummary;
+  planAfter: LegacyReconciliationPlanSummary;
+  summary: {
+    evaluated: number;
+    expiredCount: number;
+    quarantinedCount: number;
+    staleProjectionsRemovedCount: number;
+    skippedCount: number;
+    failedCount: number;
+  };
+  results: ReconcileLegacyActionResult[];
+}
+
+/**
+ * Authorized, non-destructive reconciliation for legacy published records (C02.02A.02 Task 3):
+ * - Evaluates every record using strict verification evidence + IST deadline expiration.
+ * - In `dry_run` mode, performs zero writes and returns the exact reconciliation plan.
+ * - In `apply` mode, transitions past-deadline records to `expired` and unverified legacy
+ *   records to `quarantined` atomically via `moderateOpportunityServer`, removing stale
+ *   `/publicOpportunities` projections and recording immutable `/adminAuditLogs`.
+ * - NEVER deletes `/opportunities` records and NEVER fabricates verification evidence.
+ */
+export async function reconcileLegacyCatalogueServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  input: ReconcileLegacyCatalogueInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<ReconcileLegacyCatalogueResult> {
+  requireAdminPerm(actor, 'view_opportunities_cms');
+  if (input.mode === 'apply') {
+    requireAdminPerm(actor, 'archive_expire_opportunity');
+    requireAdminPerm(actor, 'approve_reject_opportunity');
+  }
+
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const baseReason =
+    cleanOptionalText(input.reason, 'reason', 300) ||
+    'C02.02A.02 legacy catalogue reconciliation (non-destructive verification & IST deadline audit).';
+
+  const beforeLoad = await loadAdminOpportunityCatalogue(actor, {
+    db,
+    referenceDate: nowIso,
+  });
+
+  const targetIdFilter =
+    Array.isArray(input.opportunityIds) && input.opportunityIds.length > 0
+      ? new Set(input.opportunityIds.map((id) => String(id).trim()).filter(Boolean))
+      : null;
+
+  const candidateAssessments = beforeLoad.legacyReconciliationPlan.items.filter((item) => {
+    if (targetIdFilter && !targetIdFilter.has(item.id)) return false;
+    return (
+      item.recommendedAction === 'transition_to_expired' ||
+      item.recommendedAction === 'quarantine_for_verification' ||
+      item.recommendedAction === 'remove_stale_projection'
+    );
+  });
+
+  const results: ReconcileLegacyActionResult[] = [];
+  let expiredCount = 0;
+  let quarantinedCount = 0;
+  let staleProjectionsRemovedCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+
+  if (input.mode === 'dry_run') {
+    for (const item of candidateAssessments) {
+      results.push({
+        opportunityId: item.id,
+        title: item.title,
+        previousStatus: item.status,
+        action:
+          item.recommendedAction === 'transition_to_expired'
+            ? 'expired'
+            : item.recommendedAction === 'quarantine_for_verification'
+              ? 'quarantined'
+              : 'removed_stale_projection',
+        message: `Dry run: would ${item.recommendedAction.replace(/_/g, ' ')} (${item.reasons.join(' ') || 'policy rule'}).`,
+      });
+    }
+    return {
+      mode: 'dry_run',
+      destructiveDeletesPermitted: false,
+      fabricatesVerificationEvidence: false,
+      planBefore: beforeLoad.legacyReconciliationPlan,
+      planAfter: beforeLoad.legacyReconciliationPlan,
+      summary: {
+        evaluated: candidateAssessments.length,
+        expiredCount: candidateAssessments.filter(
+          (i) => i.recommendedAction === 'transition_to_expired'
+        ).length,
+        quarantinedCount: candidateAssessments.filter(
+          (i) => i.recommendedAction === 'quarantine_for_verification'
+        ).length,
+        staleProjectionsRemovedCount: candidateAssessments.filter(
+          (i) => i.recommendedAction === 'remove_stale_projection'
+        ).length,
+        skippedCount: 0,
+        failedCount: 0,
+      },
+      results,
+    };
+  }
+
+  for (const item of candidateAssessments) {
+    try {
+      if (item.recommendedAction === 'transition_to_expired') {
+        const res = await moderateOpportunityServer(
+          actor,
+          {
+            opportunityId: item.id,
+            targetStatus: 'expired',
+            reason: `${baseReason} Deadline (${item.deadline}) passed in IST.`,
+          },
+          { db, nowIso }
+        );
+        expiredCount += 1;
+        results.push({
+          opportunityId: item.id,
+          title: item.title,
+          previousStatus: item.status,
+          action: 'expired',
+          auditEventId: res.auditEventId,
+          message: 'Transitioned to expired and removed any public projection.',
+        });
+      } else if (item.recommendedAction === 'quarantine_for_verification') {
+        const res = await moderateOpportunityServer(
+          actor,
+          {
+            opportunityId: item.id,
+            targetStatus: 'quarantined',
+            reason: `${baseReason} Missing recorded verification evidence.`,
+          },
+          { db, nowIso }
+        );
+        quarantinedCount += 1;
+        results.push({
+          opportunityId: item.id,
+          title: item.title,
+          previousStatus: item.status,
+          action: 'quarantined',
+          auditEventId: res.auditEventId,
+          message: 'Quarantined for verification review and removed any public projection.',
+        });
+      } else if (item.recommendedAction === 'remove_stale_projection') {
+        const verified = requireAdminPerm(actor, 'approve_reject_opportunity');
+        const auditEventId = `aud-${randomUUID()}`;
+        await db.runTransaction(async (tx) => {
+          tx.delete(db.collection('publicOpportunities').doc(item.id));
+          tx.create(db.collection('adminAuditLogs').doc(auditEventId), {
+            id: auditEventId,
+            actorUid: verified.uid,
+            actorEmail: verified.email,
+            actorRole: verified.adminRole,
+            action: 'opportunity_stale_projection_removed',
+            targetEntityType: 'opportunity',
+            targetEntityId: item.id,
+            targetLabel: `${item.title} (${item.organization})`,
+            previousState: item.status,
+            newState: item.status,
+            reason: `${baseReason} Removed stale public projection for non-actionable record.`,
+            timestamp: nowIso,
+          });
+        });
+        staleProjectionsRemovedCount += 1;
+        results.push({
+          opportunityId: item.id,
+          title: item.title,
+          previousStatus: item.status,
+          action: 'removed_stale_projection',
+          auditEventId,
+          message: 'Removed stale /publicOpportunities projection while preserving canonical record.',
+        });
+      } else {
+        skippedCount += 1;
+      }
+    } catch (err) {
+      failedCount += 1;
+      results.push({
+        opportunityId: item.id,
+        title: item.title,
+        previousStatus: item.status,
+        action: 'failed',
+        message: err instanceof Error ? err.message : 'Failed to reconcile record.',
+      });
+    }
+  }
+
+  invalidateCacheNamespace('public_opportunities');
+
+  const afterLoad = await loadAdminOpportunityCatalogue(actor, {
+    db,
+    referenceDate: nowIso,
+  });
+
+  return {
+    mode: 'apply',
+    destructiveDeletesPermitted: false,
+    fabricatesVerificationEvidence: false,
+    planBefore: beforeLoad.legacyReconciliationPlan,
+    planAfter: afterLoad.legacyReconciliationPlan,
+    summary: {
+      evaluated: candidateAssessments.length,
+      expiredCount,
+      quarantinedCount,
+      staleProjectionsRemovedCount,
+      skippedCount,
+      failedCount,
+    },
+    results,
   };
 }

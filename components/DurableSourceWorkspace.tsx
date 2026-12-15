@@ -555,6 +555,87 @@ export default function DurableSourceWorkspace({
     }
   };
 
+  const handlePreviewMasterBatch = async (params: {
+    candidateIds?: string[];
+    candidateGroup?: string;
+    onboardAllEligible?: boolean;
+    submitForVerificationImmediately?: boolean;
+  }) => {
+    const token = await getToken();
+    const res = await fetch('/api/v1/admin/sources', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        action: 'preview_master_batch',
+        mode: 'durable',
+        ...params,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !(json?.success || json?.ok)) {
+      throw new Error(json?.error?.message || 'Failed to preview batch onboarding.');
+    }
+    return json.data?.preview as {
+      totalSelected: number;
+      willCreateCount: number;
+      duplicateSkippedCount: number;
+      validationFailedCount: number;
+      targetLifecycleState: 'Draft' | 'Pending Verification';
+    };
+  };
+
+  const handleOnboardMasterBatch = async (params: {
+    candidateIds?: string[];
+    candidateGroup?: string;
+    onboardAllEligible?: boolean;
+    submitForVerificationImmediately?: boolean;
+  }) => {
+    if (!canManage || busyLibraryCandidateId !== null) return;
+    setBusyLibraryCandidateId('__batch__');
+    setNotice(null);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/v1/admin/sources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'onboard_master_batch',
+          mode: 'durable',
+          ...params,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !(json?.success || json?.ok)) {
+        throw new Error(json?.error?.message || 'Failed to batch onboard Master Library sources.');
+      }
+      const createdCount = Number(json.data?.createdCount ?? 0);
+      const skippedDuplicateCount = Number(json.data?.skippedDuplicateCount ?? 0);
+      const failedCount = Number(json.data?.failedCount ?? 0);
+      const targetLifecycle = String(json.data?.targetLifecycleState || 'Draft');
+      setNotice({
+        tone: failedCount > 0 ? 'warning' : 'success',
+        text: `Batch onboarding complete: created ${createdCount} source(s) in ${targetLifecycle} (unverified permissions), skipped ${skippedDuplicateCount} existing duplicate(s)${failedCount > 0 ? `, ${failedCount} failed validation` : ''}.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: sanitizeUserFacingError(
+          err instanceof Error ? err.message : undefined,
+          'Failed to batch onboard Master Library sources.'
+        ),
+      });
+    } finally {
+      setBusyLibraryCandidateId(null);
+    }
+  };
+
   const handleSaveSourceConfig = async () => {
     if (!selectedSource || !editForm || busyAction !== null) return;
     setBusyAction('save_config');
@@ -2078,6 +2159,8 @@ export default function DurableSourceWorkspace({
           canManage={canManage}
           busyCandidateId={busyLibraryCandidateId}
           onQuickOnboard={handleOnboardMasterCandidate}
+          onPreviewBatch={handlePreviewMasterBatch}
+          onBatchOnboard={handleOnboardMasterBatch}
           onCustomizeInForm={(prefill) => {
             setSelectedCandidateDraft(prefill);
             setActiveTab('register');

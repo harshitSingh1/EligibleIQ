@@ -34,8 +34,11 @@ import {
   type SourceVerificationStatus,
 } from '@/lib/ingestion/source-registry';
 import {
+  MASTER_SOURCE_CANDIDATES,
   getMasterSourceCandidateById,
   matchMasterCandidateToDurableSources,
+  type MasterSourceCandidate,
+  type MasterSourceCandidateGroup,
 } from '@/lib/ingestion/master-source-library';
 import {
   validateSafeIngestionUrl,
@@ -296,9 +299,14 @@ function buildConnectorConfigForSource(params: {
     crawlPolicy:
       params.override?.crawlPolicy ??
       params.existing?.crawlPolicy ?? {
-        requireRobotsTxt: true,
+        requireRobotsTxt: connectorType === 'permitted_web_crawler',
         maxDepth: 1,
-        maxResponseBytes: connectorType === 'permitted_web_crawler' ? 512 * 1024 : 2 * 1024 * 1024,
+        maxResponseBytes:
+          connectorType === 'greenhouse_job_board'
+            ? 4 * 1024 * 1024
+            : connectorType === 'permitted_web_crawler'
+              ? 512 * 1024
+              : 2 * 1024 * 1024,
       },
     geminiExtractionEnabled:
       params.override?.geminiExtractionEnabled ??
@@ -750,6 +758,417 @@ export async function onboardMasterCandidateDurableServer(
     preservedExisting: false,
     matchBasis: null,
     source: writeRes.source,
+    auditEventId,
+  };
+}
+
+export interface MasterSourceBatchOnboardingInput {
+  candidateIds?: string[];
+  candidateGroup?: MasterSourceCandidateGroup | 'all';
+  onboardAllEligible?: boolean;
+  submitForVerificationImmediately?: boolean;
+}
+
+export interface MasterSourceBatchPreviewItem {
+  candidateId: string;
+  deterministicSourceId: string;
+  sourceName: string;
+  organization: string;
+  candidateGroup: MasterSourceCandidateGroup;
+  acquisitionClassification: SourceAcquisitionClassification;
+  endpointConfidence: SourceEndpointConfidence;
+  status: 'will_create' | 'duplicate_skipped' | 'validation_failed';
+  matchBasis?: string | null;
+  existingSourceId?: string | null;
+  existingLifecycleState?: SourceLifecycleState | null;
+  reason?: string;
+}
+
+export interface MasterSourceBatchPreviewResult {
+  totalSelected: number;
+  willCreateCount: number;
+  duplicateSkippedCount: number;
+  validationFailedCount: number;
+  targetLifecycleState: 'Draft' | 'Pending Verification';
+  byAcquisitionClassification: Record<string, number>;
+  items: MasterSourceBatchPreviewItem[];
+}
+
+export interface MasterSourceBatchApplyResult {
+  totalSelected: number;
+  createdCount: number;
+  skippedDuplicateCount: number;
+  failedCount: number;
+  targetLifecycleState: 'Draft' | 'Pending Verification';
+  createdSourceIds: string[];
+  skippedDuplicates: Array<{
+    candidateId: string;
+    existingSourceId: string;
+    matchBasis: string | null;
+  }>;
+  failures: Array<{
+    candidateId: string;
+    reason: string;
+  }>;
+  auditEventId: string | null;
+}
+
+function resolveBatchCandidates(
+  input: MasterSourceBatchOnboardingInput
+): MasterSourceCandidate[] {
+  if (Array.isArray(input.candidateIds) && input.candidateIds.length > 0) {
+    const seen = new Set<string>();
+    const resolved: MasterSourceCandidate[] = [];
+    for (const rawId of input.candidateIds) {
+      const id = String(rawId || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const found = getMasterSourceCandidateById(id);
+      if (found) resolved.push(found);
+    }
+    return resolved;
+  }
+
+  if (input.candidateGroup && input.candidateGroup !== 'all') {
+    return MASTER_SOURCE_CANDIDATES.filter(
+      (c) => c.candidateGroup === input.candidateGroup
+    );
+  }
+
+  if (input.onboardAllEligible) {
+    return [...MASTER_SOURCE_CANDIDATES];
+  }
+
+  return [];
+}
+
+function buildMasterCandidateDurableDoc(params: {
+  candidate: MasterSourceCandidate;
+  actorEmail: string;
+  nowIso: string;
+  submitForVerification: boolean;
+  httpProbeTimeoutMs: number;
+  maxRecordsPerSource: number;
+}): { ok: true; record: DurableSourceDocument } | { ok: false; reason: string } {
+  const {
+    candidate,
+    actorEmail,
+    nowIso,
+    submitForVerification,
+    httpProbeTimeoutMs,
+    maxRecordsPerSource,
+  } = params;
+
+  const webNorm = normalizeSourceDomainAndUrl(candidate.officialWebsiteUrl);
+  const endNorm = normalizeSourceDomainAndUrl(candidate.officialDiscoveryUrl);
+  if (!webNorm.isValid || !endNorm.isValid) {
+    return {
+      ok: false,
+      reason: `Candidate "${candidate.id}" failed URL normalization checks.`,
+    };
+  }
+
+  const allowedDomains = sanitizeDomains(candidate.allowedDomains, [
+    webNorm.canonicalDomain,
+    endNorm.canonicalDomain,
+  ]);
+  const allowedPaths = sanitizeAllowedPaths(candidate.allowedPaths);
+
+  const ssrfCheck = validateSafeIngestionUrl(endNorm.canonicalUrl, {
+    allowedDomains,
+    allowedPaths,
+  });
+  if (!ssrfCheck.safe) {
+    return {
+      ok: false,
+      reason: `Candidate endpoint failed SSRF/allowlist validation: ${ssrfCheck.blockedReason}`,
+    };
+  }
+
+  const redirectCheck = detectSuspiciousSourceRedirect({
+    officialWebsiteUrl: candidate.officialWebsiteUrl,
+    sourceEndpointUrl: candidate.officialDiscoveryUrl,
+    allowedDomains,
+  });
+  if (redirectCheck.suspicious) {
+    return { ok: false, reason: redirectCheck.reasons.join(' ') };
+  }
+
+  const initialLifecycle: SourceLifecycleState = submitForVerification
+    ? 'Pending Verification'
+    : 'Draft';
+
+  const connectorConfig = buildConnectorConfigForSource({
+    sourceId: candidate.deterministicSourceId,
+    ingestionMethod: candidate.expectedAcquisitionMethod,
+    endpointUrl: endNorm.canonicalUrl,
+    override: {
+      isEnabled: false,
+      crawlPolicy: {
+        requireRobotsTxt: true,
+        maxDepth: 1,
+        maxResponseBytes: 512 * 1024,
+      },
+    },
+  });
+
+  const slug = candidate.id
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+
+  const record: DurableSourceDocument = {
+    id: candidate.deterministicSourceId,
+    name: candidate.sourceName,
+    slug,
+    sourceType: candidate.sourceCategory,
+    sourceCategory: candidate.sourceCategory,
+    ingestionMethod: candidate.expectedAcquisitionMethod,
+    ownerOrganizationId: null,
+    officialWebsiteUrl: webNorm.canonicalUrl,
+    sourceEndpointUrl: endNorm.canonicalUrl,
+    canonicalDomain: webNorm.canonicalDomain,
+    allowedDomains,
+    ...(allowedPaths ? { allowedPaths } : {}),
+    countryOrRegionScope: candidate.geographicScope,
+    opportunityCategoriesSupported: candidate.supportedOpportunityCategories,
+    educationLevelsSupported: ['Undergraduate', 'Postgraduate', 'Recent Graduate'],
+    permissionStatus: 'prohibited_or_unverified',
+    permissionBasis: cleanText(
+      `UNVERIFIED MASTER LIBRARY CANDIDATE (${candidate.id}): ${candidate.onboardingNotes}`
+    ),
+    robotsTxtStatus: candidate.robotsTxtStatus,
+    termsNotes: cleanText(candidate.accessRestrictions),
+    attributionRequirement: `Cite ${candidate.organization} (${webNorm.canonicalDomain}) and link directly to the canonical official notice URL.`,
+    evidenceUrls: candidate.evidenceUrls,
+    verificationStatus: submitForVerification ? 'pending_verification' : 'unverified',
+    lifecycleState: initialLifecycle,
+    healthStatus: 'never_checked',
+    freshnessStatus: 'unchecked',
+    pollingIntervalMinutes: candidate.recommendedPollingIntervalMinutes,
+    rateLimitPerMinute: 6,
+    timeoutMs: Math.round(httpProbeTimeoutMs || 8000),
+    maxRecordsPerRun: Math.min(50, Math.round(maxRecordsPerSource || 50)),
+    lastSyncAt: null,
+    lastSuccessAt: null,
+    lastErrorAt: null,
+    lastErrorSummary: null,
+    consecutiveFailures: 0,
+    createdBy: actorEmail,
+    verifiedBy: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    masterCandidateId: candidate.id,
+    candidateGroup: candidate.candidateGroup,
+    acquisitionClassification: candidate.acquisitionClassification,
+    endpointConfidence: candidate.endpointConfidence,
+    accessRestrictions: cleanText(candidate.accessRestrictions),
+    connectorConfig,
+  };
+
+  return { ok: true, record };
+}
+
+/**
+ * Dry-run duplicate and validation preview for Master Official Source Library batch onboarding.
+ * Performs zero Firestore writes.
+ */
+export async function previewMasterSourceBatchOnboardingServer(
+  input: MasterSourceBatchOnboardingInput,
+  options: { db?: Firestore | null } = {}
+): Promise<MasterSourceBatchPreviewResult> {
+  const db = getDbOrThrow(options.db);
+  const selected = resolveBatchCandidates(input);
+  const existingSources = await listSourcesFromFirestore({ db, limit: 350 });
+  const targetLifecycleState: 'Draft' | 'Pending Verification' =
+    input.submitForVerificationImmediately ? 'Pending Verification' : 'Draft';
+
+  const items: MasterSourceBatchPreviewItem[] = [];
+  const byAcquisitionClassification: Record<string, number> = {};
+  let willCreateCount = 0;
+  let duplicateSkippedCount = 0;
+  let validationFailedCount = 0;
+
+  for (const candidate of selected) {
+    byAcquisitionClassification[candidate.acquisitionClassification] =
+      (byAcquisitionClassification[candidate.acquisitionClassification] || 0) + 1;
+
+    const match = matchMasterCandidateToDurableSources(candidate, existingSources);
+    if (match.status !== 'unregistered') {
+      duplicateSkippedCount += 1;
+      items.push({
+        candidateId: candidate.id,
+        deterministicSourceId: candidate.deterministicSourceId,
+        sourceName: candidate.sourceName,
+        organization: candidate.organization,
+        candidateGroup: candidate.candidateGroup,
+        acquisitionClassification: candidate.acquisitionClassification,
+        endpointConfidence: candidate.endpointConfidence,
+        status: 'duplicate_skipped',
+        matchBasis: match.matchBasis,
+        existingSourceId: match.matchedSource.id,
+        existingLifecycleState: match.matchedSource.lifecycleState,
+      });
+      continue;
+    }
+
+    const built = buildMasterCandidateDurableDoc({
+      candidate,
+      actorEmail: 'preview@eligibleiq.in',
+      nowIso: new Date().toISOString(),
+      submitForVerification: Boolean(input.submitForVerificationImmediately),
+      httpProbeTimeoutMs: 8000,
+      maxRecordsPerSource: 50,
+    });
+
+    if (!built.ok) {
+      validationFailedCount += 1;
+      items.push({
+        candidateId: candidate.id,
+        deterministicSourceId: candidate.deterministicSourceId,
+        sourceName: candidate.sourceName,
+        organization: candidate.organization,
+        candidateGroup: candidate.candidateGroup,
+        acquisitionClassification: candidate.acquisitionClassification,
+        endpointConfidence: candidate.endpointConfidence,
+        status: 'validation_failed',
+        reason: built.reason,
+      });
+      continue;
+    }
+
+    willCreateCount += 1;
+    items.push({
+      candidateId: candidate.id,
+      deterministicSourceId: candidate.deterministicSourceId,
+      sourceName: candidate.sourceName,
+      organization: candidate.organization,
+      candidateGroup: candidate.candidateGroup,
+      acquisitionClassification: candidate.acquisitionClassification,
+      endpointConfidence: candidate.endpointConfidence,
+      status: 'will_create',
+    });
+  }
+
+  return {
+    totalSelected: selected.length,
+    willCreateCount,
+    duplicateSkippedCount,
+    validationFailedCount,
+    targetLifecycleState,
+    byAcquisitionClassification,
+    items,
+  };
+}
+
+/**
+ * Authorized, idempotent batch onboarding of Master Official Source Library candidates
+ * into Firestore `/sources`. All created sources start in `Draft` or `Pending Verification`
+ * with `permissionStatus: 'prohibited_or_unverified'` and disabled connectors.
+ * Existing sources are never overwritten.
+ */
+export async function onboardMasterCandidatesBatchDurableServer(
+  actor: DurableGovernanceActor,
+  input: MasterSourceBatchOnboardingInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<MasterSourceBatchApplyResult> {
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const selected = resolveBatchCandidates(input);
+  if (selected.length === 0) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      'No valid Master Source Library candidates were selected for batch onboarding.',
+      400
+    );
+  }
+
+  const existingSources = await listSourcesFromFirestore({ db, limit: 350 });
+  const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
+  const submitForVerification = Boolean(input.submitForVerificationImmediately);
+  const targetLifecycleState: 'Draft' | 'Pending Verification' = submitForVerification
+    ? 'Pending Verification'
+    : 'Draft';
+
+  const createdSourceIds: string[] = [];
+  const skippedDuplicates: MasterSourceBatchApplyResult['skippedDuplicates'] = [];
+  const failures: MasterSourceBatchApplyResult['failures'] = [];
+
+  for (const candidate of selected) {
+    const match = matchMasterCandidateToDurableSources(candidate, existingSources);
+    if (match.status !== 'unregistered') {
+      skippedDuplicates.push({
+        candidateId: candidate.id,
+        existingSourceId: match.matchedSource.id,
+        matchBasis: match.matchBasis,
+      });
+      continue;
+    }
+
+    const built = buildMasterCandidateDurableDoc({
+      candidate,
+      actorEmail: actor.email,
+      nowIso,
+      submitForVerification,
+      httpProbeTimeoutMs: Number(platformSettings.ingestion.httpProbeTimeoutMs) || 8000,
+      maxRecordsPerSource: Number(platformSettings.ingestion.maxRecordsPerSource) || 50,
+    });
+
+    if (!built.ok) {
+      failures.push({
+        candidateId: candidate.id,
+        reason: built.reason,
+      });
+      continue;
+    }
+
+    try {
+      const writeRes = await createSourceIfAbsentInFirestore(built.record, { db });
+      if (!writeRes.created) {
+        skippedDuplicates.push({
+          candidateId: candidate.id,
+          existingSourceId: writeRes.source.id,
+          matchBasis: 'deterministic_id',
+        });
+        continue;
+      }
+      createdSourceIds.push(writeRes.source.id);
+      existingSources.push(writeRes.source);
+    } catch (err) {
+      failures.push({
+        candidateId: candidate.id,
+        reason:
+          err instanceof Error
+            ? err.message
+            : 'Firestore write failed during batch onboarding.',
+      });
+    }
+  }
+
+  let auditEventId: string | null = null;
+  if (createdSourceIds.length > 0) {
+    auditEventId = await recordSourceAuditLog({
+      db,
+      actor,
+      action: 'master_candidates_batch_onboarded',
+      sourceId: `batch_${createdSourceIds.length}_sources`,
+      sourceLabel: `Master Source Library Batch (${createdSourceIds.length} created, ${skippedDuplicates.length} skipped)`,
+      newState: targetLifecycleState,
+      reason: `Idempotently onboarded ${createdSourceIds.length} Master Source Library candidate(s) into ${targetLifecycleState} (${skippedDuplicates.length} duplicate(s) skipped, ${failures.length} failed; permission verification still required for all created sources).`,
+      timestamp: nowIso,
+    });
+  }
+
+  return {
+    totalSelected: selected.length,
+    createdCount: createdSourceIds.length,
+    skippedDuplicateCount: skippedDuplicates.length,
+    failedCount: failures.length,
+    targetLifecycleState,
+    createdSourceIds,
+    skippedDuplicates,
+    failures,
     auditEventId,
   };
 }

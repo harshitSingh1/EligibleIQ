@@ -11,6 +11,7 @@
  *   canonical `PROGRAMS` and `EXAM_PASSPORT_PRESETS` baselines without ever leaking drafts.
  */
 
+import type { Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import {
   createAdminAuditEvent,
@@ -20,7 +21,11 @@ import {
 } from '@/lib/admin/admin-engine';
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import { PROGRAMS, type RecurringProgram } from '@/lib/discovery/program-directory';
-import { EXAM_PASSPORT_PRESETS, examKey } from '@/lib/passport/exam-passport';
+import {
+  EXAM_PASSPORT_PRESETS,
+  examKey,
+  type ExamPresetMeta,
+} from '@/lib/passport/exam-passport';
 import {
   canonicalExamToDraftInput,
   canonicalProgramToDraftInput,
@@ -32,6 +37,7 @@ import {
   validateProgramInput,
   type AuthoritativeExamDefinition,
   type AuthoritativeProgramRecord,
+  type ExamDefinitionCategory,
   type ExamDefinitionUpsertInput,
   type ProgramApplicationCycle,
   type ProgramExamLifecycleStatus,
@@ -889,6 +895,7 @@ export async function onboardCanonicalProgramsBatchServer(params: {
   actor: AdminActorIdentity;
   canonicalSlugs?: string[];
   hub?: CareerHubId;
+  db?: Firestore | null;
 }): Promise<{
   createdCount: number;
   skippedExistingCount: number;
@@ -918,7 +925,7 @@ export async function onboardCanonicalProgramsBatchServer(params: {
     };
   }
 
-  const db = requireProgramExamFirestore();
+  const db = params.db ?? requireProgramExamFirestore();
   const nowIso = new Date().toISOString();
 
   return db.runTransaction(async (tx) => {
@@ -1009,6 +1016,178 @@ export async function adoptCanonicalExamServer(params: {
       changeReason: `Adopted canonical examination "${preset.exam}" into authoritative Firestore governance.`,
     },
     canPublish: false,
+  });
+}
+
+function buildCanonicalExamAdoptionRecord(
+  preset: ExamPresetMeta,
+  actor: AdminActorIdentity,
+  nowIso: string,
+  summary: string
+): AuthoritativeExamDefinition {
+  const draft = canonicalExamToDraftInput(preset);
+  const stableSlug = draft.slug || normalizeSlug(preset.exam, 'exam');
+  const stableId = draft.id || `exam-${stableSlug}`;
+
+  return {
+    id: stableId,
+    slug: stableSlug,
+    officialName: draft.officialName,
+    shortTitle: draft.shortTitle,
+    aliases: [...draft.aliases],
+    conductingBody: draft.conductingBody,
+    officialWebsiteUrl: draft.officialWebsiteUrl,
+    category: draft.category,
+    accent: draft.accent,
+    badge: draft.badge || draft.shortTitle,
+    subtitle: draft.subtitle,
+    papers: [...draft.papers],
+    paperPlaceholder: draft.paperPlaceholder || 'Paper or subject code',
+    acceptedScores: draft.acceptedScores,
+    scorePlaceholder: draft.scorePlaceholder || draft.acceptedScores,
+    qualificationYears: [...draft.qualificationYears],
+    validityPeriod: draft.validityPeriod,
+    validityPlaceholder: draft.validityPlaceholder || draft.validityPeriod,
+    disclaimer: draft.disclaimer,
+    supportingEvidence: draft.supportingEvidence || '',
+    explicitMappings: [],
+    lifecycleStatus: 'draft',
+    verificationStatus: 'officially_verified',
+    verifiedBy: actor.email,
+    verifiedAt: nowIso,
+    revisionCount: 1,
+    revisions: [
+      {
+        version: 1,
+        timestamp: nowIso,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        summary,
+        newLifecycle: 'draft',
+      },
+    ],
+    canonicalExamKey: draft.canonicalExamKey || examKey(preset.exam),
+    createdBy: actor.email,
+    updatedBy: actor.email,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Idempotently onboards multiple canonical Exam Passport definitions into Firestore
+ * governance as Draft records inside a single transaction, skipping any exam IDs,
+ * slugs, or normalized exam keys already managed so admin edits and published states
+ * are strictly preserved.
+ */
+export async function onboardCanonicalExamsBatchServer(params: {
+  actor: AdminActorIdentity;
+  canonicalExamNames?: string[];
+  category?: ExamDefinitionCategory;
+  db?: Firestore | null;
+}): Promise<{
+  createdCount: number;
+  skippedExistingCount: number;
+  createdExams: AuthoritativeExamDefinition[];
+  auditEvent: AdminAuditEvent | null;
+}> {
+  const { actor, canonicalExamNames, category } = params;
+  let candidates = [...EXAM_PASSPORT_PRESETS];
+
+  if (category) {
+    candidates = candidates.filter((e) => e.category === category);
+  }
+  if (Array.isArray(canonicalExamNames) && canonicalExamNames.length > 0) {
+    const requested = new Set(canonicalExamNames.map((n) => examKey(n)).filter(Boolean));
+    candidates = candidates.filter((e) => requested.has(examKey(e.exam)));
+  }
+
+  if (candidates.length === 0) {
+    return {
+      createdCount: 0,
+      skippedExistingCount: 0,
+      createdExams: [],
+      auditEvent: null,
+    };
+  }
+
+  const db = params.db ?? requireProgramExamFirestore();
+  const nowIso = new Date().toISOString();
+
+  return db.runTransaction(async (tx) => {
+    const existingSnap = await tx.get(db.collection(EXAM_DEFINITIONS_COLLECTION));
+    const existingIds = new Set<string>();
+    const existingSlugs = new Set<string>();
+    const existingKeys = new Set<string>();
+
+    for (const doc of existingSnap.docs) {
+      existingIds.add(doc.id);
+      const data = doc.data() as Partial<AuthoritativeExamDefinition>;
+      if (data.slug) existingSlugs.add(data.slug.trim().toLowerCase());
+      if (data.canonicalExamKey) existingKeys.add(examKey(data.canonicalExamKey));
+      if (data.officialName) existingKeys.add(examKey(data.officialName));
+    }
+
+    const createdExams: AuthoritativeExamDefinition[] = [];
+    let skippedExistingCount = 0;
+
+    for (const preset of candidates) {
+      const slug = normalizeSlug(preset.exam, 'exam');
+      const targetId = `exam-${slug}`;
+      const normalizedKey = examKey(preset.exam);
+
+      if (
+        existingIds.has(targetId) ||
+        existingSlugs.has(slug) ||
+        existingKeys.has(normalizedKey)
+      ) {
+        skippedExistingCount++;
+        continue;
+      }
+
+      const record = buildCanonicalExamAdoptionRecord(
+        preset,
+        actor,
+        nowIso,
+        `Idempotent baseline onboarding for "${preset.exam}".`
+      );
+      tx.set(db.collection(EXAM_DEFINITIONS_COLLECTION).doc(targetId), record);
+      createdExams.push(record);
+      existingIds.add(targetId);
+      existingSlugs.add(slug);
+      existingKeys.add(normalizedKey);
+    }
+
+    if (createdExams.length === 0) {
+      return {
+        createdCount: 0,
+        skippedExistingCount,
+        createdExams: [],
+        auditEvent: null as AdminAuditEvent | null,
+      };
+    }
+
+    const auditEvent = createAdminAuditEvent({
+      actor,
+      action: 'exam_created',
+      targetEntityType: 'exam',
+      targetEntityId: 'batch-canonical-exam-onboarding',
+      targetLabel: `Onboarded ${createdExams.length} canonical exam definition(s)`,
+      previousState: 'canonical_baseline',
+      newState: 'draft',
+      reason: `Idempotently created ${createdExams.length} draft exam definition(s); preserved ${skippedExistingCount} existing record(s).`,
+      timestamp: nowIso,
+    });
+
+    tx.set(db.collection(ADMIN_AUDIT_LOGS_COLLECTION).doc(auditEvent.id), auditEvent);
+
+    return {
+      createdCount: createdExams.length,
+      skippedExistingCount,
+      createdExams,
+      auditEvent,
+    };
   });
 }
 

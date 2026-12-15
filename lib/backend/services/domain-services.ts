@@ -27,6 +27,8 @@ import {
   ApplicationStage,
   DEFAULT_STUDENT_PROFILE,
   evaluateEligibility,
+  getOpportunityDeadlineEndMs,
+  isOpportunityDeadlineExpired,
   OpportunityCategory,
   OpportunityRecord,
   PassportEligibilityState,
@@ -51,7 +53,11 @@ import {
 } from '@/lib/organizations/organization-engine';
 import { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import { enqueueTransactionalNotification } from '@/lib/backend/notifications/notification-service';
-import { isLivePublicRecord, publicCatalogueRecord } from '@/lib/catalogue/records';
+import {
+  hasRecordedVerificationEvidence,
+  isLivePublicRecord,
+  publicCatalogueRecord,
+} from '@/lib/catalogue/records';
 
 // ============================================================================
 // 1. CANONICAL 20-FIELD FIRESTORE /users/{uid} WHITELIST (PART 1 & PART 9.3)
@@ -209,6 +215,7 @@ export interface PublicOpportunityQueryFilters {
   sortOrder?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
+  cursor?: string | null;
 }
 
 /**
@@ -229,21 +236,30 @@ export function queryPublicOpportunities(
   opportunities: OpportunityRecord[];
   pagination: PaginationMeta;
 } {
-  let items = catalog
-    .filter((o) => isLivePublicRecord(o))
+  const referenceDate = new Date(nowMs);
+  const enforceVerifiedOnly = filters.verifiedOnly !== false;
+  const excludeExpired = filters.excludeExpired !== false;
+
+  const dedupedCatalog: OpportunityRecord[] = [];
+  const seenIds = new Set<string>();
+  for (const opp of catalog) {
+    if (!opp || !opp.id || seenIds.has(opp.id)) continue;
+    seenIds.add(opp.id);
+    dedupedCatalog.push(opp);
+  }
+
+  let items = dedupedCatalog
+    .filter((o) => {
+      if (!isLivePublicRecord(o)) return false;
+      if (enforceVerifiedOnly && !hasRecordedVerificationEvidence(o)) return false;
+      if (excludeExpired && isOpportunityDeadlineExpired(o, referenceDate)) return false;
+      return true;
+    })
     .map((o) =>
       sanitizeOpportunityForPublicDiscovery(
         o as OpportunityRecord & Record<string, unknown>
       )
     );
-
-  if (filters.excludeExpired) {
-    items = items.filter((o) => {
-      if (o.status === 'expired') return false;
-      const dMs = Date.parse(o.deadline);
-      return !Number.isFinite(dMs) || dMs >= nowMs;
-    });
-  }
 
   if (filters.category && filters.category !== 'All') {
     items = items.filter((o) => o.category === filters.category);
@@ -321,31 +337,99 @@ export function queryPublicOpportunities(
   const orderMul = filters.sortOrder === 'desc' ? -1 : 1;
 
   items.sort((a, b) => {
+    let primaryDiff = 0;
     if (sortBy === 'title') {
-      return a.title.localeCompare(b.title) * orderMul;
-    }
-    if (sortBy === 'lastVerified') {
-      return (
+      primaryDiff = a.title.localeCompare(b.title) * orderMul;
+    } else if (sortBy === 'lastVerified') {
+      primaryDiff =
         ((Date.parse(a.lastVerifiedAt || a.lastChecked) || 0) -
           (Date.parse(b.lastVerifiedAt || b.lastChecked) || 0)) *
-        orderMul
-      );
+        orderMul;
+    } else {
+      const aMs = getOpportunityDeadlineEndMs(a.deadline) ?? Number.MAX_SAFE_INTEGER;
+      const bMs = getOpportunityDeadlineEndMs(b.deadline) ?? Number.MAX_SAFE_INTEGER;
+      primaryDiff = (aMs - bMs) * orderMul;
     }
-    return (
-      ((Date.parse(a.deadline) || 0) - (Date.parse(b.deadline) || 0)) *
-      orderMul
-    );
+    if (primaryDiff !== 0) return primaryDiff;
+    // Deterministic tie-breaker guarantees stable page boundaries with zero duplicates
+    return a.id.localeCompare(b.id);
   });
 
-  const paged = paginateArray(
-    items,
-    filters.page ?? 1,
-    filters.pageSize ?? 20
-  );
+  const pageSize = Math.max(1, Math.min(200, Math.floor(filters.pageSize ?? 20)));
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+
+  const trimmedCursor = typeof filters.cursor === 'string' ? filters.cursor.trim() : '';
+  if (trimmedCursor) {
+    let afterId: string | null = null;
+    try {
+      const decoded = JSON.parse(
+        Buffer.from(trimmedCursor, 'base64url').toString('utf8')
+      ) as { afterId?: unknown };
+      if (typeof decoded?.afterId === 'string' && decoded.afterId.trim()) {
+        afterId = decoded.afterId.trim();
+      }
+    } catch {
+      afterId = null;
+    }
+
+    let startIndex = 0;
+    if (afterId) {
+      const foundIdx = items.findIndex((o) => o.id === afterId);
+      startIndex = foundIdx >= 0 ? foundIdx + 1 : totalItems;
+    }
+    const sliced = items.slice(startIndex, startIndex + pageSize);
+    const hasNextPage = startIndex + sliced.length < totalItems;
+    const lastItem = sliced[sliced.length - 1];
+    const nextCursor =
+      hasNextPage && lastItem
+        ? Buffer.from(JSON.stringify({ afterId: lastItem.id }), 'utf8').toString('base64url')
+        : null;
+    const derivedPage = Math.min(totalPages, Math.floor(startIndex / pageSize) + 1);
+
+    return {
+      opportunities: sliced,
+      pagination: {
+        page: derivedPage,
+        pageSize,
+        totalItems,
+        totalPages,
+        hasNextPage,
+        hasPrevPage: startIndex > 0,
+        nextCursor,
+      },
+    };
+  }
+
+  const requestedPage = Math.max(1, Math.floor(filters.page ?? 1));
+  if (requestedPage > totalPages && totalItems > 0) {
+    return {
+      opportunities: [],
+      pagination: {
+        page: requestedPage,
+        pageSize,
+        totalItems,
+        totalPages,
+        hasNextPage: false,
+        hasPrevPage: requestedPage > 1,
+        nextCursor: null,
+      },
+    };
+  }
+
+  const paged = paginateArray(items, requestedPage, pageSize);
+  const lastItem = paged.items[paged.items.length - 1];
+  const nextCursor =
+    paged.pagination.hasNextPage && lastItem
+      ? Buffer.from(JSON.stringify({ afterId: lastItem.id }), 'utf8').toString('base64url')
+      : null;
 
   return {
     opportunities: paged.items,
-    pagination: paged.pagination,
+    pagination: {
+      ...paged.pagination,
+      nextCursor,
+    },
   };
 }
 

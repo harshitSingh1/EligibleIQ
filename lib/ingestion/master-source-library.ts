@@ -1446,9 +1446,15 @@ export const MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
     geographicScope: 'Pan-India',
     acquisitionClassification: 'permitted_public_html',
     recommendedPollingIntervalMinutes: 1440,
-    accessRestrictions: 'Annual fellowship window across physics, mathematics, and theoretical computer science.',
+    allowedPaths: ['/academic/summer-research-program', '/academic/'],
+    evidenceUrls: [
+      'https://www.icts.res.in/academic/summer-research-program',
+      'https://www.icts.res.in/robots.txt',
+    ],
+    accessRestrictions:
+      'Public HTML noticeboard (HTTP 200, no login). robots.txt allows /academic/summer-research-program with Crawl-delay: 10 (max 4 requests/min, daily 1440m poll).',
     onboardingNotes:
-      'Check icts.res.in robots.txt and confirm long-term visiting student program subpages.',
+      'Recommended first live ingestion source. Verify robots.txt (Crawl-delay: 10) and set rateLimitPerMinute <= 4 during owner approval before enabling permitted_web_crawler.',
   }),
   createCandidate({
     id: 'acad-jncasr',

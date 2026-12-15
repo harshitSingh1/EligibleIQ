@@ -4,10 +4,12 @@ import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import {
   VERIFIED_STATUSES,
   hasRecordedVerificationEvidence,
+  isActionablePublicRecord,
   isLivePublicRecord,
   isValidIsoTimestamp,
   readCatalogueRecord,
 } from '@/lib/catalogue/records';
+import { isOpportunityDeadlineExpired } from '@/lib/opportunities-data';
 import {
   FIRESTORE_INGESTION_CHECKPOINTS_COLLECTION,
   FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION,
@@ -73,7 +75,8 @@ async function queryCountOnlyCollection(
 }
 
 async function queryOpportunitiesDiagnostics(
-  db: Firestore
+  db: Firestore,
+  referenceDate: string
 ): Promise<OpportunitiesDiagnosticsSummary> {
   try {
     const col = db.collection('opportunities') as unknown as CountCapableCollection;
@@ -91,7 +94,10 @@ async function queryOpportunitiesDiagnostics(
       archived: 0,
       quarantined: 0,
       demo: 0,
+      verifiedWithEvidence: 0,
       missingVerificationEvidence: 0,
+      pastDeadlinePublished: 0,
+      actionableVerified: 0,
       livePublicEligible: 0,
       schemaInvalid: 0,
     };
@@ -126,10 +132,21 @@ async function queryOpportunitiesDiagnostics(
       if (!parsed) {
         breakdown.schemaInvalid += 1;
       } else {
-        if (!isDemo && !hasRecordedVerificationEvidence(parsed)) {
-          breakdown.missingVerificationEvidence += 1;
+        if (!isDemo) {
+          if (hasRecordedVerificationEvidence(parsed)) {
+            breakdown.verifiedWithEvidence += 1;
+          } else {
+            breakdown.missingVerificationEvidence += 1;
+          }
+          if (
+            parsed.status === 'published' &&
+            isOpportunityDeadlineExpired(parsed, referenceDate)
+          ) {
+            breakdown.pastDeadlinePublished += 1;
+          }
         }
-        if (isLivePublicRecord(parsed)) {
+        if (isActionablePublicRecord(parsed, referenceDate)) {
+          breakdown.actionableVerified += 1;
           breakdown.livePublicEligible += 1;
         }
       }
@@ -275,7 +292,7 @@ export async function collectCatalogueDiagnostics(
   const nowIso = options.nowIso ?? new Date().toISOString();
 
   // Keep reference check explicit so unused imports aren't flagged by lint
-  void (VERIFIED_STATUSES.length + Number(isValidIsoTimestamp(nowIso)));
+  void (VERIFIED_STATUSES.length + Number(isValidIsoTimestamp(nowIso)) + Number(typeof isLivePublicRecord === 'function'));
 
   const [
     opportunities,
@@ -288,7 +305,7 @@ export async function collectCatalogueDiagnostics(
     ingestionStagingItems,
     ingestionCheckpoints,
   ] = await Promise.all([
-    queryOpportunitiesDiagnostics(db),
+    queryOpportunitiesDiagnostics(db, nowIso),
     queryCountOnlyCollection(db, 'publicOpportunities'),
     querySourcesDiagnostics(db),
     queryCountOnlyCollection(db, RECURRING_PROGRAMS_COLLECTION),

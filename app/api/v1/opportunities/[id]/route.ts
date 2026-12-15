@@ -1,8 +1,12 @@
 import { NextRequest } from 'next/server';
-import { loadPublishedOpportunityCatalogue } from '@/lib/catalogue/server';
+import {
+  CatalogueServiceError,
+  loadRelatedPublicOpportunitiesServer,
+  lookupPublicOpportunityByIdOrSlugServer,
+} from '@/lib/catalogue/server';
 import {
   evaluateDetailedStudentEligibility,
-   evaluateOpportunityFreshness,
+  evaluateOpportunityFreshness,
   generateRequestId,
   jsonError,
   jsonSuccess,
@@ -21,11 +25,41 @@ export async function GET(
     });
   }
 
-  let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>;
-  try { catalogue = await loadPublishedOpportunityCatalogue(); }
-  catch { return jsonError('UPSTREAM_UNAVAILABLE', 'Opportunity catalogue is temporarily unavailable.', { requestId }); }
-  const found = catalogue.find((o) => o.id === id || o.slug === id);
-  if (!found || found.status !== 'published') {
+  let lookup: Awaited<ReturnType<typeof lookupPublicOpportunityByIdOrSlugServer>>;
+  try {
+    lookup = await lookupPublicOpportunityByIdOrSlugServer(id);
+  } catch (error) {
+    if (error instanceof CatalogueServiceError) {
+      return jsonError(error.code, error.message, {
+        status: error.statusCode ?? 503,
+        requestId,
+      });
+    }
+    return jsonError(
+      'UPSTREAM_UNAVAILABLE',
+      'Opportunity catalogue is temporarily unavailable.',
+      { status: 503, requestId }
+    );
+  }
+
+  if (lookup.state === 'expired') {
+    return jsonError(
+      'NOT_FOUND',
+      `Opportunity "${lookup.title || id}" has closed or expired.`,
+      {
+        status: 410,
+        requestId,
+        details: {
+          state: 'expired',
+          title: lookup.title,
+          organization: lookup.organization,
+          category: lookup.category,
+        },
+      }
+    );
+  }
+
+  if (lookup.state !== 'active') {
     return jsonError(
       'NOT_FOUND',
       `Verified opportunity "${id}" was not found.`,
@@ -34,21 +68,20 @@ export async function GET(
   }
 
   const sanitized = sanitizeOpportunityForPublicDiscovery(
-    found as typeof found & Record<string, unknown>
+    lookup.opportunity as typeof lookup.opportunity & Record<string, unknown>
   );
   const freshness = evaluateOpportunityFreshness({ opportunity: sanitized });
-  const related = catalogue.filter(
-    (o) =>
-      o.id !== sanitized.id &&
-      o.status === 'published' &&
-      o.category === sanitized.category
-  )
-    .slice(0, 3)
-    .map((o) =>
-      sanitizeOpportunityForPublicDiscovery(
-        o as typeof o & Record<string, unknown>
+  const related = await loadRelatedPublicOpportunitiesServer(sanitized, {
+    maxResults: 3,
+  })
+    .then((items) =>
+      items.map((o) =>
+        sanitizeOpportunityForPublicDiscovery(
+          o as typeof o & Record<string, unknown>
+        )
       )
-    );
+    )
+    .catch(() => []);
 
   const eligibilityPreview = evaluateDetailedStudentEligibility(null, sanitized);
 

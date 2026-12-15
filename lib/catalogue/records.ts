@@ -2,10 +2,13 @@ import {
   ACADEMIC_STAGES,
   INITIAL_OPPORTUNITIES,
   OPPORTUNITY_CATEGORIES,
+  getDeadlineMetrics,
+  isExplicitRollingDeadline,
+  isOpportunityDeadlineExpired,
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
 
-const fixtureIds = new Set(INITIAL_OPPORTUNITIES.map((o) => o.id));
+export const fixtureIds = new Set(INITIAL_OPPORTUNITIES.map((o) => o.id));
 const DOC_ID_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 
 const requiredStrings = [
@@ -380,8 +383,8 @@ export function hasRecordedVerificationEvidence(opp: OpportunityRecord): boolean
 /**
  * Public discovery gate:
  * - Excludes drafts, pending_review, expired, rejected, archived, closed, and demo records.
- * - Excludes quarantined records and explicitly unverified submissions (`needs_review`, `community_unverified`).
- * - Excludes unverified community submissions and previously auto-seeded fixture IDs lacking recorded verification evidence.
+ * - Excludes quarantined records and any record lacking recorded verification evidence
+ *   (including legacy published records, community submissions, and fixture IDs).
  * - Rejects records with unsafe URLs.
  */
 export function isLivePublicRecord(opp: OpportunityRecord): boolean {
@@ -398,27 +401,24 @@ export function isLivePublicRecord(opp: OpportunityRecord): boolean {
   if (opp.lifecycleState && !['published', 'verified'].includes(opp.lifecycleState)) {
     return false;
   }
-  if (!isSafePublicHttpUrl(opp.officialUrl)) return false;
-  if (opp.applicationUrl && !isSafePublicHttpUrl(opp.applicationUrl)) return false;
-  if (opp.canonicalUrl && !isSafePublicHttpUrl(opp.canonicalUrl)) return false;
-  if (
-    opp.sourceType === 'Community submission' &&
-    (!isValidIsoTimestamp(opp.lastVerifiedAt) ||
-      !VERIFIED_STATUSES.includes(
-        (opp.verificationStatus ?? '') as (typeof VERIFIED_STATUSES)[number]
-      ))
-  ) {
+  if (!hasRecordedVerificationEvidence(opp)) {
     return false;
   }
-  if (
-    fixtureIds.has(opp.id) &&
-    (!isValidIsoTimestamp(opp.lastVerifiedAt) ||
-      !VERIFIED_STATUSES.includes(
-        (opp.verificationStatus ?? '') as (typeof VERIFIED_STATUSES)[number]
-      ))
-  ) {
-    return false;
-  }
+  return true;
+}
+
+/**
+ * Strict student-facing actionable opportunity gate:
+ * - Must satisfy `isLivePublicRecord(opp)` (published, non-demo, non-quarantined, safe URLs,
+ *   and recorded verification evidence).
+ * - Must not be expired under IST (`Asia/Kolkata`) deadline evaluation.
+ */
+export function isActionablePublicRecord(
+  opp: OpportunityRecord,
+  referenceDate?: Date | string
+): boolean {
+  if (!isLivePublicRecord(opp)) return false;
+  if (isOpportunityDeadlineExpired(opp, referenceDate)) return false;
   return true;
 }
 
@@ -454,39 +454,96 @@ export type LegacyCatalogueClassification =
   | 'demo_excluded'
   | 'private_lifecycle';
 
+export type LegacyRecommendedAction =
+  | 'keep_live'
+  | 'transition_to_expired'
+  | 'quarantine_for_verification'
+  | 'sync_public_projection'
+  | 'remove_stale_projection'
+  | 'no_action';
+
 export interface LegacyCatalogueAssessment {
   id: string;
+  title: string;
+  organization: string;
+  status: OpportunityRecord['status'];
+  category: OpportunityRecord['category'];
+  opportunityTypeClassification: string;
+  officialUrl: string;
+  deadline: string;
+  deadlineLabel: string;
+  isPastDeadline: boolean;
+  isMissingDeadline: boolean;
+  isExplicitRolling: boolean;
   classification: LegacyCatalogueClassification;
   publiclyDiscoverable: boolean;
+  actionablePublicly: boolean;
   hasVerificationEvidence: boolean;
   verificationMetadataMissing: boolean;
+  publicProjectionExists: boolean | null;
+  publicProjectionInconsistent: boolean;
   requiresReview: boolean;
   shouldQuarantineNonDestructively: boolean;
+  shouldTransitionToExpired: boolean;
+  recommendedAction: LegacyRecommendedAction;
   reasons: string[];
-  /** Non-destructive metadata-only quarantine proposal. Never deletes records or fabricates verification evidence. */
+  /** Non-destructive metadata-only reconciliation proposal. Never deletes records or fabricates verification evidence. */
   suggestedNonDestructivePatch: Record<string, unknown> | null;
 }
 
+export interface LegacyReconciliationOptions {
+  referenceDate?: Date | string;
+  publicProjectionIds?: ReadonlySet<string> | null;
+}
+
 /**
- * Evaluates a catalogue record under the 01B.06A legacy reconciliation policy.
+ * Evaluates a catalogue record under the 01B.06A / C02.02A.02 legacy reconciliation policy.
  * Never fabricates verification evidence or labels legacy records as verified.
- * Never deletes records; instead produces a non-destructive quarantine recommendation.
+ * Never deletes records; instead produces a non-destructive expiration or quarantine recommendation.
  */
 export function classifyCatalogueRecordForLegacyReconciliation(
-  opp: OpportunityRecord
+  opp: OpportunityRecord,
+  options?: LegacyReconciliationOptions
 ): LegacyCatalogueAssessment {
   const reasons: string[] = [];
+  const deadlineMetrics = getDeadlineMetrics(opp.deadline || '', options?.referenceDate);
+  const isPastDeadline = isOpportunityDeadlineExpired(opp, options?.referenceDate);
+  const isExplicitRolling = isExplicitRollingDeadline(opp.deadline, opp.deadlineType);
+  const isMissingDeadline = deadlineMetrics.isMissingDeadline && !isExplicitRolling;
+  const publicProjectionExists =
+    options?.publicProjectionIds != null ? options.publicProjectionIds.has(opp.id) : null;
+
+  const baseMeta = {
+    id: opp.id,
+    title: opp.title,
+    organization: opp.organization,
+    status: opp.status,
+    category: opp.category,
+    opportunityTypeClassification: opp.classification || opp.category,
+    officialUrl: opp.officialUrl,
+    deadline: opp.deadline,
+    deadlineLabel: isExplicitRolling ? 'Rolling window' : deadlineMetrics.label,
+    isPastDeadline,
+    isMissingDeadline,
+    isExplicitRolling,
+    publicProjectionExists,
+  };
 
   if (opp.isDemoData === true) {
     reasons.push('Demo/synthetic opportunity is strictly excluded from production discovery.');
+    const inconsistent = publicProjectionExists === true;
     return {
-      id: opp.id,
+      ...baseMeta,
       classification: 'demo_excluded',
       publiclyDiscoverable: false,
+      actionablePublicly: false,
       hasVerificationEvidence: false,
       verificationMetadataMissing: false,
+      publicProjectionInconsistent: inconsistent,
       requiresReview: false,
       shouldQuarantineNonDestructively: false,
+      shouldTransitionToExpired: false,
+      recommendedAction: inconsistent ? 'remove_stale_projection' : 'no_action',
       reasons,
       suggestedNonDestructivePatch: null,
     };
@@ -500,14 +557,19 @@ export function classifyCatalogueRecordForLegacyReconciliation(
     reasons.push(
       `Record is in non-public lifecycle state (status=${opp.status}, lifecycleState=${opp.lifecycleState ?? 'unset'}).`
     );
+    const inconsistent = publicProjectionExists === true;
     return {
-      id: opp.id,
+      ...baseMeta,
       classification: 'private_lifecycle',
       publiclyDiscoverable: false,
+      actionablePublicly: false,
       hasVerificationEvidence: hasRecordedVerificationEvidence(opp),
       verificationMetadataMissing: !opp.verificationStatus || !opp.lastVerifiedAt,
+      publicProjectionInconsistent: inconsistent,
       requiresReview: opp.status === 'pending_review',
       shouldQuarantineNonDestructively: false,
+      shouldTransitionToExpired: false,
+      recommendedAction: inconsistent ? 'remove_stale_projection' : 'no_action',
       reasons,
       suggestedNonDestructivePatch: null,
     };
@@ -523,24 +585,45 @@ export function classifyCatalogueRecordForLegacyReconciliation(
         ? `Record is already quarantined for review (${opp.quarantineReason || 'unspecified reason'}).`
         : `Record verificationStatus="${opp.verificationStatus}" is not verified for public discovery.`
     );
+    if (isPastDeadline) {
+      reasons.push(`Deadline (${opp.deadline}) is past under IST evaluation.`);
+    }
+    const inconsistent = publicProjectionExists === true;
+    const shouldExpire = isPastDeadline;
     return {
-      id: opp.id,
+      ...baseMeta,
       classification: 'quarantined_or_unverified',
       publiclyDiscoverable: false,
+      actionablePublicly: false,
       hasVerificationEvidence: false,
       verificationMetadataMissing: !opp.lastVerifiedAt,
-      requiresReview: true,
-      shouldQuarantineNonDestructively: !opp.quarantinedForReview,
+      publicProjectionInconsistent: inconsistent,
+      requiresReview: !shouldExpire,
+      shouldQuarantineNonDestructively: !opp.quarantinedForReview && !shouldExpire,
+      shouldTransitionToExpired: shouldExpire,
+      recommendedAction: shouldExpire
+        ? 'transition_to_expired'
+        : !opp.quarantinedForReview
+          ? 'quarantine_for_verification'
+          : inconsistent
+            ? 'remove_stale_projection'
+            : 'no_action',
       reasons,
-      suggestedNonDestructivePatch: opp.quarantinedForReview
-        ? null
-        : {
-            quarantinedForReview: true,
-            quarantineReason: 'unverified_published_record_requires_review',
-            status: 'pending_review',
-            lifecycleState: 'needs_review',
-            verificationStatus: 'needs_review',
-          },
+      suggestedNonDestructivePatch: shouldExpire
+        ? {
+            status: 'expired',
+            lifecycleState: 'expired',
+            deadlineType: 'Closed',
+          }
+        : opp.quarantinedForReview
+          ? null
+          : {
+              quarantinedForReview: true,
+              quarantineReason: 'unverified_published_record_requires_review',
+              status: 'pending_review',
+              lifecycleState: 'needs_review',
+              verificationStatus: 'needs_review',
+            },
     };
   }
 
@@ -550,36 +633,73 @@ export function classifyCatalogueRecordForLegacyReconciliation(
     reasons.push(
       'Record matches a legacy auto-seeded fixture ID and lacks recorded verification evidence.'
     );
+    if (isPastDeadline) {
+      reasons.push(`Deadline (${opp.deadline}) is already past under IST evaluation.`);
+    }
+    const inconsistent = publicProjectionExists === true;
     return {
-      id: opp.id,
+      ...baseMeta,
       classification: 'fixture_without_evidence',
       publiclyDiscoverable: false,
+      actionablePublicly: false,
       hasVerificationEvidence: false,
       verificationMetadataMissing: true,
+      publicProjectionInconsistent: inconsistent,
       requiresReview: true,
       shouldQuarantineNonDestructively: true,
+      shouldTransitionToExpired: isPastDeadline,
+      recommendedAction: isPastDeadline
+        ? 'transition_to_expired'
+        : 'quarantine_for_verification',
       reasons,
-      suggestedNonDestructivePatch: {
-        quarantinedForReview: true,
-        quarantineReason: 'legacy_fixture_missing_verification_evidence',
-        status: 'pending_review',
-        lifecycleState: 'needs_review',
-        verificationStatus: 'needs_review',
-      },
+      suggestedNonDestructivePatch: isPastDeadline
+        ? {
+            status: 'expired',
+            lifecycleState: 'expired',
+            deadlineType: 'Closed',
+          }
+        : {
+            quarantinedForReview: true,
+            quarantineReason: 'legacy_fixture_missing_verification_evidence',
+            status: 'pending_review',
+            lifecycleState: 'needs_review',
+            verificationStatus: 'needs_review',
+          },
     };
   }
 
   if (hasEvidence && isLivePublicRecord(opp)) {
+    const actionable = !isPastDeadline;
+    if (isPastDeadline) {
+      reasons.push(`Verified record deadline (${opp.deadline}) has passed in IST.`);
+    }
+    const inconsistent =
+      publicProjectionExists !== null &&
+      ((actionable && !publicProjectionExists) || (!actionable && publicProjectionExists));
     return {
-      id: opp.id,
+      ...baseMeta,
       classification: 'verified_live',
       publiclyDiscoverable: true,
+      actionablePublicly: actionable,
       hasVerificationEvidence: true,
       verificationMetadataMissing: false,
-      requiresReview: false,
+      publicProjectionInconsistent: inconsistent,
+      requiresReview: isPastDeadline,
       shouldQuarantineNonDestructively: false,
-      reasons: [],
-      suggestedNonDestructivePatch: null,
+      shouldTransitionToExpired: isPastDeadline,
+      recommendedAction: isPastDeadline
+        ? 'transition_to_expired'
+        : publicProjectionExists === false
+          ? 'sync_public_projection'
+          : 'keep_live',
+      reasons,
+      suggestedNonDestructivePatch: isPastDeadline
+        ? {
+            status: 'expired',
+            lifecycleState: 'expired',
+            deadlineType: 'Closed',
+          }
+        : null,
     };
   }
 
@@ -599,23 +719,39 @@ export function classifyCatalogueRecordForLegacyReconciliation(
   if (opp.sourceType === 'Community submission') {
     reasons.push('Community submission requires explicit verification before publication.');
   }
+  if (isPastDeadline) {
+    reasons.push(`Deadline (${opp.deadline}) has already passed under IST evaluation.`);
+  }
 
+  const inconsistent = publicProjectionExists === true;
   return {
-    id: opp.id,
+    ...baseMeta,
     classification: 'legacy_published_missing_verification',
-    publiclyDiscoverable: isLivePublicRecord(opp),
+    publiclyDiscoverable: false,
+    actionablePublicly: false,
     hasVerificationEvidence: false,
     verificationMetadataMissing: true,
+    publicProjectionInconsistent: inconsistent,
     requiresReview: true,
     shouldQuarantineNonDestructively: true,
+    shouldTransitionToExpired: isPastDeadline,
+    recommendedAction: isPastDeadline
+      ? 'transition_to_expired'
+      : 'quarantine_for_verification',
     reasons,
-    suggestedNonDestructivePatch: {
-      quarantinedForReview: true,
-      quarantineReason: 'legacy_missing_verification_evidence',
-      status: 'pending_review',
-      lifecycleState: 'needs_review',
-      verificationStatus: 'needs_review',
-    },
+    suggestedNonDestructivePatch: isPastDeadline
+      ? {
+          status: 'expired',
+          lifecycleState: 'expired',
+          deadlineType: 'Closed',
+        }
+      : {
+          quarantinedForReview: true,
+          quarantineReason: 'legacy_missing_verification_evidence',
+          status: 'pending_review',
+          lifecycleState: 'needs_review',
+          verificationStatus: 'needs_review',
+        },
   };
 }
 
@@ -625,8 +761,15 @@ export interface LegacyReconciliationPlanSummary {
   fabricatesVerificationEvidence: false;
   totalEvaluated: number;
   counts: Record<LegacyCatalogueClassification, number>;
+  pastDeadlinePublishedCount: number;
+  actionableVerifiedCount: number;
+  publicProjectionInconsistentCount: number;
   quarantineCandidateIds: string[];
+  expiredCandidateIds: string[];
+  staleProjectionIds: string[];
+  missingProjectionIds: string[];
   reviewRequiredIds: string[];
+  items: LegacyCatalogueAssessment[];
 }
 
 /**
@@ -634,7 +777,8 @@ export interface LegacyReconciliationPlanSummary {
  * Never executes writes, never deletes documents, and never fabricates verification evidence.
  */
 export function buildLegacyReconciliationPlan(
-  records: OpportunityRecord[]
+  records: OpportunityRecord[],
+  options?: LegacyReconciliationOptions
 ): LegacyReconciliationPlanSummary {
   const counts: Record<LegacyCatalogueClassification, number> = {
     verified_live: 0,
@@ -645,11 +789,36 @@ export function buildLegacyReconciliationPlan(
     private_lifecycle: 0,
   };
   const quarantineCandidateIds: string[] = [];
+  const expiredCandidateIds: string[] = [];
+  const staleProjectionIds: string[] = [];
+  const missingProjectionIds: string[] = [];
   const reviewRequiredIds: string[] = [];
+  const items: LegacyCatalogueAssessment[] = [];
+  let pastDeadlinePublishedCount = 0;
+  let actionableVerifiedCount = 0;
+  let publicProjectionInconsistentCount = 0;
 
   for (const record of records) {
-    const assessment = classifyCatalogueRecordForLegacyReconciliation(record);
+    const assessment = classifyCatalogueRecordForLegacyReconciliation(record, options);
+    items.push(assessment);
     counts[assessment.classification] += 1;
+    if (assessment.actionablePublicly) {
+      actionableVerifiedCount += 1;
+    }
+    if (record.status === 'published' && assessment.isPastDeadline) {
+      pastDeadlinePublishedCount += 1;
+    }
+    if (assessment.publicProjectionInconsistent) {
+      publicProjectionInconsistentCount += 1;
+      if (assessment.publicProjectionExists === true && !assessment.actionablePublicly) {
+        staleProjectionIds.push(record.id);
+      } else if (assessment.publicProjectionExists === false && assessment.actionablePublicly) {
+        missingProjectionIds.push(record.id);
+      }
+    }
+    if (assessment.shouldTransitionToExpired) {
+      expiredCandidateIds.push(record.id);
+    }
     if (assessment.shouldQuarantineNonDestructively) {
       quarantineCandidateIds.push(record.id);
     }
@@ -664,7 +833,14 @@ export function buildLegacyReconciliationPlan(
     fabricatesVerificationEvidence: false,
     totalEvaluated: records.length,
     counts,
+    pastDeadlinePublishedCount,
+    actionableVerifiedCount,
+    publicProjectionInconsistentCount,
     quarantineCandidateIds,
+    expiredCandidateIds,
+    staleProjectionIds,
+    missingProjectionIds,
     reviewRequiredIds,
+    items,
   };
 }

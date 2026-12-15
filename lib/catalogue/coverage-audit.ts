@@ -976,7 +976,7 @@ function classifyCandidatePolicy(params: {
       opportunityCategoriesSupported = ['Open source', 'Fellowships'];
       break;
     case 'developer-programs':
-      opportunityCategoriesSupported = ['Student programs', 'Developer benefits'];
+      opportunityCategoriesSupported = ['Student programs', 'Open source'];
       break;
     case 'scholarships':
       opportunityCategoriesSupported = ['Scholarships'];
