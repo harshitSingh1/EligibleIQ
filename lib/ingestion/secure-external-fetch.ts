@@ -509,10 +509,20 @@ function defaultPinnedHttpTransport(
     // Pin socket connection strictly to the validated IP (neutralizing DNS rebinding)
     const pinnedLookup = (
       _hostname: string,
-      _options: unknown,
-      callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void
+      options: unknown,
+      callback: (
+        err: NodeJS.ErrnoException | null,
+        address: string | Array<{ address: string; family: number }>,
+        family?: number
+      ) => void
     ) => {
-      callback(null, request.pinnedIp, request.family);
+      // Node's auto-family selection can request the lookup-all callback shape.
+      // Return ONLY the already validated address, never perform another DNS lookup.
+      if (typeof options === 'object' && options !== null && 'all' in options && options.all === true) {
+        callback(null, [{ address: request.pinnedIp, family: request.family }]);
+      } else {
+        callback(null, request.pinnedIp, request.family);
+      }
     };
 
     const commonOptions: http.RequestOptions = {
@@ -523,6 +533,9 @@ function defaultPinnedHttpTransport(
       method: request.method,
       headers: request.headers,
       timeout: request.timeoutMs,
+      family: request.family,
+      autoSelectFamily: false,
+      agent: false,
       lookup: pinnedLookup as http.RequestOptions['lookup'],
     };
 
