@@ -128,35 +128,64 @@ npx tsx scripts/catalogue-operations.ts inspect-staging --email="$OwnerEmail"
 
 ---
 
-## Step 5 — Bulk Import Researched Verified Opportunity Dataset (JSON / JSONL)
+## Step 5 — Bulk Import or Reconcile Verified Opportunity Dataset (JSON / JSONL)
 
-The first live-verified Indian opportunity dataset prepared in C02.03A is located at:
+The revalidated Indian opportunity dataset is located at:
 
-- `data/verified-opportunity-candidates-c02-03a.json` (29 live-verified Indian opportunities: 7 Greenhouse job-detail postings, 6 Lever postings, and 16 live-open Government of India National Scholarship Portal 2026–27 schemes closing `2026-12-31`).
+- `data/verified-opportunity-candidates-c02-03a.json` (29 re-audited records as of `2026-12-15`: 13 live ATS postings classified as `Deadline unspecified` / `open_deadline_unspecified`, 13 live NSP 2026–27 schemes with verified Specifications PDFs and student deadline `2026-12-31`, plus 3 NSP schemes explicitly flagged for manual review due to portal conflict, renewal-only homepage notice, or null NSP specification PDF link).
 
-### 5A. Validate & Dry-Run Import (Zero Firestore Writes)
+### 5A. If Importing Fresh Candidates (Dry-Run First, Then Stage into `pending_review`)
 
 ```powershell
+# Dry-run preview (zero Firestore writes)
 npx tsx scripts/catalogue-operations.ts import-candidates --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json"
+
+# Stage validated candidates into pending_review (never auto-publishes)
+npx tsx scripts/catalogue-operations.ts import-candidates --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json" --apply
 ```
 
-### 5B. Stage Validated Candidates into `pending_review` (Never Auto-Publishes)
+### 5B. If Candidates Are Already Staged in `pending_review` — Apply Non-Destructive Corrections (`correct-pending`)
+
+Use `correct-pending` to repair already-staged `pending_review` records (replacing undocumented `Rolling applications` with `Deadline unspecified`, fixing mislinked NSP PDFs, separating verification deadlines from student deadlines, and recording source conflict / renewal-only flags) without deleting any records or auto-publishing:
 
 ```powershell
-npx tsx scripts/catalogue-operations.ts import-candidates --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json" --apply
+# Dry-run diff preview (zero Firestore writes)
+npx tsx scripts/catalogue-operations.ts correct-pending --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json"
+
+# Apply non-destructive updates to already-staged pending_review records
+npx tsx scripts/catalogue-operations.ts correct-pending --email="$OwnerEmail" --file="data/verified-opportunity-candidates-c02-03a.json" --apply --reason="C02.03A.01 non-destructive correction of staged employer deadlines and NSP scheme evidence"
 ```
 
 ---
 
-## Step 6 — Generate Structured Bulk Review Report & Approval Manifest
+## Step 5C — Run Automated Live Evidence Revalidation (`revalidate-evidence`)
 
-Export the pending review report and approval manifest template (every entry defaults to `"approved": false`):
+Re-checks official Greenhouse/Lever APIs, live NSP scheme listings, PDF headers (via bounded Range GET), HTTP 404/410 closures, HTTP 200 soft-closed pages, and redirects to generic career homepages while respecting `robots.txt` and never bypassing login walls or CAPTCHAs:
 
 ```powershell
-npx tsx scripts/catalogue-operations.ts review-candidates --email="$OwnerEmail" --out="tmp-review-report.json"
+# Dry-run live evidence revalidation for all pending_review candidates (zero Firestore writes)
+npx tsx scripts/catalogue-operations.ts revalidate-evidence --email="$OwnerEmail" --scope=pending --max-records=50 --out="tmp-revalidation-report.json"
+
+# Optional: apply non-destructive pending_review status/metadata updates from live revalidation
+npx tsx scripts/catalogue-operations.ts revalidate-evidence --email="$OwnerEmail" --scope=pending --max-records=50 --apply --reason="C02.03A.01 live official evidence revalidation"
 ```
 
-Open `tmp-review-report.json`, inspect every record's `officialUrl`, `deadline`, `deadlineExactAt`, `compensation`, `experienceRequirementStatus`, `unknownEligibilityFields`, and `warnings`, then save the `approvalManifestTemplate` object (for example as `tmp-approved-manifest.json`) and flip `"approved": true` **only** on the specific items you approve for student visibility.
+---
+
+## Step 6 — Generate Compact 4-Group Review Report & Expiring Approval Manifest
+
+Export the grouped bulk review report and expiring, fingerprinted approval manifest template (every entry defaults to `"approved": false` with empty `"verificationNotes": ""` — zero premature human-approval claims):
+
+```powershell
+npx tsx scripts/catalogue-operations.ts review-candidates --email="$OwnerEmail" --out="tmp-approved-manifest.json"
+```
+
+The CLI prints 4 compact review groups (`evidenceBackedCandidates`, `manualReviewRequired`, `metadataCorrectionRequired`, `closedOrInvalidCandidates`) with exact classification statuses (`ready_for_approval`, `needs_availability_verification`, `needs_deadline_verification`, `conflicting_source_evidence`, `generic_source_url`, `upcoming_not_yet_open`, `closed_or_expired`, `duplicate`, `unsupported_classification`, `material_change_requires_review`).
+
+Open `tmp-approved-manifest.json`:
+1. Confirm `manifestExpiresAt` has not passed (manifests expire after 72 hours).
+2. Flip `"approved": true` **only** on the specific evidence-backed records you personally approve.
+3. Fill in concise `"verificationNotes"` for each approved record (do not edit `evidenceFingerprint` — any change to the underlying record after review automatically blocks publication until you re-run `review-candidates`).
 
 ---
 
@@ -165,11 +194,11 @@ Open `tmp-review-report.json`, inspect every record's `officialUrl`, `deadline`,
 ### Option A — Using Your Reviewed Approval Manifest (Recommended)
 
 ```powershell
-# Dry-run preview first
+# Dry-run preview first (verifies expiry, evidence fingerprints, and live review gates)
 npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-approved-manifest.json" --approve-publish
 
 # Apply publication (updates canonical opportunities, syncs publicOpportunities projection, writes adminAuditLogs)
-npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-approved-manifest.json" --approve-publish --apply --reason="Owner reviewed and approved verified C02.03A batch"
+npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-approved-manifest.json" --approve-publish --apply --reason="Owner reviewed and approved verified C02.03A.01 batch"
 ```
 
 ### Option B — Explicitly Selecting Specific Opportunity / Staging IDs
@@ -192,7 +221,7 @@ npx tsx scripts/catalogue-operations.ts verify-public-catalogue --email="$OwnerE
 
 Confirms:
 - Every record in `publicOpportunities` is strictly published, verified, non-demo, non-quarantined, and non-expired (honoring both IST calendar deadlines and exact closing timestamps).
-- Zero unverified or expired leaks exist in the public projection.
+- Zero unverified, closed, upcoming-prep, or expired leaks exist in the public projection.
 
 ---
 

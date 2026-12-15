@@ -35,8 +35,26 @@ export type DeadlineType =
   | 'Officially announced'
   | 'Historically estimated'
   | 'Rolling applications'
+  | 'Deadline unspecified'
+  | 'Upcoming'
+  | 'Unknown availability'
   | 'Extended'
   | 'Closed';
+
+export type OpportunityAvailabilityStatus =
+  | 'official_fixed_deadline'
+  | 'exact_official_closing_timestamp'
+  | 'explicit_rolling'
+  | 'open_deadline_unspecified'
+  | 'upcoming_window'
+  | 'closed_window'
+  | 'unknown_availability';
+
+export type ApplicationCycleType =
+  | 'fresh_and_renewal'
+  | 'fresh_only'
+  | 'renewal_only'
+  | 'unknown';
 
 export type SourceCategory =
   | 'Official source'
@@ -81,10 +99,20 @@ export interface OpportunityRecord {
   workMode: WorkMode;
   compensation: string;
   compensationType: 'Stipend' | 'Salary' | 'Grant / Scholarship' | 'Prize Pool' | 'Unpaid / Academic';
-  deadline: string; // YYYY-MM-DD or 'Rolling'
+  deadline: string; // YYYY-MM-DD, 'Rolling', 'Unspecified', 'Upcoming', or 'Closed'
   /** Optional exact official closing timestamp (ISO-8601 with offset, e.g. 2026-12-15T17:00:00+05:30). Never extended to midnight. */
   deadlineExactAt?: string;
   deadlineType: DeadlineType;
+  /** Explicit availability classification separating fixed deadlines, explicit rolling, open-unspecified, upcoming, closed, and unknown. */
+  availabilityStatus?: OpportunityAvailabilityStatus;
+  /** Distinguishes fresh vs renewal-only application windows (e.g. government scholarship cycles). */
+  applicationCycleType?: ApplicationCycleType;
+  /** Recorded conflicting official source evidence holding the opportunity from auto-approval. */
+  sourceEvidenceConflict?: string;
+  /** Deterministic SHA-256 fingerprint of critical opportunity & evidence fields used to invalidate stale approval manifests. */
+  evidenceFingerprint?: string;
+  /** ISO-8601 timestamp of the most recent automated live evidence revalidation. */
+  lastRevalidatedAt?: string;
   eligibleStages: AcademicStage[];
   eligibleDegrees: string[];
   eligibleBatches: number[];
@@ -1123,13 +1151,123 @@ function resolveReferenceTimestampMs(referenceDate?: Date | string): number | nu
   return Date.now();
 }
 
+export function isMissingOrUnspecifiedDeadlineText(deadline?: string | null): boolean {
+  const normalized = (deadline || '').trim().toLowerCase();
+  return (
+    !normalized ||
+    normalized === 'tba' ||
+    normalized === 'tbd' ||
+    normalized === 'unspecified' ||
+    normalized === 'deadline unspecified' ||
+    normalized === 'not specified' ||
+    normalized === 'unknown' ||
+    normalized === 'unknown availability' ||
+    normalized === 'upcoming'
+  );
+}
+
+/**
+ * Detects contradictory deadline combinations such as a concrete calendar date
+ * (especially a past date like "2026-11-28") combined with `deadlineType: "Rolling applications"`,
+ * or a "Closed" deadline string paired with an active/rolling deadlineType.
+ */
+export function detectContradictoryDeadlineFields(
+  opp: Pick<OpportunityRecord, 'deadline' | 'deadlineType'> & {
+    deadlineExactAt?: string | null;
+    availabilityStatus?: OpportunityAvailabilityStatus;
+  },
+  referenceDate?: Date | string
+): {
+  isContradictory: boolean;
+  hasPastCalendarDate: boolean;
+  reasons: string[];
+} {
+  const reasons: string[] = [];
+  const trimmed = (opp.deadline || '').trim();
+  const parsedCalendar = parseValidatedCalendarDateParts(trimmed);
+  const parsedExact =
+    parseExactOfficialDeadlineTimestamp(opp.deadlineExactAt) ||
+    parseExactOfficialDeadlineTimestamp(trimmed);
+
+  let hasPastCalendarDate = false;
+  if (parsedExact) {
+    const refMs = resolveReferenceTimestampMs(referenceDate);
+    if (refMs !== null) {
+      hasPastCalendarDate = refMs >= parsedExact.epochMs;
+    } else {
+      const targetKey = getIstCalendarDateKey(new Date(parsedExact.epochMs));
+      hasPastCalendarDate = computeIstCalendarDayDiff(targetKey, getIstCalendarDateKey(referenceDate)) < 0;
+    }
+  } else if (parsedCalendar) {
+    const anchorIstKey = getIstCalendarDateKey(referenceDate);
+    hasPastCalendarDate = computeIstCalendarDayDiff(parsedCalendar.key, anchorIstKey) < 0;
+  }
+
+  if (
+    (opp.deadlineType === 'Rolling applications' || opp.availabilityStatus === 'explicit_rolling') &&
+    (parsedCalendar || parsedExact)
+  ) {
+    reasons.push(
+      hasPastCalendarDate
+        ? `Contradictory deadline fields: past calendar date "${trimmed}" cannot be classified as "Rolling applications".`
+        : `Contradictory deadline fields: concrete closing date "${trimmed}" is paired with "Rolling applications".`
+    );
+  }
+
+  if (
+    opp.deadlineType === 'Rolling applications' &&
+    isMissingOrUnspecifiedDeadlineText(trimmed)
+  ) {
+    reasons.push(
+      `Contradictory deadline fields: unspecified deadline "${trimmed || '(empty)'}" is labeled "Rolling applications" without rolling evidence.`
+    );
+  }
+
+  if (
+    /^closed\b/i.test(trimmed) &&
+    opp.deadlineType !== 'Closed' &&
+    opp.availabilityStatus !== 'closed_window'
+  ) {
+    reasons.push(
+      `Contradictory deadline fields: deadline text "${trimmed}" indicates closed while deadlineType is "${opp.deadlineType}".`
+    );
+  }
+
+  if (
+    opp.availabilityStatus === 'closed_window' &&
+    opp.deadlineType !== 'Closed' &&
+    !hasPastCalendarDate
+  ) {
+    reasons.push(
+      `Contradictory availability state: availabilityStatus is "closed_window" while deadlineType is "${opp.deadlineType}".`
+    );
+  }
+
+  return {
+    isContradictory: reasons.length > 0,
+    hasPastCalendarDate,
+    reasons,
+  };
+}
+
 export function isExplicitRollingDeadline(
   deadline?: string | null,
   deadlineType?: OpportunityRecord['deadlineType'] | string | null
 ): boolean {
-  if (deadlineType === 'Rolling applications') return true;
-  const normalized = (deadline || '').trim().toLowerCase();
-  return normalized === 'rolling' || normalized === 'rolling applications';
+  const trimmed = (deadline || '').trim();
+  // A concrete calendar date or exact closing timestamp is NEVER treated as rolling
+  // even if deadlineType was erroneously set to "Rolling applications".
+  if (parseValidatedCalendarDateParts(trimmed) || parseExactOfficialDeadlineTimestamp(trimmed)) {
+    return false;
+  }
+  if (isMissingOrUnspecifiedDeadlineText(trimmed)) {
+    return false;
+  }
+  const normalized = trimmed.toLowerCase();
+  if (normalized === 'rolling' || normalized === 'rolling applications') {
+    return deadlineType !== 'Closed' && deadlineType !== 'Deadline unspecified';
+  }
+  return deadlineType === 'Rolling applications' && !trimmed;
 }
 
 export interface ResolvedExperienceRequirement {
@@ -1480,10 +1618,10 @@ export function getDeadlineMetrics(
     parseExactOfficialDeadlineTimestamp(deadlineExactAt) ||
     parseExactOfficialDeadlineTimestamp(trimmed);
 
-  if (!trimmed && !exactTs) {
+  if ((!trimmed && !exactTs) || (!exactTs && isMissingOrUnspecifiedDeadlineText(trimmed))) {
     return {
       daysRemaining: null,
-      label: 'Deadline unspecified',
+      label: /^upcoming$/i.test(trimmed) ? 'Upcoming window' : 'Deadline unspecified',
       isClosingSoon: false,
       isExpired: false,
       isRolling: false,
@@ -1662,6 +1800,7 @@ export function getDeadlineMetrics(
 export function isOpportunityDeadlineExpired(
   opp: Pick<OpportunityRecord, 'deadline' | 'deadlineType' | 'status' | 'lifecycleState'> & {
     deadlineExactAt?: string;
+    availabilityStatus?: OpportunityAvailabilityStatus;
   },
   referenceDate?: Date | string
 ): boolean {
@@ -1669,15 +1808,33 @@ export function isOpportunityDeadlineExpired(
     opp.status === 'expired' ||
     opp.lifecycleState === 'expired' ||
     opp.lifecycleState === 'closed' ||
-    opp.deadlineType === 'Closed'
+    opp.deadlineType === 'Closed' ||
+    opp.availabilityStatus === 'closed_window'
   ) {
     return true;
   }
-  if (!opp.deadlineExactAt && isExplicitRollingDeadline(opp.deadline, opp.deadlineType)) {
+
+  const trimmed = (opp.deadline || '').trim();
+  if (/^closed\b/i.test(trimmed)) {
+    return true;
+  }
+
+  // Always check concrete date / exact timestamp BEFORE considering rolling classification,
+  // so contradictory records like (deadline: "2026-11-28", deadlineType: "Rolling applications")
+  // NEVER silently pass expiry checks.
+  const hasConcreteDate =
+    Boolean(opp.deadlineExactAt) ||
+    Boolean(parseValidatedCalendarDateParts(trimmed)) ||
+    Boolean(parseExactOfficialDeadlineTimestamp(trimmed));
+
+  if (hasConcreteDate) {
+    return getDeadlineMetrics(trimmed, referenceDate, opp.deadlineExactAt).isExpired;
+  }
+
+  if (isExplicitRollingDeadline(trimmed, opp.deadlineType)) {
     return false;
   }
-  const trimmed = (opp.deadline || '').trim();
-  if (!trimmed && !opp.deadlineExactAt) {
+  if (!trimmed || isMissingOrUnspecifiedDeadlineText(trimmed)) {
     return false;
   }
   return getDeadlineMetrics(trimmed, referenceDate, opp.deadlineExactAt).isExpired;

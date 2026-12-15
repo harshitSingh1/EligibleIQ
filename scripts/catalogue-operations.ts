@@ -76,8 +76,14 @@ import {
   importPortableCandidatesServer,
   parsePortableCandidatesContent,
   publishApprovedCandidatesServer,
+  reconcilePendingCandidatesFromDatasetServer,
   type BulkPublishApprovalManifestV1,
+  type BulkReviewCandidateReportItem,
 } from '@/lib/catalogue/bulk-import-and-review';
+import {
+  revalidateCatalogueEvidenceServer,
+  type RevalidationScope,
+} from '@/lib/catalogue/evidence-revalidation';
 import type { MasterSourceCandidateGroup } from '@/lib/ingestion/master-source-library';
 
 export const EXPECTED_PRODUCTION_PROJECT_ID = 'maukaloop';
@@ -93,6 +99,8 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'run-ingestion',
   'inspect-staging',
   'import-candidates',
+  'correct-pending',
+  'revalidate-evidence',
   'review-candidates',
   'publish-approved',
   'verify-public-catalogue',
@@ -113,6 +121,7 @@ export interface ParsedCatalogueCliArgs {
   ids: string[];
   sourceIds: string[];
   group: string | null;
+  scope: RevalidationScope;
   maxRecords: number | null;
   maxSources: number | null;
   reason: string | null;
@@ -135,6 +144,7 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     ids: [],
     sourceIds: [],
     group: null,
+    scope: 'pending',
     maxRecords: null,
     maxSources: null,
     reason: null,
@@ -204,6 +214,13 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     }
     if (arg.startsWith('--group=')) {
       result.group = arg.slice('--group='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--scope=')) {
+      const sc = arg.slice('--scope='.length).trim().toLowerCase();
+      if (sc === 'pending' || sc === 'published' || sc === 'all') {
+        result.scope = sc;
+      }
       continue;
     }
     if (arg.startsWith('--max-records=')) {
@@ -375,7 +392,9 @@ Operations:
   run-ingestion            Preview or apply durable ingestion batch for approved active sources
   inspect-staging          Inspect durable /ingestionStagingItems and pending_review opportunities
   import-candidates        Validate or import portable JSON/JSONL dataset into pending_review
-  review-candidates        Generate structured bulk review report & approval manifest template
+  correct-pending          Non-destructively reconcile already-staged pending_review records against a corrected dataset
+  revalidate-evidence      Revalidate pending/published official links, ATS APIs, and NSP portal statuses (dry-run default)
+  review-candidates        Generate 4-group bulk review report & expiring fingerprinted approval manifest
   publish-approved         Publish ONLY explicitly approved candidate IDs or reviewed manifest
   verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
 
@@ -385,16 +404,17 @@ Required Identity Argument:
 Safety & Control Flags:
   --apply                  Execute mutations (default is dry-run with zero Firestore writes)
   --approve-publish        Required IN ADDITION to --apply for publish-approved
-  --file=<path>            Portable JSON/JSONL file path for import-candidates
+  --file=<path>            Portable JSON/JSONL file path for import-candidates / correct-pending
   --format=json|jsonl|auto Override import format detection (default: auto)
+  --scope=pending|published|all  Scope for revalidate-evidence (default: pending)
   --manifest=<path>        Reviewed approval manifest JSON path for publish-approved
-  --ids=id1,id2,...        Explicit comma-separated approved candidate IDs for publish-approved
-  --out=<path>             Optional output path to save review report / manifest JSON
+  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, correct-pending, or revalidate-evidence)
+  --out=<path>             Optional output path to save review manifest or revalidation report JSON
   --group=<group>          Optional Master Source Library group filter for onboard-sources
   --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
   --source-ids=s1,s2       Optional comma-separated approved source IDs for run-ingestion
   --max-sources=<1..20>    Bounded source cap for run-ingestion
-  --max-records=<1..100>   Bounded per-source record cap for run-ingestion
+  --max-records=<1..100>   Bounded record cap for run-ingestion or revalidate-evidence
   --reason="<text>"        Audit log reason
 `.trim());
 }
@@ -878,6 +898,119 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       return;
     }
 
+    case 'correct-pending': {
+      if (!args.file) {
+        throw new Error('correct-pending requires --file=<path-to-corrected-json-or-jsonl>.');
+      }
+      const filePath = ensureSafeLocalPath(args.file);
+      const rawContent = fs.readFileSync(filePath, 'utf8');
+      const parsed = parsePortableCandidatesContent(rawContent, args.format);
+      if (parsed.parseErrors.length > 0) {
+        console.error(
+          JSON.stringify(
+            {
+              operation: 'correct-pending',
+              status: 'parse_failed',
+              file: args.file,
+              parseErrors: parsed.parseErrors,
+            },
+            null,
+            2
+          )
+        );
+        process.exit(1);
+      }
+
+      const corrRes = await reconcilePendingCandidatesFromDatasetServer(actor, parsed.candidates, {
+        db,
+        mode,
+        nowIso,
+        onlyIds: args.ids.length > 0 ? args.ids : undefined,
+        reason: args.reason || undefined,
+      });
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'correct-pending',
+            mode: corrRes.mode,
+            file: args.file,
+            summary: {
+              totalInDataset: corrRes.totalInDataset,
+              wouldUpdateOrUpdatedCount: corrRes.wouldUpdateOrUpdatedCount,
+              unchangedCount: corrRes.unchangedCount,
+              skippedCount: corrRes.skippedCount,
+              invalidCount: corrRes.invalidCount,
+              autoPublishedCount: corrRes.autoPublishedCount,
+            },
+            outcomes: corrRes.outcomes,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'revalidate-evidence': {
+      const revalReport = await revalidateCatalogueEvidenceServer(actor, {
+        db,
+        scope: args.scope,
+        mode,
+        ids: args.ids.length > 0 ? args.ids : undefined,
+        maxRecords: args.maxRecords ?? 50,
+        nowIso,
+        reason: args.reason || undefined,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(revalReport, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'revalidate-evidence',
+            mode: revalReport.mode,
+            scope: revalReport.scope,
+            revalidatedAt: revalReport.revalidatedAt,
+            reportSavedTo: args.out || null,
+            summary: {
+              totalEvaluated: revalReport.totalEvaluated,
+              appliedUpdatesCount: revalReport.appliedUpdatesCount,
+              autoPublishedCount: revalReport.autoPublishedCount,
+              countsByStatus: revalReport.countsByStatus,
+            },
+            items: revalReport.items.map((it) => ({
+              opportunityId: it.opportunityId,
+              title: it.title,
+              organization: it.organization,
+              checkStrategy: it.checkStrategy,
+              revalidationStatus: it.revalidationStatus,
+              recommendedReviewStatus: it.recommendedReviewStatus,
+              httpStatus: it.httpStatus,
+              redirectedToGeneric: it.redirectedToGeneric,
+              atsPostingAlive: it.atsPostingAlive,
+              softClosedDetected: it.softClosedDetected,
+              closedReason: it.closedReason,
+              extractedDeadline: it.extractedDeadline,
+              extractedAvailabilityStatus: it.extractedAvailabilityStatus,
+              extractedCycleType: it.extractedCycleType,
+              materialDifferences: it.materialDifferences,
+              warnings: it.warnings,
+              proposedPatch: it.proposedPatch,
+              appliedUpdate: it.appliedUpdate,
+            })),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
     case 'review-candidates': {
       const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
       const pendingStaging = await listStagingItemsFromFirestore({
@@ -902,20 +1035,46 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         );
       }
 
+      const toCompactRow = (it: BulkReviewCandidateReportItem) => ({
+        candidateId: it.candidateId,
+        title: it.title,
+        organization: it.organization,
+        category: it.category,
+        reviewStatus: it.reviewStatus,
+        deadline: it.deadline,
+        deadlineExactAt: it.deadlineExactAt,
+        deadlineType: it.deadlineType,
+        availabilityStatus: it.availabilityStatus,
+        applicationCycleType: it.applicationCycleType,
+        officialEvidenceLinks: it.officialEvidenceLinks,
+        reviewReasons: it.reviewReasons,
+        verificationWarnings: it.verificationWarnings,
+        proposedCorrections: it.proposedCorrections,
+        evidenceFingerprint: it.evidenceFingerprint,
+      });
+
       console.log(
         JSON.stringify(
           {
             operation: 'review-candidates',
             generatedAt: report.generatedAt,
+            manifestExpiresAt: report.approvalManifestTemplate.manifestExpiresAt,
+            approvalManifestSavedTo: args.out || null,
             summary: {
               totalPendingCandidates: report.totalPendingCandidates,
               readyForApprovalCount: report.readyForApprovalCount,
               holdNeedsVerificationCount: report.holdNeedsVerificationCount,
               rejectExpiredCount: report.rejectExpiredCount,
               rejectDuplicateCount: report.rejectDuplicateCount,
+              countsByGroup: report.countsByGroup,
+              countsByStatus: report.countsByStatus,
             },
-            approvalManifestSavedTo: args.out || null,
-            candidates: report.items,
+            grouped: {
+              evidenceBackedCandidates: report.grouped.evidenceBackedCandidates.map(toCompactRow),
+              manualReviewRequired: report.grouped.manualReviewRequired.map(toCompactRow),
+              metadataCorrectionRequired: report.grouped.metadataCorrectionRequired.map(toCompactRow),
+              closedOrInvalidCandidates: report.grouped.closedOrInvalidCandidates.map(toCompactRow),
+            },
           },
           null,
           2

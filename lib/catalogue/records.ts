@@ -49,8 +49,26 @@ export const ALLOWED_DEADLINE_TYPES = [
   'Officially announced',
   'Historically estimated',
   'Rolling applications',
+  'Deadline unspecified',
+  'Upcoming',
+  'Unknown availability',
   'Extended',
   'Closed',
+] as const;
+export const ALLOWED_AVAILABILITY_STATUSES = [
+  'official_fixed_deadline',
+  'exact_official_closing_timestamp',
+  'explicit_rolling',
+  'open_deadline_unspecified',
+  'upcoming_window',
+  'closed_window',
+  'unknown_availability',
+] as const;
+export const ALLOWED_APPLICATION_CYCLE_TYPES = [
+  'fresh_and_renewal',
+  'fresh_only',
+  'renewal_only',
+  'unknown',
 ] as const;
 export const ALLOWED_SOURCE_TYPES = [
   'Official source',
@@ -80,6 +98,8 @@ export const PUBLIC_CATALOGUE_ALLOWLIST_FIELDS = [
   'experienceRequirementStatus',
   'unknownEligibilityFields',
   'deadlineExactAt',
+  'availabilityStatus',
+  'applicationCycleType',
   'slug',
   'canonicalUrl',
   'applicationUrl',
@@ -294,6 +314,24 @@ export function readCatalogueRecord(
     return null;
   }
   if (
+    raw.availabilityStatus !== undefined &&
+    raw.availabilityStatus !== '' &&
+    !ALLOWED_AVAILABILITY_STATUSES.includes(
+      String(raw.availabilityStatus) as (typeof ALLOWED_AVAILABILITY_STATUSES)[number]
+    )
+  ) {
+    return null;
+  }
+  if (
+    raw.applicationCycleType !== undefined &&
+    raw.applicationCycleType !== '' &&
+    !ALLOWED_APPLICATION_CYCLE_TYPES.includes(
+      String(raw.applicationCycleType) as (typeof ALLOWED_APPLICATION_CYCLE_TYPES)[number]
+    )
+  ) {
+    return null;
+  }
+  if (
     !ALLOWED_SOURCE_TYPES.includes(
       String(raw.sourceType) as (typeof ALLOWED_SOURCE_TYPES)[number]
     )
@@ -442,6 +480,9 @@ export function isActionablePublicRecord(
   referenceDate?: Date | string
 ): boolean {
   if (!isLivePublicRecord(opp)) return false;
+  if (opp.availabilityStatus === 'closed_window' || opp.availabilityStatus === 'upcoming_window') {
+    return false;
+  }
   if (isOpportunityDeadlineExpired(opp, referenceDate)) return false;
   return true;
 }

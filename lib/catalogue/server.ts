@@ -12,6 +12,8 @@ import {
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
 import {
+  ALLOWED_APPLICATION_CYCLE_TYPES,
+  ALLOWED_AVAILABILITY_STATUSES,
   ALLOWED_COMPENSATION_TYPES,
   ALLOWED_DEADLINE_TYPES,
   ALLOWED_SOURCE_TYPES,
@@ -271,6 +273,11 @@ export function validateOpportunityPayloadInput(input: Record<string, unknown>):
   deadline: string;
   deadlineExactAt?: string;
   deadlineType: OpportunityRecord['deadlineType'];
+  availabilityStatus?: OpportunityRecord['availabilityStatus'];
+  applicationCycleType?: OpportunityRecord['applicationCycleType'];
+  sourceEvidenceConflict?: string;
+  evidenceFingerprint?: string;
+  lastRevalidatedAt?: string;
   eligibleStages: OpportunityRecord['eligibleStages'];
   eligibleDegrees: string[];
   eligibleBatches: number[];
@@ -337,6 +344,48 @@ export function validateOpportunityPayloadInput(input: Record<string, unknown>):
   const deadlineType = input.deadlineType as OpportunityRecord['deadlineType'];
   if (!ALLOWED_DEADLINE_TYPES.includes(deadlineType)) {
     throw new CatalogueServiceError('VALIDATION_ERROR', 'Invalid deadline type.', 400);
+  }
+  const rawAvailabilityStatus = cleanOptionalText(input.availabilityStatus, 'availabilityStatus', 64);
+  let availabilityStatus: OpportunityRecord['availabilityStatus'];
+  if (rawAvailabilityStatus !== undefined) {
+    if (
+      !ALLOWED_AVAILABILITY_STATUSES.includes(
+        rawAvailabilityStatus as (typeof ALLOWED_AVAILABILITY_STATUSES)[number]
+      )
+    ) {
+      throw new CatalogueServiceError('VALIDATION_ERROR', 'Invalid availabilityStatus.', 400);
+    }
+    availabilityStatus = rawAvailabilityStatus as OpportunityRecord['availabilityStatus'];
+  }
+  const rawCycleType = cleanOptionalText(input.applicationCycleType, 'applicationCycleType', 40);
+  let applicationCycleType: OpportunityRecord['applicationCycleType'];
+  if (rawCycleType !== undefined) {
+    if (
+      !ALLOWED_APPLICATION_CYCLE_TYPES.includes(
+        rawCycleType as (typeof ALLOWED_APPLICATION_CYCLE_TYPES)[number]
+      )
+    ) {
+      throw new CatalogueServiceError('VALIDATION_ERROR', 'Invalid applicationCycleType.', 400);
+    }
+    applicationCycleType = rawCycleType as OpportunityRecord['applicationCycleType'];
+  }
+  const sourceEvidenceConflict = cleanOptionalText(
+    input.sourceEvidenceConflict,
+    'sourceEvidenceConflict',
+    600
+  );
+  const evidenceFingerprint = cleanOptionalText(
+    input.evidenceFingerprint,
+    'evidenceFingerprint',
+    128
+  );
+  const lastRevalidatedAt = cleanOptionalText(input.lastRevalidatedAt, 'lastRevalidatedAt', 64);
+  if (lastRevalidatedAt !== undefined && !isValidIsoTimestamp(lastRevalidatedAt)) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'lastRevalidatedAt must be a valid ISO-8601 timestamp.',
+      400
+    );
   }
 
   const unknownEligibilityFields = cleanStringList(
@@ -613,6 +662,11 @@ export function validateOpportunityPayloadInput(input: Record<string, unknown>):
     deadline,
     ...(deadlineExactAt ? { deadlineExactAt } : {}),
     deadlineType,
+    ...(availabilityStatus ? { availabilityStatus } : {}),
+    ...(applicationCycleType ? { applicationCycleType } : {}),
+    ...(sourceEvidenceConflict ? { sourceEvidenceConflict } : {}),
+    ...(evidenceFingerprint ? { evidenceFingerprint } : {}),
+    ...(lastRevalidatedAt ? { lastRevalidatedAt } : {}),
     eligibleStages: eligibleStages as OpportunityRecord['eligibleStages'],
     eligibleDegrees,
     eligibleBatches,

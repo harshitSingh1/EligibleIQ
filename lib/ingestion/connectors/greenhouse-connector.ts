@@ -1138,11 +1138,11 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       // Strict zero-fabrication enforcement for ATS postings:
       compensation: rawRecord.rawCompensationText || 'Not specified',
       compensationType: 'Salary',
-      deadline: hasExplicitDeadline ? base.deadline : 'TBA',
+      deadline: hasExplicitDeadline ? base.deadline : 'Unspecified',
       ...(hasExplicitDeadline && base.deadlineExactAt
         ? { deadlineExactAt: base.deadlineExactAt }
         : {}),
-      deadlineType: hasExplicitDeadline ? base.deadlineType : 'Rolling applications',
+      deadlineType: hasExplicitDeadline ? base.deadlineType : 'Deadline unspecified',
       eligibleStages: extractedElig.eligibleStages,
       eligibleDegrees: extractedElig.eligibleDegrees,
       eligibleBatches: extractedElig.eligibleBatches,

@@ -15,17 +15,25 @@
  * - Never fabricates missing eligibility or treats unknown experience as fresher-eligible.
  */
 
+import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
   ACADEMIC_STAGES,
   OPPORTUNITY_CATEGORIES,
+  detectContradictoryDeadlineFields,
+  getIstCalendarDateKey,
+  isMissingOrUnspecifiedDeadlineText,
   isOpportunityDeadlineExpired,
   parseExactOfficialDeadlineTimestamp,
   resolveExperienceRequirement,
+  type ApplicationCycleType,
   type ExperienceRequirementStatus,
+  type OpportunityAvailabilityStatus,
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
 import {
+  ALLOWED_APPLICATION_CYCLE_TYPES,
+  ALLOWED_AVAILABILITY_STATUSES,
   ALLOWED_COMPENSATION_TYPES,
   ALLOWED_DEADLINE_TYPES,
   ALLOWED_SOURCE_TYPES,
@@ -92,10 +100,13 @@ export interface PortableOpportunityCandidateV1 {
   verificationNotes?: string;
   compensation: string;
   compensationType: OpportunityRecord['compensationType'];
-  deadline: string; // YYYY-MM-DD or 'Rolling'
+  deadline: string; // YYYY-MM-DD, 'Rolling', 'Unspecified', 'Upcoming', or 'Closed'
   /** Exact closing timestamp when official notice specifies a time (e.g. 2026-12-15T17:00:00+05:30). */
   deadlineExactAt?: string;
   deadlineType: OpportunityRecord['deadlineType'];
+  availabilityStatus?: OpportunityAvailabilityStatus;
+  applicationCycleType?: ApplicationCycleType;
+  sourceEvidenceConflict?: string;
   openingDate?: string;
   assessmentDate?: string;
   applicationFee?: string;
@@ -527,21 +538,48 @@ export function validateAndEvaluatePortableCandidates(
     // Deadline & exact closing timestamp validation
     const deadline = cleanText(c.deadline);
     if (!deadline || deadline.length > 40) {
-      errors.push('deadline is required (YYYY-MM-DD or Rolling).');
+      errors.push('deadline is required (YYYY-MM-DD, Unspecified, Rolling, Upcoming, or Closed).');
     }
     if (!ALLOWED_DEADLINE_TYPES.includes(c.deadlineType)) {
       errors.push(`Invalid deadlineType "${String(c.deadlineType)}".`);
     }
     if (
+      c.availabilityStatus !== undefined &&
+      !ALLOWED_AVAILABILITY_STATUSES.includes(c.availabilityStatus)
+    ) {
+      errors.push(`Invalid availabilityStatus "${String(c.availabilityStatus)}".`);
+    }
+    if (
+      c.applicationCycleType !== undefined &&
+      !ALLOWED_APPLICATION_CYCLE_TYPES.includes(c.applicationCycleType)
+    ) {
+      errors.push(`Invalid applicationCycleType "${String(c.applicationCycleType)}".`);
+    }
+    if (
       deadline &&
-      deadline.toLowerCase() !== 'rolling' &&
-      deadline.toLowerCase() !== 'tba' &&
+      !['rolling', 'tba', 'tbd', 'unspecified', 'upcoming', 'closed', 'unknown'].includes(
+        deadline.toLowerCase()
+      ) &&
       !isValidIsoCalendarDate(deadline) &&
       !parseExactOfficialDeadlineTimestamp(deadline)
     ) {
       errors.push(
-        `deadline "${deadline}" must be a valid YYYY-MM-DD calendar date, ISO timestamp, or "Rolling".`
+        `deadline "${deadline}" must be a valid YYYY-MM-DD calendar date, ISO timestamp, "Unspecified", "Rolling", "Upcoming", or "Closed".`
       );
+    }
+    const contradiction = detectContradictoryDeadlineFields(
+      {
+        deadline,
+        deadlineExactAt: c.deadlineExactAt,
+        deadlineType: c.deadlineType,
+        availabilityStatus: c.availabilityStatus,
+      },
+      referenceNowIso
+    );
+    if (contradiction.isContradictory) {
+      for (const reason of contradiction.reasons) {
+        errors.push(reason);
+      }
     }
 
     let deadlineExactAt: string | null = null;
@@ -771,6 +809,11 @@ export function validateAndEvaluatePortableCandidates(
         deadline,
         ...(deadlineExactAt ? { deadlineExactAt } : {}),
         deadlineType: c.deadlineType,
+        ...(c.availabilityStatus ? { availabilityStatus: c.availabilityStatus } : {}),
+        ...(c.applicationCycleType ? { applicationCycleType: c.applicationCycleType } : {}),
+        ...(c.sourceEvidenceConflict
+          ? { sourceEvidenceConflict: cleanText(c.sourceEvidenceConflict).slice(0, 600) }
+          : {}),
         eligibleStages,
         eligibleDegrees,
         eligibleBatches,
@@ -819,11 +862,14 @@ export function validateAndEvaluatePortableCandidates(
           `Official notice verification (${sourceIdentifier}) at ${c.verifiedAt}`,
         verificationNotes:
           cleanText(c.verificationNotes) ||
-          `Imported into pending_review queue for owner review. Verified at ${c.verifiedAt}. ${
-            c.notes ? cleanText(c.notes) : ''
+          `Staged in pending_review via automated import at ${c.verifiedAt}. Requires manual owner review before publication.${
+            c.notes ? ` ${cleanText(c.notes)}` : ''
           }`.trim(),
         supportingEvidence: supportingEvidenceParts.join(' | ').slice(0, 1200),
       };
+      normalizedPayload.evidenceFingerprint = computeOpportunityEvidenceFingerprint(
+        normalizedPayload as unknown as FingerprintableOpportunityInput
+      );
     }
 
     items.push({
@@ -940,16 +986,392 @@ export async function importPortableCandidatesServer(
 }
 
 // =============================================================================
-// Bulk Moderation Review Report & Explicit Approval Manifest Publication
+// Bulk Moderation Review Engine, Evidence Fingerprinting & Tamper-Proof Manifests (C02.03A.01)
 // =============================================================================
 
 export type BulkReviewCandidateSourceKind = 'opportunity_pending_review' | 'ingestion_staging';
+
+export type BulkReviewDecisionStatus =
+  | 'ready_for_approval'
+  | 'needs_availability_verification'
+  | 'needs_deadline_verification'
+  | 'conflicting_source_evidence'
+  | 'generic_source_url'
+  | 'upcoming_not_yet_open'
+  | 'closed_or_expired'
+  | 'duplicate'
+  | 'unsupported_classification'
+  | 'material_change_requires_review';
 
 export type BulkReviewProposedAction =
   | 'ready_for_approval'
   | 'hold_needs_verification'
   | 'reject_expired'
   | 'reject_duplicate';
+
+export type BulkReviewGroupKey =
+  | 'evidence_backed_candidates'
+  | 'manual_review_required'
+  | 'metadata_correction_required'
+  | 'closed_or_invalid_candidates';
+
+export const DEFAULT_APPROVAL_MANIFEST_TTL_HOURS = 72;
+
+export interface FingerprintableOpportunityInput {
+  id?: string;
+  candidateId?: string;
+  title: string;
+  organization: string;
+  category: OpportunityRecord['category'];
+  classification?: string;
+  officialUrl: string;
+  applicationUrl?: string;
+  canonicalUrl?: string;
+  deadline: string;
+  deadlineExactAt?: string | null;
+  deadlineType: OpportunityRecord['deadlineType'];
+  availabilityStatus?: OpportunityAvailabilityStatus;
+  applicationCycleType?: ApplicationCycleType;
+  openingDate?: string;
+  eligibleStages?: OpportunityRecord['eligibleStages'];
+  eligibleDegrees?: string[];
+  eligibleBatches?: number[];
+  minExperienceMonths?: number;
+  maxExperienceMonths?: number | null;
+  experienceRequirementStatus?: ExperienceRequirementStatus;
+  compensation?: string;
+  sourceType?: OpportunityRecord['sourceType'];
+  sourceName?: string;
+  sourceEvidenceConflict?: string;
+  supportingEvidence?: string;
+}
+
+/**
+ * Computes a deterministic SHA-256 evidence fingerprint over all decision-critical
+ * opportunity fields so approval manifests are automatically invalidated if the
+ * underlying record or evidence changes after owner review.
+ */
+export function computeOpportunityEvidenceFingerprint(
+  input: FingerprintableOpportunityInput
+): string {
+  const canonicalPayload = {
+    id: cleanText(input.id || input.candidateId || ''),
+    title: cleanText(input.title),
+    organization: cleanText(input.organization),
+    category: input.category,
+    classification: cleanText(input.classification || input.category),
+    officialUrl: canonicalizeUrl(input.officialUrl).canonicalUrl || cleanText(input.officialUrl),
+    applicationUrl: input.applicationUrl
+      ? canonicalizeUrl(input.applicationUrl).canonicalUrl || cleanText(input.applicationUrl)
+      : '',
+    canonicalUrl: input.canonicalUrl
+      ? canonicalizeUrl(input.canonicalUrl).canonicalUrl || cleanText(input.canonicalUrl)
+      : '',
+    deadline: cleanText(input.deadline),
+    deadlineExactAt: cleanText(input.deadlineExactAt || ''),
+    deadlineType: input.deadlineType,
+    availabilityStatus: input.availabilityStatus || '',
+    applicationCycleType: input.applicationCycleType || '',
+    openingDate: cleanText(input.openingDate || ''),
+    eligibleStages: [...(input.eligibleStages || [])].sort(),
+    eligibleDegrees: [...(input.eligibleDegrees || [])].map((d) => cleanText(d)).sort(),
+    eligibleBatches: [...(input.eligibleBatches || [])].sort((a, b) => a - b),
+    minExperienceMonths:
+      typeof input.minExperienceMonths === 'number' ? input.minExperienceMonths : null,
+    maxExperienceMonths:
+      typeof input.maxExperienceMonths === 'number' ? input.maxExperienceMonths : null,
+    experienceRequirementStatus: input.experienceRequirementStatus || '',
+    compensation: cleanText(input.compensation || ''),
+    sourceType: input.sourceType || '',
+    sourceName: cleanText(input.sourceName || ''),
+    sourceEvidenceConflict: cleanText(input.sourceEvidenceConflict || ''),
+    supportingEvidence: cleanText(input.supportingEvidence || ''),
+  };
+
+  return createHash('sha256').update(JSON.stringify(canonicalPayload)).digest('hex');
+}
+
+const GENERIC_CAREER_OR_PORTAL_PATHS = new Set([
+  '/',
+  '/index.html',
+  '/home',
+  '/careers',
+  '/career',
+  '/jobs',
+  '/jobs/search',
+  '/open-roles',
+  '/opportunities',
+  '/internships',
+  '/scholarships',
+  '/fellowships',
+  '/programs',
+  '/students',
+  '/all-scholarships',
+  '/applicationform',
+  '/simulations',
+  '/virtual-experience-programs',
+  '/virtual-internships',
+  '/about',
+]);
+
+const GENERIC_PROGRAM_HOMEPAGE_HOSTS = new Set([
+  'summerofcode.withgoogle.com',
+  'theforage.com',
+  'forage.com',
+]);
+
+const INDIVIDUAL_JOB_QUERY_KEYS = [
+  'gh_jid',
+  'jobid',
+  'job_id',
+  'jid',
+  'postingid',
+  'reqid',
+  'requisition',
+  'opportunityid',
+  'schemeid',
+  'id',
+];
+
+/**
+ * Checks whether an opportunity's primary evidence URL points to a generic homepage,
+ * generic careers portal, or program overview rather than an individual opportunity notice
+ * or scheme specification document.
+ */
+export function assessOpportunityUrlSpecificity(rawUrl: string): {
+  isSpecific: boolean;
+  reason: string | null;
+} {
+  const trimmed = cleanText(rawUrl);
+  if (!isSafePublicHttpUrl(trimmed)) {
+    return { isSpecific: false, reason: 'Missing or unsafe public official URL.' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { isSpecific: false, reason: 'Malformed official URL.' };
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const normalizedPath = parsed.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '').toLowerCase() || '/';
+  const hasIndividualQueryId = INDIVIDUAL_JOB_QUERY_KEYS.some((key) => {
+    const val = parsed.searchParams.get(key);
+    return typeof val === 'string' && val.trim().length >= 2;
+  });
+
+  if (hasIndividualQueryId) {
+    return { isSpecific: true, reason: null };
+  }
+
+  // Known generic program homepages without an individual track/simulation path
+  if (GENERIC_PROGRAM_HOMEPAGE_HOSTS.has(host)) {
+    const segments = normalizedPath.split('/').filter(Boolean);
+    if (
+      segments.length === 0 ||
+      (segments.length === 1 &&
+        ['simulations', 'programs', 'about', 'rules', 'how-it-works', 'virtual-internships'].includes(
+          segments[0]
+        ))
+    ) {
+      return {
+        isSpecific: false,
+        reason: `Generic program homepage "${trimmed}" does not point to an individual open opportunity or simulation page.`,
+      };
+    }
+  }
+
+  if (GENERIC_CAREER_OR_PORTAL_PATHS.has(normalizedPath)) {
+    return {
+      isSpecific: false,
+      reason: `Generic portal/homepage URL "${trimmed}" (path "${normalizedPath}") lacks an individual opportunity notice, job ID, or scheme specification link.`,
+    };
+  }
+
+  // Flag multi-segment generic landing paths like /en/careers, /company/careers, /in/en/jobs
+  if (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:company|about|campus|university|early-careers?)\/(?:careers?|jobs?)$/i.test(normalizedPath)) {
+    return {
+      isSpecific: false,
+      reason: `Generic employer careers landing page "${trimmed}" does not identify a specific open posting.`,
+    };
+  }
+
+  return { isSpecific: true, reason: null };
+}
+
+function detectPreparationGuideOrUpcomingWindow(
+  rec: {
+    candidateId: string;
+    title: string;
+    classification: string;
+    summary?: string;
+    openingDate?: string;
+    deadlineType: OpportunityRecord['deadlineType'];
+    availabilityStatus?: OpportunityAvailabilityStatus;
+  },
+  nowIso: string
+): { isUpcomingOrPrep: boolean; reason: string | null } {
+  const combined = `${rec.candidateId} ${rec.title} ${rec.classification} ${rec.summary || ''}`;
+  if (
+    /\b(prep(?:aration)?\s+guide|prep\s+tracker|program\s+prep|readiness\s+guide|application\s+prep)\b/i.test(
+      combined
+    ) ||
+    /-prep(?:$|[-_])/i.test(rec.candidateId)
+  ) {
+    return {
+      isUpcomingOrPrep: true,
+      reason:
+        'Recurring program preparation guide is not an open application window; keep in pending/upcoming until the official application cycle opens.',
+    };
+  }
+
+  if (rec.availabilityStatus === 'upcoming_window' || rec.deadlineType === 'Upcoming') {
+    return {
+      isUpcomingOrPrep: true,
+      reason: 'Opportunity is marked as an upcoming window that is not yet open for student applications.',
+    };
+  }
+
+  if (rec.openingDate && isValidIsoCalendarDate(rec.openingDate)) {
+    const todayIst = getIstCalendarDateKey(nowIso);
+    if (rec.openingDate.trim() > todayIst) {
+      return {
+        isUpcomingOrPrep: true,
+        reason: `Application opening date (${rec.openingDate.trim()}) is in the future relative to ${todayIst} IST.`,
+      };
+    }
+  }
+
+  return { isUpcomingOrPrep: false, reason: null };
+}
+
+function normalizeDateTokenToIso(rawDate: string): string | null {
+  const trimmed = rawDate.trim();
+  if (isValidIsoCalendarDate(trimmed)) return trimmed;
+  const dmy = /^(\d{2})-(\d{2})-(\d{4})$/.exec(trimmed);
+  if (dmy) {
+    const iso = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    return isValidIsoCalendarDate(iso) ? iso : null;
+  }
+  return null;
+}
+
+/**
+ * Detects when a scholarship record confuses an Institute / Defective / DNO / SNO / MNO
+ * verification deadline with the student application deadline, or when official evidence
+ * explicitly reports the student application window as closed.
+ */
+export function detectScholarshipDeadlineAndCycleAnomalies(rec: {
+  category: OpportunityRecord['category'];
+  title: string;
+  deadline: string;
+  applicationCycleType?: ApplicationCycleType;
+  importantDates?: string;
+  supportingEvidence?: string;
+  sourceEvidenceConflict?: string;
+}): {
+  studentWindowExplicitlyClosed: boolean;
+  verificationDeadlineMistaken: boolean;
+  isRenewalOnly: boolean;
+  hasConflict: boolean;
+  reasons: string[];
+} {
+  const reasons: string[] = [];
+  let studentWindowExplicitlyClosed = false;
+  let verificationDeadlineMistaken = false;
+  let isRenewalOnly = rec.applicationCycleType === 'renewal_only';
+  let hasConflict = Boolean(cleanText(rec.sourceEvidenceConflict));
+
+  const evidenceText = `${rec.importantDates || ''} ${rec.supportingEvidence || ''} ${rec.sourceEvidenceConflict || ''}`;
+
+  if (cleanText(rec.sourceEvidenceConflict)) {
+    reasons.push(`Conflicting official source evidence: ${cleanText(rec.sourceEvidenceConflict)}`);
+  }
+
+  // Detect explicit student application closed notice in evidence
+  const closedMatch = evidenceText.match(
+    /student\s+application\s+closed\s+on\s*:?\s*(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})/i
+  );
+  if (closedMatch) {
+    studentWindowExplicitlyClosed = true;
+    const closedIso = normalizeDateTokenToIso(closedMatch[1]) || closedMatch[1];
+    reasons.push(
+      `Official scholarship notice states Student Application Closed on ${closedIso}.`
+    );
+    if (isValidIsoCalendarDate(rec.deadline) && rec.deadline !== closedIso) {
+      hasConflict = true;
+      reasons.push(
+        `Conflicting dates: record deadline (${rec.deadline}) differs from closed student application date (${closedIso}).`
+      );
+    }
+  }
+
+  // Detect when record.deadline matches an Institute/Defective/DNO/SNO/MNO verification deadline
+  // rather than a distinct Student Application deadline
+  const verificationDateMatches = Array.from(
+    evidenceText.matchAll(
+      /(?:defective(?:\s+application)?|institute|dno(?:\/sno\/mno)?|sno|mno|l2)\s+verification\s+(?:open\s+)?(?:till|until|closes?|deadline)\s*:?\s*(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})/gi
+    )
+  );
+  const studentOpenMatch = evidenceText.match(
+    /student\s+application\s+(?:open\s+till|closes?|deadline)(?:\s*\([^)]*\))?\s*:?\s*(\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})/i
+  );
+  const studentOpenIso = studentOpenMatch ? normalizeDateTokenToIso(studentOpenMatch[1]) : null;
+
+  if (isValidIsoCalendarDate(rec.deadline) && verificationDateMatches.length > 0) {
+    for (const m of verificationDateMatches) {
+      const verIso = normalizeDateTokenToIso(m[1]);
+      if (verIso && verIso === rec.deadline && studentOpenIso !== rec.deadline) {
+        verificationDeadlineMistaken = true;
+        hasConflict = true;
+        reasons.push(
+          `Deadline (${rec.deadline}) matches an institute/defective/nodal verification deadline rather than the student application deadline${
+            studentOpenIso ? ` (${studentOpenIso})` : ''
+          }.`
+        );
+        break;
+      }
+    }
+  }
+
+  // Detect renewal-only scholarship windows
+  if (
+    /\b(?:for\s+renewal|renewal\s+only|renewal\s+applications\s+only)\b/i.test(evidenceText) &&
+    !/\bfresh\s+(?:and|&|\/)\s+renewal\b/i.test(evidenceText) &&
+    !/\bopen\s+for\s+fresh\b/i.test(evidenceText)
+  ) {
+    isRenewalOnly = true;
+  }
+  if (isRenewalOnly && !/\brenewal\b/i.test(rec.title)) {
+    reasons.push(
+      'Official scholarship window is Renewal-only; title/eligibility must explicitly disclose Renewal-only status so fresh applicants are not misled.'
+    );
+  }
+
+  return {
+    studentWindowExplicitlyClosed,
+    verificationDeadlineMistaken,
+    isRenewalOnly,
+    hasConflict,
+    reasons,
+  };
+}
+
+function hasExplicitRollingEvidence(supportingEvidence?: string, verificationNotes?: string): boolean {
+  const combined = `${supportingEvidence || ''} ${verificationNotes || ''}`;
+  // Must NOT be a boilerplate claim generated because no deadline was found!
+  if (
+    /no\s+fixed\s+closing\s+date\s+published|deadline\s+(?:is\s+)?(?:omitted|not\s+published|not\s+specified|unspecified)/i.test(
+      combined
+    )
+  ) {
+    return false;
+  }
+  return /\b(official(?:ly)?\s+(?:states?|says?|confirms?)\s+.*rolling|explicit(?:ly)?\s+rolling|rolling\s+admissions|accepted\s+on\s+a\s+rolling\s+basis|open\s+year[- ]round|continuous\s+intake)\b/i.test(
+    combined
+  );
+}
 
 export interface BulkReviewCandidateReportItem {
   candidateId: string;
@@ -961,11 +1383,19 @@ export interface BulkReviewCandidateReportItem {
   deadline: string;
   deadlineExactAt: string | null;
   deadlineType: OpportunityRecord['deadlineType'];
+  availabilityStatus: OpportunityAvailabilityStatus | null;
+  applicationCycleType: ApplicationCycleType | null;
   isExpired: boolean;
   officialEvidenceLinks: string[];
   eligibilityUncertainty: string[];
   verificationWarnings: string[];
   duplicateWarnings: string[];
+  reviewStatus: BulkReviewDecisionStatus;
+  reviewGroup: BulkReviewGroupKey;
+  reviewReasons: string[];
+  proposedCorrections: Record<string, unknown> | null;
+  evidenceFingerprint: string;
+  /** Backwards-compatible coarse action derived from `reviewStatus`. */
   proposedPublicationAction: BulkReviewProposedAction;
   recommendedVerificationStatus: 'officially_verified' | 'verified_third_party';
   recommendedVerificationMethod: string;
@@ -979,7 +1409,12 @@ export interface BulkApprovalManifestEntry {
   approved: boolean;
   verificationStatus: 'officially_verified' | 'verified_third_party';
   verificationMethod: string;
+  /** Must be filled in by the reviewing owner when approving — NEVER pre-populated with premature approval claims. */
   verificationNotes: string;
+  /** Automated pre-check summary (clearly distinguished from human owner review). */
+  automatedPrecheckSummary: string;
+  reviewStatusAtGeneration: BulkReviewDecisionStatus;
+  evidenceFingerprint: string;
   proposedActionAtReview: BulkReviewProposedAction;
 }
 
@@ -987,8 +1422,17 @@ export interface BulkPublishApprovalManifestV1 {
   schemaVersion: typeof BULK_APPROVAL_MANIFEST_SCHEMA_VERSION;
   generatedAt: string;
   reviewReferenceNowIso: string;
+  /** Manifest expires after this ISO-8601 timestamp and must be regenerated before publication. */
+  manifestExpiresAt: string;
   instructions: string;
   entries: BulkApprovalManifestEntry[];
+}
+
+export interface BulkReviewGroupedSummary {
+  evidenceBackedCandidates: BulkReviewCandidateReportItem[];
+  manualReviewRequired: BulkReviewCandidateReportItem[];
+  metadataCorrectionRequired: BulkReviewCandidateReportItem[];
+  closedOrInvalidCandidates: BulkReviewCandidateReportItem[];
 }
 
 export interface BulkReviewReport {
@@ -998,43 +1442,64 @@ export interface BulkReviewReport {
   holdNeedsVerificationCount: number;
   rejectExpiredCount: number;
   rejectDuplicateCount: number;
+  countsByStatus: Record<BulkReviewDecisionStatus, number>;
+  countsByGroup: Record<BulkReviewGroupKey, number>;
+  grouped: BulkReviewGroupedSummary;
   items: BulkReviewCandidateReportItem[];
   approvalManifestTemplate: BulkPublishApprovalManifestV1;
 }
 
-/**
- * Generates a structured owner review report across pending `opportunities` and pending
- * `ingestionStagingItems`, highlighting official evidence links, deadline status,
- * eligibility uncertainty, verification warnings, duplicate warnings, and a dry approval manifest.
- */
-export function buildBulkReviewReport(params: {
-  pendingOpportunities: OpportunityRecord[];
-  pendingStagingItems: DurableIngestionStagingItem[];
-  publishedOpportunities: OpportunityRecord[];
-  referenceNowIso?: string;
-}): BulkReviewReport {
-  const nowIso = params.referenceNowIso ?? new Date().toISOString();
-  const publishedCanonUrls = new Map<string, OpportunityRecord>();
-  for (const pub of params.publishedOpportunities) {
-    for (const u of [pub.canonicalUrl, pub.officialUrl, pub.applicationUrl]) {
-      if (!u) continue;
-      const c = canonicalizeUrl(u).canonicalUrl;
-      if (c) publishedCanonUrls.set(c, pub);
-    }
+function mapReviewStatusToCoarseAction(status: BulkReviewDecisionStatus): BulkReviewProposedAction {
+  switch (status) {
+    case 'ready_for_approval':
+      return 'ready_for_approval';
+    case 'closed_or_expired':
+      return 'reject_expired';
+    case 'duplicate':
+      return 'reject_duplicate';
+    default:
+      return 'hold_needs_verification';
   }
+}
 
-  const items: BulkReviewCandidateReportItem[] = [];
+function mapReviewStatusToGroup(
+  status: BulkReviewDecisionStatus,
+  hasProposedCorrections: boolean
+): BulkReviewGroupKey {
+  switch (status) {
+    case 'ready_for_approval':
+      return 'evidence_backed_candidates';
+    case 'closed_or_expired':
+    case 'duplicate':
+    case 'upcoming_not_yet_open':
+      return 'closed_or_invalid_candidates';
+    case 'needs_deadline_verification':
+      return 'metadata_correction_required';
+    default:
+      return hasProposedCorrections ? 'metadata_correction_required' : 'manual_review_required';
+  }
+}
 
-  const evaluateCommon = (rec: {
+/**
+ * Evaluates a single pending opportunity or staging candidate using strict C02.03A.01
+ * evidence accuracy rules. Used by both `buildBulkReviewReport` and `publishApprovedCandidatesServer`.
+ */
+export function evaluateCandidateForBulkReview(
+  rec: {
     candidateId: string;
     sourceKind: BulkReviewCandidateSourceKind;
     title: string;
     organization: string;
     category: OpportunityRecord['category'];
     classification: string;
+    summary?: string;
     deadline: string;
     deadlineExactAt?: string;
     deadlineType: OpportunityRecord['deadlineType'];
+    availabilityStatus?: OpportunityAvailabilityStatus;
+    applicationCycleType?: ApplicationCycleType;
+    openingDate?: string;
+    importantDates?: string;
     officialUrl: string;
     applicationUrl?: string;
     canonicalUrl?: string;
@@ -1050,204 +1515,487 @@ export function buildBulkReviewReport(params: {
     ambiguousEligibilityNote?: string;
     compensation: string;
     verificationMethod?: string;
+    verificationNotes?: string;
     supportingEvidence?: string;
-  }): BulkReviewCandidateReportItem => {
-    const links = Array.from(
-      new Set(
-        [rec.officialUrl, rec.applicationUrl, rec.canonicalUrl].filter(
-          (u): u is string => typeof u === 'string' && isSafePublicHttpUrl(u)
-        )
+    sourceEvidenceConflict?: string;
+    lifecycleState?: OpportunityRecord['lifecycleState'];
+    materialChangePending?: OpportunityRecord['materialChangePending'];
+    storedEvidenceFingerprint?: string;
+  },
+  publishedOpportunities: OpportunityRecord[],
+  nowIso: string
+): BulkReviewCandidateReportItem {
+  const links = Array.from(
+    new Set(
+      [rec.officialUrl, rec.applicationUrl, rec.canonicalUrl].filter(
+        (u): u is string => typeof u === 'string' && isSafePublicHttpUrl(u)
       )
+    )
+  );
+
+  const eligibilityUncertainty: string[] = [];
+  const verificationWarnings: string[] = [];
+  const duplicateWarnings: string[] = [];
+  const reviewReasons: string[] = [];
+  const proposedCorrections: Record<string, unknown> = {};
+
+  const evidenceFingerprint = computeOpportunityEvidenceFingerprint({
+    id: rec.candidateId,
+    title: rec.title,
+    organization: rec.organization,
+    category: rec.category,
+    classification: rec.classification,
+    officialUrl: rec.officialUrl,
+    applicationUrl: rec.applicationUrl,
+    canonicalUrl: rec.canonicalUrl,
+    deadline: rec.deadline,
+    deadlineExactAt: rec.deadlineExactAt,
+    deadlineType: rec.deadlineType,
+    availabilityStatus: rec.availabilityStatus,
+    applicationCycleType: rec.applicationCycleType,
+    openingDate: rec.openingDate,
+    eligibleStages: rec.eligibleStages,
+    eligibleDegrees: rec.eligibleDegrees,
+    eligibleBatches: rec.eligibleBatches,
+    minExperienceMonths: rec.minExperienceMonths,
+    maxExperienceMonths: rec.maxExperienceMonths,
+    experienceRequirementStatus: rec.experienceRequirementStatus,
+    compensation: rec.compensation,
+    sourceType: rec.sourceType,
+    sourceName: rec.sourceName,
+    sourceEvidenceConflict: rec.sourceEvidenceConflict,
+    supportingEvidence: rec.supportingEvidence,
+  });
+
+  // 1. Eligibility uncertainty transparency
+  const exp = resolveExperienceRequirement({
+    minExperienceMonths: rec.minExperienceMonths,
+    maxExperienceMonths: rec.maxExperienceMonths,
+    experienceRequirementStatus: rec.experienceRequirementStatus,
+    unknownEligibilityFields: rec.unknownEligibilityFields,
+  });
+  if (exp.kind === 'unknown') {
+    eligibilityUncertainty.push('Experience requirement unknown (not stated in official notice)');
+  }
+  if (!rec.eligibleDegrees || rec.eligibleDegrees.length === 0) {
+    eligibilityUncertainty.push('Eligible degrees unspecified');
+  }
+  if (!rec.eligibleBatches || rec.eligibleBatches.length === 0) {
+    eligibilityUncertainty.push('Eligible graduation batches unspecified');
+  }
+  if (!rec.eligibleStages || rec.eligibleStages.length === 0) {
+    eligibilityUncertainty.push('Eligible academic stages unspecified');
+  }
+  if (rec.ambiguousEligibilityNote) {
+    eligibilityUncertainty.push(rec.ambiguousEligibilityNote);
+  }
+
+  // 2. URL specificity & safety
+  const urlSpec = assessOpportunityUrlSpecificity(rec.officialUrl);
+  if (!urlSpec.isSpecific && urlSpec.reason) {
+    verificationWarnings.push(urlSpec.reason);
+    reviewReasons.push(urlSpec.reason);
+  }
+
+  // 3. Contradictory deadline & expiry evaluation (never allow Rolling to hide a past date!)
+  const contradiction = detectContradictoryDeadlineFields(
+    {
+      deadline: rec.deadline,
+      deadlineExactAt: rec.deadlineExactAt,
+      deadlineType: rec.deadlineType,
+      availabilityStatus: rec.availabilityStatus,
+    },
+    nowIso
+  );
+  if (contradiction.isContradictory) {
+    for (const r of contradiction.reasons) {
+      verificationWarnings.push(r);
+      reviewReasons.push(r);
+    }
+  }
+
+  const isExpired = isOpportunityDeadlineExpired(
+    {
+      deadline: rec.deadline,
+      deadlineExactAt: rec.deadlineExactAt,
+      deadlineType: rec.deadlineType,
+      availabilityStatus: rec.availabilityStatus,
+      status: 'published',
+      lifecycleState: 'published',
+    },
+    nowIso
+  );
+  if (isExpired) {
+    const expMsg = `Deadline (${rec.deadlineExactAt || rec.deadline}) has already passed or closed relative to ${nowIso}.`;
+    verificationWarnings.push(expMsg);
+    reviewReasons.push(expMsg);
+    proposedCorrections.status = 'expired';
+    proposedCorrections.lifecycleState = 'expired';
+    proposedCorrections.deadlineType = 'Closed';
+    proposedCorrections.availabilityStatus = 'closed_window';
+  }
+
+  // 4. Upcoming / preparation guide detection
+  const upcomingCheck = detectPreparationGuideOrUpcomingWindow(rec, nowIso);
+  if (upcomingCheck.isUpcomingOrPrep && upcomingCheck.reason) {
+    verificationWarnings.push(upcomingCheck.reason);
+    reviewReasons.push(upcomingCheck.reason);
+    proposedCorrections.availabilityStatus = 'upcoming_window';
+  }
+
+  // 5. Historically estimated deadline detection
+  const isHistoricallyEstimated = rec.deadlineType === 'Historically estimated';
+  if (isHistoricallyEstimated) {
+    const estMsg = `Deadline "${rec.deadline}" is historically estimated rather than officially announced for the current cycle.`;
+    verificationWarnings.push(estMsg);
+    reviewReasons.push(estMsg);
+  }
+
+  // 6. Undocumented rolling deadline detection
+  const undocumentedRolling =
+    !isExpired &&
+    (rec.deadlineType === 'Rolling applications' || rec.availabilityStatus === 'explicit_rolling') &&
+    !hasExplicitRollingEvidence(rec.supportingEvidence, rec.verificationNotes);
+  if (undocumentedRolling) {
+    const rollMsg =
+      'Marked as "Rolling applications" without explicit official rolling evidence; replace with "Deadline unspecified" (open_deadline_unspecified) unless the official notice explicitly states rolling intake.';
+    verificationWarnings.push(rollMsg);
+    reviewReasons.push(rollMsg);
+    if (!contradiction.hasPastCalendarDate) {
+      proposedCorrections.deadline = 'Unspecified';
+      proposedCorrections.deadlineType = 'Deadline unspecified';
+      proposedCorrections.availabilityStatus = 'open_deadline_unspecified';
+    }
+  }
+
+  // 7. Scholarship verification deadline mistake & fresh-vs-renewal & conflict detection
+  const scholarshipCheck = detectScholarshipDeadlineAndCycleAnomalies({
+    category: rec.category,
+    title: rec.title,
+    deadline: rec.deadline,
+    applicationCycleType: rec.applicationCycleType,
+    importantDates: rec.importantDates,
+    supportingEvidence: rec.supportingEvidence,
+    sourceEvidenceConflict: rec.sourceEvidenceConflict,
+  });
+  for (const r of scholarshipCheck.reasons) {
+    verificationWarnings.push(r);
+    reviewReasons.push(r);
+  }
+
+  // 8. Missing/unknown deadline or availability checks
+  const isUnknownAvailability =
+    rec.availabilityStatus === 'unknown_availability' ||
+    rec.deadlineType === 'Unknown availability';
+  if (isUnknownAvailability) {
+    const msg = 'Opportunity availability status is unknown and requires live verification.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  }
+
+  const isOpenDeadlineUnspecified =
+    rec.availabilityStatus === 'open_deadline_unspecified' ||
+    rec.deadlineType === 'Deadline unspecified';
+  if (isOpenDeadlineUnspecified) {
+    verificationWarnings.push(
+      'Official listing is currently open with deadline unspecified (not inferred as rolling).'
     );
-    const eligibilityUncertainty: string[] = [];
-    const verificationWarnings: string[] = [];
-    const duplicateWarnings: string[] = [];
+  } else if (
+    !isExpired &&
+    !undocumentedRolling &&
+    isMissingOrUnspecifiedDeadlineText(rec.deadline) &&
+    rec.deadlineType !== 'Upcoming'
+  ) {
+    const msg = `Deadline requires confirmation ("${rec.deadline || 'missing'}").`;
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  }
 
-    const exp = resolveExperienceRequirement({
-      minExperienceMonths: rec.minExperienceMonths,
-      maxExperienceMonths: rec.maxExperienceMonths,
-      experienceRequirementStatus: rec.experienceRequirementStatus,
-      unknownEligibilityFields: rec.unknownEligibilityFields,
-    });
-    if (exp.kind === 'unknown') {
-      eligibilityUncertainty.push('Experience requirement unknown (not stated in official notice)');
-    }
-    if (!rec.eligibleDegrees || rec.eligibleDegrees.length === 0) {
-      eligibilityUncertainty.push('Eligible degrees unspecified');
-    }
-    if (!rec.eligibleBatches || rec.eligibleBatches.length === 0) {
-      eligibilityUncertainty.push('Eligible graduation batches unspecified');
-    }
-    if (!rec.eligibleStages || rec.eligibleStages.length === 0) {
-      eligibilityUncertainty.push('Eligible academic stages unspecified');
-    }
-    if (rec.ambiguousEligibilityNote) {
-      eligibilityUncertainty.push(rec.ambiguousEligibilityNote);
-    }
+  if (!rec.compensation || /not specified|not stated|not disclosed/i.test(rec.compensation)) {
+    verificationWarnings.push('Compensation not explicitly disclosed in official notice.');
+  }
+  if (rec.sourceType === 'Community submission') {
+    const msg = 'Community submission requires independent primary-source verification.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  }
 
-    if (links.length === 0) {
-      verificationWarnings.push('Missing safe public official URL');
-    }
-    if (!rec.deadline || /^(tba|unknown)/i.test(rec.deadline.trim())) {
-      verificationWarnings.push(`Deadline requires confirmation ("${rec.deadline || 'missing'}")`);
-    }
-    if (!rec.compensation || /not specified|not stated/i.test(rec.compensation)) {
-      verificationWarnings.push('Compensation not explicitly specified in source notice');
-    }
-    if (rec.sourceType === 'Community submission') {
-      verificationWarnings.push('Community submission requires direct primary portal check');
-    }
+  // 9. Material change / fingerprint drift detection
+  const hasMaterialChange =
+    Boolean(rec.materialChangePending) ||
+    rec.lifecycleState === 'changes_detected' ||
+    (Boolean(rec.storedEvidenceFingerprint) &&
+      rec.storedEvidenceFingerprint !== evidenceFingerprint);
+  if (hasMaterialChange) {
+    const msg = rec.materialChangePending
+      ? `Material change pending review: ${rec.materialChangePending.summary}`
+      : 'Underlying record metadata changed since prior evidence snapshot; fresh owner review required.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  }
 
-    const isExpired = isOpportunityDeadlineExpired(
-      {
-        deadline: rec.deadline,
-        deadlineExactAt: rec.deadlineExactAt,
-        deadlineType: rec.deadlineType,
-        status: 'published',
-        lifecycleState: 'published',
-      },
-      nowIso
-    );
-    if (isExpired) {
-      verificationWarnings.push(
-        `Deadline (${rec.deadlineExactAt || rec.deadline}) has already passed relative to ${nowIso}`
+  // 10. Duplicate detection against published catalogue
+  const publishedCanonUrls = new Map<string, OpportunityRecord>();
+  for (const pub of publishedOpportunities) {
+    for (const u of [pub.canonicalUrl, pub.officialUrl, pub.applicationUrl]) {
+      if (!u) continue;
+      const c = canonicalizeUrl(u).canonicalUrl;
+      if (c) publishedCanonUrls.set(c, pub);
+    }
+  }
+  for (const u of links) {
+    const canon = canonicalizeUrl(u).canonicalUrl;
+    const existingPub = canon ? publishedCanonUrls.get(canon) : undefined;
+    if (existingPub && existingPub.id !== rec.candidateId) {
+      duplicateWarnings.push(
+        `Canonical URL already live on published opportunity "${existingPub.id}" (${existingPub.title})`
       );
     }
-
-    for (const u of links) {
-      const canon = canonicalizeUrl(u).canonicalUrl;
-      const existingPub = canon ? publishedCanonUrls.get(canon) : undefined;
-      if (existingPub && existingPub.id !== rec.candidateId) {
-        duplicateWarnings.push(
-          `Canonical URL already live on published opportunity "${existingPub.id}" (${existingPub.title})`
-        );
-      }
+  }
+  const normOrg = normalizeOrganizationKey(rec.organization);
+  const normTitle = normalizeTitleKey(rec.title);
+  for (const pub of publishedOpportunities) {
+    if (pub.id === rec.candidateId) continue;
+    if (normalizeOrganizationKey(pub.organization) !== normOrg) continue;
+    const sim = computeTokenJaccard(normalizeTitleKey(pub.title), normTitle);
+    if (sim >= 0.85) {
+      duplicateWarnings.push(
+        `High title+org overlap (${Math.round(sim * 100)}%) with live opportunity "${pub.id}"`
+      );
     }
-    const normOrg = normalizeOrganizationKey(rec.organization);
-    const normTitle = normalizeTitleKey(rec.title);
-    for (const pub of params.publishedOpportunities) {
-      if (pub.id === rec.candidateId) continue;
-      if (normalizeOrganizationKey(pub.organization) !== normOrg) continue;
-      const sim = computeTokenJaccard(normalizeTitleKey(pub.title), normTitle);
-      if (sim >= 0.85) {
-        duplicateWarnings.push(
-          `High title+org overlap (${Math.round(sim * 100)}%) with live opportunity "${pub.id}"`
-        );
-      }
-    }
+  }
+  if (duplicateWarnings.length > 0) {
+    reviewReasons.push(...duplicateWarnings);
+  }
 
-    let proposedPublicationAction: BulkReviewProposedAction = 'ready_for_approval';
-    if (isExpired) {
-      proposedPublicationAction = 'reject_expired';
-    } else if (duplicateWarnings.length > 0) {
-      proposedPublicationAction = 'reject_duplicate';
-    } else if (
-      links.length === 0 ||
-      rec.sourceType === 'Community submission' ||
-      /^(unknown)/i.test((rec.deadline || '').trim())
-    ) {
-      proposedPublicationAction = 'hold_needs_verification';
-    }
+  // Strict priority resolution of reviewStatus (zero false-positive ready_for_approval!)
+  const hasExplicitConflict = Boolean(cleanText(rec.sourceEvidenceConflict));
+  let reviewStatus: BulkReviewDecisionStatus = 'ready_for_approval';
+  if (isExpired || (scholarshipCheck.studentWindowExplicitlyClosed && !hasExplicitConflict)) {
+    reviewStatus = 'closed_or_expired';
+  } else if (duplicateWarnings.length > 0) {
+    reviewStatus = 'duplicate';
+  } else if (
+    hasExplicitConflict ||
+    scholarshipCheck.hasConflict ||
+    scholarshipCheck.verificationDeadlineMistaken
+  ) {
+    reviewStatus = 'conflicting_source_evidence';
+  } else if (upcomingCheck.isUpcomingOrPrep) {
+    reviewStatus = 'upcoming_not_yet_open';
+  } else if (!urlSpec.isSpecific) {
+    reviewStatus = 'generic_source_url';
+  } else if (hasMaterialChange) {
+    reviewStatus = 'material_change_requires_review';
+  } else if (
+    rec.sourceType === 'Community submission' ||
+    (scholarshipCheck.isRenewalOnly && !/\brenewal\b/i.test(rec.title))
+  ) {
+    reviewStatus = 'unsupported_classification';
+  } else if (
+    isHistoricallyEstimated ||
+    contradiction.isContradictory ||
+    undocumentedRolling ||
+    (!isOpenDeadlineUnspecified && isMissingOrUnspecifiedDeadlineText(rec.deadline))
+  ) {
+    reviewStatus = 'needs_deadline_verification';
+  } else if (isUnknownAvailability || scholarshipCheck.isRenewalOnly) {
+    reviewStatus = 'needs_availability_verification';
+  }
 
-    const recommendedVerificationStatus: 'officially_verified' | 'verified_third_party' =
-      rec.sourceType === 'Official source' || rec.sourceType === 'Authorized partner source'
-        ? 'officially_verified'
-        : 'verified_third_party';
+  const hasCorrections = Object.keys(proposedCorrections).length > 0;
+  const reviewGroup = mapReviewStatusToGroup(reviewStatus, hasCorrections);
+  const proposedPublicationAction = mapReviewStatusToCoarseAction(reviewStatus);
 
-    return {
-      candidateId: rec.candidateId,
-      sourceKind: rec.sourceKind,
-      title: rec.title,
-      organization: rec.organization,
-      category: rec.category,
-      proposedClassification: rec.classification || rec.category,
-      deadline: rec.deadline,
-      deadlineExactAt: rec.deadlineExactAt ?? null,
-      deadlineType: rec.deadlineType,
-      isExpired,
-      officialEvidenceLinks: links,
-      eligibilityUncertainty,
-      verificationWarnings,
-      duplicateWarnings,
-      proposedPublicationAction,
-      recommendedVerificationStatus,
-      recommendedVerificationMethod:
-        rec.verificationMethod ||
-        `Owner review of official source notice (${rec.sourceName})`,
-    };
+  const recommendedVerificationStatus: 'officially_verified' | 'verified_third_party' =
+    rec.sourceType === 'Official source' || rec.sourceType === 'Authorized partner source'
+      ? 'officially_verified'
+      : 'verified_third_party';
+
+  return {
+    candidateId: rec.candidateId,
+    sourceKind: rec.sourceKind,
+    title: rec.title,
+    organization: rec.organization,
+    category: rec.category,
+    proposedClassification: rec.classification || rec.category,
+    deadline: rec.deadline,
+    deadlineExactAt: rec.deadlineExactAt ?? null,
+    deadlineType: rec.deadlineType,
+    availabilityStatus: rec.availabilityStatus ?? null,
+    applicationCycleType: rec.applicationCycleType ?? null,
+    isExpired: isExpired || scholarshipCheck.studentWindowExplicitlyClosed,
+    officialEvidenceLinks: links,
+    eligibilityUncertainty,
+    verificationWarnings,
+    duplicateWarnings,
+    reviewStatus,
+    reviewGroup,
+    reviewReasons,
+    proposedCorrections: hasCorrections ? proposedCorrections : null,
+    evidenceFingerprint,
+    proposedPublicationAction,
+    recommendedVerificationStatus,
+    recommendedVerificationMethod:
+      rec.verificationMethod ||
+      `Direct verification of official source notice (${rec.sourceName})`,
   };
+}
+
+/**
+ * Generates a structured, 4-group owner review report across pending `opportunities` and
+ * pending `ingestionStagingItems`, paired with an expiring, evidence-fingerprinted approval
+ * manifest template that NEVER pre-fills premature human-approval claims.
+ */
+export function buildBulkReviewReport(params: {
+  pendingOpportunities: OpportunityRecord[];
+  pendingStagingItems: DurableIngestionStagingItem[];
+  publishedOpportunities: OpportunityRecord[];
+  referenceNowIso?: string;
+  manifestTtlHours?: number;
+}): BulkReviewReport {
+  const nowIso = params.referenceNowIso ?? new Date().toISOString();
+  const ttlHours = Math.max(
+    1,
+    Math.min(params.manifestTtlHours ?? DEFAULT_APPROVAL_MANIFEST_TTL_HOURS, 168)
+  );
+  const manifestExpiresAt = new Date(
+    Date.parse(nowIso) + ttlHours * 60 * 60 * 1000
+  ).toISOString();
+
+  const items: BulkReviewCandidateReportItem[] = [];
 
   for (const opp of params.pendingOpportunities) {
     if (opp.status !== 'pending_review') continue;
     items.push(
-      evaluateCommon({
-        candidateId: opp.id,
-        sourceKind: 'opportunity_pending_review',
-        title: opp.title,
-        organization: opp.organization,
-        category: opp.category,
-        classification: opp.classification,
-        deadline: opp.deadline,
-        deadlineExactAt: opp.deadlineExactAt,
-        deadlineType: opp.deadlineType,
-        officialUrl: opp.officialUrl,
-        applicationUrl: opp.applicationUrl,
-        canonicalUrl: opp.canonicalUrl,
-        sourceType: opp.sourceType,
-        sourceName: opp.sourceName,
-        eligibleStages: opp.eligibleStages,
-        eligibleDegrees: opp.eligibleDegrees,
-        eligibleBatches: opp.eligibleBatches,
-        minExperienceMonths: opp.minExperienceMonths,
-        maxExperienceMonths: opp.maxExperienceMonths,
-        experienceRequirementStatus: opp.experienceRequirementStatus,
-        unknownEligibilityFields: opp.unknownEligibilityFields,
-        ambiguousEligibilityNote: opp.ambiguousEligibilityNote,
-        compensation: opp.compensation,
-        verificationMethod: opp.verificationMethod,
-        supportingEvidence: opp.supportingEvidence,
-      })
+      evaluateCandidateForBulkReview(
+        {
+          candidateId: opp.id,
+          sourceKind: 'opportunity_pending_review',
+          title: opp.title,
+          organization: opp.organization,
+          category: opp.category,
+          classification: opp.classification,
+          summary: opp.summary,
+          deadline: opp.deadline,
+          deadlineExactAt: opp.deadlineExactAt,
+          deadlineType: opp.deadlineType,
+          availabilityStatus: opp.availabilityStatus,
+          applicationCycleType: opp.applicationCycleType,
+          openingDate: opp.openingDate,
+          importantDates: opp.importantDates,
+          officialUrl: opp.officialUrl,
+          applicationUrl: opp.applicationUrl,
+          canonicalUrl: opp.canonicalUrl,
+          sourceType: opp.sourceType,
+          sourceName: opp.sourceName,
+          eligibleStages: opp.eligibleStages,
+          eligibleDegrees: opp.eligibleDegrees,
+          eligibleBatches: opp.eligibleBatches,
+          minExperienceMonths: opp.minExperienceMonths,
+          maxExperienceMonths: opp.maxExperienceMonths,
+          experienceRequirementStatus: opp.experienceRequirementStatus,
+          unknownEligibilityFields: opp.unknownEligibilityFields,
+          ambiguousEligibilityNote: opp.ambiguousEligibilityNote,
+          compensation: opp.compensation,
+          verificationMethod: opp.verificationMethod,
+          verificationNotes: opp.verificationNotes,
+          supportingEvidence: opp.supportingEvidence,
+          sourceEvidenceConflict: opp.sourceEvidenceConflict,
+          lifecycleState: opp.lifecycleState,
+          materialChangePending: opp.materialChangePending,
+          storedEvidenceFingerprint: opp.evidenceFingerprint,
+        },
+        params.publishedOpportunities,
+        nowIso
+      )
     );
   }
 
-  for (const st of params.pendingStagingItems) {
+  for (const st of params.pendingStagingItems ?? []) {
     if (st.status !== 'pending_review') continue;
     const p = st.proposedOpportunity;
     items.push(
-      evaluateCommon({
-        candidateId: st.id,
-        sourceKind: 'ingestion_staging',
-        title: p.title,
-        organization: p.organization,
-        category: p.category,
-        classification: p.classification,
-        deadline: p.deadline,
-        deadlineExactAt: p.deadlineExactAt,
-        deadlineType: p.deadlineType,
-        officialUrl: p.officialUrl,
-        applicationUrl: p.applicationUrl,
-        canonicalUrl: p.canonicalUrl,
-        sourceType: p.sourceType,
-        sourceName: p.sourceName,
-        eligibleStages: p.eligibleStages,
-        eligibleDegrees: p.eligibleDegrees,
-        eligibleBatches: p.eligibleBatches,
-        minExperienceMonths: p.minExperienceMonths,
-        maxExperienceMonths: p.maxExperienceMonths,
-        experienceRequirementStatus: p.experienceRequirementStatus,
-        unknownEligibilityFields: p.unknownEligibilityFields,
-        compensation: p.compensation,
-        verificationMethod: `Owner review of durable ingestion staging item ${st.id} (${st.sourceName})`,
-      })
+      evaluateCandidateForBulkReview(
+        {
+          candidateId: st.id,
+          sourceKind: 'ingestion_staging',
+          title: p.title,
+          organization: p.organization,
+          category: p.category,
+          classification: p.classification,
+          summary: p.summary,
+          deadline: p.deadline,
+          deadlineExactAt: p.deadlineExactAt,
+          deadlineType: p.deadlineType,
+          officialUrl: p.officialUrl,
+          applicationUrl: p.applicationUrl,
+          canonicalUrl: p.canonicalUrl,
+          sourceType: p.sourceType,
+          sourceName: p.sourceName,
+          eligibleStages: p.eligibleStages,
+          eligibleDegrees: p.eligibleDegrees,
+          eligibleBatches: p.eligibleBatches,
+          minExperienceMonths: p.minExperienceMonths,
+          maxExperienceMonths: p.maxExperienceMonths,
+          experienceRequirementStatus: p.experienceRequirementStatus,
+          unknownEligibilityFields: p.unknownEligibilityFields,
+          compensation: p.compensation,
+          verificationMethod: `Live ingestion staging check for ${st.id} (${st.sourceName})`,
+        },
+        params.publishedOpportunities,
+        nowIso
+      )
     );
   }
+
+  const countsByStatus: Record<BulkReviewDecisionStatus, number> = {
+    ready_for_approval: 0,
+    needs_availability_verification: 0,
+    needs_deadline_verification: 0,
+    conflicting_source_evidence: 0,
+    generic_source_url: 0,
+    upcoming_not_yet_open: 0,
+    closed_or_expired: 0,
+    duplicate: 0,
+    unsupported_classification: 0,
+    material_change_requires_review: 0,
+  };
+
+  const grouped: BulkReviewGroupedSummary = {
+    evidenceBackedCandidates: [],
+    manualReviewRequired: [],
+    metadataCorrectionRequired: [],
+    closedOrInvalidCandidates: [],
+  };
+
+  for (const item of items) {
+    countsByStatus[item.reviewStatus] += 1;
+    if (item.reviewGroup === 'evidence_backed_candidates') {
+      grouped.evidenceBackedCandidates.push(item);
+    } else if (item.reviewGroup === 'manual_review_required') {
+      grouped.manualReviewRequired.push(item);
+    } else if (item.reviewGroup === 'metadata_correction_required') {
+      grouped.metadataCorrectionRequired.push(item);
+    } else {
+      grouped.closedOrInvalidCandidates.push(item);
+    }
+  }
+
+  const countsByGroup: Record<BulkReviewGroupKey, number> = {
+    evidence_backed_candidates: grouped.evidenceBackedCandidates.length,
+    manual_review_required: grouped.manualReviewRequired.length,
+    metadata_correction_required: grouped.metadataCorrectionRequired.length,
+    closed_or_invalid_candidates: grouped.closedOrInvalidCandidates.length,
+  };
 
   const approvalManifestTemplate: BulkPublishApprovalManifestV1 = {
     schemaVersion: BULK_APPROVAL_MANIFEST_SCHEMA_VERSION,
     generatedAt: nowIso,
     reviewReferenceNowIso: nowIso,
+    manifestExpiresAt,
     instructions:
-      'Review every candidate and official evidence link manually. Set "approved": true ONLY for verified, currently actionable opportunities, then run catalogue-operations.ts publish-approved --apply --approve-publish --manifest=<path>.',
+      'Review each candidate and its official evidence link manually. Set "approved": true and enter your own factual verificationNotes ONLY for evidence-backed, currently open opportunities. Do not edit evidenceFingerprint; if a record changes or this manifest expires, regenerate via review-candidates before running publish-approved --apply --approve-publish.',
     entries: items.map((item) => ({
       candidateId: item.candidateId,
       sourceKind: item.sourceKind,
@@ -1257,7 +2005,14 @@ export function buildBulkReviewReport(params: {
       approved: false,
       verificationStatus: item.recommendedVerificationStatus,
       verificationMethod: item.recommendedVerificationMethod,
-      verificationNotes: `Owner verified official notice (${item.officialEvidenceLinks[0] || 'official portal'}) and confirmed actionable availability.`,
+      // NEVER pre-fill premature human-approval claims; owner supplies review note upon approval
+      verificationNotes: '',
+      automatedPrecheckSummary:
+        item.reviewStatus === 'ready_for_approval'
+          ? `Automated pre-check passed (${item.reviewStatus}). Awaiting manual owner review.`
+          : `Automated pre-check flagged "${item.reviewStatus}": ${item.reviewReasons[0] || 'Requires manual review.'}`,
+      reviewStatusAtGeneration: item.reviewStatus,
+      evidenceFingerprint: item.evidenceFingerprint,
       proposedActionAtReview: item.proposedPublicationAction,
     })),
   };
@@ -1265,14 +2020,15 @@ export function buildBulkReviewReport(params: {
   return {
     generatedAt: nowIso,
     totalPendingCandidates: items.length,
-    readyForApprovalCount: items.filter((i) => i.proposedPublicationAction === 'ready_for_approval')
-      .length,
+    readyForApprovalCount: countsByStatus.ready_for_approval,
     holdNeedsVerificationCount: items.filter(
       (i) => i.proposedPublicationAction === 'hold_needs_verification'
     ).length,
-    rejectExpiredCount: items.filter((i) => i.proposedPublicationAction === 'reject_expired').length,
-    rejectDuplicateCount: items.filter((i) => i.proposedPublicationAction === 'reject_duplicate')
-      .length,
+    rejectExpiredCount: countsByStatus.closed_or_expired,
+    rejectDuplicateCount: countsByStatus.duplicate,
+    countsByStatus,
+    countsByGroup,
+    grouped,
     items,
     approvalManifestTemplate,
   };
@@ -1292,7 +2048,13 @@ export interface PublishApprovedCandidatesInput {
 export interface PublishApprovedCandidateOutcome {
   candidateId: string;
   sourceKind: BulkReviewCandidateSourceKind | 'unknown';
-  outcome: 'published' | 'dry_run_ready' | 'blocked_expired' | 'blocked_validation' | 'not_found';
+  outcome:
+    | 'published'
+    | 'dry_run_ready'
+    | 'blocked_expired'
+    | 'blocked_validation'
+    | 'blocked_material_change'
+    | 'not_found';
   publishedOpportunityId: string | null;
   publicProjectionSynced: boolean;
   auditEventId: string | null;
@@ -1314,8 +2076,12 @@ export interface PublishApprovedCandidatesResult {
  * moderation/publication services (`upsertAdminOpportunityServer` and
  * `reviewAndPublishStagingItemServer`), syncing `publicOpportunities` and `adminAuditLogs`.
  *
- * Refuses unreviewed bulk publication (requires explicit IDs or manifest entries with
- * `approved: true`, AND `approvePublish === true` for `--apply`).
+ * C02.03A.01 Hardened Guarantees:
+ * - Refuses expired approval manifests (`now > manifestExpiresAt`).
+ * - Refuses entries whose live Firestore `evidenceFingerprint` changed since manifest generation.
+ * - Re-evaluates each candidate at publication time and blocks expired, contradictory,
+ *   historically estimated, upcoming/prep-guide, generic-URL, or conflicting-evidence records.
+ * - Never auto-publishes unreviewed records.
  */
 export async function publishApprovedCandidatesServer(
   actor: VerifiedServerIdentity | null | undefined,
@@ -1324,12 +2090,12 @@ export async function publishApprovedCandidatesServer(
 ): Promise<PublishApprovedCandidatesResult> {
   const nowIso = options.nowIso ?? new Date().toISOString();
 
-  // Build explicit selection map (either from manifest approved===true or explicit candidateIds)
   interface SelectedApprovalTarget {
     candidateId: string;
     verificationStatus: 'officially_verified' | 'verified_third_party';
     verificationMethod: string;
     verificationNotes: string;
+    expectedEvidenceFingerprint: string | null;
   }
 
   const selectedTargets = new Map<string, SelectedApprovalTarget>();
@@ -1342,6 +2108,25 @@ export async function publishApprovedCandidatesServer(
         400
       );
     }
+    if (input.manifest.manifestExpiresAt) {
+      const expiresMs = Date.parse(input.manifest.manifestExpiresAt);
+      const nowMs = Date.parse(nowIso);
+      if (!Number.isFinite(expiresMs)) {
+        throw new CatalogueServiceError(
+          'VALIDATION_ERROR',
+          `Approval manifest has invalid manifestExpiresAt "${input.manifest.manifestExpiresAt}".`,
+          400
+        );
+      }
+      if (Number.isFinite(nowMs) && nowMs >= expiresMs) {
+        throw new CatalogueServiceError(
+          'VALIDATION_ERROR',
+          `Approval manifest expired at ${input.manifest.manifestExpiresAt} (current time ${nowIso}). Re-run review-candidates to generate a fresh manifest before publishing.`,
+          400
+        );
+      }
+    }
+
     for (const entry of input.manifest.entries || []) {
       if (entry.approved !== true) continue;
       const cid = cleanText(entry.candidateId);
@@ -1355,11 +2140,13 @@ export async function publishApprovedCandidatesServer(
         verificationMethod:
           cleanText(entry.verificationMethod) ||
           cleanText(input.verificationMethod) ||
-          'Owner-approved bulk manifest verification',
+          'Owner manifest verification against official source',
         verificationNotes:
           cleanText(entry.verificationNotes) ||
           cleanText(input.verificationNotes) ||
-          'Explicitly reviewed and approved by Super Admin via approval manifest.',
+          cleanText(input.reason || '') ||
+          `Owner approved manifest entry on ${nowIso}.`,
+        expectedEvidenceFingerprint: cleanText(entry.evidenceFingerprint) || null,
       });
     }
   }
@@ -1378,7 +2165,9 @@ export async function publishApprovedCandidatesServer(
         'Owner explicit ID review against official notice',
       verificationNotes:
         cleanText(input.verificationNotes) ||
-        'Explicitly reviewed and approved by Super Admin via catalogue-operations CLI.',
+        cleanText(input.reason || '') ||
+        `Owner approved explicit candidate ID on ${nowIso}.`,
+      expectedEvidenceFingerprint: null,
     });
   }
 
@@ -1403,9 +2192,12 @@ export async function publishApprovedCandidatesServer(
     referenceDate: nowIso,
   });
   const pendingOppsById = new Map<string, OpportunityRecord>();
+  const publishedOpps: OpportunityRecord[] = [];
   for (const opp of adminCatalogue.opportunities) {
     if (opp.status === 'pending_review') {
       pendingOppsById.set(opp.id, opp);
+    } else if (opp.status === 'published') {
+      publishedOpps.push(opp);
     }
   }
 
@@ -1443,17 +2235,65 @@ export async function publishApprovedCandidatesServer(
     }
 
     if (opp) {
-      const expired = isOpportunityDeadlineExpired(
+      const liveEval = evaluateCandidateForBulkReview(
         {
+          candidateId: opp.id,
+          sourceKind: 'opportunity_pending_review',
+          title: opp.title,
+          organization: opp.organization,
+          category: opp.category,
+          classification: opp.classification,
+          summary: opp.summary,
           deadline: opp.deadline,
           deadlineExactAt: opp.deadlineExactAt,
           deadlineType: opp.deadlineType,
-          status: 'published',
-          lifecycleState: 'published',
+          availabilityStatus: opp.availabilityStatus,
+          applicationCycleType: opp.applicationCycleType,
+          openingDate: opp.openingDate,
+          importantDates: opp.importantDates,
+          officialUrl: opp.officialUrl,
+          applicationUrl: opp.applicationUrl,
+          canonicalUrl: opp.canonicalUrl,
+          sourceType: opp.sourceType,
+          sourceName: opp.sourceName,
+          eligibleStages: opp.eligibleStages,
+          eligibleDegrees: opp.eligibleDegrees,
+          eligibleBatches: opp.eligibleBatches,
+          minExperienceMonths: opp.minExperienceMonths,
+          maxExperienceMonths: opp.maxExperienceMonths,
+          experienceRequirementStatus: opp.experienceRequirementStatus,
+          unknownEligibilityFields: opp.unknownEligibilityFields,
+          ambiguousEligibilityNote: opp.ambiguousEligibilityNote,
+          compensation: opp.compensation,
+          verificationMethod: opp.verificationMethod,
+          verificationNotes: opp.verificationNotes,
+          supportingEvidence: opp.supportingEvidence,
+          sourceEvidenceConflict: opp.sourceEvidenceConflict,
+          lifecycleState: opp.lifecycleState,
+          materialChangePending: opp.materialChangePending,
         },
+        publishedOpps,
         nowIso
       );
-      if (expired) {
+
+      if (
+        target.expectedEvidenceFingerprint &&
+        target.expectedEvidenceFingerprint !== liveEval.evidenceFingerprint
+      ) {
+        blockedCount += 1;
+        outcomes.push({
+          candidateId: opp.id,
+          sourceKind: 'opportunity_pending_review',
+          outcome: 'blocked_material_change',
+          publishedOpportunityId: null,
+          publicProjectionSynced: false,
+          auditEventId: null,
+          message: `Blocked publication: evidence fingerprint changed since manifest generation (expected ${target.expectedEvidenceFingerprint.slice(0, 12)}, current ${liveEval.evidenceFingerprint.slice(0, 12)}). Re-run review-candidates before publishing.`,
+        });
+        continue;
+      }
+
+      if (liveEval.isExpired || liveEval.reviewStatus === 'closed_or_expired') {
         blockedCount += 1;
         outcomes.push({
           candidateId: opp.id,
@@ -1462,10 +2302,37 @@ export async function publishApprovedCandidatesServer(
           publishedOpportunityId: null,
           publicProjectionSynced: false,
           auditEventId: null,
-          message: `Blocked publication: deadline (${opp.deadlineExactAt || opp.deadline}) has already passed at ${nowIso}.`,
+          message: `Blocked publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons[0] || `deadline (${opp.deadlineExactAt || opp.deadline}) has passed.`}`,
         });
         continue;
       }
+
+      if (
+        [
+          'generic_source_url',
+          'upcoming_not_yet_open',
+          'conflicting_source_evidence',
+          'needs_deadline_verification',
+          'material_change_requires_review',
+          'duplicate',
+        ].includes(liveEval.reviewStatus)
+      ) {
+        blockedCount += 1;
+        outcomes.push({
+          candidateId: opp.id,
+          sourceKind: 'opportunity_pending_review',
+          outcome:
+            liveEval.reviewStatus === 'material_change_requires_review'
+              ? 'blocked_material_change'
+              : 'blocked_validation',
+          publishedOpportunityId: null,
+          publicProjectionSynced: false,
+          auditEventId: null,
+          message: `Blocked publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons.join(' | ')}`,
+        });
+        continue;
+      }
+
       if (!isSafePublicHttpUrl(opp.officialUrl)) {
         blockedCount += 1;
         outcomes.push({
@@ -1500,6 +2367,7 @@ export async function publishApprovedCandidatesServer(
           {
             ...opp,
             id: opp.id,
+            evidenceFingerprint: liveEval.evidenceFingerprint,
             targetStatus: 'published',
             verificationStatus: target.verificationStatus,
             verificationMethod: target.verificationMethod,
@@ -1538,17 +2406,54 @@ export async function publishApprovedCandidatesServer(
 
     if (staging) {
       const p = staging.proposedOpportunity;
-      const expired = isOpportunityDeadlineExpired(
+      const liveEval = evaluateCandidateForBulkReview(
         {
+          candidateId: staging.id,
+          sourceKind: 'ingestion_staging',
+          title: p.title,
+          organization: p.organization,
+          category: p.category,
+          classification: p.classification,
+          summary: p.summary,
           deadline: p.deadline,
           deadlineExactAt: p.deadlineExactAt,
           deadlineType: p.deadlineType,
-          status: 'published',
-          lifecycleState: 'published',
+          officialUrl: p.officialUrl,
+          applicationUrl: p.applicationUrl,
+          canonicalUrl: p.canonicalUrl,
+          sourceType: p.sourceType,
+          sourceName: p.sourceName,
+          eligibleStages: p.eligibleStages,
+          eligibleDegrees: p.eligibleDegrees,
+          eligibleBatches: p.eligibleBatches,
+          minExperienceMonths: p.minExperienceMonths,
+          maxExperienceMonths: p.maxExperienceMonths,
+          experienceRequirementStatus: p.experienceRequirementStatus,
+          unknownEligibilityFields: p.unknownEligibilityFields,
+          compensation: p.compensation,
         },
+        publishedOpps,
         nowIso
       );
-      if (expired) {
+
+      if (
+        target.expectedEvidenceFingerprint &&
+        target.expectedEvidenceFingerprint !== liveEval.evidenceFingerprint
+      ) {
+        blockedCount += 1;
+        outcomes.push({
+          candidateId: staging.id,
+          sourceKind: 'ingestion_staging',
+          outcome: 'blocked_material_change',
+          publishedOpportunityId: null,
+          publicProjectionSynced: false,
+          auditEventId: null,
+          message: `Blocked staging publication: evidence fingerprint changed since manifest generation. Re-run review-candidates.`,
+        });
+        continue;
+      }
+
+      if (liveEval.isExpired || liveEval.reviewStatus === 'closed_or_expired') {
         blockedCount += 1;
         outcomes.push({
           candidateId: staging.id,
@@ -1558,6 +2463,28 @@ export async function publishApprovedCandidatesServer(
           publicProjectionSynced: false,
           auditEventId: null,
           message: `Blocked staging publication: deadline (${p.deadlineExactAt || p.deadline}) has already passed at ${nowIso}.`,
+        });
+        continue;
+      }
+
+      if (
+        [
+          'generic_source_url',
+          'upcoming_not_yet_open',
+          'conflicting_source_evidence',
+          'needs_deadline_verification',
+          'duplicate',
+        ].includes(liveEval.reviewStatus)
+      ) {
+        blockedCount += 1;
+        outcomes.push({
+          candidateId: staging.id,
+          sourceKind: 'ingestion_staging',
+          outcome: 'blocked_validation',
+          publishedOpportunityId: null,
+          publicProjectionSynced: false,
+          auditEventId: null,
+          message: `Blocked staging publication (${liveEval.reviewStatus}): ${liveEval.reviewReasons.join(' | ')}`,
         });
         continue;
       }
@@ -1623,6 +2550,225 @@ export async function publishApprovedCandidatesServer(
     publishedCount,
     dryRunReadyCount,
     blockedCount,
+    outcomes,
+  };
+}
+
+// =============================================================================
+// Non-Destructive Pending Record Correction Workflow (C02.03A.01)
+// =============================================================================
+
+export interface PendingRecordCorrectionOutcome {
+  candidateId: string;
+  title: string;
+  action: 'updated_pending' | 'dry_run_would_update' | 'no_changes' | 'skipped_not_pending' | 'invalid';
+  changedFields: string[];
+  previousFingerprint: string | null;
+  nextFingerprint: string | null;
+  auditEventId: string | null;
+  message: string;
+}
+
+export interface ReconcilePendingDatasetResult {
+  mode: 'dry_run' | 'apply';
+  totalInDataset: number;
+  wouldUpdateOrUpdatedCount: number;
+  unchangedCount: number;
+  skippedCount: number;
+  invalidCount: number;
+  autoPublishedCount: 0;
+  outcomes: PendingRecordCorrectionOutcome[];
+}
+
+/**
+ * Safely reconciles already-staged `pending_review` records in Firestore against a
+ * corrected portable candidate dataset (e.g., repairing undocumented `Rolling applications`
+ * deadlines, correcting wrong NSP guideline links, adding `sourceEvidenceConflict` or
+ * `applicationCycleType`).
+ *
+ * Guarantees:
+ * - Dry-run by default; zero writes unless `mode === 'apply'`.
+ * - Non-destructive: preserves existing document IDs and never deletes records.
+ * - Strictly updates `pending_review` records ONLY (never modifies published records or auto-publishes).
+ * - Updates `evidenceFingerprint` and writes an immutable `adminAuditLogs` entry per change.
+ */
+export async function reconcilePendingCandidatesFromDatasetServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  parsedCandidates: Array<{ index: number; candidate: PortableOpportunityCandidateV1 }>,
+  options: {
+    db?: Firestore | null;
+    mode?: 'dry_run' | 'apply';
+    nowIso?: string;
+    reason?: string;
+    onlyIds?: string[];
+  } = {}
+): Promise<ReconcilePendingDatasetResult> {
+  const mode = options.mode ?? 'dry_run';
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const idFilter =
+    options.onlyIds && options.onlyIds.length > 0 ? new Set(options.onlyIds) : null;
+
+  const existingLoaded = await loadAdminOpportunityCatalogue(actor, {
+    db: options.db,
+    referenceDate: nowIso,
+  });
+  const existingById = new Map<string, OpportunityRecord>();
+  for (const opp of existingLoaded.opportunities) {
+    existingById.set(opp.id, opp);
+  }
+
+  // Validate candidate payloads standalone (against empty existing list so IDs are not rejected as duplicates)
+  const standaloneValidation = validateAndEvaluatePortableCandidates(
+    parsedCandidates,
+    [],
+    nowIso
+  );
+
+  const outcomes: PendingRecordCorrectionOutcome[] = [];
+  let wouldUpdateOrUpdatedCount = 0;
+  let unchangedCount = 0;
+  let skippedCount = 0;
+  let invalidCount = 0;
+
+  const trackedDiffFields = [
+    'title',
+    'organization',
+    'officialUrl',
+    'applicationUrl',
+    'canonicalUrl',
+    'deadline',
+    'deadlineExactAt',
+    'deadlineType',
+    'availabilityStatus',
+    'applicationCycleType',
+    'sourceEvidenceConflict',
+    'openingDate',
+    'importantDates',
+    'applicationInstructions',
+    'supportingEvidence',
+    'ambiguousEligibilityNote',
+    'verificationMethod',
+  ] as const;
+
+  for (const evalItem of standaloneValidation.items) {
+    if (idFilter && !idFilter.has(evalItem.candidateId)) continue;
+
+    if (evalItem.status === 'rejected_invalid' || !evalItem.normalizedPayload) {
+      invalidCount += 1;
+      outcomes.push({
+        candidateId: evalItem.candidateId,
+        title: evalItem.title,
+        action: 'invalid',
+        changedFields: [],
+        previousFingerprint: null,
+        nextFingerprint: null,
+        auditEventId: null,
+        message: `Dataset entry failed validation: ${evalItem.errors.join(' | ')}`,
+      });
+      continue;
+    }
+
+    const existing = existingById.get(evalItem.candidateId);
+    if (!existing || existing.status !== 'pending_review') {
+      skippedCount += 1;
+      outcomes.push({
+        candidateId: evalItem.candidateId,
+        title: evalItem.title,
+        action: 'skipped_not_pending',
+        changedFields: [],
+        previousFingerprint: existing ? computeOpportunityEvidenceFingerprint(existing) : null,
+        nextFingerprint: null,
+        auditEventId: null,
+        message: !existing
+          ? `Record "${evalItem.candidateId}" does not exist in Firestore yet (use import-candidates to stage new records).`
+          : `Record "${evalItem.candidateId}" has status "${existing.status}" (only pending_review records are modified by correct-pending).`,
+      });
+      continue;
+    }
+
+    const prevFingerprint = computeOpportunityEvidenceFingerprint(existing);
+    const nextPayload = evalItem.normalizedPayload;
+    const nextFingerprint = String(
+      nextPayload.evidenceFingerprint ||
+        computeOpportunityEvidenceFingerprint(
+          nextPayload as unknown as FingerprintableOpportunityInput
+        )
+    );
+
+    const changedFields: string[] = [];
+    for (const field of trackedDiffFields) {
+      const prevVal = cleanText(String((existing as unknown as Record<string, unknown>)[field] ?? ''));
+      const nextVal = cleanText(String(nextPayload[field] ?? ''));
+      if (prevVal !== nextVal) {
+        changedFields.push(field);
+      }
+    }
+
+    if (changedFields.length === 0 && prevFingerprint === nextFingerprint) {
+      unchangedCount += 1;
+      outcomes.push({
+        candidateId: existing.id,
+        title: existing.title,
+        action: 'no_changes',
+        changedFields: [],
+        previousFingerprint: prevFingerprint,
+        nextFingerprint,
+        auditEventId: null,
+        message: 'Pending record already matches corrected dataset.',
+      });
+      continue;
+    }
+
+    if (mode === 'dry_run') {
+      wouldUpdateOrUpdatedCount += 1;
+      outcomes.push({
+        candidateId: existing.id,
+        title: String(nextPayload.title || existing.title),
+        action: 'dry_run_would_update',
+        changedFields,
+        previousFingerprint: prevFingerprint,
+        nextFingerprint,
+        auditEventId: null,
+        message: `Dry-run: would update pending_review record (${changedFields.join(', ') || 'evidenceFingerprint'}).`,
+      });
+      continue;
+    }
+
+    const res = await upsertAdminOpportunityServer(
+      actor,
+      {
+        ...nextPayload,
+        id: existing.id,
+        evidenceFingerprint: nextFingerprint,
+        targetStatus: 'pending_review',
+        verificationStatus: 'needs_review',
+        reason:
+          cleanText(options.reason || '') ||
+          `Non-destructive C02.03A.01 metadata correction for staged pending_review record ${existing.id} (${changedFields.join(', ')})`,
+      },
+      { db: options.db, nowIso }
+    );
+    wouldUpdateOrUpdatedCount += 1;
+    outcomes.push({
+      candidateId: existing.id,
+      title: res.opportunity.title,
+      action: 'updated_pending',
+      changedFields,
+      previousFingerprint: prevFingerprint,
+      nextFingerprint,
+      auditEventId: res.auditEventId,
+      message: `Updated pending_review record non-destructively (${changedFields.join(', ')}); remains pending owner review.`,
+    });
+  }
+
+  return {
+    mode,
+    totalInDataset: parsedCandidates.length,
+    wouldUpdateOrUpdatedCount,
+    unchangedCount,
+    skippedCount,
+    invalidCount,
+    autoPublishedCount: 0,
     outcomes,
   };
 }

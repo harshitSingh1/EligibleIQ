@@ -942,8 +942,8 @@ describe('C02.02B — Greenhouse Public Job Board ATS Connector Contract & Zero-
     expect(proposed.maxExperienceMonths).toBeNull();
     expect(proposed.experienceRequirementStatus).toBe('unknown');
     expect(proposed.compensation).toBe('Not specified');
-    expect(proposed.deadline).toBe('TBA');
-    expect(proposed.deadlineType).toBe('Rolling applications');
+    expect(proposed.deadline).toBe('Unspecified');
+    expect(proposed.deadlineType).toBe('Deadline unspecified');
 
     // Run 2 with HTTP 304 Not Modified advances cleanly without creating duplicates
     const run2 = await runDurableIngestionBatch({
