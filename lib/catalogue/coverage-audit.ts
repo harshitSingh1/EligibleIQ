@@ -27,6 +27,7 @@ import { PROGRAMS } from '@/lib/discovery/program-directory';
 import {
   INITIAL_OPPORTUNITIES,
   OPPORTUNITY_CATEGORIES,
+  resolveExperienceRequirement,
   type OpportunityCategory,
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
@@ -547,7 +548,9 @@ export function analyzeCatalogueCoverage(input: {
     }
 
     // Specialized coverage segments
-    if (opp.maxExperienceMonths === 0) bumpSeg('fresher_zero_experience', isPub, isOff);
+    if (resolveExperienceRequirement(opp).acceptsZeroExperience) {
+      bumpSeg('fresher_zero_experience', isPub, isOff);
+    }
     if (
       opp.category === 'Exam-based recruitment' ||
       (typeof opp.requiredExam === 'string' &&

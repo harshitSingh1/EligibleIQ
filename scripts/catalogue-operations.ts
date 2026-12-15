@@ -1,0 +1,1047 @@
+/**
+ * EligibleIQ — Unified Owner-Operated Production Activation & Ingestion CLI (C02.03A)
+ *
+ * Designed to be executed directly from Windows PowerShell (or Linux/macOS shells)
+ * using the owner's authorized Firebase Admin credentials (GOOGLE_APPLICATION_CREDENTIALS
+ * or FIREBASE_SERVICE_ACCOUNT_JSON).
+ *
+ * Reuses EligibleIQ's existing authoritative services — zero parallel databases,
+ * ingestion engines, authentication systems, or source registries.
+ *
+ * Supported operations:
+ *   - inventory
+ *   - reconcile-legacy
+ *   - onboard-sources
+ *   - onboard-programs
+ *   - onboard-exams
+ *   - list-source-status
+ *   - run-ingestion
+ *   - inspect-staging
+ *   - import-candidates
+ *   - review-candidates
+ *   - publish-approved
+ *   - verify-public-catalogue
+ *
+ * Safety & Governance Guarantees:
+ *   - Explicitly verifies Firebase Auth identity, verified email, active `super_admin` role,
+ *     target Firebase project (`maukaloop`), and named Firestore database
+ *     (`ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11`) before executing any operation.
+ *   - Dry-run by default; requires `--apply` for Firestore writes.
+ *   - Publication requires separate explicit `--approve-publish` AND explicit `--ids=...` or
+ *     reviewed `--manifest=...`; refuses unreviewed bulk publication.
+ *   - Never prints private keys, service account JSON, or Firebase ID tokens.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Firestore } from 'firebase-admin/firestore';
+import { loadBackendEnvConfig } from '@/lib/backend/config/env';
+import {
+  getFirebaseAdminAuth,
+  getFirebaseAdminFirestore,
+} from '@/lib/backend/firebase-admin';
+import { createFirestoreAdminRoleRepository } from '@/lib/backend/auth/admin-role-registry';
+import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
+import { collectCatalogueDiagnostics } from '@/lib/admin/catalogue-diagnostics';
+import {
+  loadAdminOpportunityCatalogue,
+  loadPublishedOpportunityCatalogue,
+  reconcileLegacyCatalogueServer,
+} from '@/lib/catalogue/server';
+import {
+  hasRecordedVerificationEvidence,
+  isActionablePublicRecord,
+  readCatalogueRecord,
+} from '@/lib/catalogue/records';
+import { isOpportunityDeadlineExpired } from '@/lib/opportunities-data';
+import {
+  onboardMasterCandidatesBatchDurableServer,
+  previewMasterSourceBatchOnboardingServer,
+} from '@/lib/ingestion/durable-source-governance';
+import {
+  listSourcesFromFirestore,
+  listStagingItemsFromFirestore,
+} from '@/lib/ingestion/durable-firestore-store';
+import { runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
+import {
+  EXAM_DEFINITIONS_COLLECTION,
+  RECURRING_PROGRAMS_COLLECTION,
+  onboardCanonicalExamsBatchServer,
+  onboardCanonicalProgramsBatchServer,
+  getCanonicalProgramsBaseline,
+} from '@/lib/programs-exams/server';
+import { EXAM_PASSPORT_PRESETS } from '@/lib/passport/exam-passport';
+import {
+  buildBulkReviewReport,
+  importPortableCandidatesServer,
+  parsePortableCandidatesContent,
+  publishApprovedCandidatesServer,
+  type BulkPublishApprovalManifestV1,
+} from '@/lib/catalogue/bulk-import-and-review';
+import type { MasterSourceCandidateGroup } from '@/lib/ingestion/master-source-library';
+
+export const EXPECTED_PRODUCTION_PROJECT_ID = 'maukaloop';
+export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11';
+
+export const SUPPORTED_CLI_OPERATIONS = [
+  'inventory',
+  'reconcile-legacy',
+  'onboard-sources',
+  'onboard-programs',
+  'onboard-exams',
+  'list-source-status',
+  'run-ingestion',
+  'inspect-staging',
+  'import-candidates',
+  'review-candidates',
+  'publish-approved',
+  'verify-public-catalogue',
+] as const;
+
+export type CatalogueCliOperation = (typeof SUPPORTED_CLI_OPERATIONS)[number];
+
+export interface ParsedCatalogueCliArgs {
+  operation: CatalogueCliOperation | null;
+  email: string | null;
+  uid: string | null;
+  apply: boolean;
+  approvePublish: boolean;
+  submitForVerification: boolean;
+  file: string | null;
+  manifest: string | null;
+  out: string | null;
+  ids: string[];
+  sourceIds: string[];
+  group: string | null;
+  maxRecords: number | null;
+  maxSources: number | null;
+  reason: string | null;
+  format: 'json' | 'jsonl' | 'auto';
+  allowNonDefaultTarget: boolean;
+  help: boolean;
+}
+
+export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
+  const result: ParsedCatalogueCliArgs = {
+    operation: null,
+    email: null,
+    uid: null,
+    apply: false,
+    approvePublish: false,
+    submitForVerification: false,
+    file: null,
+    manifest: null,
+    out: null,
+    ids: [],
+    sourceIds: [],
+    group: null,
+    maxRecords: null,
+    maxSources: null,
+    reason: null,
+    format: 'auto',
+    allowNonDefaultTarget: false,
+    help: false,
+  };
+
+  for (const rawArg of argv) {
+    const arg = String(rawArg || '').trim();
+    if (!arg) continue;
+    if (arg === '--help' || arg === '-h') {
+      result.help = true;
+      continue;
+    }
+    if (arg === '--apply') {
+      result.apply = true;
+      continue;
+    }
+    if (arg === '--approve-publish') {
+      result.approvePublish = true;
+      continue;
+    }
+    if (arg === '--submit-for-verification') {
+      result.submitForVerification = true;
+      continue;
+    }
+    if (arg === '--allow-non-default-target') {
+      result.allowNonDefaultTarget = true;
+      continue;
+    }
+    if (arg.startsWith('--email=')) {
+      result.email = arg.slice('--email='.length).trim().toLowerCase() || null;
+      continue;
+    }
+    if (arg.startsWith('--uid=')) {
+      result.uid = arg.slice('--uid='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--file=')) {
+      result.file = arg.slice('--file='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--manifest=')) {
+      result.manifest = arg.slice('--manifest='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--out=')) {
+      result.out = arg.slice('--out='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--ids=')) {
+      result.ids = arg
+        .slice('--ids='.length)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      continue;
+    }
+    if (arg.startsWith('--source-ids=')) {
+      result.sourceIds = arg
+        .slice('--source-ids='.length)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      continue;
+    }
+    if (arg.startsWith('--group=')) {
+      result.group = arg.slice('--group='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--max-records=')) {
+      const n = Number(arg.slice('--max-records='.length).trim());
+      if (Number.isInteger(n) && n >= 1 && n <= 100) result.maxRecords = n;
+      continue;
+    }
+    if (arg.startsWith('--max-sources=')) {
+      const n = Number(arg.slice('--max-sources='.length).trim());
+      if (Number.isInteger(n) && n >= 1 && n <= 20) result.maxSources = n;
+      continue;
+    }
+    if (arg.startsWith('--reason=')) {
+      result.reason = arg.slice('--reason='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--format=')) {
+      const f = arg.slice('--format='.length).trim().toLowerCase();
+      if (f === 'json' || f === 'jsonl' || f === 'auto') result.format = f;
+      continue;
+    }
+    if (!arg.startsWith('--') && result.operation === null) {
+      if ((SUPPORTED_CLI_OPERATIONS as readonly string[]).includes(arg)) {
+        result.operation = arg as CatalogueCliOperation;
+      }
+    }
+  }
+
+  return result;
+}
+
+export interface ProductionTargetCheckResult {
+  valid: boolean;
+  projectId: string | null;
+  databaseId: string;
+  errors: string[];
+}
+
+export function validateProductionTargetEnvironment(params: {
+  projectId: string | null;
+  databaseId: string;
+  expectedProjectId?: string;
+  expectedDatabaseId?: string;
+}): ProductionTargetCheckResult {
+  const expectedProject = params.expectedProjectId ?? EXPECTED_PRODUCTION_PROJECT_ID;
+  const expectedDatabase = params.expectedDatabaseId ?? EXPECTED_PRODUCTION_DATABASE_ID;
+  const errors: string[] = [];
+
+  if (!params.projectId || params.projectId.trim() !== expectedProject) {
+    errors.push(
+      `Firebase project mismatch: resolved "${params.projectId ?? 'unset'}", expected "${expectedProject}".`
+    );
+  }
+  if (!params.databaseId || params.databaseId.trim() !== expectedDatabase) {
+    errors.push(
+      `Firestore database mismatch: resolved "${params.databaseId || 'unset'}", expected "${expectedDatabase}".`
+    );
+  }
+
+  return {
+    valid: errors.length === 0,
+    projectId: params.projectId,
+    databaseId: params.databaseId,
+    errors,
+  };
+}
+
+export interface MinimalAuthAdminAdapter {
+  getUserByEmail(email: string): Promise<{
+    uid: string;
+    email?: string;
+    emailVerified: boolean;
+    disabled: boolean;
+    displayName?: string;
+  }>;
+  getUser(uid: string): Promise<{
+    uid: string;
+    email?: string;
+    emailVerified: boolean;
+    disabled: boolean;
+    displayName?: string;
+  }>;
+}
+
+export interface MinimalAdminRoleLookup {
+  getRoleByUid(uid: string): Promise<{
+    uid: string;
+    email: string;
+    role: string;
+    status: 'active' | 'revoked';
+    permissions?: string[];
+  } | null>;
+}
+
+/**
+ * Verifies the owner's Firebase Auth identity (active, verified email, matching explicit
+ * --email/--uid) AND verifies an active `super_admin` record in Firestore `admins`.
+ */
+export async function verifyOwnerSuperAdminIdentity(params: {
+  email: string | null;
+  uid: string | null;
+  auth: MinimalAuthAdminAdapter;
+  roleRepo: MinimalAdminRoleLookup;
+}): Promise<VerifiedServerIdentity> {
+  if (!params.email && !params.uid) {
+    throw new Error(
+      'Explicit owner identity is required. Pass --email=<owner-email> or --uid=<owner-uid>.'
+    );
+  }
+
+  const userRecord = params.uid
+    ? await params.auth.getUser(params.uid)
+    : await params.auth.getUserByEmail(params.email!);
+
+  if (userRecord.disabled) {
+    throw new Error(`Firebase Auth account "${userRecord.uid}" is disabled.`);
+  }
+  if (!userRecord.email || !userRecord.emailVerified) {
+    throw new Error(
+      `Firebase Auth account "${userRecord.uid}" must have a verified email address.`
+    );
+  }
+  if (params.email && userRecord.email.toLowerCase() !== params.email.toLowerCase()) {
+    throw new Error(
+      `Provided --email (${params.email}) does not match Firebase Auth record email (${userRecord.email}).`
+    );
+  }
+  if (params.uid && userRecord.uid !== params.uid) {
+    throw new Error(
+      `Provided --uid (${params.uid}) does not match Firebase Auth record UID (${userRecord.uid}).`
+    );
+  }
+
+  const roleRec = await params.roleRepo.getRoleByUid(userRecord.uid);
+  if (!roleRec || roleRec.status !== 'active' || roleRec.role !== 'super_admin') {
+    throw new Error(
+      `Account "${userRecord.email}" (uid=${userRecord.uid}) does not hold an active "super_admin" role in Firestore admins registry.`
+    );
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    uid: userRecord.uid,
+    email: userRecord.email.toLowerCase(),
+    emailVerified: true,
+    displayName: userRecord.displayName || 'EligibleIQ Owner',
+    issuedAtSec: nowSec,
+    expiresAtSec: nowSec + 3600,
+    adminRole: 'super_admin',
+    adminRecordId: roleRec.uid,
+    roleStorageAvailable: true,
+  };
+}
+
+function printUsage(): void {
+  console.log(`
+EligibleIQ Production Activation & Catalogue Operations CLI (C02.03A)
+
+Usage:
+  npx tsx scripts/catalogue-operations.ts <operation> --email=<owner-email> [options]
+
+Operations:
+  inventory                Read authoritative Firestore collection counts & breakdowns
+  reconcile-legacy         Dry-run or apply non-destructive legacy expiry/quarantine reconciliation
+  onboard-sources          Preview or apply Master Source Library batch onboarding (Draft/Pending)
+  onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
+  onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
+  list-source-status       List durable /sources lifecycle, permission, and health statuses
+  run-ingestion            Preview or apply durable ingestion batch for approved active sources
+  inspect-staging          Inspect durable /ingestionStagingItems and pending_review opportunities
+  import-candidates        Validate or import portable JSON/JSONL dataset into pending_review
+  review-candidates        Generate structured bulk review report & approval manifest template
+  publish-approved         Publish ONLY explicitly approved candidate IDs or reviewed manifest
+  verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
+
+Required Identity Argument:
+  --email=<owner-email>    OR    --uid=<owner-uid>
+
+Safety & Control Flags:
+  --apply                  Execute mutations (default is dry-run with zero Firestore writes)
+  --approve-publish        Required IN ADDITION to --apply for publish-approved
+  --file=<path>            Portable JSON/JSONL file path for import-candidates
+  --format=json|jsonl|auto Override import format detection (default: auto)
+  --manifest=<path>        Reviewed approval manifest JSON path for publish-approved
+  --ids=id1,id2,...        Explicit comma-separated approved candidate IDs for publish-approved
+  --out=<path>             Optional output path to save review report / manifest JSON
+  --group=<group>          Optional Master Source Library group filter for onboard-sources
+  --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
+  --source-ids=s1,s2       Optional comma-separated approved source IDs for run-ingestion
+  --max-sources=<1..20>    Bounded source cap for run-ingestion
+  --max-records=<1..100>   Bounded per-source record cap for run-ingestion
+  --reason="<text>"        Audit log reason
+`.trim());
+}
+
+function ensureSafeLocalPath(rawFilePath: string): string {
+  const resolved = path.resolve(process.cwd(), rawFilePath);
+  if (!resolved) {
+    throw new Error('Invalid file path.');
+  }
+  return resolved;
+}
+
+async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
+  if (args.help || !args.operation) {
+    printUsage();
+    process.exit(args.help ? 0 : 1);
+  }
+
+  const envReport = loadBackendEnvConfig();
+  const targetCheck = validateProductionTargetEnvironment({
+    projectId: envReport.config.firebase.projectId,
+    databaseId: envReport.config.firebase.firestoreDatabaseId,
+  });
+
+  if (!targetCheck.valid && !args.allowNonDefaultTarget) {
+    console.error('[catalogue-operations] ABORTED — Target Firebase environment mismatch:');
+    for (const err of targetCheck.errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+
+  const auth = getFirebaseAdminAuth();
+  const db = getFirebaseAdminFirestore();
+  if (!auth || !db) {
+    console.error(
+      '[catalogue-operations] ABORTED — Firebase Admin SDK is not initialized. Set GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_SERVICE_ACCOUNT_JSON.'
+    );
+    process.exit(1);
+  }
+
+  const roleRepo = createFirestoreAdminRoleRepository(db);
+  const actor = await verifyOwnerSuperAdminIdentity({
+    email: args.email,
+    uid: args.uid,
+    auth,
+    roleRepo,
+  });
+
+  const mode: 'dry_run' | 'apply' = args.apply ? 'apply' : 'dry_run';
+  const nowIso = new Date().toISOString();
+
+  console.log(
+    JSON.stringify(
+      {
+        cli: 'eligibleiq-catalogue-operations',
+        operation: args.operation,
+        mode,
+        target: {
+          firebaseProjectId: envReport.config.firebase.projectId,
+          firestoreDatabaseId: envReport.config.firebase.firestoreDatabaseId,
+        },
+        verifiedOwner: {
+          uid: actor.uid,
+          email: actor.email,
+          adminRole: actor.adminRole,
+          emailVerified: actor.emailVerified,
+        },
+        executedAt: nowIso,
+      },
+      null,
+      2
+    )
+  );
+
+  switch (args.operation) {
+    case 'inventory': {
+      const diagnostics = await collectCatalogueDiagnostics({ db, nowIso });
+      console.log(JSON.stringify({ operation: 'inventory', diagnostics }, null, 2));
+      return;
+    }
+
+    case 'reconcile-legacy': {
+      const res = await reconcileLegacyCatalogueServer(
+        actor,
+        {
+          mode,
+          ...(args.ids.length > 0 ? { opportunityIds: args.ids } : {}),
+          reason:
+            args.reason ||
+            `Owner CLI legacy reconciliation (${mode}) executed via scripts/catalogue-operations.ts`,
+        },
+        { db, nowIso }
+      );
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'reconcile-legacy',
+            mode: res.mode,
+            summary: res.summary,
+            planBefore: {
+              totalEvaluated: res.planBefore.totalEvaluated,
+              actionableVerifiedCount: res.planBefore.actionableVerifiedCount,
+              pastDeadlinePublishedCount: res.planBefore.pastDeadlinePublishedCount,
+              counts: res.planBefore.counts,
+              expiredCandidateIds: res.planBefore.expiredCandidateIds,
+              quarantineCandidateIds: res.planBefore.quarantineCandidateIds,
+              staleProjectionIds: res.planBefore.staleProjectionIds,
+            },
+            planAfter: {
+              totalEvaluated: res.planAfter.totalEvaluated,
+              actionableVerifiedCount: res.planAfter.actionableVerifiedCount,
+              pastDeadlinePublishedCount: res.planAfter.pastDeadlinePublishedCount,
+              counts: res.planAfter.counts,
+            },
+            results: res.results,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'onboard-sources': {
+      const batchInput = {
+        ...(args.ids.length > 0
+          ? { candidateIds: args.ids }
+          : args.group
+            ? { candidateGroup: args.group as MasterSourceCandidateGroup | 'all' }
+            : { onboardAllEligible: true }),
+        submitForVerificationImmediately: args.submitForVerification,
+      };
+
+      if (mode === 'dry_run') {
+        const preview = await previewMasterSourceBatchOnboardingServer(batchInput, { db });
+        console.log(
+          JSON.stringify(
+            {
+              operation: 'onboard-sources',
+              mode: 'dry_run',
+              totalSelected: preview.totalSelected,
+              willCreateCount: preview.willCreateCount,
+              duplicateSkippedCount: preview.duplicateSkippedCount,
+              validationFailedCount: preview.validationFailedCount,
+              targetLifecycleState: preview.targetLifecycleState,
+              byAcquisitionClassification: preview.byAcquisitionClassification,
+            },
+            null,
+            2
+          )
+        );
+        return;
+      }
+
+      const applied = await onboardMasterCandidatesBatchDurableServer(
+        { uid: actor.uid, email: actor.email || '', adminRole: actor.adminRole },
+        batchInput,
+        { db, nowIso }
+      );
+      console.log(JSON.stringify({ operation: 'onboard-sources', mode: 'apply', result: applied }, null, 2));
+      return;
+    }
+
+    case 'onboard-programs': {
+      const baseline = getCanonicalProgramsBaseline();
+      if (mode === 'dry_run') {
+        const existingSnap = await db.collection(RECURRING_PROGRAMS_COLLECTION).get();
+        const existingSlugs = new Set<string>();
+        for (const doc of existingSnap.docs) {
+          const data = doc.data() as { slug?: string; canonicalBaselineSlug?: string };
+          if (data.slug) existingSlugs.add(data.slug.toLowerCase());
+          if (data.canonicalBaselineSlug) existingSlugs.add(data.canonicalBaselineSlug.toLowerCase());
+        }
+        const willCreate = baseline.filter((p) => !existingSlugs.has(p.slug.toLowerCase()));
+        console.log(
+          JSON.stringify(
+            {
+              operation: 'onboard-programs',
+              mode: 'dry_run',
+              canonicalBaselineCount: baseline.length,
+              existingManagedCount: existingSnap.size,
+              willCreateCount: willCreate.length,
+              willSkipCount: baseline.length - willCreate.length,
+              sampleSlugsToCreate: willCreate.slice(0, 15).map((p) => p.slug),
+            },
+            null,
+            2
+          )
+        );
+        return;
+      }
+
+      const res = await onboardCanonicalProgramsBatchServer({
+        actor: {
+          uid: actor.uid,
+          email: actor.email || '',
+          displayName: actor.displayName || 'EligibleIQ Owner',
+          emailVerified: actor.emailVerified,
+          role: actor.adminRole,
+        },
+        ...(args.ids.length > 0 ? { canonicalSlugs: args.ids } : {}),
+        db,
+      });
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'onboard-programs',
+            mode: 'apply',
+            createdCount: res.createdCount,
+            skippedExistingCount: res.skippedExistingCount,
+            auditEventId: res.auditEvent?.id ?? null,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'onboard-exams': {
+      if (mode === 'dry_run') {
+        const existingSnap = await db.collection(EXAM_DEFINITIONS_COLLECTION).get();
+        const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+        const willCreate = EXAM_PASSPORT_PRESETS.filter(
+          (e) => !existingIds.has(`exam-${e.exam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`)
+        );
+        console.log(
+          JSON.stringify(
+            {
+              operation: 'onboard-exams',
+              mode: 'dry_run',
+              canonicalExamPresetsCount: EXAM_PASSPORT_PRESETS.length,
+              existingManagedCount: existingSnap.size,
+              estimatedWillCreateCount: willCreate.length,
+              presetNames: EXAM_PASSPORT_PRESETS.map((e) => e.exam),
+            },
+            null,
+            2
+          )
+        );
+        return;
+      }
+
+      const res = await onboardCanonicalExamsBatchServer({
+        actor: {
+          uid: actor.uid,
+          email: actor.email || '',
+          displayName: actor.displayName || 'EligibleIQ Owner',
+          emailVerified: actor.emailVerified,
+          role: actor.adminRole,
+        },
+        ...(args.ids.length > 0 ? { canonicalExamNames: args.ids } : {}),
+        db,
+      });
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'onboard-exams',
+            mode: 'apply',
+            createdCount: res.createdCount,
+            skippedExistingCount: res.skippedExistingCount,
+            auditEventId: res.auditEvent?.id ?? null,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'list-source-status': {
+      const sources = await listSourcesFromFirestore({ db, limit: 350 });
+      const byLifecycle: Record<string, number> = {};
+      const byPermission: Record<string, number> = {};
+      const activeApproved: Array<{
+        id: string;
+        name: string;
+        connectorType: string;
+        endpointUrl: string;
+        healthStatus: string;
+        lastSuccessAt: string | null;
+      }> = [];
+
+      for (const s of sources) {
+        byLifecycle[s.lifecycleState] = (byLifecycle[s.lifecycleState] || 0) + 1;
+        byPermission[s.permissionStatus] = (byPermission[s.permissionStatus] || 0) + 1;
+        if (s.lifecycleState === 'Active' || s.lifecycleState === 'Degraded') {
+          activeApproved.push({
+            id: s.id,
+            name: s.name,
+            connectorType: s.connectorConfig?.connectorType || s.ingestionMethod,
+            endpointUrl: s.sourceEndpointUrl,
+            healthStatus: s.healthStatus,
+            lastSuccessAt: s.lastSuccessAt,
+          });
+        }
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'list-source-status',
+            totalSources: sources.length,
+            byLifecycle,
+            byPermission,
+            activeOrDegradedSources: activeApproved,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'run-ingestion': {
+      const allSources = await listSourcesFromFirestore({ db, limit: 350 });
+      const eligibleSources = allSources.filter((s) => {
+        if (args.sourceIds.length > 0 && !args.sourceIds.includes(s.id)) return false;
+        return (
+          (s.lifecycleState === 'Active' || s.lifecycleState === 'Degraded') &&
+          s.verificationStatus === 'verified' &&
+          s.connectorConfig?.isEnabled === true
+        );
+      });
+
+      if (mode === 'dry_run') {
+        console.log(
+          JSON.stringify(
+            {
+              operation: 'run-ingestion',
+              mode: 'dry_run',
+              totalSourcesInRegistry: allSources.length,
+              eligibleApprovedActiveSources: eligibleSources.map((s) => ({
+                id: s.id,
+                name: s.name,
+                connectorType: s.connectorConfig?.connectorType,
+                endpointUrl: s.sourceEndpointUrl,
+                permissionStatus: s.permissionStatus,
+              })),
+              note: 'Pass --apply to execute live durable ingestion for eligible approved sources (records are staged privately into ingestionStagingItems and never auto-published).',
+            },
+            null,
+            2
+          )
+        );
+        return;
+      }
+
+      const runResult = await runDurableIngestionBatch({
+        db,
+        triggeredBy: actor.email || actor.uid,
+        triggerType: 'manual_admin',
+        ...(args.sourceIds.length > 0 ? { sourceIds: args.sourceIds } : {}),
+        ...(args.maxSources ? { maxSourcesPerBatch: args.maxSources } : {}),
+        ...(args.maxRecords ? { maxRecordsPerSource: args.maxRecords } : {}),
+      });
+      console.log(JSON.stringify({ operation: 'run-ingestion', mode: 'apply', run: runResult }, null, 2));
+      return;
+    }
+
+    case 'inspect-staging': {
+      const stagingItems = await listStagingItemsFromFirestore({ db, limit: 200 });
+      const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
+      const pendingOpps = adminCat.opportunities.filter((o) => o.status === 'pending_review');
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'inspect-staging',
+            ingestionStagingSummary: {
+              total: stagingItems.length,
+              pending_review: stagingItems.filter((i) => i.status === 'pending_review').length,
+              approved_published: stagingItems.filter((i) => i.status === 'approved_published')
+                .length,
+              rejected: stagingItems.filter((i) => i.status === 'rejected').length,
+            },
+            pendingStagingItems: stagingItems
+              .filter((i) => i.status === 'pending_review')
+              .map((i) => ({
+                id: i.id,
+                sourceId: i.sourceId,
+                sourceName: i.sourceName,
+                proposalKind: i.proposalKind,
+                title: i.proposedOpportunity.title,
+                organization: i.proposedOpportunity.organization,
+                deadline: i.proposedOpportunity.deadline,
+                deadlineExactAt: i.proposedOpportunity.deadlineExactAt ?? null,
+                officialUrl: i.proposedOpportunity.officialUrl,
+                experienceRequirementStatus:
+                  i.proposedOpportunity.experienceRequirementStatus ?? 'unknown',
+                unknownEligibilityFields: i.proposedOpportunity.unknownEligibilityFields ?? [],
+              })),
+            pendingReviewOpportunitiesCount: pendingOpps.length,
+            pendingReviewOpportunities: pendingOpps.map((o) => ({
+              id: o.id,
+              title: o.title,
+              organization: o.organization,
+              category: o.category,
+              deadline: o.deadline,
+              deadlineExactAt: o.deadlineExactAt ?? null,
+              officialUrl: o.officialUrl,
+              experienceRequirementStatus: o.experienceRequirementStatus ?? null,
+              unknownEligibilityFields: o.unknownEligibilityFields ?? [],
+            })),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'import-candidates': {
+      if (!args.file) {
+        throw new Error('import-candidates requires --file=<path-to-json-or-jsonl>.');
+      }
+      const filePath = ensureSafeLocalPath(args.file);
+      const rawContent = fs.readFileSync(filePath, 'utf8');
+      const parsed = parsePortableCandidatesContent(rawContent, args.format);
+      if (parsed.parseErrors.length > 0) {
+        console.error(
+          JSON.stringify(
+            {
+              operation: 'import-candidates',
+              status: 'parse_failed',
+              file: args.file,
+              parseErrors: parsed.parseErrors,
+            },
+            null,
+            2
+          )
+        );
+        process.exit(1);
+      }
+
+      const importRes = await importPortableCandidatesServer(actor, parsed.candidates, {
+        db,
+        mode,
+        nowIso,
+        reason: args.reason || undefined,
+      });
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'import-candidates',
+            mode: importRes.mode,
+            file: args.file,
+            format: parsed.format,
+            datasetName: parsed.datasetName,
+            summary: {
+              totalEvaluated: importRes.validationReport.totalEvaluated,
+              validNewCount: importRes.validationReport.validNewCount,
+              duplicateCount: importRes.validationReport.duplicateCount,
+              expiredRejectedCount: importRes.validationReport.expiredRejectedCount,
+              invalidRejectedCount: importRes.validationReport.invalidRejectedCount,
+              persistedPendingReviewCount: importRes.persistedPendingReviewIds.length,
+              persistenceErrorCount: importRes.persistenceErrors.length,
+              autoPublishedCount: importRes.autoPublishedCount,
+            },
+            persistedPendingReviewIds: importRes.persistedPendingReviewIds,
+            persistenceErrors: importRes.persistenceErrors,
+            perRecordReport: importRes.validationReport.items.map((item) => ({
+              index: item.index,
+              candidateId: item.candidateId,
+              title: item.title,
+              organization: item.organization,
+              deadline: item.deadline,
+              deadlineExactAt: item.deadlineExactAt,
+              status: item.status,
+              errors: item.errors,
+              warnings: item.warnings,
+              duplicateOfId: item.duplicateOfId,
+            })),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'review-candidates': {
+      const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
+      const pendingStaging = await listStagingItemsFromFirestore({
+        db,
+        status: 'pending_review',
+        limit: 250,
+      });
+      const report = buildBulkReviewReport({
+        pendingOpportunities: adminCat.opportunities.filter((o) => o.status === 'pending_review'),
+        pendingStagingItems: pendingStaging,
+        publishedOpportunities: adminCat.opportunities.filter((o) => o.status === 'published'),
+        referenceNowIso: nowIso,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(
+          outPath,
+          JSON.stringify(report.approvalManifestTemplate, null, 2),
+          'utf8'
+        );
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'review-candidates',
+            generatedAt: report.generatedAt,
+            summary: {
+              totalPendingCandidates: report.totalPendingCandidates,
+              readyForApprovalCount: report.readyForApprovalCount,
+              holdNeedsVerificationCount: report.holdNeedsVerificationCount,
+              rejectExpiredCount: report.rejectExpiredCount,
+              rejectDuplicateCount: report.rejectDuplicateCount,
+            },
+            approvalManifestSavedTo: args.out || null,
+            candidates: report.items,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'publish-approved': {
+      let manifest: BulkPublishApprovalManifestV1 | null = null;
+      if (args.manifest) {
+        const manifestPath = ensureSafeLocalPath(args.manifest);
+        const rawManifest = fs.readFileSync(manifestPath, 'utf8');
+        manifest = JSON.parse(rawManifest) as BulkPublishApprovalManifestV1;
+      }
+
+      const result = await publishApprovedCandidatesServer(
+        actor,
+        {
+          mode,
+          approvePublish: args.approvePublish,
+          candidateIds: args.ids,
+          manifest,
+          reason: args.reason || undefined,
+        },
+        { db, nowIso }
+      );
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'publish-approved',
+            result,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'verify-public-catalogue': {
+      const liveCatalogue = await loadPublishedOpportunityCatalogue({
+        db,
+        strictVerifiedOnly: true,
+        excludeExpired: true,
+        referenceDate: nowIso,
+      });
+
+      const pubSnap = await db.collection('publicOpportunities').get();
+      let projectionActionableCount = 0;
+      const projectionAnomalies: Array<{ id: string; issue: string }> = [];
+
+      for (const doc of pubSnap.docs) {
+        const raw = doc.data() as Record<string, unknown>;
+        const parsed = readCatalogueRecord(doc.id, raw);
+        if (!parsed) {
+          projectionAnomalies.push({ id: doc.id, issue: 'Failed readCatalogueRecord schema check' });
+          continue;
+        }
+        if (!hasRecordedVerificationEvidence(parsed)) {
+          projectionAnomalies.push({
+            id: doc.id,
+            issue: 'Missing recorded verification evidence in publicOpportunities',
+          });
+          continue;
+        }
+        if (isOpportunityDeadlineExpired(parsed, nowIso)) {
+          projectionAnomalies.push({
+            id: doc.id,
+            issue: `Expired deadline (${parsed.deadlineExactAt || parsed.deadline}) still present in publicOpportunities`,
+          });
+          continue;
+        }
+        if (!isActionablePublicRecord(parsed, nowIso)) {
+          projectionAnomalies.push({
+            id: doc.id,
+            issue: 'Record failed isActionablePublicRecord gate',
+          });
+          continue;
+        }
+        projectionActionableCount += 1;
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'verify-public-catalogue',
+            verifiedAt: nowIso,
+            livePublicCatalogueCount: liveCatalogue.length,
+            publicOpportunitiesDocCount: pubSnap.size,
+            projectionActionableCount,
+            projectionAnomalyCount: projectionAnomalies.length,
+            projectionAnomalies,
+            liveOpportunities: liveCatalogue.map((o) => ({
+              id: o.id,
+              title: o.title,
+              organization: o.organization,
+              category: o.category,
+              deadline: o.deadline,
+              deadlineExactAt: o.deadlineExactAt ?? null,
+              officialUrl: o.officialUrl,
+              verificationStatus: o.verificationStatus,
+            })),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+  }
+}
+
+const isDirectExecution =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  process.argv[1].replace(/\\/g, '/').endsWith('scripts/catalogue-operations.ts');
+
+if (isDirectExecution) {
+  const parsedArgs = parseCatalogueCliArgs(process.argv.slice(2));
+  runOperation(parsedArgs).catch((err) => {
+    console.error(
+      `[catalogue-operations] ERROR: ${err instanceof Error ? err.message : String(err)}`
+    );
+    process.exit(1);
+  });
+}

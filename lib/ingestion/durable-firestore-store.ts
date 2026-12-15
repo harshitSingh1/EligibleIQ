@@ -171,11 +171,15 @@ export interface DurableStagedOpportunityPayload {
   compensation: string;
   compensationType: OpportunityRecord['compensationType'];
   deadline: string;
+  deadlineExactAt?: string;
   deadlineType: OpportunityRecord['deadlineType'];
   eligibleStages: OpportunityRecord['eligibleStages'];
   eligibleDegrees: string[];
   eligibleBatches: number[];
-  maxExperienceMonths: number;
+  minExperienceMonths?: number;
+  maxExperienceMonths: number | null;
+  experienceRequirementStatus?: OpportunityRecord['experienceRequirementStatus'];
+  unknownEligibilityFields?: string[];
   requiredSkills: string[];
   requiredExam: string;
   officialUrl: string;

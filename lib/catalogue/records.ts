@@ -77,6 +77,9 @@ export const PUBLIC_CATALOGUE_ALLOWLIST_FIELDS = [
   ...stringArrays,
   'eligibleBatches',
   'maxExperienceMonths',
+  'experienceRequirementStatus',
+  'unknownEligibilityFields',
+  'deadlineExactAt',
   'slug',
   'canonicalUrl',
   'applicationUrl',
@@ -243,11 +246,32 @@ export function readCatalogueRecord(
     return null;
   }
   if (
-    typeof raw.maxExperienceMonths !== 'number' ||
-    !Number.isFinite(raw.maxExperienceMonths) ||
-    raw.maxExperienceMonths < 0
+    raw.maxExperienceMonths !== null &&
+    (typeof raw.maxExperienceMonths !== 'number' ||
+      !Number.isFinite(raw.maxExperienceMonths) ||
+      raw.maxExperienceMonths < 0)
   ) {
     return null;
+  }
+  if (
+    raw.experienceRequirementStatus !== undefined &&
+    !['zero_experience_explicit', 'explicit_range', 'unknown'].includes(
+      String(raw.experienceRequirementStatus)
+    )
+  ) {
+    return null;
+  }
+  if (
+    raw.unknownEligibilityFields !== undefined &&
+    (!Array.isArray(raw.unknownEligibilityFields) ||
+      !raw.unknownEligibilityFields.every((v) => typeof v === 'string' && v.trim().length > 0))
+  ) {
+    return null;
+  }
+  if (raw.deadlineExactAt !== undefined && raw.deadlineExactAt !== '') {
+    if (!isValidIsoTimestamp(raw.deadlineExactAt)) {
+      return null;
+    }
   }
   if (!OPPORTUNITY_CATEGORIES.includes(raw.category as OpportunityRecord['category'])) {
     return null;
@@ -506,7 +530,11 @@ export function classifyCatalogueRecordForLegacyReconciliation(
   options?: LegacyReconciliationOptions
 ): LegacyCatalogueAssessment {
   const reasons: string[] = [];
-  const deadlineMetrics = getDeadlineMetrics(opp.deadline || '', options?.referenceDate);
+  const deadlineMetrics = getDeadlineMetrics(
+    opp.deadline || '',
+    options?.referenceDate,
+    opp.deadlineExactAt
+  );
   const isPastDeadline = isOpportunityDeadlineExpired(opp, options?.referenceDate);
   const isExplicitRolling = isExplicitRollingDeadline(opp.deadline, opp.deadlineType);
   const isMissingDeadline = deadlineMetrics.isMissingDeadline && !isExplicitRolling;

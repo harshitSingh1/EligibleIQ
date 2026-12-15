@@ -1219,7 +1219,7 @@ export function AdminDashboardWorkspace({
       eligibleDegrees: [...opp.eligibleDegrees],
       eligibleBranches: opp.eligibleBranches ? [...opp.eligibleBranches] : [],
       eligibleBatches: [...opp.eligibleBatches],
-      maxExperienceMonths: opp.maxExperienceMonths,
+      maxExperienceMonths: opp.maxExperienceMonths ?? 0,
       minCgpa: opp.minCgpa,
       minPercentage: opp.minPercentage,
       noActiveBacklogsRequired: Boolean(opp.noActiveBacklogsRequired),

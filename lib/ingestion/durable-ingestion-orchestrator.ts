@@ -298,11 +298,15 @@ function normalizeCandidateToStagedPayload(params: {
     compensation: string;
     compensationType: OpportunityRecord['compensationType'];
     deadline: string;
+    deadlineExactAt?: string;
     deadlineType: OpportunityRecord['deadlineType'];
     eligibleStages: OpportunityRecord['eligibleStages'];
     eligibleDegrees: string[];
     eligibleBatches: number[];
-    maxExperienceMonths: number;
+    minExperienceMonths?: number;
+    maxExperienceMonths: number | null;
+    experienceRequirementStatus?: OpportunityRecord['experienceRequirementStatus'];
+    unknownEligibilityFields?: string[];
     requiredSkills: string[];
     requiredExam: string;
     officialDetailUrl: string;
@@ -322,16 +326,52 @@ function normalizeCandidateToStagedPayload(params: {
   const normalizedStages = candidate.eligibleStages.filter((s) =>
     ACADEMIC_STAGES.includes(s)
   );
+  const stagesMarkedUnknown = (candidate.unknownEligibilityFields || []).some(
+    (f) => f.toLowerCase() === 'stages' || f.toLowerCase() === 'eligiblestages'
+  );
   const effectiveStages: OpportunityRecord['eligibleStages'] =
     normalizedStages.length > 0
       ? normalizedStages
-      : preserveEmptyEligibility
+      : preserveEmptyEligibility || stagesMarkedUnknown || candidate.experienceRequirementStatus === 'unknown'
         ? []
-        : ['Third Year', 'Final Year'];
+        : [];
 
   const effectiveBatches = (candidate.eligibleBatches || []).filter(
     (y) => Number.isInteger(y) && y >= 2015 && y <= 2040
   );
+
+  const normalizedMaxExp =
+    candidate.maxExperienceMonths === null || candidate.maxExperienceMonths === undefined
+      ? null
+      : Number.isInteger(candidate.maxExperienceMonths) &&
+          candidate.maxExperienceMonths >= 0 &&
+          candidate.maxExperienceMonths <= 120
+        ? candidate.maxExperienceMonths
+        : null;
+
+  const normalizedMinExp =
+    typeof candidate.minExperienceMonths === 'number' &&
+    Number.isInteger(candidate.minExperienceMonths) &&
+    candidate.minExperienceMonths >= 0 &&
+    candidate.minExperienceMonths <= 120
+      ? candidate.minExperienceMonths
+      : undefined;
+
+  const experienceRequirementStatus: OpportunityRecord['experienceRequirementStatus'] =
+    candidate.experienceRequirementStatus ??
+    (normalizedMaxExp === null && normalizedMinExp === undefined
+      ? 'unknown'
+      : normalizedMaxExp === 0 && (normalizedMinExp ?? 0) === 0
+        ? 'zero_experience_explicit'
+        : 'explicit_range');
+
+  const unknownFieldsSet = new Set<string>(
+    (candidate.unknownEligibilityFields || []).map((f) => f.trim().toLowerCase()).filter(Boolean)
+  );
+  if (experienceRequirementStatus === 'unknown') unknownFieldsSet.add('experience');
+  if (effectiveStages.length === 0) unknownFieldsSet.add('stages');
+  if ((candidate.eligibleDegrees || []).length === 0) unknownFieldsSet.add('degrees');
+  if (effectiveBatches.length === 0) unknownFieldsSet.add('batches');
 
   return {
     title: cleanText(candidate.title).slice(0, 160),
@@ -350,6 +390,7 @@ function normalizeCandidateToStagedPayload(params: {
       ? candidate.compensationType
       : 'Stipend',
     deadline: cleanText(candidate.deadline || raw.rawDeadlineText || 'TBA').slice(0, 40),
+    ...(candidate.deadlineExactAt ? { deadlineExactAt: candidate.deadlineExactAt } : {}),
     deadlineType: ALLOWED_DEADLINE_TYPES.includes(candidate.deadlineType)
       ? candidate.deadlineType
       : 'Officially announced',
@@ -359,12 +400,12 @@ function normalizeCandidateToStagedPayload(params: {
       .filter(Boolean)
       .slice(0, 10),
     eligibleBatches: effectiveBatches.slice(0, 10),
-    maxExperienceMonths:
-      Number.isInteger(candidate.maxExperienceMonths) &&
-      candidate.maxExperienceMonths >= 0 &&
-      candidate.maxExperienceMonths <= 120
-        ? candidate.maxExperienceMonths
-        : 0,
+    ...(normalizedMinExp !== undefined ? { minExperienceMonths: normalizedMinExp } : {}),
+    maxExperienceMonths: normalizedMaxExp,
+    experienceRequirementStatus,
+    ...(unknownFieldsSet.size > 0
+      ? { unknownEligibilityFields: Array.from(unknownFieldsSet) }
+      : {}),
     requiredSkills: (candidate.requiredSkills || [])
       .map((s) => cleanText(s).slice(0, 50))
       .filter(Boolean)
@@ -1514,6 +1555,7 @@ export interface ReviewStagingItemInput {
     organization: string;
     summary: string;
     deadline: string;
+    deadlineExactAt: string;
     compensation: string;
     officialUrl: string;
     applicationUrl: string;
@@ -1642,6 +1684,9 @@ export async function reviewAndPublishStagingItemServer(
     ...(input.fieldOverrides?.organization ? { organization: input.fieldOverrides.organization } : {}),
     ...(input.fieldOverrides?.summary ? { summary: input.fieldOverrides.summary } : {}),
     ...(input.fieldOverrides?.deadline ? { deadline: input.fieldOverrides.deadline } : {}),
+    ...(input.fieldOverrides?.deadlineExactAt
+      ? { deadlineExactAt: input.fieldOverrides.deadlineExactAt }
+      : {}),
     ...(input.fieldOverrides?.compensation ? { compensation: input.fieldOverrides.compensation } : {}),
     ...(input.fieldOverrides?.officialUrl ? { officialUrl: input.fieldOverrides.officialUrl } : {}),
     ...(input.fieldOverrides?.applicationUrl ? { applicationUrl: input.fieldOverrides.applicationUrl } : {}),

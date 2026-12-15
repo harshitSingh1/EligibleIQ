@@ -24,6 +24,7 @@ import {
   isSafeMetadataText,
   isSafePublicHttpUrl,
   isValidIsoCalendarDate,
+  isValidIsoTimestamp,
   publicCatalogueRecord,
   readCatalogueRecord,
   type LegacyReconciliationPlanSummary,
@@ -257,7 +258,7 @@ function stripUndefined<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
-function validateOpportunityPayloadInput(input: Record<string, unknown>): {
+export function validateOpportunityPayloadInput(input: Record<string, unknown>): {
   title: string;
   organization: string;
   category: OpportunityRecord['category'];
@@ -268,11 +269,15 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
   compensation: string;
   compensationType: OpportunityRecord['compensationType'];
   deadline: string;
+  deadlineExactAt?: string;
   deadlineType: OpportunityRecord['deadlineType'];
   eligibleStages: OpportunityRecord['eligibleStages'];
   eligibleDegrees: string[];
   eligibleBatches: number[];
-  maxExperienceMonths: number;
+  minExperienceMonths?: number;
+  maxExperienceMonths: number | null;
+  experienceRequirementStatus?: OpportunityRecord['experienceRequirementStatus'];
+  unknownEligibilityFields?: string[];
   requiredSkills: string[];
   requiredExam: string;
   officialUrl: string;
@@ -321,12 +326,37 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
     throw new CatalogueServiceError('VALIDATION_ERROR', 'Invalid compensation type.', 400);
   }
   const deadline = cleanText(input.deadline, 'deadline', 2, 40);
+  const deadlineExactAt = cleanOptionalText(input.deadlineExactAt, 'deadlineExactAt', 64);
+  if (deadlineExactAt !== undefined && !isValidIsoTimestamp(deadlineExactAt)) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'deadlineExactAt must be a valid ISO-8601 timestamp with timezone offset.',
+      400
+    );
+  }
   const deadlineType = input.deadlineType as OpportunityRecord['deadlineType'];
   if (!ALLOWED_DEADLINE_TYPES.includes(deadlineType)) {
     throw new CatalogueServiceError('VALIDATION_ERROR', 'Invalid deadline type.', 400);
   }
 
-  const eligibleStages = cleanStringList(input.eligibleStages, 'eligibleStages', 10, 40, true);
+  const unknownEligibilityFields = cleanStringList(
+    input.unknownEligibilityFields,
+    'unknownEligibilityFields',
+    12,
+    40,
+    false
+  );
+  const stagesMarkedUnknown = unknownEligibilityFields.some(
+    (f) => f.toLowerCase() === 'stages' || f.toLowerCase() === 'eligiblestages'
+  );
+
+  const eligibleStages = cleanStringList(
+    input.eligibleStages,
+    'eligibleStages',
+    10,
+    40,
+    !stagesMarkedUnknown && Array.isArray(input.eligibleStages) && input.eligibleStages.length > 0
+  );
   if (
     eligibleStages.some(
       (s) => !ACADEMIC_STAGES.includes(s as OpportunityRecord['eligibleStages'][number])
@@ -356,7 +386,32 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
     if (!eligibleBatches.includes(year)) eligibleBatches.push(year);
   }
 
+  let minExperienceMonths: number | undefined;
   if (
+    input.minExperienceMonths !== undefined &&
+    input.minExperienceMonths !== null &&
+    input.minExperienceMonths !== ''
+  ) {
+    if (
+      typeof input.minExperienceMonths !== 'number' ||
+      !Number.isFinite(input.minExperienceMonths) ||
+      !Number.isInteger(input.minExperienceMonths) ||
+      input.minExperienceMonths < 0 ||
+      input.minExperienceMonths > 120
+    ) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        'minExperienceMonths must be an integer between 0 and 120.',
+        400
+      );
+    }
+    minExperienceMonths = input.minExperienceMonths;
+  }
+
+  let maxExperienceMonths: number | null;
+  if (input.maxExperienceMonths === null || input.maxExperienceMonths === undefined) {
+    maxExperienceMonths = null;
+  } else if (
     typeof input.maxExperienceMonths !== 'number' ||
     !Number.isFinite(input.maxExperienceMonths) ||
     !Number.isInteger(input.maxExperienceMonths) ||
@@ -365,7 +420,54 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
   ) {
     throw new CatalogueServiceError(
       'VALIDATION_ERROR',
-      'maxExperienceMonths must be an integer between 0 and 120.',
+      'maxExperienceMonths must be null or an integer between 0 and 120.',
+      400
+    );
+  } else {
+    maxExperienceMonths = input.maxExperienceMonths;
+  }
+
+  const rawExpStatus = input.experienceRequirementStatus;
+  let experienceRequirementStatus: OpportunityRecord['experienceRequirementStatus'];
+  if (rawExpStatus !== undefined && rawExpStatus !== '') {
+    if (!['zero_experience_explicit', 'explicit_range', 'unknown'].includes(String(rawExpStatus))) {
+      throw new CatalogueServiceError(
+        'VALIDATION_ERROR',
+        'experienceRequirementStatus must be zero_experience_explicit, explicit_range, or unknown.',
+        400
+      );
+    }
+    experienceRequirementStatus = rawExpStatus as OpportunityRecord['experienceRequirementStatus'];
+  } else if (maxExperienceMonths === null && minExperienceMonths === undefined) {
+    experienceRequirementStatus = 'unknown';
+  }
+
+  if (
+    minExperienceMonths !== undefined &&
+    maxExperienceMonths !== null &&
+    minExperienceMonths > maxExperienceMonths
+  ) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'minExperienceMonths cannot exceed maxExperienceMonths.',
+      400
+    );
+  }
+  if (
+    experienceRequirementStatus === 'zero_experience_explicit' &&
+    minExperienceMonths !== undefined &&
+    minExperienceMonths > 0
+  ) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'Conflicting experience claim: zero_experience_explicit cannot be combined with minExperienceMonths > 0.',
+      400
+    );
+  }
+  if (experienceRequirementStatus === 'unknown' && maxExperienceMonths !== null) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'Conflicting experience claim: unknown experience must set maxExperienceMonths to null (never 0).',
       400
     );
   }
@@ -509,11 +611,15 @@ function validateOpportunityPayloadInput(input: Record<string, unknown>): {
     compensation,
     compensationType,
     deadline,
+    ...(deadlineExactAt ? { deadlineExactAt } : {}),
     deadlineType,
     eligibleStages: eligibleStages as OpportunityRecord['eligibleStages'],
     eligibleDegrees,
     eligibleBatches,
-    maxExperienceMonths: input.maxExperienceMonths,
+    ...(minExperienceMonths !== undefined ? { minExperienceMonths } : {}),
+    maxExperienceMonths,
+    ...(experienceRequirementStatus ? { experienceRequirementStatus } : {}),
+    ...(unknownEligibilityFields.length > 0 ? { unknownEligibilityFields } : {}),
     requiredSkills,
     requiredExam,
     officialUrl,

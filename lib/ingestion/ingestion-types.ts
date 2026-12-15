@@ -171,6 +171,7 @@ export interface NormalizedOpportunityCandidate {
   assessmentDate?: string;
   applicationFee?: string;
   deadline: string; // 'YYYY-MM-DD' or 'Rolling' or 'Unknown (Needs Review)'
+  deadlineExactAt?: string;
   deadlineType: DeadlineType;
   deadlineConfidence: DeadlineConfidenceStatus;
   rawDeadlinePreserved: string;
@@ -180,7 +181,10 @@ export interface NormalizedOpportunityCandidate {
   eligibleStages: AcademicStage[];
   eligibleDegrees: string[];
   eligibleBatches: number[];
-  maxExperienceMonths: number;
+  minExperienceMonths?: number;
+  maxExperienceMonths: number | null;
+  experienceRequirementStatus?: OpportunityRecord['experienceRequirementStatus'];
+  unknownEligibilityFields?: string[];
   requiredSkills: string[];
   requiredExam: string;
   requiredDocuments: string[];

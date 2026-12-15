@@ -117,8 +117,13 @@ export const GREENHOUSE_API_HOST = 'boards-api.greenhouse.io';
 export const GREENHOUSE_API_DOCS_URL = 'https://developers.greenhouse.io/job-board.html';
 export const GREENHOUSE_MAX_RECORDS_HARD_CAP = 100;
 export const GREENHOUSE_DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024; // 4 MB bounded JSON cap
+export const GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES = 512 * 1024; // 512 KB bounded detail JSON cap
+export const GREENHOUSE_DEFAULT_MAX_DETAIL_FETCHES_PER_RUN = 5;
+export const GREENHOUSE_HARD_MAX_DETAIL_FETCHES_PER_RUN = 10;
 
 const GREENHOUSE_BOARD_PATH_RE = /^\/v1\/boards\/([a-z0-9][a-z0-9._-]{0,80})\/jobs$/i;
+const GREENHOUSE_JOB_DETAIL_PATH_RE =
+  /^\/v1\/boards\/([a-z0-9][a-z0-9._-]{0,80})\/jobs\/([0-9]{1,20})$/i;
 
 export interface GreenhouseJobPayload {
   id?: number | string;
@@ -192,6 +197,290 @@ export function buildGreenhouseJobsEndpointUrl(
   return `https://${GREENHOUSE_API_HOST}/v1/boards/${encodeURIComponent(cleanedToken)}/jobs${
     includeContent ? '?content=true' : ''
   }`;
+}
+
+export function buildGreenhouseJobDetailEndpointUrl(
+  boardToken: string,
+  jobId: string | number
+): string {
+  const cleanedToken = String(boardToken || '')
+    .trim()
+    .toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{0,80}$/.test(cleanedToken)) {
+    throw new Error('Invalid Greenhouse board token for job detail URL.');
+  }
+  const cleanedJobId = String(jobId ?? '').trim();
+  if (!/^[0-9]{1,20}$/.test(cleanedJobId)) {
+    throw new Error('Greenhouse job_id must be a numeric identifier.');
+  }
+  return `https://${GREENHOUSE_API_HOST}/v1/boards/${encodeURIComponent(cleanedToken)}/jobs/${cleanedJobId}`;
+}
+
+export function validateGreenhouseJobDetailUrl(
+  detailUrl: string,
+  expectedBoardToken?: string | null
+): { valid: boolean; boardToken: string | null; jobId: string | null; reason?: string } {
+  try {
+    const parsed = new URL(detailUrl);
+    if (parsed.protocol !== 'https:') {
+      return { valid: false, boardToken: null, jobId: null, reason: 'Detail URL must use HTTPS.' };
+    }
+    if (parsed.hostname.toLowerCase() !== GREENHOUSE_API_HOST) {
+      return {
+        valid: false,
+        boardToken: null,
+        jobId: null,
+        reason: `Detail URL host "${parsed.hostname}" is not "${GREENHOUSE_API_HOST}".`,
+      };
+    }
+    if (parsed.search || parsed.hash || parsed.username || parsed.password) {
+      return {
+        valid: false,
+        boardToken: null,
+        jobId: null,
+        reason: 'Detail URL must not contain query parameters, fragments, or credentials.',
+      };
+    }
+    const match = parsed.pathname.match(GREENHOUSE_JOB_DETAIL_PATH_RE);
+    if (!match) {
+      return {
+        valid: false,
+        boardToken: null,
+        jobId: null,
+        reason: `Detail URL path "${parsed.pathname}" does not match /v1/boards/{token}/jobs/{job_id}.`,
+      };
+    }
+    const boardToken = match[1].toLowerCase();
+    const jobId = match[2];
+    if (expectedBoardToken && boardToken !== expectedBoardToken.toLowerCase()) {
+      return {
+        valid: false,
+        boardToken,
+        jobId,
+        reason: `Detail URL board token "${boardToken}" does not match expected board "${expectedBoardToken}".`,
+      };
+    }
+    return { valid: true, boardToken, jobId };
+  } catch {
+    return { valid: false, boardToken: null, jobId: null, reason: 'Malformed Greenhouse job detail URL.' };
+  }
+}
+
+export interface GreenhouseJobRelevanceResult {
+  isIndiaOrRelevantRemote: boolean;
+  isEntryOrStudentLevel: boolean;
+  isExplicitlySenior: boolean;
+  isPromisingForIndiaStudentCatalogue: boolean;
+  reasons: string[];
+}
+
+const INDIA_LOCATION_RE =
+  /\b(?:india|bengaluru|bangalore|hyderabad|mumbai|pune|chennai|new\s+delhi|delhi|ncr|noida|gurgaon|gurugram|kolkata|ahmedabad|kochi|trivandrum|thiruvananthapuram|jaipur|chandigarh|indore|coimbatore|mysuru|mysore|nagpur|bhubaneswar|remote\s*[-–—,/\s]*(?:india|apac|in)\b|india\s*[-–—,/\s]*remote)\b/i;
+
+const EXPLICIT_GLOBAL_REMOTE_RE =
+  /\b(?:remote\s*[-–—,/\s]*(?:global|worldwide|anywhere|international)|global\s+remote|work\s+from\s+anywhere)\b/i;
+
+const ENTRY_OR_STUDENT_TITLE_RE =
+  /\b(?:intern|internship|co-op|coop|new\s+grad|university\s+grad|campus|graduate\s+(?:engineer|developer|analyst|program|trainee)|fresher|entry[\s-]level|junior|associate\s+(?:software|engineer|product|analyst|developer)|apprentice|fellow|fellowship|trainee|sde[\s-]*1|sde[\s-]*i\b|software\s+engineer\s+i\b|engineer\s+i\b|summer\s+analyst|winter\s+analyst)\b/i;
+
+const SENIOR_OR_NON_ENTRY_TITLE_RE =
+  /\b(?:senior|sr\.?|staff|principal|distinguished|director|vice\s+president|\bvp\b|head\s+of|chief|manager|lead\b|architect|partner|account\s+executive|enterprise\s+sales|engineering\s+manager|product\s+manager\s+(?:ii|iii|iv)|software\s+engineer\s+(?:ii|iii|iv|v)\b|sde[\s-]*(?:2|3|ii|iii))\b/i;
+
+/**
+ * Evaluates whether a Greenhouse posting is relevant to EligibleIQ's India student,
+ * intern, and early-career catalogue so non-India or senior corporate vacancies
+ * are never misclassified as Indian fresher opportunities.
+ */
+export function evaluateGreenhouseJobRelevance(
+  job: Pick<GreenhouseJobPayload, 'title' | 'location' | 'offices' | 'content'>
+): GreenhouseJobRelevanceResult {
+  const title = cleanText(typeof job.title === 'string' ? job.title : '');
+  const locationName = cleanText(
+    job.location && typeof job.location.name === 'string' ? job.location.name : ''
+  );
+  const officeText = Array.isArray(job.offices)
+    ? job.offices
+        .map((o) => `${cleanText(o?.name)} ${cleanText(o?.location)}`)
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const combinedLocation = `${locationName} ${officeText} ${title}`.trim();
+
+  const isIndiaLocation = INDIA_LOCATION_RE.test(combinedLocation);
+  const isGlobalRemote = EXPLICIT_GLOBAL_REMOTE_RE.test(combinedLocation);
+  const isIndiaOrRelevantRemote = isIndiaLocation || isGlobalRemote;
+
+  const isEntryOrStudentLevel = ENTRY_OR_STUDENT_TITLE_RE.test(title);
+  const isExplicitlySenior = SENIOR_OR_NON_ENTRY_TITLE_RE.test(title);
+
+  const reasons: string[] = [];
+  if (isIndiaLocation) reasons.push('Location matches India');
+  else if (isGlobalRemote) reasons.push('Location explicitly indicates global remote');
+  else reasons.push(`Location "${locationName || 'unspecified'}" does not indicate India or global remote`);
+
+  if (isExplicitlySenior) reasons.push(`Title "${title}" indicates senior/experienced/leadership role`);
+  if (isEntryOrStudentLevel) reasons.push(`Title "${title}" matches student/intern/entry-level role`);
+
+  const isPromisingForIndiaStudentCatalogue =
+    isIndiaOrRelevantRemote && !isExplicitlySenior;
+
+  return {
+    isIndiaOrRelevantRemote,
+    isEntryOrStudentLevel,
+    isExplicitlySenior,
+    isPromisingForIndiaStudentCatalogue,
+    reasons,
+  };
+}
+
+export interface ExtractedGreenhouseEligibility {
+  minExperienceMonths?: number;
+  maxExperienceMonths: number | null;
+  experienceRequirementStatus: 'zero_experience_explicit' | 'explicit_range' | 'unknown';
+  eligibleDegrees: string[];
+  eligibleBatches: number[];
+  eligibleStages: NormalizedOpportunityCandidate['eligibleStages'];
+  unknownEligibilityFields: string[];
+}
+
+/**
+ * Conservatively extracts ONLY explicitly stated experience/degree/batch/stage facts
+ * from sanitized Greenhouse job description text. Never invents fresher eligibility
+ * or graduation cohorts when omitted.
+ */
+export function extractExplicitGreenhouseEligibility(
+  sanitizedDescription: string,
+  title: string
+): ExtractedGreenhouseEligibility {
+  const text = cleanText(sanitizedDescription);
+  const lower = text.toLowerCase();
+  const titleLower = cleanText(title).toLowerCase();
+
+  let minExperienceMonths: number | undefined;
+  let maxExperienceMonths: number | null = null;
+  let experienceRequirementStatus: ExtractedGreenhouseEligibility['experienceRequirementStatus'] =
+    'unknown';
+
+  // 1. Explicit numeric year range (e.g., "0-2 years of experience", "2 to 4 years experience")
+  const yearRangeMatch = text.match(
+    /\b(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\s*\+?\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+|software\s+engineering\s+)?experience\b/i
+  );
+  if (yearRangeMatch) {
+    const minY = Number(yearRangeMatch[1]);
+    const maxY = Number(yearRangeMatch[2]);
+    if (minY >= 0 && maxY >= minY && maxY <= 10) {
+      minExperienceMonths = minY * 12;
+      maxExperienceMonths = maxY * 12;
+      experienceRequirementStatus =
+        minY === 0 ? 'zero_experience_explicit' : 'explicit_range';
+    }
+  }
+
+  // 2. Explicit minimum years (e.g., "3+ years of experience", "at least 2 years of experience", "minimum 4 years")
+  if (experienceRequirementStatus === 'unknown') {
+    const minYearMatch =
+      text.match(
+        /\b(?:at\s+least|minimum(?:\s+of)?|min\.?)\s*(\d{1,2})\s*\+?\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+)?experience\b/i
+      ) ||
+      text.match(
+        /\b(\d{1,2})\+\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+|software\s+engineering\s+)?experience\b/i
+      );
+    if (minYearMatch) {
+      const minY = Number(minYearMatch[1]);
+      if (minY > 0 && minY <= 10) {
+        minExperienceMonths = minY * 12;
+        maxExperienceMonths = null;
+        experienceRequirementStatus = 'explicit_range';
+      } else if (minY === 0) {
+        minExperienceMonths = 0;
+        maxExperienceMonths = 0;
+        experienceRequirementStatus = 'zero_experience_explicit';
+      }
+    }
+  }
+
+  // 3. Explicit maximum years (e.g., "up to 2 years of experience")
+  if (experienceRequirementStatus === 'unknown') {
+    const maxYearMatch = text.match(
+      /\b(?:up\s+to|maximum(?:\s+of)?|max\.?|less\s+than)\s*(\d{1,2})\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+)?experience\b/i
+    );
+    if (maxYearMatch) {
+      const maxY = Number(maxYearMatch[1]);
+      if (maxY >= 0 && maxY <= 10) {
+        minExperienceMonths = 0;
+        maxExperienceMonths = maxY * 12;
+        experienceRequirementStatus = 'zero_experience_explicit';
+      }
+    }
+  }
+
+  // 4. Explicit zero-experience wording ONLY when explicitly stated in the description
+  if (
+    experienceRequirementStatus === 'unknown' &&
+    /\b(?:no\s+prior\s+(?:work\s+|industry\s+)?experience\s+(?:required|needed)|freshers?\s+(?:are\s+)?(?:welcome|eligible|may\s+apply)|0\s*years?\s+(?:of\s+)?experience|currently\s+enrolled\s+in\s+(?:a\s+)?(?:bachelor|undergraduate|master|degree)\s+program)\b/i.test(
+      lower
+    )
+  ) {
+    minExperienceMonths = 0;
+    maxExperienceMonths = 0;
+    experienceRequirementStatus = 'zero_experience_explicit';
+  }
+
+  // Explicit degrees ONLY when written in description
+  const degrees = new Set<string>();
+  if (/\b(?:b\.?\s*tech|b\.?\s*e\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering|science|degree)|bs\/ba|b\.?s\.?\s+in\s+computer\s+science)\b/i.test(text)) {
+    degrees.add('B.Tech / B.E.');
+  }
+  if (/\b(?:m\.?\s*tech|m\.?\s*s\.?\s+in|master(?:'s)?\s+degree|mca)\b/i.test(text)) {
+    degrees.add('M.Tech / MCA');
+  }
+  if (/\b(?:b\.?\s*sc\.?|bca)\b/i.test(text)) {
+    degrees.add('B.Sc / BCA');
+  }
+  if (/\b(?:ph\.?\s*d\.?|doctoral)\b/i.test(text)) {
+    degrees.add('PhD / Doctoral');
+  }
+
+  // Explicit graduation batches ONLY when coupled with graduation/batch/class context
+  const batches = new Set<number>();
+  const batchContextMatches = text.matchAll(
+    /\b(?:class\s+of|batch\s+of|graduating\s+(?:in\s+)?|graduation\s+(?:in|year)?\s*)(202[5-9]|203[0-2])\b/gi
+  );
+  for (const m of batchContextMatches) {
+    batches.add(Number(m[1]));
+  }
+
+  // Explicit academic stages ONLY when explicitly stated
+  const stages = new Set<NormalizedOpportunityCandidate['eligibleStages'][number]>();
+  if (/\b(?:penultimate|pre-final|third\s+year|3rd\s+year)\b/i.test(lower)) {
+    stages.add('Third Year');
+  }
+  if (/\b(?:final\s+year|4th\s+year|graduating\s+student)\b/i.test(lower)) {
+    stages.add('Final Year');
+  }
+  if (/\b(?:recent\s+graduate|new\s+grad|university\s+graduate)\b/i.test(`${lower} ${titleLower}`)) {
+    stages.add('Recent Graduate');
+  }
+
+  const eligibleDegrees = Array.from(degrees);
+  const eligibleBatches = Array.from(batches).sort((a, b) => a - b);
+  const eligibleStages = Array.from(stages);
+
+  const unknownEligibilityFields: string[] = [];
+  if (experienceRequirementStatus === 'unknown') unknownEligibilityFields.push('experience');
+  if (eligibleDegrees.length === 0) unknownEligibilityFields.push('degrees');
+  if (eligibleBatches.length === 0) unknownEligibilityFields.push('batches');
+  if (eligibleStages.length === 0) unknownEligibilityFields.push('stages');
+
+  return {
+    ...(minExperienceMonths !== undefined ? { minExperienceMonths } : {}),
+    maxExperienceMonths,
+    experienceRequirementStatus,
+    eligibleDegrees,
+    eligibleBatches,
+    eligibleStages,
+    unknownEligibilityFields,
+  };
 }
 
 /**
@@ -530,13 +819,102 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       1,
       Math.min(source.maxRecordsPerRun, GREENHOUSE_MAX_RECORDS_HARD_CAP)
     );
-    const boundedJobs = jobs.slice(0, boundedCap);
 
-    const latestUpdatedAt = boundedJobs
+    const filterForIndiaStudent =
+      config.fieldMapping?.includeGlobalSeniorRoles !== true &&
+      /india/i.test(source.countryOrRegionScope || 'India');
+
+    const candidateJobs: GreenhouseJobPayload[] = [];
+    for (const item of jobs) {
+      if (!item || typeof item !== 'object') continue;
+      const job = item as GreenhouseJobPayload;
+      if (filterForIndiaStudent) {
+        const rel = evaluateGreenhouseJobRelevance(job);
+        if (!rel.isPromisingForIndiaStudentCatalogue) continue;
+      }
+      candidateJobs.push(job);
+      if (candidateJobs.length >= boundedCap) break;
+    }
+
+    // Bounded job-detail retrieval when lightweight listing omits `content`
+    const boardToken = parseGreenhouseBoardTokenFromUrl(config.endpointUrl).boardToken;
+    const requestedDetailCap = Number(config.fieldMapping?.maxDetailFetchesPerRun);
+    const maxDetailFetches = Math.max(
+      0,
+      Math.min(
+        Number.isFinite(requestedDetailCap) && requestedDetailCap >= 0
+          ? Math.floor(requestedDetailCap)
+          : GREENHOUSE_DEFAULT_MAX_DETAIL_FETCHES_PER_RUN,
+        GREENHOUSE_HARD_MAX_DETAIL_FETCHES_PER_RUN
+      )
+    );
+
+    const enrichedJobs: GreenhouseJobPayload[] = [];
+    let detailFetchCount = 0;
+
+    for (const job of candidateJobs) {
+      const hasContent = typeof job.content === 'string' && job.content.trim().length > 0;
+      const numericJobId =
+        job.id !== undefined && job.id !== null && /^[0-9]{1,20}$/.test(String(job.id).trim())
+          ? String(job.id).trim()
+          : null;
+
+      if (
+        !hasContent &&
+        secureFetcher &&
+        boardToken &&
+        numericJobId &&
+        detailFetchCount < maxDetailFetches
+      ) {
+        const detailUrl = buildGreenhouseJobDetailEndpointUrl(boardToken, numericJobId);
+        const detailUrlCheck = validateGreenhouseJobDetailUrl(detailUrl, boardToken);
+        const detailSsrf = validateSafeIngestionUrl(detailUrl, {
+          allowedDomains: source.allowedDomains,
+          allowedPaths: source.allowedPaths,
+        });
+
+        if (detailUrlCheck.valid && detailSsrf.safe) {
+          detailFetchCount += 1;
+          try {
+            const detailRes = await secureFetcher(detailUrl, {
+              method: 'GET',
+              approvedSource: source,
+              expectedConnectorType: 'greenhouse_job_board',
+              headers: { accept: 'application/json' },
+              timeoutMs: source.timeoutMs,
+              maxResponseBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
+            });
+            if (detailRes.statusCode >= 200 && detailRes.statusCode < 300 && detailRes.bodyText) {
+              const parsedDetail = parseBoundedJsonSafely(detailRes.bodyText, {
+                maxBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
+                maxDepth: 15,
+                maxNodes: 10_000,
+              });
+              if (parsedDetail.ok && parsedDetail.value && typeof parsedDetail.value === 'object') {
+                const detailObj = parsedDetail.value as GreenhouseJobPayload;
+                enrichedJobs.push({
+                  ...job,
+                  content: typeof detailObj.content === 'string' ? detailObj.content : job.content,
+                  application_deadline:
+                    detailObj.application_deadline ?? job.application_deadline ?? null,
+                  company_name: detailObj.company_name || job.company_name || null,
+                  departments: detailObj.departments || job.departments || null,
+                  offices: detailObj.offices || job.offices || null,
+                });
+                continue;
+              }
+            }
+          } catch {
+            // Fail closed for this single detail fetch without aborting the batch
+          }
+        }
+      }
+      enrichedJobs.push(job);
+    }
+
+    const latestUpdatedAt = enrichedJobs
       .map((j) =>
-        j && typeof j === 'object' && typeof (j as GreenhouseJobPayload).updated_at === 'string'
-          ? String((j as GreenhouseJobPayload).updated_at)
-          : ''
+        typeof j.updated_at === 'string' ? String(j.updated_at) : ''
       )
       .filter(Boolean)
       .sort()
@@ -545,7 +923,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
     return {
       notModified: false,
       statusCode: 200,
-      rawBodyOrItems: boundedJobs,
+      rawBodyOrItems: enrichedJobs,
       nextCheckpoint: {
         lastEtag: effectivePayload.headers?.etag ?? null,
         lastPublishedMarker: latestUpdatedAt ?? checkpoint?.lastPublishedMarker ?? null,
@@ -724,9 +1102,19 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
 
     const base = normalizeExtractionToCandidate(payload, legacySource, referenceDateIso);
     const hasExplicitDeadline = Boolean(cleanText(rawRecord.rawDeadlineText));
+    const extractedElig = extractExplicitGreenhouseEligibility(
+      rawRecord.rawDescription,
+      rawRecord.rawTitle
+    );
+
     const reviewFields = new Set(base.fieldsRequiringReview);
-    reviewFields.add('eligibility');
     reviewFields.add('compensation');
+    if (extractedElig.unknownEligibilityFields.length > 0) {
+      reviewFields.add('eligibility');
+    }
+    if (extractedElig.experienceRequirementStatus === 'unknown') {
+      reviewFields.add('experience');
+    }
     if (!hasExplicitDeadline) {
       reviewFields.add('deadline');
     }
@@ -751,11 +1139,19 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       compensation: rawRecord.rawCompensationText || 'Not specified',
       compensationType: 'Salary',
       deadline: hasExplicitDeadline ? base.deadline : 'TBA',
+      ...(hasExplicitDeadline && base.deadlineExactAt
+        ? { deadlineExactAt: base.deadlineExactAt }
+        : {}),
       deadlineType: hasExplicitDeadline ? base.deadlineType : 'Rolling applications',
-      eligibleStages: [],
-      eligibleDegrees: [],
-      eligibleBatches: [],
-      maxExperienceMonths: 0,
+      eligibleStages: extractedElig.eligibleStages,
+      eligibleDegrees: extractedElig.eligibleDegrees,
+      eligibleBatches: extractedElig.eligibleBatches,
+      ...(extractedElig.minExperienceMonths !== undefined
+        ? { minExperienceMonths: extractedElig.minExperienceMonths }
+        : {}),
+      maxExperienceMonths: extractedElig.maxExperienceMonths,
+      experienceRequirementStatus: extractedElig.experienceRequirementStatus,
+      unknownEligibilityFields: extractedElig.unknownEligibilityFields,
       requiredSkills: [],
       requiredExam: 'None',
       requiredDocuments: [],

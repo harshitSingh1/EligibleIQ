@@ -65,6 +65,11 @@ export type ReportReason =
   | 'Suspicious organization'
   | 'Misleading description';
 
+export type ExperienceRequirementStatus =
+  | 'zero_experience_explicit'
+  | 'explicit_range'
+  | 'unknown';
+
 export interface OpportunityRecord {
   id: string;
   title: string;
@@ -77,11 +82,18 @@ export interface OpportunityRecord {
   compensation: string;
   compensationType: 'Stipend' | 'Salary' | 'Grant / Scholarship' | 'Prize Pool' | 'Unpaid / Academic';
   deadline: string; // YYYY-MM-DD or 'Rolling'
+  /** Optional exact official closing timestamp (ISO-8601 with offset, e.g. 2026-12-15T17:00:00+05:30). Never extended to midnight. */
+  deadlineExactAt?: string;
   deadlineType: DeadlineType;
   eligibleStages: AcademicStage[];
   eligibleDegrees: string[];
   eligibleBatches: number[];
-  maxExperienceMonths: number;
+  /** Null when experience requirements are unknown/omitted or only a minimum is specified. Never use 0 to mean unknown. */
+  maxExperienceMonths: number | null;
+  /** Explicitly distinguishes confirmed zero-experience eligibility from explicit ranges and unknown requirements. */
+  experienceRequirementStatus?: ExperienceRequirementStatus;
+  /** Explicit list of eligibility fields omitted or unverified in the official notice (e.g., ['experience', 'degrees', 'batches', 'stages']). */
+  unknownEligibilityFields?: string[];
   requiredSkills: string[];
   requiredExam: string; // 'None' or 'GATE', 'TCS NQT', etc.
   officialUrl: string;
@@ -977,7 +989,7 @@ export const CURATED_COLLECTIONS: OpportunityCollection[] = [
     targetAudience: '2025, 2026 & 2027 Batches · 0 Months Experience',
     filterPredicate: (opp) =>
       ['Jobs', 'Exam-based recruitment', 'Fellowships'].includes(opp.category) &&
-      opp.maxExperienceMonths >= 0,
+      resolveExperienceRequirement(opp).acceptsZeroExperience,
   },
   {
     id: 'col-gov-research',
@@ -1120,16 +1132,320 @@ export function isExplicitRollingDeadline(
   return normalized === 'rolling' || normalized === 'rolling applications';
 }
 
+export interface ResolvedExperienceRequirement {
+  kind:
+    | 'zero_experience_explicit'
+    | 'explicit_min_only'
+    | 'explicit_max_only'
+    | 'explicit_range'
+    | 'unknown';
+  minMonths: number | null;
+  maxMonths: number | null;
+  /** True ONLY when zero prior experience (0 months) is explicitly permitted; NEVER true when unknown. */
+  acceptsZeroExperience: boolean;
+  displayLabel: string;
+}
+
+/**
+ * Resolves an opportunity's experience requirement without conflating omitted/unknown
+ * requirements with zero-experience fresher eligibility.
+ */
+export function resolveExperienceRequirement(
+  opp: Pick<
+    OpportunityRecord,
+    'minExperienceMonths' | 'maxExperienceMonths' | 'experienceRequirementStatus' | 'unknownEligibilityFields'
+  >
+): ResolvedExperienceRequirement {
+  const unknownFields = Array.isArray(opp.unknownEligibilityFields)
+    ? opp.unknownEligibilityFields.map((f) => f.toLowerCase())
+    : [];
+  const explicitlyUnknown =
+    opp.experienceRequirementStatus === 'unknown' || unknownFields.includes('experience');
+
+  const hasMin =
+    typeof opp.minExperienceMonths === 'number' &&
+    Number.isFinite(opp.minExperienceMonths) &&
+    opp.minExperienceMonths >= 0;
+  const hasMax =
+    typeof opp.maxExperienceMonths === 'number' &&
+    Number.isFinite(opp.maxExperienceMonths) &&
+    opp.maxExperienceMonths >= 0;
+
+  if (explicitlyUnknown || (!hasMin && !hasMax)) {
+    return {
+      kind: 'unknown',
+      minMonths: null,
+      maxMonths: null,
+      acceptsZeroExperience: false,
+      displayLabel: 'Not specified in official notice (verify before applying)',
+    };
+  }
+
+  const minVal = hasMin ? (opp.minExperienceMonths as number) : 0;
+  const maxVal = hasMax ? (opp.maxExperienceMonths as number) : null;
+
+  if (
+    opp.experienceRequirementStatus === 'zero_experience_explicit' ||
+    (minVal === 0 && maxVal === 0)
+  ) {
+    return {
+      kind: 'zero_experience_explicit',
+      minMonths: 0,
+      maxMonths: maxVal ?? 0,
+      acceptsZeroExperience: true,
+      displayLabel:
+        maxVal && maxVal > 0
+          ? `0–${maxVal} months (Freshers explicitly eligible)`
+          : '0 months (Freshers explicitly eligible)',
+    };
+  }
+
+  if (hasMin && minVal > 0 && maxVal === null) {
+    return {
+      kind: 'explicit_min_only',
+      minMonths: minVal,
+      maxMonths: null,
+      acceptsZeroExperience: false,
+      displayLabel: `At least ${minVal} months experience`,
+    };
+  }
+
+  if (hasMin && minVal > 0 && maxVal !== null) {
+    return {
+      kind: 'explicit_range',
+      minMonths: minVal,
+      maxMonths: maxVal,
+      acceptsZeroExperience: false,
+      displayLabel: `${minVal}–${maxVal} months experience`,
+    };
+  }
+
+  // minVal === 0 and maxVal > 0
+  return {
+    kind: 'explicit_max_only',
+    minMonths: 0,
+    maxMonths: maxVal,
+    acceptsZeroExperience: true,
+    displayLabel: `0–${maxVal} months (Up to ${maxVal} months experience)`,
+  };
+}
+
+const EXACT_DEADLINE_MONTH_MAP: Record<string, string> = {
+  jan: '01',
+  january: '01',
+  feb: '02',
+  february: '02',
+  mar: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  may: '05',
+  jun: '06',
+  june: '06',
+  jul: '07',
+  july: '07',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  dec: '12',
+  december: '12',
+};
+
+function normalizeHourMinuteSecond(
+  hourRaw: number,
+  minuteRaw: number,
+  secondRaw: number,
+  ampm?: string
+): { hh: string; mm: string; ss: string } | null {
+  let hour = hourRaw;
+  if (ampm) {
+    const lower = ampm.toLowerCase().replace(/\./g, '');
+    if (hour < 1 || hour > 12) return null;
+    if (lower === 'pm' && hour !== 12) hour += 12;
+    if (lower === 'am' && hour === 12) hour = 0;
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  if (minuteRaw < 0 || minuteRaw > 59 || secondRaw < 0 || secondRaw > 59) return null;
+  return {
+    hh: String(hour).padStart(2, '0'),
+    mm: String(minuteRaw).padStart(2, '0'),
+    ss: String(secondRaw).padStart(2, '0'),
+  };
+}
+
+function resolveTimezoneOffsetFromText(rawText: string): { offset: string; label: string } {
+  if (/\b(?:UTC|GMT)\b/i.test(rawText)) {
+    return { offset: 'Z', label: 'UTC' };
+  }
+  const explicitOffset = rawText.match(/([+-](?:0\d|1[0-4]):[0-5]\d)/);
+  if (explicitOffset) {
+    return { offset: explicitOffset[1], label: explicitOffset[1] };
+  }
+  // Indian notices and IST mentions default to +05:30
+  return { offset: '+05:30', label: 'IST' };
+}
+
+/**
+ * Extracts an exact official closing timestamp (e.g., "15 December 2026, 5:00 PM IST" ->
+ * "2026-12-15T17:00:00+05:30") ONLY when the source text explicitly includes a closing time.
+ * Returns null for date-only values so date-only deadlines retain the IST end-of-day rule.
+ */
+export function parseExactOfficialDeadlineTimestamp(
+  rawText: string | undefined | null
+): {
+  isoTimestamp: string;
+  calendarDate: string;
+  timezoneLabel: string;
+  epochMs: number;
+} | null {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return null;
+
+  // 1. Direct ISO-8601 timestamp with time component and explicit timezone offset/Z
+  const isoTsMatch = trimmed.match(
+    /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/i
+  );
+  if (isoTsMatch) {
+    const dateKey = isoTsMatch[1];
+    if (!parseValidatedCalendarDateParts(dateKey)) return null;
+    const hms = normalizeHourMinuteSecond(
+      Number(isoTsMatch[2]),
+      Number(isoTsMatch[3]),
+      isoTsMatch[4] ? Number(isoTsMatch[4]) : 0
+    );
+    if (!hms) return null;
+    const tz = isoTsMatch[5].toUpperCase();
+    const isoTimestamp = `${dateKey}T${hms.hh}:${hms.mm}:${hms.ss}${tz}`;
+    const epochMs = Date.parse(isoTimestamp);
+    if (!Number.isFinite(epochMs)) return null;
+    return {
+      isoTimestamp,
+      calendarDate: dateKey,
+      timezoneLabel: tz === '+05:30' ? 'IST' : tz === 'Z' ? 'UTC' : tz,
+      epochMs,
+    };
+  }
+
+  // Extract explicit clock time (requires either AM/PM or HH:MM with hrs/IST/UTC/at/by context)
+  const timeMatch = trimmed.match(
+    /\b(?:at|by|until|till|before|on|,|\s)\s*(\d{1,2})(?::(\d{2}))(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?(?:\s*(?:hrs?|hours?))?(?:\s*(IST|UTC|GMT|[+-]\d{2}:\d{2}))?\b/i
+  ) || trimmed.match(
+    /\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?:\s*(IST|UTC|GMT|[+-]\d{2}:\d{2}))?\b/i
+  );
+  if (!timeMatch) return null;
+
+  const hasAmPm = Boolean(timeMatch[4] || (timeMatch.length <= 5 && timeMatch[3] && /[ap]\.?m\.?/i.test(timeMatch[3])));
+  let hourRaw: number;
+  let minuteRaw: number;
+  let secondRaw = 0;
+  let ampm: string | undefined;
+
+  if (timeMatch[2] !== undefined && /^\d{2}$/.test(timeMatch[2]) && (!timeMatch[3] || /^\d{2}$/.test(timeMatch[3]))) {
+    hourRaw = Number(timeMatch[1]);
+    minuteRaw = Number(timeMatch[2]);
+    secondRaw = timeMatch[3] ? Number(timeMatch[3]) : 0;
+    ampm = timeMatch[4] || undefined;
+  } else {
+    hourRaw = Number(timeMatch[1]);
+    minuteRaw = timeMatch[2] ? Number(timeMatch[2]) : 0;
+    ampm = timeMatch[3] || undefined;
+  }
+
+  // Require either AM/PM, timezone label, or "hrs" to avoid misparsing random colon text as a time
+  if (!hasAmPm && !/\b(?:IST|UTC|GMT|hrs?|hours?|T\d{2}:\d{2})\b/i.test(trimmed)) {
+    return null;
+  }
+
+  const hms = normalizeHourMinuteSecond(hourRaw, minuteRaw, secondRaw, ampm);
+  if (!hms) return null;
+
+  // Extract calendar date from raw text
+  let calendarDate: string | null = null;
+
+  const isoDateMatch = trimmed.match(/\b(202[4-9]|203[0-2])-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
+  if (isoDateMatch) {
+    calendarDate = `${isoDateMatch[1]}-${isoDateMatch[2]}-${isoDateMatch[3]}`;
+  }
+
+  if (!calendarDate) {
+    const dmyNamed = trimmed.match(
+      /\b([0-3]?\d)(?:st|nd|rd|th)?\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[,\s]+(202[4-9]|203[0-2])\b/i
+    );
+    if (dmyNamed) {
+      const m = EXACT_DEADLINE_MONTH_MAP[dmyNamed[2].toLowerCase()];
+      if (m) calendarDate = `${dmyNamed[3]}-${m}-${dmyNamed[1].padStart(2, '0')}`;
+    }
+  }
+
+  if (!calendarDate) {
+    const mdyNamed = trimmed.match(
+      /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+([0-3]?\d)(?:st|nd|rd|th)?[,\s]+(202[4-9]|203[0-2])\b/i
+    );
+    if (mdyNamed) {
+      const m = EXACT_DEADLINE_MONTH_MAP[mdyNamed[1].toLowerCase()];
+      if (m) calendarDate = `${mdyNamed[3]}-${m}-${mdyNamed[2].padStart(2, '0')}`;
+    }
+  }
+
+  if (!calendarDate) {
+    const dmySlash = trimmed.match(/\b([0-3]?\d)[/-]([01]?\d)[/-](202[4-9]|203[0-2])\b/);
+    if (dmySlash) {
+      const d = Number(dmySlash[1]);
+      const m = Number(dmySlash[2]);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        calendarDate = `${dmySlash[3]}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+  }
+
+  if (!calendarDate || !parseValidatedCalendarDateParts(calendarDate)) {
+    return null;
+  }
+
+  const tzInfo = resolveTimezoneOffsetFromText(trimmed);
+  const isoTimestamp = `${calendarDate}T${hms.hh}:${hms.mm}:${hms.ss}${tzInfo.offset}`;
+  const epochMs = Date.parse(isoTimestamp);
+  if (!Number.isFinite(epochMs)) return null;
+
+  return {
+    isoTimestamp,
+    calendarDate,
+    timezoneLabel: tzInfo.label,
+    epochMs,
+  };
+}
+
 /**
  * Returns the canonical UTC timestamp (ms) when an opportunity deadline closes:
+ * - When `deadlineExactAt` (or an exact timestamp inside `deadline`) is present, uses that exact
+ *   closing instant and NEVER extends it to midnight.
  * - Date-only `YYYY-MM-DD` stays actionable through 23:59:59.999 IST (`+05:30`).
- * - ISO timestamps with explicit time/offset use their exact closing instant.
  * - Explicit rolling or missing/unparseable deadlines return `null`.
  */
-export function getOpportunityDeadlineEndMs(deadline?: string | null): number | null {
+export function getOpportunityDeadlineEndMs(
+  deadline?: string | null,
+  deadlineExactAt?: string | null
+): number | null {
+  if (deadlineExactAt && typeof deadlineExactAt === 'string') {
+    const exact = parseExactOfficialDeadlineTimestamp(deadlineExactAt);
+    if (exact) return exact.epochMs;
+    const directMs = Date.parse(deadlineExactAt.trim());
+    if (Number.isFinite(directMs)) return directMs;
+  }
   const trimmed = (deadline || '').trim();
   if (!trimmed || isExplicitRollingDeadline(trimmed)) {
     return null;
+  }
+  const exactInDeadline = parseExactOfficialDeadlineTimestamp(trimmed);
+  if (exactInDeadline) {
+    return exactInDeadline.epochMs;
   }
   const exactCalendar = parseValidatedCalendarDateParts(trimmed);
   if (exactCalendar) {
@@ -1143,11 +1459,14 @@ export function getOpportunityDeadlineEndMs(deadline?: string | null): number | 
 /**
  * Computes deadline urgency relative to the actual current IST (`Asia/Kolkata`) date
  * or an explicitly injected reference date/timestamp for deterministic testing.
- * Never infers rolling availability from missing deadline information.
+ * - Preserves exact official closing timestamps (`deadlineExactAt`) without extending to midnight.
+ * - Uses IST end-of-day (`23:59:59+05:30`) only for date-only `YYYY-MM-DD` deadlines.
+ * - Never infers rolling availability from missing deadline information.
  */
 export function getDeadlineMetrics(
   deadline: string,
-  referenceDate?: Date | string
+  referenceDate?: Date | string,
+  deadlineExactAt?: string | null
 ): {
   daysRemaining: number | null;
   label: string;
@@ -1157,7 +1476,11 @@ export function getDeadlineMetrics(
   isMissingDeadline: boolean;
 } {
   const trimmed = (deadline || '').trim();
-  if (!trimmed) {
+  const exactTs =
+    parseExactOfficialDeadlineTimestamp(deadlineExactAt) ||
+    parseExactOfficialDeadlineTimestamp(trimmed);
+
+  if (!trimmed && !exactTs) {
     return {
       daysRemaining: null,
       label: 'Deadline unspecified',
@@ -1167,7 +1490,7 @@ export function getDeadlineMetrics(
       isMissingDeadline: true,
     };
   }
-  if (isExplicitRollingDeadline(trimmed)) {
+  if (!exactTs && isExplicitRollingDeadline(trimmed)) {
     return {
       daysRemaining: null,
       label: 'Rolling window',
@@ -1179,6 +1502,75 @@ export function getDeadlineMetrics(
   }
 
   const anchorIstKey = getIstCalendarDateKey(referenceDate);
+
+  if (exactTs) {
+    const targetIstKey = getIstCalendarDateKey(new Date(exactTs.epochMs));
+    const diffDays = computeIstCalendarDayDiff(targetIstKey, anchorIstKey);
+    const refMs = resolveReferenceTimestampMs(referenceDate);
+
+    // Exact closing timestamp enforcement: closed AT or AFTER exact closing instant (refMs >= exactMs).
+    if (refMs !== null) {
+      if (refMs >= exactTs.epochMs) {
+        return {
+          daysRemaining: diffDays < 0 ? diffDays : 0,
+          label: diffDays < 0 ? `Closed ${Math.abs(diffDays)}d ago` : 'Closed today',
+          isClosingSoon: false,
+          isExpired: true,
+          isRolling: false,
+          isMissingDeadline: false,
+        };
+      }
+      if (diffDays <= 0) {
+        return {
+          daysRemaining: 0,
+          label: 'Closes today',
+          isClosingSoon: true,
+          isExpired: false,
+          isRolling: false,
+          isMissingDeadline: false,
+        };
+      }
+      return {
+        daysRemaining: diffDays,
+        label: `Closes in ${diffDays}d`,
+        isClosingSoon: diffDays <= 14,
+        isExpired: false,
+        isRolling: false,
+        isMissingDeadline: false,
+      };
+    }
+
+    // Date-only referenceDate string (e.g. '2026-12-16'): compare by IST calendar day
+    if (diffDays < 0) {
+      return {
+        daysRemaining: diffDays,
+        label: `Closed ${Math.abs(diffDays)}d ago`,
+        isClosingSoon: false,
+        isExpired: true,
+        isRolling: false,
+        isMissingDeadline: false,
+      };
+    }
+    if (diffDays === 0) {
+      return {
+        daysRemaining: 0,
+        label: 'Closes today',
+        isClosingSoon: true,
+        isExpired: false,
+        isRolling: false,
+        isMissingDeadline: false,
+      };
+    }
+    return {
+      daysRemaining: diffDays,
+      label: `Closes in ${diffDays}d`,
+      isClosingSoon: diffDays <= 14,
+      isExpired: false,
+      isRolling: false,
+      isMissingDeadline: false,
+    };
+  }
+
   const exactCalendar = parseValidatedCalendarDateParts(trimmed);
 
   let diffDays: number;
@@ -1203,7 +1595,7 @@ export function getDeadlineMetrics(
     diffDays = computeIstCalendarDayDiff(targetIstKey, anchorIstKey);
 
     const refMs = resolveReferenceTimestampMs(referenceDate);
-    if (diffDays === 0 && refMs !== null && parsedTargetMs < refMs) {
+    if (diffDays === 0 && refMs !== null && refMs >= parsedTargetMs) {
       sameDayAlreadyPassed = true;
     }
   }
@@ -1263,10 +1655,14 @@ export function getDeadlineMetrics(
  * - Returns true if status/lifecycle/deadlineType explicitly marks the listing closed/expired.
  * - Returns false for explicitly rolling opportunities.
  * - Returns false for missing deadlines (never inferred as rolling).
+ * - When `deadlineExactAt` is present (e.g., `2026-12-15T17:00:00+05:30`), expires strictly at
+ *   that closing timestamp (never extended to midnight).
  * - For date-only `YYYY-MM-DD`, stays actionable through 23:59:59 IST (`Asia/Kolkata`).
  */
 export function isOpportunityDeadlineExpired(
-  opp: Pick<OpportunityRecord, 'deadline' | 'deadlineType' | 'status' | 'lifecycleState'>,
+  opp: Pick<OpportunityRecord, 'deadline' | 'deadlineType' | 'status' | 'lifecycleState'> & {
+    deadlineExactAt?: string;
+  },
   referenceDate?: Date | string
 ): boolean {
   if (
@@ -1277,14 +1673,15 @@ export function isOpportunityDeadlineExpired(
   ) {
     return true;
   }
-  if (isExplicitRollingDeadline(opp.deadline, opp.deadlineType)) {
+  if (!opp.deadlineExactAt && isExplicitRollingDeadline(opp.deadline, opp.deadlineType)) {
     return false;
   }
   const trimmed = (opp.deadline || '').trim();
-  if (!trimmed) {
+  if (!trimmed && !opp.deadlineExactAt) {
     return false;
   }
-  return getDeadlineMetrics(trimmed, referenceDate).isExpired;
+  return getDeadlineMetrics(trimmed, referenceDate, opp.deadlineExactAt).isExpired;
 }
+
 
 

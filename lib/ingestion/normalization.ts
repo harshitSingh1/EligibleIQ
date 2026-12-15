@@ -5,6 +5,7 @@ import {
   DeadlineType,
   OPPORTUNITY_CATEGORIES,
   OpportunityRecord,
+  parseExactOfficialDeadlineTimestamp,
 } from '@/lib/opportunities-data';
 import {
   RawExtractionPayload,
@@ -232,6 +233,7 @@ export function normalizeDeadline(
   referenceDateIso = '2026-11-01'
 ): {
   deadline: string;
+  deadlineExactAt?: string;
   deadlineType: DeadlineType;
   deadlineConfidence: DeadlineConfidenceStatus;
   rawDeadlinePreserved: string;
@@ -333,8 +335,11 @@ export function normalizeDeadline(
     };
   }
 
+  const exactTs = parseExactOfficialDeadlineTimestamp(preserved);
   // Validate calendar day (e.g. reject 2026-02-31)
-  const parsedTime = new Date(`${normalizedIso}T23:59:59+05:30`).getTime();
+  const parsedTime = exactTs
+    ? exactTs.epochMs
+    : new Date(`${normalizedIso}T23:59:59+05:30`).getTime();
   const [y, m, d] = normalizedIso.split('-').map(Number);
   const checkDate = new Date(Date.UTC(y, m - 1, d));
   if (
@@ -353,22 +358,29 @@ export function normalizeDeadline(
     };
   }
 
-  const refTime = new Date(`${referenceDateIso}T00:00:00+05:30`).getTime();
+  const refHasTime = /T\d{2}:\d{2}/.test(referenceDateIso);
+  const refTime = refHasTime
+    ? Date.parse(referenceDateIso)
+    : new Date(`${referenceDateIso}T00:00:00+05:30`).getTime();
   const isExtended = /\bextended\b/i.test(preserved);
 
-  if (parsedTime < refTime) {
+  const isExpiredExact = exactTs && refHasTime ? refTime >= parsedTime : parsedTime < refTime;
+
+  if (isExpiredExact) {
     return {
       deadline: normalizedIso,
+      ...(exactTs ? { deadlineExactAt: exactTs.isoTimestamp } : {}),
       deadlineType: 'Closed',
       deadlineConfidence: 'Already closed / Expired',
       rawDeadlinePreserved: preserved,
       requiresReview: true,
-      reviewReason: `Extracted deadline (${normalizedIso}) has already passed relative to ${referenceDateIso}.`,
+      reviewReason: `Extracted deadline (${exactTs ? exactTs.isoTimestamp : normalizedIso}) has already passed relative to ${referenceDateIso}.`,
     };
   }
 
   return {
     deadline: normalizedIso,
+    ...(exactTs ? { deadlineExactAt: exactTs.isoTimestamp } : {}),
     deadlineType: isExtended ? 'Extended' : 'Officially announced',
     deadlineConfidence: 'Confirmed fixed date (IST)',
     rawDeadlinePreserved: preserved,
@@ -691,6 +703,7 @@ export function normalizeExtractionToCandidate(
     ...(assessmentResult.assessmentDate ? { assessmentDate: assessmentResult.assessmentDate } : {}),
     ...(feeResult.applicationFee ? { applicationFee: feeResult.applicationFee } : {}),
     deadline: deadlineResult.deadline,
+    ...(deadlineResult.deadlineExactAt ? { deadlineExactAt: deadlineResult.deadlineExactAt } : {}),
     deadlineType: deadlineResult.deadlineType,
     deadlineConfidence: deadlineResult.deadlineConfidence,
     rawDeadlinePreserved: deadlineResult.rawDeadlinePreserved,

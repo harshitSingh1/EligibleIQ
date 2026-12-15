@@ -4,6 +4,7 @@ import {
   TrackedApplication,
   evaluateEligibility,
   getDeadlineMetrics,
+  resolveExperienceRequirement,
 } from '@/lib/opportunities-data';
 import {
   isOpportunityUnknownDeadline,
@@ -633,21 +634,38 @@ export function buildComprehensiveEligibilityBreakdown(
   const expReason = baseAssessment.reasons.find(
     (r) => r.criterion === 'Experience Requirement'
   );
+  const resolvedExp = resolveExperienceRequirement(opp);
   rows.push({
     id: 'req-experience',
-    requirementLabel: 'Prior Experience Limit',
-    opportunityRequirementText:
-      opp.maxExperienceMonths === 0
-        ? 'Freshers / 0 months prior full-time experience'
-        : `Up to ${opp.maxExperienceMonths} months experience`,
+    requirementLabel: 'Prior Experience Requirement',
+    opportunityRequirementText: resolvedExp.displayLabel,
     userProfileText: `${profile.experienceMonths} months`,
-    outcome: expReason?.passed === 'yes' ? 'matches' : 'conflicts',
-    outcomeLabel: expReason?.passed === 'yes' ? 'Matches' : 'Does not match',
+    outcome:
+      resolvedExp.kind === 'unknown'
+        ? 'unknown_in_source'
+        : expReason?.passed === 'yes'
+          ? 'matches'
+          : expReason?.passed === 'confirm'
+            ? 'needs_confirmation'
+            : 'conflicts',
+    outcomeLabel:
+      resolvedExp.kind === 'unknown'
+        ? 'Not specified in source'
+        : expReason?.passed === 'yes'
+          ? 'Matches'
+          : expReason?.passed === 'confirm'
+            ? 'Needs confirmation'
+            : 'Does not match',
     explanation:
-      expReason?.explanation ||
-      `Maximum permitted experience is ${opp.maxExperienceMonths} months.`,
-    evidenceBasis: 'Normalized from source',
-    evidenceExcerpt: `Cohort experience cap: ≤ ${opp.maxExperienceMonths} months.`,
+      resolvedExp.kind === 'unknown'
+        ? 'The official notice did not explicitly specify a minimum or maximum experience requirement. Verify on the official application page before applying.'
+        : expReason?.explanation || resolvedExp.displayLabel,
+    evidenceBasis:
+      resolvedExp.kind === 'unknown' ? 'Needs human review' : 'Normalized from source',
+    evidenceExcerpt:
+      resolvedExp.kind === 'unknown'
+        ? 'Experience requirement omitted in official listing.'
+        : `Experience requirement: ${resolvedExp.displayLabel}.`,
   });
 
     // Row 7: Academic Score / Minimum CGPA or Percentage (when specified on opportunity)

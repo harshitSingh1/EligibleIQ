@@ -939,7 +939,8 @@ describe('C02.02B — Greenhouse Public Job Board ATS Connector Contract & Zero-
     expect(proposed.eligibleBatches).toEqual([]);
     expect(proposed.eligibleStages).toEqual([]);
     expect(proposed.eligibleDegrees).toEqual([]);
-    expect(proposed.maxExperienceMonths).toBe(0);
+    expect(proposed.maxExperienceMonths).toBeNull();
+    expect(proposed.experienceRequirementStatus).toBe('unknown');
     expect(proposed.compensation).toBe('Not specified');
     expect(proposed.deadline).toBe('TBA');
     expect(proposed.deadlineType).toBe('Rolling applications');

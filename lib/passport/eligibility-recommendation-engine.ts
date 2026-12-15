@@ -25,6 +25,7 @@ import {
   TrackedApplication,
   WorkMode,
   getDeadlineMetrics,
+  resolveExperienceRequirement,
 } from '@/lib/opportunities-data';
 import {
   isOpportunityRollingDeadline,
@@ -705,6 +706,11 @@ export function evaluateHardOpportunityEligibility(
     Array.isArray(opp.compositeEligibilityRules) &&
     opp.compositeEligibilityRules.length > 0;
 
+  const resolvedExperience = resolveExperienceRequirement(opp);
+  const unknownFieldsSet = new Set(
+    (opp.unknownEligibilityFields || []).map((f) => f.trim().toLowerCase())
+  );
+
   const hasAnyStructuredOpportunityRule =
     hasStructuredStages ||
     hasStructuredBatches ||
@@ -717,8 +723,7 @@ export function evaluateHardOpportunityEligibility(
     hasStructuredAge ||
     hasStructuredNationality ||
     hasCompositeRules ||
-    typeof opp.maxExperienceMonths === 'number' ||
-    typeof opp.minExperienceMonths === 'number';
+    resolvedExperience.kind !== 'unknown';
 
   const hasNoCorePassportData =
     !profile.academicStage &&
@@ -848,6 +853,20 @@ export function evaluateHardOpportunityEligibility(
         passportSectionId: 'education',
       });
     }
+  } else if (unknownFieldsSet.has('degrees') || unknownFieldsSet.has('eligibledegrees')) {
+    evaluations.push({
+      id: 'req-degree',
+      requirement: 'Degree & Education Level',
+      importance: 'mandatory',
+      studentValue: (profile.degree || '').trim() || 'Not provided in Passport',
+      requiredValue: 'Not specified in official notice',
+      result: 'Unknown',
+      explanation:
+        'Degree eligibility was not explicitly specified in the official listing. Verify directly on the official notice before applying.',
+      missingInformation: null,
+      fieldKey: 'degree',
+      passportSectionId: 'education',
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1327,14 +1346,28 @@ export function evaluateHardOpportunityEligibility(
   }
 
   // ---------------------------------------------------------------------------
-  // 8. Prior Experience Requirement (minExperienceMonths & maxExperienceMonths)
+  // 8. Prior Experience Requirement (explicit vs unknown — NEVER assume fresher when unknown)
   // ---------------------------------------------------------------------------
-  if (
-    typeof opp.maxExperienceMonths === 'number' ||
-    typeof opp.minExperienceMonths === 'number'
-  ) {
-    const minExp = opp.minExperienceMonths ?? 0;
-    const maxExp = opp.maxExperienceMonths ?? 120;
+  if (resolvedExperience.kind === 'unknown') {
+    evaluations.push({
+      id: 'req-experience',
+      requirement: 'Experience Requirement',
+      importance: 'mandatory',
+      studentValue:
+        typeof profile.experienceMonths === 'number' && Number.isFinite(profile.experienceMonths)
+          ? `${profile.experienceMonths} months`
+          : 'Not specified',
+      requiredValue: 'Not specified in official notice',
+      result: 'Unknown',
+      explanation:
+        'Experience requirement was not explicitly stated in the official listing. Do not assume fresher eligibility; verify on the official notice before applying.',
+      missingInformation: null,
+      fieldKey: 'experienceMonths',
+      passportSectionId: 'skills',
+    });
+  } else {
+    const minExp = resolvedExperience.minMonths ?? 0;
+    const maxExp = resolvedExperience.maxMonths ?? 120;
     const isExperienceUnspecified =
       typeof profile.experienceMonths === 'number' &&
       !Number.isFinite(profile.experienceMonths);
@@ -1343,14 +1376,7 @@ export function evaluateHardOpportunityEligibility(
       Number.isFinite(profile.experienceMonths)
         ? profile.experienceMonths
         : 0;
-    const reqExpText =
-      minExp > 0 && typeof opp.maxExperienceMonths === 'number'
-        ? `${minExp}–${maxExp} months experience`
-        : minExp > 0
-        ? `At least ${minExp} months experience`
-        : maxExp === 0
-        ? '0 months (Freshers only)'
-        : `Up to ${maxExp} months experience`;
+    const reqExpText = resolvedExperience.displayLabel;
 
     if (isExperienceUnspecified) {
       evaluations.push({
@@ -1380,8 +1406,8 @@ export function evaluateHardOpportunityEligibility(
         requiredValue: reqExpText,
         result: 'Pass',
         explanation:
-          userExp === 0 && minExp === 0
-            ? 'No prior work experience required; freshers eligible.'
+          userExp === 0 && resolvedExperience.acceptsZeroExperience
+            ? 'Official listing explicitly accepts zero prior work experience.'
             : `Your ${userExp} months experience is within the ${reqExpText} requirement.`,
         missingInformation: null,
         fieldKey: 'experienceMonths',
@@ -1404,6 +1430,38 @@ export function evaluateHardOpportunityEligibility(
         passportSectionId: 'skills',
       });
     }
+  }
+
+  // Flag unknown graduation batch or academic stage explicitly when omitted on source
+  if (!hasStructuredBatches && (unknownFieldsSet.has('batches') || unknownFieldsSet.has('eligiblebatches'))) {
+    evaluations.push({
+      id: 'req-batch',
+      requirement: 'Graduation Batch',
+      importance: 'mandatory',
+      studentValue: profile.graduationYear ? String(profile.graduationYear) : 'Not provided',
+      requiredValue: 'Not specified in official notice',
+      result: 'Unknown',
+      explanation:
+        'Eligible graduation batches were not specified in the official listing. Confirm directly before applying.',
+      missingInformation: null,
+      fieldKey: 'graduationYear',
+      passportSectionId: 'education',
+    });
+  }
+  if (!hasStructuredStages && (unknownFieldsSet.has('stages') || unknownFieldsSet.has('eligiblestages'))) {
+    evaluations.push({
+      id: 'req-stage',
+      requirement: 'Academic Stage',
+      importance: 'mandatory',
+      studentValue: profile.academicStage || 'Not provided',
+      requiredValue: 'Not specified in official notice',
+      result: 'Unknown',
+      explanation:
+        'Eligible academic stages were not specified in the official listing. Confirm directly before applying.',
+      missingInformation: null,
+      fieldKey: 'academicStage',
+      passportSectionId: 'education',
+    });
   }
 
   // ---------------------------------------------------------------------------

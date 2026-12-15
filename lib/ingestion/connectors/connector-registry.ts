@@ -74,7 +74,11 @@ export interface SourceConnectorConfig {
     categoryField?: string;
     assessmentDateField?: string;
     applicationFeeField?: string;
+    includeGlobalSeniorRoles?: boolean;
+    maxDetailFetchesPerRun?: number;
   };
+  maxRecordsPerRun?: number;
+  maxDetailFetchesPerRun?: number;
   crawlPolicy?: {
     maxDepth: number;
     maxResponseBytes: number;
