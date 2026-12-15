@@ -50,6 +50,10 @@ import type {
   SyncCheckpoint,
 } from '@/lib/ingestion/connectors/connector-registry';
 import type { OpportunityCategory } from '@/lib/opportunities-data';
+import {
+  analyzeAtsPosting,
+  evaluateLightweightAtsListingPromising,
+} from '@/lib/ingestion/ats-eligibility-and-relevance';
 
 function computeGreenhouseContentSha256(input: string): string {
   const bytes = new TextEncoder().encode(input);
@@ -292,44 +296,37 @@ const SENIOR_OR_NON_ENTRY_TITLE_RE =
  * are never misclassified as Indian fresher opportunities.
  */
 export function evaluateGreenhouseJobRelevance(
-  job: Pick<GreenhouseJobPayload, 'title' | 'location' | 'offices' | 'content'>
+  job: Pick<GreenhouseJobPayload, 'title' | 'location' | 'offices' | 'content' | 'departments'>
 ): GreenhouseJobRelevanceResult {
   const title = cleanText(typeof job.title === 'string' ? job.title : '');
   const locationName = cleanText(
     job.location && typeof job.location.name === 'string' ? job.location.name : ''
   );
-  const officeText = Array.isArray(job.offices)
+  const officeLocations = Array.isArray(job.offices)
     ? job.offices
-        .map((o) => `${cleanText(o?.name)} ${cleanText(o?.location)}`)
+        .map((o) => `${cleanText(o?.name)} ${cleanText(o?.location)}`.trim())
         .filter(Boolean)
-        .join(' ')
+    : [];
+  const departmentText = Array.isArray(job.departments)
+    ? job.departments.map((d) => cleanText(d?.name)).filter(Boolean).join(' ')
     : '';
-  const combinedLocation = `${locationName} ${officeText} ${title}`.trim();
 
-  const isIndiaLocation = INDIA_LOCATION_RE.test(combinedLocation);
-  const isGlobalRemote = EXPLICIT_GLOBAL_REMOTE_RE.test(combinedLocation);
-  const isIndiaOrRelevantRemote = isIndiaLocation || isGlobalRemote;
+  const lightweight = evaluateLightweightAtsListingPromising({
+    title,
+    primaryLocation: locationName,
+    secondaryLocations: officeLocations,
+  });
 
-  const isEntryOrStudentLevel = ENTRY_OR_STUDENT_TITLE_RE.test(title);
-  const isExplicitlySenior = SENIOR_OR_NON_ENTRY_TITLE_RE.test(title);
-
-  const reasons: string[] = [];
-  if (isIndiaLocation) reasons.push('Location matches India');
-  else if (isGlobalRemote) reasons.push('Location explicitly indicates global remote');
-  else reasons.push(`Location "${locationName || 'unspecified'}" does not indicate India or global remote`);
-
-  if (isExplicitlySenior) reasons.push(`Title "${title}" indicates senior/experienced/leadership role`);
-  if (isEntryOrStudentLevel) reasons.push(`Title "${title}" matches student/intern/entry-level role`);
-
-  const isPromisingForIndiaStudentCatalogue =
-    isIndiaOrRelevantRemote && !isExplicitlySenior;
+  const isIndiaOrRelevantRemote =
+    lightweight.geographicStatus === 'india_explicit' ||
+    lightweight.geographicStatus === 'india_remote_eligible';
 
   return {
     isIndiaOrRelevantRemote,
-    isEntryOrStudentLevel,
-    isExplicitlySenior,
-    isPromisingForIndiaStudentCatalogue,
-    reasons,
+    isEntryOrStudentLevel: lightweight.isEntryOrStudentTitle,
+    isExplicitlySenior: lightweight.isExplicitlySeniorTitle,
+    isPromisingForIndiaStudentCatalogue: lightweight.promising,
+    reasons: lightweight.reasons,
   };
 }
 
@@ -352,134 +349,22 @@ export function extractExplicitGreenhouseEligibility(
   sanitizedDescription: string,
   title: string
 ): ExtractedGreenhouseEligibility {
-  const text = cleanText(sanitizedDescription);
-  const lower = text.toLowerCase();
-  const titleLower = cleanText(title).toLowerCase();
-
-  let minExperienceMonths: number | undefined;
-  let maxExperienceMonths: number | null = null;
-  let experienceRequirementStatus: ExtractedGreenhouseEligibility['experienceRequirementStatus'] =
-    'unknown';
-
-  // 1. Explicit numeric year range (e.g., "0-2 years of experience", "2 to 4 years experience")
-  const yearRangeMatch = text.match(
-    /\b(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\s*\+?\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+|software\s+engineering\s+)?experience\b/i
-  );
-  if (yearRangeMatch) {
-    const minY = Number(yearRangeMatch[1]);
-    const maxY = Number(yearRangeMatch[2]);
-    if (minY >= 0 && maxY >= minY && maxY <= 10) {
-      minExperienceMonths = minY * 12;
-      maxExperienceMonths = maxY * 12;
-      experienceRequirementStatus =
-        minY === 0 ? 'zero_experience_explicit' : 'explicit_range';
-    }
-  }
-
-  // 2. Explicit minimum years (e.g., "3+ years of experience", "at least 2 years of experience", "minimum 4 years")
-  if (experienceRequirementStatus === 'unknown') {
-    const minYearMatch =
-      text.match(
-        /\b(?:at\s+least|minimum(?:\s+of)?|min\.?)\s*(\d{1,2})\s*\+?\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+)?experience\b/i
-      ) ||
-      text.match(
-        /\b(\d{1,2})\+\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+|software\s+engineering\s+)?experience\b/i
-      );
-    if (minYearMatch) {
-      const minY = Number(minYearMatch[1]);
-      if (minY > 0 && minY <= 10) {
-        minExperienceMonths = minY * 12;
-        maxExperienceMonths = null;
-        experienceRequirementStatus = 'explicit_range';
-      } else if (minY === 0) {
-        minExperienceMonths = 0;
-        maxExperienceMonths = 0;
-        experienceRequirementStatus = 'zero_experience_explicit';
-      }
-    }
-  }
-
-  // 3. Explicit maximum years (e.g., "up to 2 years of experience")
-  if (experienceRequirementStatus === 'unknown') {
-    const maxYearMatch = text.match(
-      /\b(?:up\s+to|maximum(?:\s+of)?|max\.?|less\s+than)\s*(\d{1,2})\s*years?\s+(?:of\s+)?(?:relevant\s+|industry\s+|professional\s+|work\s+)?experience\b/i
-    );
-    if (maxYearMatch) {
-      const maxY = Number(maxYearMatch[1]);
-      if (maxY >= 0 && maxY <= 10) {
-        minExperienceMonths = 0;
-        maxExperienceMonths = maxY * 12;
-        experienceRequirementStatus = 'zero_experience_explicit';
-      }
-    }
-  }
-
-  // 4. Explicit zero-experience wording ONLY when explicitly stated in the description
-  if (
-    experienceRequirementStatus === 'unknown' &&
-    /\b(?:no\s+prior\s+(?:work\s+|industry\s+)?experience\s+(?:required|needed)|freshers?\s+(?:are\s+)?(?:welcome|eligible|may\s+apply)|0\s*years?\s+(?:of\s+)?experience|currently\s+enrolled\s+in\s+(?:a\s+)?(?:bachelor|undergraduate|master|degree)\s+program)\b/i.test(
-      lower
-    )
-  ) {
-    minExperienceMonths = 0;
-    maxExperienceMonths = 0;
-    experienceRequirementStatus = 'zero_experience_explicit';
-  }
-
-  // Explicit degrees ONLY when written in description
-  const degrees = new Set<string>();
-  if (/\b(?:b\.?\s*tech|b\.?\s*e\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering|science|degree)|bs\/ba|b\.?s\.?\s+in\s+computer\s+science)\b/i.test(text)) {
-    degrees.add('B.Tech / B.E.');
-  }
-  if (/\b(?:m\.?\s*tech|m\.?\s*s\.?\s+in|master(?:'s)?\s+degree|mca)\b/i.test(text)) {
-    degrees.add('M.Tech / MCA');
-  }
-  if (/\b(?:b\.?\s*sc\.?|bca)\b/i.test(text)) {
-    degrees.add('B.Sc / BCA');
-  }
-  if (/\b(?:ph\.?\s*d\.?|doctoral)\b/i.test(text)) {
-    degrees.add('PhD / Doctoral');
-  }
-
-  // Explicit graduation batches ONLY when coupled with graduation/batch/class context
-  const batches = new Set<number>();
-  const batchContextMatches = text.matchAll(
-    /\b(?:class\s+of|batch\s+of|graduating\s+(?:in\s+)?|graduation\s+(?:in|year)?\s*)(202[5-9]|203[0-2])\b/gi
-  );
-  for (const m of batchContextMatches) {
-    batches.add(Number(m[1]));
-  }
-
-  // Explicit academic stages ONLY when explicitly stated
-  const stages = new Set<NormalizedOpportunityCandidate['eligibleStages'][number]>();
-  if (/\b(?:penultimate|pre-final|third\s+year|3rd\s+year)\b/i.test(lower)) {
-    stages.add('Third Year');
-  }
-  if (/\b(?:final\s+year|4th\s+year|graduating\s+student)\b/i.test(lower)) {
-    stages.add('Final Year');
-  }
-  if (/\b(?:recent\s+graduate|new\s+grad|university\s+graduate)\b/i.test(`${lower} ${titleLower}`)) {
-    stages.add('Recent Graduate');
-  }
-
-  const eligibleDegrees = Array.from(degrees);
-  const eligibleBatches = Array.from(batches).sort((a, b) => a - b);
-  const eligibleStages = Array.from(stages);
-
-  const unknownEligibilityFields: string[] = [];
-  if (experienceRequirementStatus === 'unknown') unknownEligibilityFields.push('experience');
-  if (eligibleDegrees.length === 0) unknownEligibilityFields.push('degrees');
-  if (eligibleBatches.length === 0) unknownEligibilityFields.push('batches');
-  if (eligibleStages.length === 0) unknownEligibilityFields.push('stages');
-
+  const analysis = analyzeAtsPosting({
+    provider: 'greenhouse',
+    title,
+    descriptionText: sanitizedDescription,
+    primaryLocation: 'India',
+  });
   return {
-    ...(minExperienceMonths !== undefined ? { minExperienceMonths } : {}),
-    maxExperienceMonths,
-    experienceRequirementStatus,
-    eligibleDegrees,
-    eligibleBatches,
-    eligibleStages,
-    unknownEligibilityFields,
+    ...(analysis.minExperienceMonths !== undefined
+      ? { minExperienceMonths: analysis.minExperienceMonths }
+      : {}),
+    maxExperienceMonths: analysis.maxExperienceMonths,
+    experienceRequirementStatus: analysis.experienceRequirementStatus,
+    eligibleDegrees: analysis.eligibleDegrees,
+    eligibleBatches: analysis.eligibleBatches,
+    eligibleStages: analysis.eligibleStages,
+    unknownEligibilityFields: analysis.unknownEligibilityFields,
   };
 }
 
@@ -523,9 +408,9 @@ function inferAtsCategoryHint(
     return 'Apprenticeships';
   }
   if (/\b(?:campus|university\s+grad|new\s+grad|graduate\s+program|campus\s+hire)\b/.test(lower)) {
-    return 'Student programs';
+    return 'Jobs';
   }
-  return fallbackCategory || 'Jobs';
+  return fallbackCategory && fallbackCategory !== 'Internships' ? fallbackCategory : 'Jobs';
 }
 
 function inferWorkModeFromLocationAndTitle(
@@ -668,14 +553,25 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
     }
 
     let effectivePayload = injectedPayload;
+    let fetchAttempts = 0;
+    const httpOutcomes: Record<string, number> = {};
+
+    const recordHttpOutcome = (statusCode: number) => {
+      const key = statusCode > 0 ? String(statusCode) : 'network_error';
+      httpOutcomes[key] = (httpOutcomes[key] || 0) + 1;
+    };
 
     if (!effectivePayload && secureFetcher) {
       try {
+        fetchAttempts += 1;
         const reqHeaders: Record<string, string> = {
           accept: 'application/json',
         };
         if (checkpoint?.lastEtag) {
           reqHeaders['if-none-match'] = checkpoint.lastEtag;
+        }
+        if (checkpoint?.lastModifiedHeader) {
+          reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
         }
         const liveRes = await secureFetcher(config.endpointUrl, {
           method: 'GET',
@@ -686,12 +582,14 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
           maxResponseBytes:
             config.crawlPolicy?.maxResponseBytes ?? GREENHOUSE_DEFAULT_MAX_RESPONSE_BYTES,
         });
+        recordHttpOutcome(liveRes.statusCode);
         effectivePayload = {
           statusCode: liveRes.statusCode,
           headers: liveRes.headers,
           bodyText: liveRes.bodyText,
         };
       } catch (err) {
+        recordHttpOutcome(0);
         const code = (err as { code?: string })?.code;
         return {
           notModified: false,
@@ -702,6 +600,9 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
           errorClassification: mapSecureFetchCode(code),
           errorMessage:
             err instanceof Error ? err.message : 'Greenhouse public API fetch failed',
+          fetchAttempts,
+          httpOutcomes,
+          snapshotComplete: false,
         };
       }
     }
@@ -716,12 +617,23 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         errorClassification: 'validation_error',
         errorMessage:
           'No secure external transport configured for Greenhouse Job Board connector; refusing to fabricate a successful response.',
+        fetchAttempts,
+        httpOutcomes,
+        snapshotComplete: false,
       };
     }
 
     const status = effectivePayload.statusCode ?? 200;
+    if (fetchAttempts === 0) {
+      recordHttpOutcome(status);
+    }
     const rateRemHeader = effectivePayload.headers?.['x-ratelimit-remaining'];
     const rateRem = rateRemHeader !== undefined ? Number(rateRemHeader) : null;
+    const retryAfterHeader = effectivePayload.headers?.['retry-after'];
+    const retryAfterSeconds =
+      retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())
+        ? Number(retryAfterHeader.trim())
+        : null;
 
     if (status === 304) {
       return {
@@ -730,11 +642,16 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rawBodyOrItems: [],
         nextCheckpoint: {
           lastEtag: effectivePayload.headers?.etag ?? checkpoint?.lastEtag ?? null,
+          lastModifiedHeader:
+            effectivePayload.headers?.['last-modified'] ?? checkpoint?.lastModifiedHeader ?? null,
           updatedAt: new Date().toISOString(),
         },
         rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
         errorClassification: null,
         errorMessage: null,
+        fetchAttempts,
+        httpOutcomes,
+        snapshotComplete: false,
       };
     }
 
@@ -747,6 +664,10 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rateLimitRemaining: 0,
         errorClassification: 'http_429_rate_limited',
         errorMessage: 'Greenhouse API rate limit exceeded (HTTP 429).',
+        fetchAttempts,
+        httpOutcomes,
+        snapshotComplete: false,
+        retryAfterSeconds,
       };
     }
 
@@ -759,6 +680,9 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
         errorClassification: 'http_4xx_client_error',
         errorMessage: `Greenhouse Job Board API returned client error HTTP ${status}.`,
+        fetchAttempts,
+        httpOutcomes,
+        snapshotComplete: false,
       };
     }
 
@@ -771,6 +695,9 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
         errorClassification: 'http_5xx_upstream_error',
         errorMessage: `Greenhouse Job Board API returned server error HTTP ${status}.`,
+        fetchAttempts,
+        httpOutcomes,
+        snapshotComplete: false,
       };
     }
 
@@ -793,6 +720,9 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
           rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
           errorClassification: 'validation_error',
           errorMessage: parsed.error,
+          fetchAttempts,
+          httpOutcomes,
+          snapshotComplete: false,
         };
       }
       payloadObj = parsed.value;
@@ -811,10 +741,72 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
         errorClassification: 'validation_error',
         errorMessage: 'Greenhouse Job Board response did not contain a valid "jobs" array.',
+        fetchAttempts,
+        httpOutcomes,
+        snapshotComplete: false,
       };
     }
 
     const jobs = (payloadObj as { jobs: unknown[] }).jobs;
+    const boardToken = parseGreenhouseBoardTokenFromUrl(config.endpointUrl).boardToken;
+
+    // Build complete board snapshot identity list and fingerprint from ALL valid jobs in HTTP 200 payload
+    const snapshotExternalIds: string[] = [];
+    const snapshotMarkerEntries: string[] = [];
+    const nextPostingMarkers: Record<string, string> = {};
+
+    for (const item of jobs) {
+      if (!item || typeof item !== 'object') continue;
+      const job = item as GreenhouseJobPayload;
+      if (job.id === undefined || job.id === null || String(job.id).trim() === '') continue;
+      const extId = String(job.id).trim();
+      const fullExternalKey = `greenhouse:${boardToken || source.id}:${extId}`;
+      snapshotExternalIds.push(fullExternalKey);
+      const marker =
+        typeof job.updated_at === 'string' && job.updated_at.trim()
+          ? job.updated_at.trim()
+          : `${cleanText(job.title)}|${cleanText(job.location?.name)}`;
+      snapshotMarkerEntries.push(`${extId}:${marker}`);
+      if (Object.keys(nextPostingMarkers).length < 500) {
+        nextPostingMarkers[fullExternalKey] = marker;
+      }
+    }
+
+    snapshotMarkerEntries.sort();
+    const snapshotFingerprint = computeGreenhouseContentSha256(snapshotMarkerEntries.join('\n'));
+
+    // If the complete board snapshot fingerprint is identical to the previous checkpoint, short-circuit cleanly
+    if (
+      checkpoint?.lastRecordHash &&
+      checkpoint.lastRecordHash === snapshotFingerprint &&
+      snapshotExternalIds.length > 0
+    ) {
+      return {
+        notModified: true,
+        statusCode: 304,
+        rawBodyOrItems: [],
+        nextCheckpoint: {
+          lastEtag: effectivePayload.headers?.etag ?? checkpoint.lastEtag ?? null,
+          lastModifiedHeader:
+            effectivePayload.headers?.['last-modified'] ?? checkpoint.lastModifiedHeader ?? null,
+          lastRecordHash: snapshotFingerprint,
+          seenExternalPostingMarkers: nextPostingMarkers,
+          updatedAt: new Date().toISOString(),
+        },
+        rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
+        errorClassification: null,
+        errorMessage: null,
+        fetchAttempts,
+        httpOutcomes,
+        totalDiscoveredInFeed: jobs.length,
+        excludedForAudienceCount: 0,
+        skippedDetailFetchUnchangedCount: snapshotExternalIds.length,
+        snapshotComplete: true,
+        snapshotExternalIds,
+        snapshotFingerprint,
+      };
+    }
+
     const boundedCap = Math.max(
       1,
       Math.min(source.maxRecordsPerRun, GREENHOUSE_MAX_RECORDS_HARD_CAP)
@@ -825,20 +817,26 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       /india/i.test(source.countryOrRegionScope || 'India');
 
     const candidateJobs: GreenhouseJobPayload[] = [];
+    let excludedForAudienceCount = 0;
+
     for (const item of jobs) {
       if (!item || typeof item !== 'object') continue;
       const job = item as GreenhouseJobPayload;
       if (filterForIndiaStudent) {
         const rel = evaluateGreenhouseJobRelevance(job);
-        if (!rel.isPromisingForIndiaStudentCatalogue) continue;
+        if (!rel.isPromisingForIndiaStudentCatalogue) {
+          excludedForAudienceCount += 1;
+          continue;
+        }
       }
       candidateJobs.push(job);
       if (candidateJobs.length >= boundedCap) break;
     }
 
-    // Bounded job-detail retrieval when lightweight listing omits `content`
-    const boardToken = parseGreenhouseBoardTokenFromUrl(config.endpointUrl).boardToken;
-    const requestedDetailCap = Number(config.fieldMapping?.maxDetailFetchesPerRun);
+    // Bounded incremental job-detail retrieval when lightweight listing omits `content`
+    const requestedDetailCap = Number(
+      config.maxDetailFetchesPerRun ?? config.fieldMapping?.maxDetailFetchesPerRun
+    );
     const maxDetailFetches = Math.max(
       0,
       Math.min(
@@ -849,8 +847,10 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       )
     );
 
+    const previousMarkers = checkpoint?.seenExternalPostingMarkers || {};
     const enrichedJobs: GreenhouseJobPayload[] = [];
     let detailFetchCount = 0;
+    let skippedDetailFetchUnchangedCount = 0;
 
     for (const job of candidateJobs) {
       const hasContent = typeof job.content === 'string' && job.content.trim().length > 0;
@@ -858,8 +858,25 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         job.id !== undefined && job.id !== null && /^[0-9]{1,20}$/.test(String(job.id).trim())
           ? String(job.id).trim()
           : null;
+      const fullExternalKey = numericJobId
+        ? `greenhouse:${boardToken || source.id}:${numericJobId}`
+        : null;
+      const currentMarker =
+        typeof job.updated_at === 'string' && job.updated_at.trim()
+          ? job.updated_at.trim()
+          : '';
+      const isUnchangedSinceCheckpoint = Boolean(
+        fullExternalKey &&
+          currentMarker &&
+          previousMarkers[fullExternalKey] &&
+          previousMarkers[fullExternalKey] === currentMarker
+      );
 
-      if (
+      let workingJob: GreenhouseJobPayload = job;
+
+      if (!hasContent && isUnchangedSinceCheckpoint) {
+        skippedDetailFetchUnchangedCount += 1;
+      } else if (
         !hasContent &&
         secureFetcher &&
         boardToken &&
@@ -875,6 +892,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
 
         if (detailUrlCheck.valid && detailSsrf.safe) {
           detailFetchCount += 1;
+          fetchAttempts += 1;
           try {
             const detailRes = await secureFetcher(detailUrl, {
               method: 'GET',
@@ -884,6 +902,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
               timeoutMs: source.timeoutMs,
               maxResponseBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
             });
+            recordHttpOutcome(detailRes.statusCode);
             if (detailRes.statusCode >= 200 && detailRes.statusCode < 300 && detailRes.bodyText) {
               const parsedDetail = parseBoundedJsonSafely(detailRes.bodyText, {
                 maxBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
@@ -892,7 +911,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
               });
               if (parsedDetail.ok && parsedDetail.value && typeof parsedDetail.value === 'object') {
                 const detailObj = parsedDetail.value as GreenhouseJobPayload;
-                enrichedJobs.push({
+                workingJob = {
                   ...job,
                   content: typeof detailObj.content === 'string' ? detailObj.content : job.content,
                   application_deadline:
@@ -900,16 +919,47 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
                   company_name: detailObj.company_name || job.company_name || null,
                   departments: detailObj.departments || job.departments || null,
                   offices: detailObj.offices || job.offices || null,
-                });
-                continue;
+                };
               }
             }
           } catch {
+            recordHttpOutcome(0);
             // Fail closed for this single detail fetch without aborting the batch
           }
         }
       }
-      enrichedJobs.push(job);
+
+      // Full audience screening (using fetched JD when available, or title + location when detail cap is reached):
+      // Catches titles like "Associate Software Engineer" that actually require 3+ years in JD,
+      // non-entry titles without a JD, and bare "Remote" listings without India/global eligibility.
+      if (filterForIndiaStudent) {
+        const sanitizedDesc =
+          typeof workingJob.content === 'string' && workingJob.content.trim()
+            ? sanitizeGreenhouseJobContent(workingJob.content)
+            : '';
+        const officeLocations = Array.isArray(workingJob.offices)
+          ? workingJob.offices
+              .map((o) => `${cleanText(o?.name)} ${cleanText(o?.location)}`.trim())
+              .filter(Boolean)
+          : [];
+        const deptText = Array.isArray(workingJob.departments)
+          ? workingJob.departments.map((d) => cleanText(d?.name)).filter(Boolean).join(' ')
+          : '';
+        const analysis = analyzeAtsPosting({
+          provider: 'greenhouse',
+          title: cleanText(workingJob.title),
+          descriptionText: sanitizedDesc,
+          primaryLocation: cleanText(workingJob.location?.name),
+          secondaryLocations: officeLocations,
+          department: deptText,
+        });
+        if (!analysis.eligibleForStudentStaging) {
+          excludedForAudienceCount += 1;
+          continue;
+        }
+      }
+
+      enrichedJobs.push(workingJob);
     }
 
     const latestUpdatedAt = enrichedJobs
@@ -926,12 +976,23 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       rawBodyOrItems: enrichedJobs,
       nextCheckpoint: {
         lastEtag: effectivePayload.headers?.etag ?? null,
+        lastModifiedHeader: effectivePayload.headers?.['last-modified'] ?? null,
         lastPublishedMarker: latestUpdatedAt ?? checkpoint?.lastPublishedMarker ?? null,
+        lastRecordHash: snapshotFingerprint,
+        seenExternalPostingMarkers: nextPostingMarkers,
         updatedAt: new Date().toISOString(),
       },
       rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
       errorClassification: null,
       errorMessage: null,
+      fetchAttempts,
+      httpOutcomes,
+      totalDiscoveredInFeed: jobs.length,
+      excludedForAudienceCount,
+      skippedDetailFetchUnchangedCount,
+      snapshotComplete: true,
+      snapshotExternalIds,
+      snapshotFingerprint,
     };
   }
 
@@ -985,17 +1046,6 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       const canonical =
         canonicalizeUrl(sourceUrl).canonicalUrl || source.officialWebsiteUrl;
 
-      // Strict anti-fabrication: only populate deadline if the employer explicitly provided one.
-      const rawDeadlineText =
-        typeof job.application_deadline === 'string' && job.application_deadline.trim()
-          ? cleanText(job.application_deadline)
-          : '';
-
-      const rawCategoryHint = inferAtsCategoryHint(
-        rawTitle,
-        source.opportunityCategoriesSupported[0]
-      );
-
       const departments = Array.isArray(job.departments)
         ? job.departments
             .map((d) => cleanText(typeof d?.name === 'string' ? d.name : ''))
@@ -1006,6 +1056,25 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
             .map((o) => cleanText(typeof o?.name === 'string' ? o.name : ''))
             .filter(Boolean)
         : [];
+
+      const atsAnalysis = analyzeAtsPosting({
+        provider: 'greenhouse',
+        title: rawTitle,
+        descriptionText: rawDescription,
+        primaryLocation: rawLocationText,
+        secondaryLocations: offices,
+        department: departments.join(' '),
+        explicitDeadlineText:
+          typeof job.application_deadline === 'string' ? job.application_deadline : null,
+      });
+
+      // Strict anti-fabrication: NEVER use updated_at or first_published as deadline.
+      const rawDeadlineText =
+        typeof job.application_deadline === 'string' && job.application_deadline.trim()
+          ? cleanText(job.application_deadline)
+          : atsAnalysis.explicitDeadlineText || '';
+
+      const rawCategoryHint = atsAnalysis.category;
 
       const contentHashSha256 = computeGreenhouseContentSha256(
         JSON.stringify({
@@ -1037,9 +1106,10 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rawApplicationUrl: safeAppUrl,
         // Never fabricate eligibility, graduation batches, experience, or compensation
         rawEligibilityText: '',
-        rawCompensationText: '',
+        rawCompensationText: atsAnalysis.disclosedCompensation || '',
         rawLocationText,
         rawCategoryHint,
+        atsAnalysis,
         rawPayloadJson: {
           atsProvider: 'greenhouse',
           boardToken,
@@ -1054,6 +1124,9 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
           application_deadline: job.application_deadline ?? null,
           departments,
           offices,
+          audienceRelevanceCategory: atsAnalysis.audienceCategory,
+          geographicStatus: atsAnalysis.geographicStatus,
+          roleDomain: atsAnalysis.roleDomain,
         },
         minimalSnippetText: `${rawTitle} | ${rawOrganization}${
           rawLocationText ? ` | ${rawLocationText}` : ''
@@ -1071,6 +1144,16 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
     referenceDateIso = new Date().toISOString().slice(0, 10)
   ): NormalizedOpportunityCandidate {
     const legacySource = greenhouseSourceToLegacySource(source);
+    const atsAnalysis =
+      rawRecord.atsAnalysis ||
+      analyzeAtsPosting({
+        provider: 'greenhouse',
+        title: rawRecord.rawTitle,
+        descriptionText: rawRecord.rawDescription,
+        primaryLocation: rawRecord.rawLocationText,
+        explicitDeadlineText: rawRecord.rawDeadlineText || null,
+      });
+
     const payload: RawExtractionPayload = {
       extractionId: rawRecord.id,
       sourceId: source.id,
@@ -1087,7 +1170,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       rawEligibilityText: '',
       rawEducationText: '',
       rawGeographicText: rawRecord.rawLocationText || 'Not specified',
-      rawCompensationText: '',
+      rawCompensationText: rawRecord.rawCompensationText || atsAnalysis.disclosedCompensation || '',
       evidenceSnippets: [
         {
           field: 'summary',
@@ -1102,57 +1185,58 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
 
     const base = normalizeExtractionToCandidate(payload, legacySource, referenceDateIso);
     const hasExplicitDeadline = Boolean(cleanText(rawRecord.rawDeadlineText));
-    const extractedElig = extractExplicitGreenhouseEligibility(
-      rawRecord.rawDescription,
-      rawRecord.rawTitle
-    );
 
     const reviewFields = new Set(base.fieldsRequiringReview);
-    reviewFields.add('compensation');
-    if (extractedElig.unknownEligibilityFields.length > 0) {
+    if (!atsAnalysis.disclosedCompensation && !rawRecord.rawCompensationText) {
+      reviewFields.add('compensation');
+    }
+    if (atsAnalysis.unknownEligibilityFields.length > 0) {
       reviewFields.add('eligibility');
     }
-    if (extractedElig.experienceRequirementStatus === 'unknown') {
+    if (atsAnalysis.experienceRequirementStatus === 'unknown') {
       reviewFields.add('experience');
     }
     if (!hasExplicitDeadline) {
       reviewFields.add('deadline');
     }
 
+    const category = inferAtsCategoryHint(
+      rawRecord.rawTitle,
+      source.opportunityCategoriesSupported[0]
+    );
+
     return {
       ...base,
-      category: inferAtsCategoryHint(
-        rawRecord.rawTitle,
-        source.opportunityCategoriesSupported[0]
-      ),
+      category,
       summary:
         cleanText(rawRecord.rawDescription).slice(0, 560) ||
         `${rawRecord.rawTitle} at ${rawRecord.rawOrganization}${
           rawRecord.rawLocationText ? ` (${rawRecord.rawLocationText})` : ''
         }. Official Greenhouse job board listing; review full role requirements on the employer application page.`,
       location: rawRecord.rawLocationText || 'Not specified',
-      workMode: inferWorkModeFromLocationAndTitle(
+      workMode: atsAnalysis.workMode || inferWorkModeFromLocationAndTitle(
         rawRecord.rawLocationText,
         rawRecord.rawTitle
       ),
       // Strict zero-fabrication enforcement for ATS postings:
-      compensation: rawRecord.rawCompensationText || 'Not specified',
-      compensationType: 'Salary',
+      compensation:
+        rawRecord.rawCompensationText || atsAnalysis.disclosedCompensation || 'Not specified',
+      compensationType: atsAnalysis.compensationType || (category === 'Internships' ? 'Stipend' : 'Salary'),
       deadline: hasExplicitDeadline ? base.deadline : 'Unspecified',
       ...(hasExplicitDeadline && base.deadlineExactAt
         ? { deadlineExactAt: base.deadlineExactAt }
         : {}),
       deadlineType: hasExplicitDeadline ? base.deadlineType : 'Deadline unspecified',
-      eligibleStages: extractedElig.eligibleStages,
-      eligibleDegrees: extractedElig.eligibleDegrees,
-      eligibleBatches: extractedElig.eligibleBatches,
-      ...(extractedElig.minExperienceMonths !== undefined
-        ? { minExperienceMonths: extractedElig.minExperienceMonths }
+      eligibleStages: atsAnalysis.eligibleStages,
+      eligibleDegrees: atsAnalysis.eligibleDegrees,
+      eligibleBatches: atsAnalysis.eligibleBatches,
+      ...(atsAnalysis.minExperienceMonths !== undefined
+        ? { minExperienceMonths: atsAnalysis.minExperienceMonths }
         : {}),
-      maxExperienceMonths: extractedElig.maxExperienceMonths,
-      experienceRequirementStatus: extractedElig.experienceRequirementStatus,
-      unknownEligibilityFields: extractedElig.unknownEligibilityFields,
-      requiredSkills: [],
+      maxExperienceMonths: atsAnalysis.maxExperienceMonths,
+      experienceRequirementStatus: atsAnalysis.experienceRequirementStatus,
+      unknownEligibilityFields: atsAnalysis.unknownEligibilityFields,
+      requiredSkills: atsAnalysis.requiredSkills,
       requiredExam: 'None',
       requiredDocuments: [],
       officialDetailUrl: rawRecord.canonicalUrl || rawRecord.sourceUrl,

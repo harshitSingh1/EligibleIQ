@@ -39,7 +39,7 @@ export const FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION = 'ingestionRawRecords';
 export const FIRESTORE_INGESTION_STAGING_COLLECTION = 'ingestionStagingItems';
 
 const DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
-const DEFAULT_SCAN_LIMIT = 200;
+const DEFAULT_SCAN_LIMIT = 300;
 
 export class DurableIngestionStoreError extends Error {
   constructor(
@@ -64,6 +64,11 @@ export interface DurableIngestionCheckpoint {
   lastModifiedHeader: string | null;
   lastPublishedMarker: string | null;
   lastRecordHash: string | null;
+  seenExternalPostingMarkers?: Record<string, string>;
+  lastSnapshotExternalIds?: string[];
+  dailyRequestDateUtc?: string | null;
+  dailyRequestCount?: number;
+  circuitBreakerOpenUntilIso?: string | null;
   consecutiveFailures: number;
   retryAfterIso: string | null;
   lastErrorCode: string | null;
@@ -75,6 +80,7 @@ export interface DurableIngestionCheckpoint {
 export interface DurableIngestionSourceOutcome {
   sourceId: string;
   sourceName: string;
+  connectorType?: ConnectorType | null;
   status: 'succeeded' | 'skipped_unapproved' | 'skipped_backoff' | 'not_modified' | 'failed';
   fetchedCount: number;
   capturedRawCount: number;
@@ -82,6 +88,14 @@ export interface DurableIngestionSourceOutcome {
   stagedMaterialChangeCount: number;
   skippedUnchangedCount: number;
   rejectedMalformedCount: number;
+  totalDiscoveredInFeed?: number;
+  excludedForAudienceCount?: number;
+  deduplicatedExistingCount?: number;
+  flaggedClosedCount?: number;
+  fetchAttempts?: number;
+  httpOutcomes?: Record<string, number>;
+  snapshotComplete?: boolean;
+  snapshotFingerprint?: string | null;
   checkpointAdvanced: boolean;
   errorCode: string | null;
   errorMessage: string | null;
@@ -101,10 +115,15 @@ export interface DurableIngestionRunRecord {
   sourcesSucceeded: number;
   sourcesFailed: number;
   sourcesSkipped: number;
+  totalDiscoveredInFeed?: number;
+  totalExcludedForAudience?: number;
+  totalDeduplicatedExisting?: number;
+  totalFlaggedClosed?: number;
   totalStagedNew: number;
   totalStagedMaterialChanges: number;
   totalSkippedUnchanged: number;
   totalRejectedMalformed: number;
+  autoPublishPolicyEnabled?: false;
   sourceOutcomes: DurableIngestionSourceOutcome[];
 }
 
@@ -157,7 +176,10 @@ export interface DurableMaterialChangeEntry {
   severity: 'critical' | 'high' | 'medium';
 }
 
-export type DurableStagingProposalKind = 'new_discovery' | 'material_change_proposal';
+export type DurableStagingProposalKind =
+  | 'new_discovery'
+  | 'material_change_proposal'
+  | 'closure_detected_proposal';
 export type DurableStagingStatus = 'pending_review' | 'approved_published' | 'rejected' | 'superseded';
 
 export interface DurableStagedOpportunityPayload {
@@ -234,6 +256,26 @@ export interface DurableIngestionStagingItem {
     warningIssues: string[];
   };
   materialChanges: DurableMaterialChangeEntry[];
+  audienceRelevance?: {
+    category: string;
+    eligibleForStudentStaging: boolean;
+    geographicStatus: string;
+    roleDomain: string;
+    employmentType: string;
+    internshipTypeAndDuration: string | null;
+    explicitlyAcceptsFreshers: boolean;
+    reasons: string[];
+  };
+  evidenceSummary?: {
+    officialIdentity: string;
+    provenance: string;
+    availabilityEvidence: string;
+    eligibilityEvidence: string;
+    unknownFields: string[];
+    duplicateMatchSummary: string;
+    materialChangesSummary: string;
+    recommendedModerationAction: string;
+  };
   proposedOpportunity: DurableStagedOpportunityPayload;
   reviewedByUid: string | null;
   reviewedByEmail: string | null;
@@ -350,6 +392,10 @@ export function computeDeterministicStagingId(params: {
     const basis = `chg|${params.targetOpportunityId || 'unknown'}|${params.ingestionIdentityId}|${params.materialChangeHash || ''}`;
     return `chg_${sha256Hex(basis).slice(0, 24)}`;
   }
+  if (params.proposalKind === 'closure_detected_proposal') {
+    const basis = `cls|${params.targetOpportunityId || 'unknown'}|${params.ingestionIdentityId}`;
+    return `cls_${sha256Hex(basis).slice(0, 24)}`;
+  }
   return `stg_${params.ingestionIdentityId}`;
 }
 
@@ -363,7 +409,7 @@ export async function listSourcesFromFirestore(options: {
   lifecycleState?: SourceLifecycleState;
 } = {}): Promise<DurableSourceDocument[]> {
   const db = getDbOrThrow(options.db);
-  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 250));
+  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 500));
   const snapshot = await db
     .collection(FIRESTORE_SOURCES_COLLECTION)
     .limit(limit)
@@ -472,7 +518,7 @@ export async function listIngestionCheckpointsFromFirestore(options: {
   limit?: number;
 } = {}): Promise<DurableIngestionCheckpoint[]> {
   const db = getDbOrThrow(options.db);
-  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 250));
+  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 500));
   const snapshot = await db
     .collection(FIRESTORE_INGESTION_CHECKPOINTS_COLLECTION)
     .limit(limit)

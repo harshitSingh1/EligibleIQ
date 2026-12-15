@@ -34,6 +34,12 @@ export interface SourcesDiagnosticsSummary extends CollectionCountSummary {
     pending_verification: number;
     draft: number;
     manual_only: number;
+    approved_inactive?: number;
+    active_awaiting_first_run?: number;
+    active_healthy?: number;
+    active_stale?: number;
+    degraded?: number;
+    failing?: number;
   } | null;
 }
 

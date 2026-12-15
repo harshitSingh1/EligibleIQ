@@ -187,8 +187,15 @@ async function querySourcesDiagnostics(
       pending_verification: 0,
       draft: 0,
       manual_only: 0,
+      approved_inactive: 0,
+      active_awaiting_first_run: 0,
+      active_healthy: 0,
+      active_stale: 0,
+      degraded: 0,
+      failing: 0,
     };
 
+    const nowMs = Date.now();
     for (const docSnap of snap.docs) {
       const raw = (docSnap.data?.() ?? {}) as Record<string, unknown>;
       const lifecycle = typeof raw.lifecycleState === 'string' ? raw.lifecycleState : '';
@@ -199,6 +206,12 @@ async function querySourcesDiagnostics(
         typeof raw.acquisitionClassification === 'string'
           ? raw.acquisitionClassification
           : '';
+      const health = typeof raw.healthStatus === 'string' ? raw.healthStatus : '';
+      const consecutiveFailures = Number(raw.consecutiveFailures) || 0;
+      const lastSuccessAt = typeof raw.lastSuccessAt === 'string' ? raw.lastSuccessAt : null;
+      const lastSyncAt = typeof raw.lastSyncAt === 'string' ? raw.lastSyncAt : null;
+      const pollingMinutes = Math.max(60, Number(raw.pollingIntervalMinutes) || 1440);
+      const connectorCfg = raw.connectorConfig as { isEnabled?: boolean } | undefined;
 
       const isActive = lifecycle === 'Active';
       const isVerified = verification === 'verified';
@@ -217,6 +230,27 @@ async function querySourcesDiagnostics(
         acquisition === 'restricted_account_based'
       ) {
         breakdown.manual_only += 1;
+      }
+
+      if (isVerified && (lifecycle === 'Paused' || connectorCfg?.isEnabled === false)) {
+        breakdown.approved_inactive += 1;
+      } else if (isActive && isVerified) {
+        if (health === 'failing' || consecutiveFailures > 0) {
+          breakdown.failing += 1;
+        } else if (health === 'degraded') {
+          breakdown.degraded += 1;
+        } else if (!lastSuccessAt && !lastSyncAt) {
+          breakdown.active_awaiting_first_run += 1;
+        } else {
+          const lastMs = Date.parse(lastSuccessAt || lastSyncAt || '');
+          if (!Number.isNaN(lastMs) && nowMs - lastMs > pollingMinutes * 60_000 * 2) {
+            breakdown.active_stale += 1;
+          } else {
+            breakdown.active_healthy += 1;
+          }
+        }
+      } else if (lifecycle === 'Degraded') {
+        breakdown.degraded += 1;
       }
     }
 

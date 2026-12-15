@@ -61,8 +61,12 @@ import {
 } from '@/lib/catalogue/records';
 import { isOpportunityDeadlineExpired } from '@/lib/opportunities-data';
 import {
+  activateApprovedSourcesBatchServer,
+  approveSourcesBatchServer,
   onboardMasterCandidatesBatchDurableServer,
   previewMasterSourceBatchOnboardingServer,
+  previewSourceActivationServer,
+  type SourceActivationManifestV1,
 } from '@/lib/ingestion/durable-source-governance';
 import {
   listSourcesFromFirestore,
@@ -106,6 +110,9 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'repair-records',
   'reconcile-legacy',
   'onboard-sources',
+  'preview-source-activation',
+  'approve-sources',
+  'activate-sources',
   'onboard-programs',
   'onboard-exams',
   'list-source-status',
@@ -128,6 +135,8 @@ export interface ParsedCatalogueCliArgs {
   apply: boolean;
   approvePublish: boolean;
   submitForVerification: boolean;
+  starterBatch: boolean;
+  skipSmokeTest: boolean;
   file: string | null;
   manifest: string | null;
   out: string | null;
@@ -138,6 +147,8 @@ export interface ParsedCatalogueCliArgs {
   maxRecords: number | null;
   maxSources: number | null;
   reason: string | null;
+  notes: string | null;
+  authorizationOverride: string | null;
   format: 'json' | 'jsonl' | 'auto';
   allowNonDefaultTarget: boolean;
   help: boolean;
@@ -151,6 +162,8 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     apply: false,
     approvePublish: false,
     submitForVerification: false,
+    starterBatch: false,
+    skipSmokeTest: false,
     file: null,
     manifest: null,
     out: null,
@@ -161,6 +174,8 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     maxRecords: null,
     maxSources: null,
     reason: null,
+    notes: null,
+    authorizationOverride: null,
     format: 'auto',
     allowNonDefaultTarget: false,
     help: false,
@@ -183,6 +198,14 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     }
     if (arg === '--submit-for-verification') {
       result.submitForVerification = true;
+      continue;
+    }
+    if (arg === '--starter-batch') {
+      result.starterBatch = true;
+      continue;
+    }
+    if (arg === '--skip-smoke-test') {
+      result.skipSmokeTest = true;
       continue;
     }
     if (arg === '--allow-non-default-target') {
@@ -248,6 +271,14 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     }
     if (arg.startsWith('--reason=')) {
       result.reason = arg.slice('--reason='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--notes=')) {
+      result.notes = arg.slice('--notes='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--authorization-override=')) {
+      result.authorizationOverride = arg.slice('--authorization-override='.length).trim() || null;
       continue;
     }
     if (arg.startsWith('--format=')) {
@@ -405,9 +436,12 @@ Operations:
   repair-records           Non-destructive schema compatibility repair (dry-run default; --apply required; never auto-publishes/deletes)
   reconcile-legacy         Dry-run or apply non-destructive legacy expiry/quarantine reconciliation
   onboard-sources          Preview or apply Master Source Library batch onboarding (Draft/Pending)
+  preview-source-activation Read-only governance check + live endpoint smoke test for explicit --source-ids or --starter-batch
+  approve-sources          Owner approval of explicitly selected/manifested sources -> verified + Paused (dry-run default; --apply required)
+  activate-sources         Owner activation of already-approved sources -> Active + connector enabled (dry-run default; --apply required)
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
-  list-source-status       List durable /sources lifecycle, permission, and health statuses
+  list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
   run-ingestion            Preview or apply durable ingestion batch for approved active sources
   inspect-staging          Inspect durable /ingestionStagingItems and pending_review opportunities
   import-candidates        Validate or import portable JSON/JSONL dataset into pending_review
@@ -423,18 +457,22 @@ Required Identity Argument:
 Safety & Control Flags:
   --apply                  Execute mutations (default is dry-run with zero Firestore writes)
   --approve-publish        Required IN ADDITION to --apply for publish-approved
+  --starter-batch          Select the curated 10-board starter ATS batch for preview-source-activation
+  --skip-smoke-test        Skip live read-only endpoint probe during preview-source-activation
   --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, reconcile-published, or diagnose-records
   --format=json|jsonl|auto Override import format detection (default: auto)
   --scope=pending|published|all  Scope for revalidate-evidence (default: pending)
-  --manifest=<path>        Reviewed approval manifest JSON path for publish-approved
+  --manifest=<path>        Reviewed manifest JSON path for publish-approved, approve-sources, or activate-sources
   --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, reconcile-published, audit-publications, reconcile-projections, or revalidate-evidence)
-  --out=<path>             Optional output path to save diagnostic, audit, reconciliation, review manifest, or revalidation report JSON
-  --group=<group>          Optional Master Source Library group filter for onboard-sources
+  --out=<path>             Optional output path to save diagnostic, audit, reconciliation, review manifest, source activation manifest, or revalidation report JSON
+  --group=<group>          Optional Master Source Library group filter for onboard-sources (e.g. employer_ats_boards)
   --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
-  --source-ids=s1,s2       Optional comma-separated approved source IDs for run-ingestion
+  --source-ids=s1,s2       Explicit comma-separated source IDs for preview-source-activation, approve-sources, activate-sources, or run-ingestion
   --max-sources=<1..20>    Bounded source cap for run-ingestion
   --max-records=<1..100>   Bounded record cap for run-ingestion, audit-publications, or revalidate-evidence
+  --notes="<text>"         Explicit owner verification notes (>= 10 chars) for approve-sources
   --reason="<text>"        Audit log reason
+  --authorization-override="<text>" Explicit documented authorization note (>= 20 chars) for manual-only/restricted sources
 `.trim());
 }
 
@@ -850,6 +888,106 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       return;
     }
 
+    case 'preview-source-activation': {
+      // Strictly read-only — ignores --apply and performs zero Firestore writes.
+      const manifest = await previewSourceActivationServer(
+        { uid: actor.uid, email: actor.email || '', adminRole: actor.adminRole },
+        {
+          sourceIds: args.sourceIds.length > 0 ? args.sourceIds : undefined,
+          useStarterBatch: args.starterBatch,
+          runLiveSmokeTest: !args.skipSmokeTest,
+          explicitAuthorizationOverrideNote: args.authorizationOverride || undefined,
+        },
+        { db, nowIso }
+      );
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'preview-source-activation',
+            readOnly: true,
+            manifestSavedTo: args.out || null,
+            manifest,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'approve-sources': {
+      let manifest: SourceActivationManifestV1 | null = null;
+      if (args.manifest) {
+        const manifestPath = ensureSafeLocalPath(args.manifest);
+        const rawManifest = fs.readFileSync(manifestPath, 'utf8');
+        manifest = JSON.parse(rawManifest) as SourceActivationManifestV1;
+      }
+
+      const result = await approveSourcesBatchServer(
+        { uid: actor.uid, email: actor.email || '', adminRole: actor.adminRole },
+        {
+          sourceIds: args.sourceIds.length > 0 ? args.sourceIds : undefined,
+          manifest,
+          verificationNotes: args.notes || args.reason || undefined,
+          explicitAuthorizationOverrideNote: args.authorizationOverride || undefined,
+          apply: args.apply,
+          requireSmokeTestPass: !args.skipSmokeTest,
+        },
+        { db, nowIso }
+      );
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'approve-sources',
+            result,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'activate-sources': {
+      let manifest: SourceActivationManifestV1 | null = null;
+      if (args.manifest) {
+        const manifestPath = ensureSafeLocalPath(args.manifest);
+        const rawManifest = fs.readFileSync(manifestPath, 'utf8');
+        manifest = JSON.parse(rawManifest) as SourceActivationManifestV1;
+      }
+
+      const result = await activateApprovedSourcesBatchServer(
+        { uid: actor.uid, email: actor.email || '', adminRole: actor.adminRole },
+        {
+          sourceIds: args.sourceIds.length > 0 ? args.sourceIds : undefined,
+          manifest,
+          reason: args.reason || args.notes || undefined,
+          apply: args.apply,
+        },
+        { db, nowIso }
+      );
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'activate-sources',
+            result,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
     case 'onboard-programs': {
       const baseline = getCanonicalProgramsBaseline();
       if (mode === 'dry_run') {
@@ -958,9 +1096,19 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     }
 
     case 'list-source-status': {
-      const sources = await listSourcesFromFirestore({ db, limit: 350 });
+      const sources = await listSourcesFromFirestore({ db, limit: 500 });
       const byLifecycle: Record<string, number> = {};
       const byPermission: Record<string, number> = {};
+      const byGovernanceState: Record<string, number> = {
+        pending_permission_review: 0,
+        approved_inactive: 0,
+        active_awaiting_first_run: 0,
+        active_healthy: 0,
+        active_stale: 0,
+        degraded: 0,
+        failing: 0,
+        disabled_or_rejected: 0,
+      };
       const activeApproved: Array<{
         id: string;
         name: string;
@@ -970,9 +1118,37 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         lastSuccessAt: string | null;
       }> = [];
 
+      const nowMs = Date.parse(nowIso);
       for (const s of sources) {
         byLifecycle[s.lifecycleState] = (byLifecycle[s.lifecycleState] || 0) + 1;
         byPermission[s.permissionStatus] = (byPermission[s.permissionStatus] || 0) + 1;
+
+        if (s.lifecycleState === 'Disabled' || s.lifecycleState === 'Rejected') {
+          byGovernanceState.disabled_or_rejected += 1;
+        } else if (
+          s.lifecycleState === 'Draft' ||
+          s.lifecycleState === 'Pending Verification' ||
+          s.verificationStatus !== 'verified'
+        ) {
+          byGovernanceState.pending_permission_review += 1;
+        } else if (s.lifecycleState === 'Paused' || s.connectorConfig?.isEnabled === false) {
+          byGovernanceState.approved_inactive += 1;
+        } else if (s.healthStatus === 'failing' || (Number(s.consecutiveFailures) || 0) > 0) {
+          byGovernanceState.failing += 1;
+        } else if (s.lifecycleState === 'Degraded' || s.healthStatus === 'degraded') {
+          byGovernanceState.degraded += 1;
+        } else if (!s.lastSuccessAt && !s.lastSyncAt) {
+          byGovernanceState.active_awaiting_first_run += 1;
+        } else {
+          const lastMs = Date.parse(s.lastSuccessAt || s.lastSyncAt || '');
+          const pollingMs = Math.max(60, Number(s.pollingIntervalMinutes) || 1440) * 60_000;
+          if (!Number.isNaN(lastMs) && nowMs - lastMs > pollingMs * 2) {
+            byGovernanceState.active_stale += 1;
+          } else {
+            byGovernanceState.active_healthy += 1;
+          }
+        }
+
         if (s.lifecycleState === 'Active' || s.lifecycleState === 'Degraded') {
           activeApproved.push({
             id: s.id,
@@ -990,6 +1166,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           {
             operation: 'list-source-status',
             totalSources: sources.length,
+            byGovernanceState,
             byLifecycle,
             byPermission,
             activeOrDegradedSources: activeApproved,
@@ -1002,7 +1179,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     }
 
     case 'run-ingestion': {
-      const allSources = await listSourcesFromFirestore({ db, limit: 350 });
+      const allSources = await listSourcesFromFirestore({ db, limit: 500 });
       const eligibleSources = allSources.filter((s) => {
         if (args.sourceIds.length > 0 && !args.sourceIds.includes(s.id)) return false;
         return (

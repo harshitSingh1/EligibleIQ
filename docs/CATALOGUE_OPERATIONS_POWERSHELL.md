@@ -326,6 +326,86 @@ Key accuracy fields enforced by `lib/catalogue/bulk-import-and-review.ts`:
 
 ---
 
-## Known Scalability Boundary
+## Step 10 — Automated Employer ATS Onboarding, Owner Approval & First Production Ingestion (C02.03B)
 
-The current catalogue query layer uses a **5,000-record bounded scan** (`MAX_PUBLIC_CATALOGUE_SCAN_DOCS = 5000`) as a temporary safeguard against unbounded Firestore reads while preserving full-set filtering across the active catalogue. Before scaling EligibleIQ substantially beyond a few thousand active listings, migrate public catalogue filtering and sorting to dedicated Firestore composite-indexed server-side pagination / search indexing.
+Use this exact sequence to onboard the **67 live-verified official employer ATS boards** (`employer_ats_boards`: 40 Greenhouse, 10 Lever, 17 Ashby), approve and activate the **10-board starter batch** under owner `super_admin` governance, execute EligibleIQ's first durable production ingestion run, and review privately staged candidates before any publication.
+
+### 10.1 Onboard the Employer ATS Board Group (Starts Unverified / Pending Permission Review)
+
+```powershell
+# Dry-run preview (zero Firestore writes)
+npx tsx scripts/catalogue-operations.ts onboard-sources --email="$OwnerEmail" --group="employer_ats_boards" --submit-for-verification
+
+# Apply idempotent onboarding (creates unverified Pending Verification sources with connectors disabled)
+npx tsx scripts/catalogue-operations.ts onboard-sources --email="$OwnerEmail" --group="employer_ats_boards" --submit-for-verification --apply
+```
+
+### 10.2 Preview the Curated 10-Board Starter Batch with Live Endpoint Smoke Tests (Read-Only)
+
+```powershell
+# Read-only governance validation + live secureExternalFetch smoke test on the 10 starter boards
+npx tsx scripts/catalogue-operations.ts preview-source-activation --email="$OwnerEmail" --starter-batch --out="tmp-source-activation-manifest.json"
+```
+
+Open `tmp-source-activation-manifest.json` and review every entry's `endpointUrl`, `allowedDomains`, `connectorType`, and `smokeTest` result. For each board you personally authorize:
+1. Change `"ownerApproved": false` to `"ownerApproved": true`.
+2. Fill in `"ownerVerificationNotes"` (at least 10 characters). Do not alter `endpointUrl` or `manifestFingerprint`.
+
+### 10.3 Approve Reviewed Sources (Transitions to `verified` + `Paused` / Approved-Inactive)
+
+```powershell
+# Dry-run preview (zero Firestore writes)
+npx tsx scripts/catalogue-operations.ts approve-sources --email="$OwnerEmail" --manifest="tmp-source-activation-manifest.json" --notes="Owner verified official public ATS job board APIs for C02.03B starter batch"
+
+# Apply approval (sources remain Paused/inactive until explicitly activated; never auto-activates)
+npx tsx scripts/catalogue-operations.ts approve-sources --email="$OwnerEmail" --manifest="tmp-source-activation-manifest.json" --notes="Owner verified official public ATS job board APIs for C02.03B starter batch" --apply
+```
+
+### 10.4 Activate Approved Sources (Transitions Approved Sources to `Active` + Connector Enabled)
+
+```powershell
+# Dry-run preview (refuses any unverified source)
+npx tsx scripts/catalogue-operations.ts activate-sources --email="$OwnerEmail" --manifest="tmp-source-activation-manifest.json" --reason="Activate owner-approved C02.03B starter ATS boards"
+
+# Apply activation
+npx tsx scripts/catalogue-operations.ts activate-sources --email="$OwnerEmail" --manifest="tmp-source-activation-manifest.json" --reason="Activate owner-approved C02.03B starter ATS boards" --apply
+
+# Confirm truthful governance state breakdown
+npx tsx scripts/catalogue-operations.ts list-source-status --email="$OwnerEmail"
+```
+
+### 10.5 Execute First Durable Production Ingestion Run (Private Staging Only — Zero Auto-Publishing)
+
+```powershell
+# Dry-run preview of eligible active sources
+npx tsx scripts/catalogue-operations.ts run-ingestion --email="$OwnerEmail" --max-sources=10 --max-records=25
+
+# Apply bounded durable ingestion (stages new/changed items privately into ingestionStagingItems; never auto-publishes)
+npx tsx scripts/catalogue-operations.ts run-ingestion --email="$OwnerEmail" --max-sources=10 --max-records=25 --apply
+```
+
+### 10.6 Inspect Staged Candidates, Review & Optionally Publish Approved Entries
+
+```powershell
+# Inspect private ingestionStagingItems & pending_review opportunities
+npx tsx scripts/catalogue-operations.ts inspect-staging --email="$OwnerEmail"
+
+# Generate 4-group review report & expiring approval manifest (default approved=false)
+npx tsx scripts/catalogue-operations.ts review-candidates --email="$OwnerEmail" --out="tmp-ats-approved-manifest.json"
+
+# After manually reviewing tmp-ats-approved-manifest.json and flipping approved=true on selected records:
+npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-ats-approved-manifest.json" --approve-publish
+npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-ats-approved-manifest.json" --approve-publish --apply --reason="Owner reviewed and approved first C02.03B ATS batch"
+
+# Confirm authoritative inventory & student-facing public projection parity
+npx tsx scripts/catalogue-operations.ts verify-public-catalogue --email="$OwnerEmail"
+npx tsx scripts/catalogue-operations.ts inventory --email="$OwnerEmail"
+```
+
+---
+
+## Known Boundaries & Limitations
+
+1. **Catalogue Query Scalability**: The current catalogue query layer uses a **5,000-record bounded scan** (`MAX_PUBLIC_CATALOGUE_SCAN_DOCS = 5000`) as a temporary safeguard against unbounded Firestore reads while preserving full-set filtering across the active catalogue. Before scaling EligibleIQ substantially beyond a few thousand active listings, migrate public catalogue filtering and sorting to dedicated Firestore composite-indexed server-side pagination / search indexing.
+2. **NSP Specification PDF Response Cap (Deferred to C02.03D)**: External evidence revalidation enforces a strict 32 KB bounded response cap when inspecting PDF headers/bodies. Larger official government PDFs (such as the Ishan Uday Special Scholarship Scheme specification PDF) remain honestly unresolved rather than raising or removing global response caps; dedicated streamed PDF parsing and official government document verification are scheduled for C02.03D.
+

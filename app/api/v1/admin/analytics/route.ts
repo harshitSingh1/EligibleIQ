@@ -4,6 +4,7 @@ import {
   hasAdminPermission,
 } from '@/lib/admin/admin-engine';
 import {
+  classifyDurableSourceGovernanceHealth,
   computeAuthoritativeCatalogueHealth,
   isDurableSourceFailing,
   isDurableSourceStale,
@@ -114,6 +115,8 @@ export interface CatalogueIntelligencePayload {
     checked8To30Days: number;
     staleOver30Days: number;
     neverChecked: number;
+    metadataOnlyOrNeverExternallyVerified?: number;
+    failedOrQuarantinedVerification?: number;
     freshnessPercent: number | null;
   } | null;
   missingMetadataGaps: Array<{
@@ -211,6 +214,9 @@ export interface OperationalHealthPayload {
     totalRegistered: number | null;
     activeCount: number | null;
     pausedOrDisabledCount: number | null;
+    pendingPermissionReviewCount?: number | null;
+    approvedInactiveCount?: number | null;
+    awaitingFirstRunCount?: number | null;
     staleCount: number | null;
     failingCount: number | null;
     freshCount: number | null;
@@ -447,7 +453,7 @@ export async function GET(req: NextRequest) {
       : Promise.resolve(null),
     db.collection('organizationOpportunitySubmissions').limit(MAX_SUBMISSIONS_SCAN).get(),
     db.collection('reports').limit(MAX_REPORTS_SCAN).get(),
-    listSourcesFromFirestore({ limit: 200 }),
+    listSourcesFromFirestore({ limit: 500 }),
     listIngestionRunsFromFirestore({ limit: 60 }),
     listStagingItemsFromFirestore({ limit: 200 }),
     listDurableWorkerRunsFromFirestore({ limit: 80 }),
@@ -721,6 +727,10 @@ export async function GET(req: NextRequest) {
           checked8To30Days: health.freshness.checked8To30Days,
           staleOver30Days: health.freshness.staleOver30Days,
           neverChecked: health.freshness.neverChecked,
+          metadataOnlyOrNeverExternallyVerified:
+            health.freshness.metadataOnlyOrNeverExternallyVerified ?? 0,
+          failedOrQuarantinedVerification:
+            health.freshness.failedOrQuarantinedVerification ?? 0,
           freshnessPercent: health.freshness.freshnessPercent,
         }
       : null,
@@ -766,7 +776,7 @@ export async function GET(req: NextRequest) {
       },
       {
         metric: 'Verification Freshness',
-        definition: 'Non-demo catalogue records checked within the past 30 days divided by total bounded catalogue records.',
+        definition: 'Non-demo, non-quarantined verified records with an external lastVerifiedAt timestamp within the past 30 days divided by total bounded catalogue records (excludes metadata-only edits and failed/quarantined checks).',
         denominator: `${health.totalRecords} bounded catalogue records`,
       },
       {
@@ -1053,21 +1063,38 @@ export async function GET(req: NextRequest) {
 
   let activeSourceCount = 0;
   let pausedOrDisabledSources = 0;
+  let pendingPermissionReviewCount = 0;
+  let approvedInactiveCount = 0;
+  let awaitingFirstRunCount = 0;
   let staleSourceCount = 0;
   let failingSourceCount = 0;
   let freshSourceCount = 0;
 
   if (sourcesAvailable) {
     for (const src of durableSources) {
-      if (src.lifecycleState === 'Active') activeSourceCount += 1;
-      else if (src.lifecycleState === 'Paused' || src.lifecycleState === 'Disabled' || src.lifecycleState === 'Rejected') {
+      const govState = classifyDurableSourceGovernanceHealth(src, nowMs);
+      if (govState === 'pending_permission_review') pendingPermissionReviewCount += 1;
+      else if (govState === 'approved_inactive') {
+        approvedInactiveCount += 1;
         pausedOrDisabledSources += 1;
+      } else if (govState === 'disabled_or_rejected') {
+        pausedOrDisabledSources += 1;
+      } else if (govState === 'active_awaiting_first_run') {
+        activeSourceCount += 1;
+        awaitingFirstRunCount += 1;
+      } else if (govState === 'active_healthy') {
+        activeSourceCount += 1;
+        freshSourceCount += 1;
+      } else if (govState === 'active_stale' || govState === 'degraded') {
+        activeSourceCount += 1;
+        staleSourceCount += 1;
+      } else if (govState === 'failing') {
+        activeSourceCount += 1;
+        failingSourceCount += 1;
       }
-      const isFailing = isDurableSourceFailing(src);
-      const isStale = isDurableSourceStale(src, nowMs);
-      if (isFailing) failingSourceCount += 1;
-      if (isStale) staleSourceCount += 1;
-      if (!isFailing && !isStale && src.lifecycleState === 'Active') freshSourceCount += 1;
+      // Keep explicit helper references synced
+      void isDurableSourceFailing;
+      void isDurableSourceStale;
     }
   }
 
@@ -1130,14 +1157,6 @@ export async function GET(req: NextRequest) {
     healthVerdictDetail =
       'Source, ingestion, and worker collections could not be read from Firestore.';
   } else if (
-    (sourcesAvailable && durableSources.length === 0) &&
-    (ingestionRunsAvailable && allIngestionRuns.length === 0) &&
-    (workersAvailable && workerRuns.length === 0)
-  ) {
-    healthVerdict = 'unconfigured_or_empty';
-    healthVerdictDetail =
-      'No durable sources, ingestion runs, or worker executions are recorded yet. Empty operational history is not evidence of healthy automation.';
-  } else if (
     failingSourceCount > 0 ||
     staleSourceCount > 0 ||
     ingestionRunsWithFailures > 0 ||
@@ -1146,7 +1165,19 @@ export async function GET(req: NextRequest) {
   ) {
     healthVerdict = 'attention_required';
     healthVerdictDetail =
-      'Recorded operational issues detected across stale/failing sources, ingestion errors, worker failures, or open dead-letter items.';
+      'Recorded operational issues detected across stale/failing active sources, ingestion errors, worker failures, or open dead-letter items.';
+  } else if (
+    (sourcesAvailable && activeSourceCount === 0) &&
+    (ingestionRunsAvailable && allIngestionRuns.length === 0)
+  ) {
+    healthVerdict = 'unconfigured_or_empty';
+    healthVerdictDetail =
+      durableSources.length === 0
+        ? 'No durable sources or ingestion runs are recorded yet. Empty operational history is not evidence of healthy automation.'
+        : `No ingestion runs yet and 0 active automated sources (${pendingPermissionReviewCount} pending permission review, ${approvedInactiveCount} approved inactive). Unactivated sources are not counted as stale.`;
+  } else if (ingestionRunsAvailable && allIngestionRuns.length === 0) {
+    healthVerdict = 'unconfigured_or_empty';
+    healthVerdictDetail = `No ingestion runs yet (${activeSourceCount} active source${activeSourceCount === 1 ? '' : 's'} awaiting first run).`;
   } else {
     healthVerdict = 'nominal';
     healthVerdictDetail =
@@ -1157,9 +1188,9 @@ export async function GET(req: NextRequest) {
     datasetKey: 'operations',
     label: 'Sources, Ingestion & Workers',
     recordsScanned: durableSources.length + ingestionRunsInWindow.length + workerRunsInWindow.length,
-    scanCap: 340,
+    scanCap: 640,
     possiblyTruncated:
-      durableSources.length >= 200 || allIngestionRuns.length >= 60 || workerRuns.length >= 80,
+      durableSources.length >= 500 || allIngestionRuns.length >= 60 || workerRuns.length >= 80,
     availability:
       sourcesAvailable || ingestionRunsAvailable || workersAvailable
         ? durableSources.length + allIngestionRuns.length + workerRuns.length === 0
@@ -1168,7 +1199,7 @@ export async function GET(req: NextRequest) {
             ? 'available'
             : 'partial'
         : 'unavailable',
-    note: 'Combines bounded durable source documents (cap 200), ingestion runs (cap 60), and worker executions (cap 80).',
+    note: 'Combines bounded durable source documents (cap 500), ingestion runs (cap 60), and worker executions (cap 80).',
   });
 
   const operationalHealthPayload: OperationalHealthPayload = {
@@ -1193,6 +1224,9 @@ export async function GET(req: NextRequest) {
       totalRegistered: sourcesAvailable ? durableSources.length : null,
       activeCount: sourcesAvailable ? activeSourceCount : null,
       pausedOrDisabledCount: sourcesAvailable ? pausedOrDisabledSources : null,
+      pendingPermissionReviewCount: sourcesAvailable ? pendingPermissionReviewCount : null,
+      approvedInactiveCount: sourcesAvailable ? approvedInactiveCount : null,
+      awaitingFirstRunCount: sourcesAvailable ? awaitingFirstRunCount : null,
       staleCount: sourcesAvailable ? staleSourceCount : null,
       failingCount: sourcesAvailable ? failingSourceCount : null,
       freshCount: sourcesAvailable ? freshSourceCount : null,

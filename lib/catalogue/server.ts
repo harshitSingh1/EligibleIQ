@@ -1242,6 +1242,8 @@ export interface AdminUpsertOpportunityInput extends Record<string, unknown> {
   primarySourceId?: string;
   reason?: string;
   preventSelfApproval?: boolean;
+  /** Set true ONLY when an external source/evidence check was actually performed during this write. */
+  externalVerificationPerformed?: boolean;
 }
 
 /**
@@ -1390,26 +1392,43 @@ export async function upsertAdminOpportunityServer(
         ? existingData.revisionCount + 1
         : 1;
 
+    const existingVerifiedIso = coerceIsoTimestampLike(existingData?.lastVerifiedAt).iso;
+    const existingLastCheckedIso = coerceIsoTimestampLike(existingData?.lastChecked).iso;
+    const wasAlreadyPublished = existingSnap.exists && existingData?.status === 'published';
+    const shouldAdvanceVerificationTimestamp =
+      targetStatus === 'published' &&
+      (input.externalVerificationPerformed === true || !wasAlreadyPublished || !existingVerifiedIso);
+    const effectiveLastCheckedIso =
+      input.externalVerificationPerformed === true || !wasAlreadyPublished || !existingLastCheckedIso
+        ? nowIso
+        : existingLastCheckedIso;
+
     const canonicalDoc: OpportunityRecord & {
       createdAt: string;
       updatedAt: string;
     } = {
       id: oppId,
       ...validated,
-      lastChecked: nowIso,
+      lastChecked: effectiveLastCheckedIso,
       status: mappedStatus,
       lifecycleState: mappedLifecycle,
       verificationStatus: mappedVerification,
       ...(targetStatus === 'published'
         ? {
-            lastVerifiedAt: nowIso,
-            verifiedBy: verified.uid,
+            lastVerifiedAt: shouldAdvanceVerificationTimestamp
+              ? nowIso
+              : (existingVerifiedIso as string),
+            verifiedBy:
+              shouldAdvanceVerificationTimestamp
+                ? verified.uid
+                : typeof existingData?.verifiedBy === 'string' && existingData.verifiedBy
+                  ? existingData.verifiedBy
+                  : verified.uid,
             quarantinedForReview: false,
           }
-        : (() => {
-            const existingVerifiedIso = coerceIsoTimestampLike(existingData?.lastVerifiedAt).iso;
-            return existingVerifiedIso ? { lastVerifiedAt: existingVerifiedIso } : {};
-          })()),
+        : existingVerifiedIso
+          ? { lastVerifiedAt: existingVerifiedIso }
+          : {}),
       ...(verificationMethod ? { verificationMethod } : {}),
       ...(verificationNotes ? { verificationNotes } : {}),
       ...(supportingEvidence ? { supportingEvidence } : {}),
@@ -1494,6 +1513,8 @@ export interface ModerateOpportunityServerInput {
   verificationMethod?: string;
   verificationNotes?: string;
   preventSelfApproval?: boolean;
+  /** Set true ONLY when an external source/evidence check was actually performed during this moderation step. */
+  externalVerificationPerformed?: boolean;
 }
 
 /**
@@ -1673,17 +1694,32 @@ export async function moderateOpportunityServer(
               ? 'expired'
               : 'needs_review';
 
+    const wasAlreadyPublished = existingRecord.status === 'published';
+    const existingVerifiedIso = coerceIsoTimestampLike(existingRecord.lastVerifiedAt).iso;
+    const shouldAdvanceVerificationTimestamp =
+      input.targetStatus === 'published' &&
+      (input.externalVerificationPerformed === true || !wasAlreadyPublished || !existingVerifiedIso);
+    const effectiveLastCheckedIso =
+      input.externalVerificationPerformed === true || !wasAlreadyPublished || !existingRecord.lastChecked
+        ? nowIso
+        : existingRecord.lastChecked;
+
     const updatedRecord: OpportunityRecord & { updatedAt: string } = {
       ...existingRecord,
       status: mappedStatus,
       lifecycleState: mappedLifecycle,
       verificationStatus: effectiveVerificationStatus,
-      lastChecked: nowIso,
+      lastChecked: effectiveLastCheckedIso,
       lastContentChangeAt: nowIso,
       ...(input.targetStatus === 'published'
         ? {
-            lastVerifiedAt: nowIso,
-            verifiedBy: verified.uid,
+            lastVerifiedAt: shouldAdvanceVerificationTimestamp
+              ? nowIso
+              : (existingVerifiedIso as string),
+            verifiedBy:
+              shouldAdvanceVerificationTimestamp
+                ? verified.uid
+                : existingRecord.verifiedBy || verified.uid,
             quarantinedForReview: false,
           }
         : {}),

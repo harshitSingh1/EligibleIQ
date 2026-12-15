@@ -351,6 +351,16 @@ export type SourceFreshnessClassification =
   | 'paused_or_quarantined'
   | 'never_synced';
 
+export type SourceGovernanceStateLabel =
+  | 'pending_permission_review'
+  | 'approved_inactive'
+  | 'active_awaiting_first_run'
+  | 'active_healthy'
+  | 'active_stale'
+  | 'degraded'
+  | 'failing'
+  | 'disabled_or_rejected';
+
 export interface SourceFreshnessRow {
   sourceId: string;
   sourceName: string;
@@ -370,6 +380,7 @@ export interface SourceFreshnessRow {
   lastRunId: string | null;
   lastCursor: string | null;
   freshnessClassification: SourceFreshnessClassification;
+  governanceHealthState: SourceGovernanceStateLabel;
   freshnessDetail: string;
 }
 
@@ -416,35 +427,52 @@ export function buildSourceFreshnessRows(
       const lastErrorSummary = cp?.lastErrorSummary || source.lastErrorSummary || null;
 
       let freshnessClassification: SourceFreshnessClassification = 'healthy';
+      let governanceHealthState: SourceGovernanceStateLabel = 'active_healthy';
       let freshnessDetail = 'Within configured polling cadence.';
 
-      if (
-        source.lifecycleState === 'Paused' ||
-        source.lifecycleState === 'Disabled' ||
-        source.lifecycleState === 'Rejected' ||
+      if (source.lifecycleState === 'Disabled' || source.lifecycleState === 'Rejected') {
+        freshnessClassification = 'paused_or_quarantined';
+        governanceHealthState = 'disabled_or_rejected';
+        freshnessDetail = `Source lifecycle is ${source.lifecycleState}.`;
+      } else if (
         source.lifecycleState === 'Draft' ||
-        source.lifecycleState === 'Pending Verification'
+        source.lifecycleState === 'Pending Verification' ||
+        source.verificationStatus !== 'verified'
       ) {
         freshnessClassification = 'paused_or_quarantined';
-        freshnessDetail = `Source lifecycle is ${source.lifecycleState.replace(/_/g, ' ')}.`;
+        governanceHealthState = 'pending_permission_review';
+        freshnessDetail = `Pending permission review (${source.lifecycleState}). Not counted as stale.`;
+      } else if (source.lifecycleState === 'Paused' || source.connectorConfig?.isEnabled === false) {
+        freshnessClassification = 'paused_or_quarantined';
+        governanceHealthState = 'approved_inactive';
+        freshnessDetail = 'Approved (verified) but currently paused / inactive.';
       } else if (isBackoffActive) {
         freshnessClassification = 'in_backoff';
+        governanceHealthState = 'failing';
         freshnessDetail = `Backoff active until ${formatIsoTimestamp(retryAfterIso)} after ${consecutiveFailures} failure${consecutiveFailures === 1 ? '' : 's'}.`;
-      } else if (consecutiveFailures > 0 || source.healthStatus === 'failing' || source.healthStatus === 'degraded' || source.lifecycleState === 'Degraded') {
+      } else if (consecutiveFailures > 0 || source.healthStatus === 'failing') {
         freshnessClassification = 'failing';
+        governanceHealthState = 'failing';
         freshnessDetail =
           lastErrorSummary ||
           `${consecutiveFailures} consecutive ingestion failure${consecutiveFailures === 1 ? '' : 's'} recorded.`;
+      } else if (source.healthStatus === 'degraded' || source.lifecycleState === 'Degraded') {
+        freshnessClassification = 'failing';
+        governanceHealthState = 'degraded';
+        freshnessDetail = lastErrorSummary || 'Source is degraded.';
       } else if (!lastSuccessAt || Number.isNaN(lastSuccessMs)) {
         freshnessClassification = 'never_synced';
-        freshnessDetail = 'No valid successful synchronization timestamp recorded yet.';
+        governanceHealthState = 'active_awaiting_first_run';
+        freshnessDetail = 'Active and verified — awaiting first ingestion run.';
       } else if (isStale) {
         freshnessClassification = 'stale';
+        governanceHealthState = 'active_stale';
         freshnessDetail =
           minutesSinceLastSuccess !== null
             ? `Last synced ${formatElapsedMinutes(minutesSinceLastSuccess)} ago (cadence: every ${formatElapsedMinutes(pollingIntervalMinutes)}).`
             : 'Source exceeds configured freshness window.';
       } else if (minutesSinceLastSuccess !== null) {
+        governanceHealthState = 'active_healthy';
         freshnessDetail = `Synced ${formatElapsedMinutes(minutesSinceLastSuccess)} ago (cadence: every ${formatElapsedMinutes(pollingIntervalMinutes)}).`;
       }
 
@@ -467,6 +495,7 @@ export function buildSourceFreshnessRows(
         lastRunId: cp?.lastRunId || null,
         lastCursor: cp?.lastCursor || null,
         freshnessClassification,
+        governanceHealthState,
         freshnessDetail,
       };
     })

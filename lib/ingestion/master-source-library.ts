@@ -27,6 +27,22 @@ import {
   type SourceTaxonomyCategorySlug,
 } from '@/lib/ingestion/source-registry';
 import type { SourceOnboardingPrefill } from '@/lib/catalogue/coverage-audit';
+import type { ConnectorType } from '@/lib/ingestion/connectors/connector-registry';
+import {
+  GREENHOUSE_API_DOCS_URL,
+  GREENHOUSE_API_HOST,
+  buildGreenhouseJobsEndpointUrl,
+} from '@/lib/ingestion/connectors/greenhouse-connector';
+import {
+  LEVER_API_DOCS_URL,
+  LEVER_API_HOST,
+  buildLeverPostingsEndpointUrl,
+} from '@/lib/ingestion/connectors/lever-connector';
+import {
+  ASHBY_API_DOCS_URL,
+  ASHBY_API_HOST,
+  buildAshbyJobBoardEndpointUrl,
+} from '@/lib/ingestion/connectors/ashby-connector';
 
 export type MasterSourceCandidateGroup =
   | 'government_national'
@@ -36,7 +52,8 @@ export type MasterSourceCandidateGroup =
   | 'developer_student_programs'
   | 'hackathons_competitions'
   | 'virtual_experiences'
-  | 'qualification_based';
+  | 'qualification_based'
+  | 'employer_ats_boards';
 
 export type MasterSourceGeographicScope =
   | 'Pan-India'
@@ -67,6 +84,15 @@ export interface MasterSourceCandidate {
   onboardingNotes: string;
   requiresEditorialReview: boolean;
   automationEligible: boolean;
+  atsProvider?: 'greenhouse' | 'lever' | 'ashby';
+  atsBoardId?: string;
+  recommendedConnectorType?: ConnectorType;
+  starterActivationRecommended?: boolean;
+  liveVerifiedSnapshot?: {
+    verifiedOn: string;
+    totalOpenJobs: number;
+    indiaRelevantJobs: number;
+  };
 }
 
 export interface MasterCandidateGroupMeta {
@@ -132,6 +158,13 @@ export const MASTER_SOURCE_GROUPS: readonly MasterCandidateGroupMeta[] = [
     shortLabel: 'Exam & Score Routes',
     description:
       'GATE, CSIR/UGC NET, NPTEL, BARC OCES/DGFS, TCS iON NQT, and direct assessment recruitment routes.',
+  },
+  {
+    id: 'employer_ats_boards',
+    label: 'Official Employer ATS Boards (Greenhouse / Lever / Ashby)',
+    shortLabel: 'Employer ATS',
+    description:
+      'Live-verified official employer public job board JSON APIs (Greenhouse, Lever, Ashby) hiring Indian students, interns, and early-career graduates across engineering, AI/ML, data, security, product, design, finance, operations, and business tracks.',
   },
 ];
 
@@ -303,6 +336,109 @@ function createCandidate(input: CandidateInput): MasterSourceCandidate {
     onboardingNotes: input.onboardingNotes,
     requiresEditorialReview: true,
     automationEligible: !isManualOrRestricted,
+  };
+}
+
+interface AtsBoardCandidateInput {
+  provider: 'greenhouse' | 'lever' | 'ashby';
+  boardId: string;
+  organization: string;
+  careersUrl: string;
+  geographicScope: MasterSourceGeographicScope;
+  roleTracksSummary: string;
+  totalOpenJobs: number;
+  indiaRelevantJobs: number;
+  starterActivationRecommended?: boolean;
+}
+
+function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCandidate {
+  const providerLabel =
+    input.provider === 'greenhouse'
+      ? 'Greenhouse'
+      : input.provider === 'lever'
+        ? 'Lever'
+        : 'Ashby';
+  const id = `ats-${input.provider === 'greenhouse' ? 'gh' : input.provider}-${input.boardId
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')}`;
+
+  const officialDiscoveryUrl =
+    input.provider === 'greenhouse'
+      ? buildGreenhouseJobsEndpointUrl(input.boardId, false)
+      : input.provider === 'lever'
+        ? buildLeverPostingsEndpointUrl(input.boardId)
+        : buildAshbyJobBoardEndpointUrl(input.boardId, true);
+
+  const apiDocsUrl =
+    input.provider === 'greenhouse'
+      ? GREENHOUSE_API_DOCS_URL
+      : input.provider === 'lever'
+        ? LEVER_API_DOCS_URL
+        : ASHBY_API_DOCS_URL;
+
+  const recommendedConnectorType: ConnectorType =
+    input.provider === 'greenhouse'
+      ? 'greenhouse_job_board'
+      : input.provider === 'lever'
+        ? 'lever_job_board'
+        : 'ashby_job_board';
+
+  const parsedWebsite = new URL(input.careersUrl);
+  const orgDomain = parsedWebsite.hostname.toLowerCase().replace(/^www\./, '');
+
+  const allowedDomains =
+    input.provider === 'greenhouse'
+      ? Array.from(
+          new Set([
+            orgDomain,
+            GREENHOUSE_API_HOST,
+            'boards.greenhouse.io',
+            'job-boards.greenhouse.io',
+          ])
+        )
+      : input.provider === 'lever'
+        ? Array.from(new Set([orgDomain, LEVER_API_HOST, 'jobs.lever.co']))
+        : Array.from(new Set([orgDomain, ASHBY_API_HOST, 'jobs.ashbyhq.com']));
+
+  const allowedPaths =
+    input.provider === 'greenhouse'
+      ? [`/v1/boards/${input.boardId.toLowerCase()}/jobs`]
+      : input.provider === 'lever'
+        ? [`/v0/postings/${input.boardId.toLowerCase()}`]
+        : [`/posting-api/job-board/${input.boardId}`];
+
+  const base = createCandidate({
+    id,
+    sourceName: `${input.organization} Official Careers (${providerLabel} Public ATS API)`,
+    organization: input.organization,
+    candidateGroup: 'employer_ats_boards',
+    officialDiscoveryUrl,
+    officialWebsiteUrl: input.careersUrl,
+    endpointConfidence: 'established_official',
+    sourceCategory: 'official_corporate_foundation_csr',
+    supportedOpportunityCategories: ['Internships', 'Jobs', 'Student programs'],
+    geographicScope: input.geographicScope,
+    acquisitionClassification: 'official_api',
+    recommendedPollingIntervalMinutes: 720,
+    evidenceUrls: [apiDocsUrl, input.careersUrl, officialDiscoveryUrl],
+    allowedPaths,
+    accessRestrictions: `Documented public read-only ${providerLabel} job board JSON API. No authentication bypass, no scraping of login-gated portals, rate-limited polling (<= 6 req/min), and strict student/early-career audience filtering before staging.`,
+    onboardingNotes: `Live-verified via secureExternalFetch on 2026-12-15 (${input.totalOpenJobs} total jobs, ${input.indiaRelevantJobs} India-relevant openings). Tracks: ${input.roleTracksSummary}. Remains Draft/Pending Verification until explicitly reviewed and approved by Super Admin.`,
+  });
+
+  return {
+    ...base,
+    allowedDomains,
+    allowedPaths,
+    atsProvider: input.provider,
+    atsBoardId: input.boardId,
+    recommendedConnectorType,
+    starterActivationRecommended: Boolean(input.starterActivationRecommended),
+    liveVerifiedSnapshot: {
+      verifiedOn: '2026-12-15',
+      totalOpenJobs: input.totalOpenJobs,
+      indiaRelevantJobs: input.indiaRelevantJobs,
+    },
   };
 }
 
@@ -2359,7 +2495,714 @@ export const MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
     onboardingNotes:
       'Capture both GATE paper equivalence and BARC CBT rules in Eligibility Passport definitions.',
   }),
+
+  // =========================================================================
+  // 9. OFFICIAL EMPLOYER ATS BOARDS (GREENHOUSE / LEVER / ASHBY)
+  // Every board below returned HTTP 200 JSON with confirmed India-relevant
+  // openings through secureExternalFetch on 2026-12-15. Zero fabricated IDs.
+  // =========================================================================
+
+  // --- 9A. GREENHOUSE PUBLIC JOB BOARD API (40 live-verified boards) ---
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'stripe',
+    organization: 'Stripe',
+    careersUrl: 'https://stripe.com/jobs',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, New Grad, Internships, Data, Product, Risk, Finance, Ops (Bengaluru)',
+    totalOpenJobs: 736,
+    indiaRelevantJobs: 63,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'rubrik',
+    organization: 'Rubrik',
+    careersUrl: 'https://www.rubrik.com/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Internships, Cloud Security, Data, Support, Operations (Bengaluru)',
+    totalOpenJobs: 229,
+    indiaRelevantJobs: 38,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'celonis',
+    organization: 'Celonis',
+    careersUrl: 'https://www.celonis.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Data, Consulting, Product, Operations, Internships (Bengaluru)',
+    totalOpenJobs: 248,
+    indiaRelevantJobs: 24,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'zscaler',
+    organization: 'Zscaler',
+    careersUrl: 'https://www.zscaler.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cloud Security, SWE, QA, Support, Finance, HR, Internships (Bengaluru / Hyderabad / Mohali)',
+    totalOpenJobs: 352,
+    indiaRelevantJobs: 89,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'mongodb',
+    organization: 'MongoDB',
+    careersUrl: 'https://www.mongodb.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Internships, New Grad, Cloud, Support, Sales/BizOps (Gurugram / Bengaluru)',
+    totalOpenJobs: 447,
+    indiaRelevantJobs: 87,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'flexport',
+    organization: 'Flexport',
+    careersUrl: 'https://www.flexport.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Operations, Supply Chain, Internships, Early Career (India)',
+    totalOpenJobs: 226,
+    indiaRelevantJobs: 5,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'towerresearchcapital',
+    organization: 'Tower Research Capital',
+    careersUrl: 'https://www.tower-research.com/open-positions',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Quant Research, SWE, Systems, Infrastructure, Internships (Gurugram)',
+    totalOpenJobs: 90,
+    indiaRelevantJobs: 12,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'groww',
+    organization: 'Groww',
+    careersUrl: 'https://groww.in/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Product, Design, Finance, Compliance, Support, Internships (Bengaluru)',
+    totalOpenJobs: 9,
+    indiaRelevantJobs: 9,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'purestorage',
+    organization: 'Pure Storage',
+    careersUrl: 'https://www.purestorage.com/company/careers.html',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Systems, Cloud, Support, Operations, Internships (Bengaluru)',
+    totalOpenJobs: 447,
+    indiaRelevantJobs: 62,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'agoda',
+    organization: 'Agoda',
+    careersUrl: 'https://careersatagoda.com',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Data, Product, Marketing, Partner Services (India)',
+    totalOpenJobs: 310,
+    indiaRelevantJobs: 11,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'elastic',
+    organization: 'Elastic',
+    careersUrl: 'https://www.elastic.co/about/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Search/AI, Security, Cloud, Support (India Remote / Bengaluru)',
+    totalOpenJobs: 320,
+    indiaRelevantJobs: 11,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'imc',
+    organization: 'IMC Trading',
+    careersUrl: 'https://www.imc.com/ap/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Quant Trading, SWE, Hardware/Systems, Campus Programs (Mumbai)',
+    totalOpenJobs: 140,
+    indiaRelevantJobs: 15,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'gleanwork',
+    organization: 'Glean',
+    careersUrl: 'https://www.glean.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'AI/ML, SWE, Data, Security, Customer Engineering (Bengaluru)',
+    totalOpenJobs: 108,
+    indiaRelevantJobs: 15,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'databricks',
+    organization: 'Databricks',
+    careersUrl: 'https://www.databricks.com/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Data/AI, SWE, Cloud, Solutions Engineering, University Recruiting (Bengaluru)',
+    totalOpenJobs: 791,
+    indiaRelevantJobs: 47,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'inmobi',
+    organization: 'InMobi',
+    careersUrl: 'https://www.inmobi.com/company/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, AI/ML, Data, Product, Marketing, Operations, Finance (Bengaluru)',
+    totalOpenJobs: 67,
+    indiaRelevantJobs: 40,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'okta',
+    organization: 'Okta',
+    careersUrl: 'https://www.okta.com/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Security, SWE, Support, Finance, HR, Operations (Bengaluru)',
+    totalOpenJobs: 341,
+    indiaRelevantJobs: 99,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'jfrog',
+    organization: 'JFrog',
+    careersUrl: 'https://join.jfrog.com',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'DevOps, Cloud, Security, SWE, Support (Bengaluru)',
+    totalOpenJobs: 90,
+    indiaRelevantJobs: 11,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'razorpaysoftwareprivatelimited',
+    organization: 'Razorpay',
+    careersUrl: 'https://razorpay.com/jobs',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Fintech Product, Data, Risk, Design, Operations, Support (Bengaluru)',
+    totalOpenJobs: 24,
+    indiaRelevantJobs: 19,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'gitlab',
+    organization: 'GitLab',
+    careersUrl: 'https://about.gitlab.com/jobs',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Security, DevSecOps, Support, Operations (Remote India)',
+    totalOpenJobs: 232,
+    indiaRelevantJobs: 15,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'worldquant',
+    organization: 'WorldQuant',
+    careersUrl: 'https://www.worldquant.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Quantitative Research, Data Science, SWE, Finance (Mumbai)',
+    totalOpenJobs: 78,
+    indiaRelevantJobs: 7,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'toast',
+    organization: 'Toast',
+    careersUrl: 'https://careers.toasttab.com',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Data, Product, Support, Operations (Bengaluru / Chennai)',
+    totalOpenJobs: 253,
+    indiaRelevantJobs: 13,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'datadog',
+    organization: 'Datadog',
+    careersUrl: 'https://careers.datadoghq.com',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Observability, Cloud, SWE, Technical Solutions, Support (India)',
+    totalOpenJobs: 400,
+    indiaRelevantJobs: 6,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'fivetran',
+    organization: 'Fivetran',
+    careersUrl: 'https://www.fivetran.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Data Engineering, SWE, Cloud, Support, Operations (Bengaluru)',
+    totalOpenJobs: 170,
+    indiaRelevantJobs: 24,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'twilio',
+    organization: 'Twilio',
+    careersUrl: 'https://www.twilio.com/en-us/company/jobs',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Cloud Communications, Security, Support (Bengaluru / Remote India)',
+    totalOpenJobs: 103,
+    indiaRelevantJobs: 10,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'anthropic',
+    organization: 'Anthropic',
+    careersUrl: 'https://www.anthropic.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'AI Research, SWE, Policy, Operations, Go-to-Market (Bengaluru / India)',
+    totalOpenJobs: 718,
+    indiaRelevantJobs: 8,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'commvault',
+    organization: 'Commvault',
+    careersUrl: 'https://www.commvault.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cloud Cyber Resilience, SWE, QA, Support, Finance (Hyderabad / Bengaluru)',
+    totalOpenJobs: 62,
+    indiaRelevantJobs: 11,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'sumologic',
+    organization: 'Sumo Logic',
+    careersUrl: 'https://www.sumologic.com/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cloud Security, Observability, SWE, Support (Noida / Bengaluru)',
+    totalOpenJobs: 26,
+    indiaRelevantJobs: 10,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'newrelic',
+    organization: 'New Relic',
+    careersUrl: 'https://newrelic.com/about/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Observability, Cloud, Support, Design (Hyderabad / Bengaluru)',
+    totalOpenJobs: 45,
+    indiaRelevantJobs: 8,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'airbnb',
+    organization: 'Airbnb',
+    careersUrl: 'https://careers.airbnb.com',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Data, Product, Design, Trust & Operations (Bengaluru / Gurugram)',
+    totalOpenJobs: 176,
+    indiaRelevantJobs: 6,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'samsara',
+    organization: 'Samsara',
+    careersUrl: 'https://www.samsara.com/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, IoT/Cloud, Data, Operations, Support (Bengaluru)',
+    totalOpenJobs: 316,
+    indiaRelevantJobs: 6,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'coinbase',
+    organization: 'Coinbase',
+    careersUrl: 'https://www.coinbase.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Security, Compliance, Finance, Support (Remote India)',
+    totalOpenJobs: 229,
+    indiaRelevantJobs: 6,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'druva',
+    organization: 'Druva',
+    careersUrl: 'https://www.druva.com/about/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cloud Data Security, SWE, QA, Support (Pune)',
+    totalOpenJobs: 19,
+    indiaRelevantJobs: 6,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'adyen',
+    organization: 'Adyen',
+    careersUrl: 'https://careers.adyen.com',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Payments Engineering, Solutions, Risk, Commercial (Bengaluru)',
+    totalOpenJobs: 236,
+    indiaRelevantJobs: 2,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'figma',
+    organization: 'Figma',
+    careersUrl: 'https://www.figma.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, Design, Product, Marketing, Sales (India)',
+    totalOpenJobs: 151,
+    indiaRelevantJobs: 1,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'scaleai',
+    organization: 'Scale AI',
+    careersUrl: 'https://scale.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'AI/ML, Data Operations, SWE, Research (India)',
+    totalOpenJobs: 165,
+    indiaRelevantJobs: 1,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'netskope',
+    organization: 'Netskope',
+    careersUrl: 'https://www.netskope.com/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cloud Security, SWE, Networking, Support (Bengaluru)',
+    totalOpenJobs: 137,
+    indiaRelevantJobs: 16,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'cloudflare',
+    organization: 'Cloudflare',
+    careersUrl: 'https://www.cloudflare.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cloud, Security, Networking, SWE, Solutions, Support (Bengaluru / Mumbai)',
+    totalOpenJobs: 557,
+    indiaRelevantJobs: 8,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'harnessinc',
+    organization: 'Harness',
+    careersUrl: 'https://www.harness.io/company/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'DevOps, SWE, AI/Automation, Security, Support (Bengaluru)',
+    totalOpenJobs: 58,
+    indiaRelevantJobs: 7,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'mixpanel',
+    organization: 'Mixpanel',
+    careersUrl: 'https://mixpanel.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Product Analytics, SWE, Data, Support (Bengaluru)',
+    totalOpenJobs: 42,
+    indiaRelevantJobs: 5,
+  }),
+  createAtsBoardCandidate({
+    provider: 'greenhouse',
+    boardId: 'coursera',
+    organization: 'Coursera',
+    careersUrl: 'https://about.coursera.org/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'EdTech, SWE, Product, Operations, Partnerships (India)',
+    totalOpenJobs: 40,
+    indiaRelevantJobs: 1,
+  }),
+
+  // --- 9B. LEVER PUBLIC POSTINGS API (10 live-verified boards) ---
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'hevodata',
+    organization: 'Hevo Data',
+    careersUrl: 'https://hevodata.com/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Internships, Data Pipelines, Product, Marketing, Sales, Support (Bengaluru)',
+    totalOpenJobs: 41,
+    indiaRelevantJobs: 40,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'fampay',
+    organization: 'FamPay',
+    careersUrl: 'https://fampay.in/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Internships, Product, Design, Finance, Compliance, Operations (Bengaluru)',
+    totalOpenJobs: 10,
+    indiaRelevantJobs: 10,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'meesho',
+    organization: 'Meesho',
+    careersUrl: 'https://www.meesho.io/jobs',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Data Science, Product, Business, Operations, Finance, HR, Marketing (Bengaluru)',
+    totalOpenJobs: 63,
+    indiaRelevantJobs: 63,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'paytm',
+    organization: 'Paytm',
+    careersUrl: 'https://paytm.com/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Internships, Analysts, Product, Finance, Risk, Operations, Marketing, HR (Noida / Bengaluru / Mumbai)',
+    totalOpenJobs: 191,
+    indiaRelevantJobs: 182,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'zeta',
+    organization: 'Zeta',
+    careersUrl: 'https://www.zeta.tech/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'Banking Tech, SWE, Internships, Product, Design, Operations (Bengaluru / Hyderabad)',
+    totalOpenJobs: 32,
+    indiaRelevantJobs: 27,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'cred',
+    organization: 'CRED',
+    careersUrl: 'https://careers.cred.club',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SWE, Fintech Product, Design, Data, Finance, Operations (Bengaluru)',
+    totalOpenJobs: 8,
+    indiaRelevantJobs: 8,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'mindtickle',
+    organization: 'Mindtickle',
+    careersUrl: 'https://www.mindtickle.com/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'SaaS SWE, AI/ML, Product, Design, Support, Operations (Pune / Bengaluru)',
+    totalOpenJobs: 17,
+    indiaRelevantJobs: 16,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'coupa',
+    organization: 'Coupa',
+    careersUrl: 'https://www.coupa.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Enterprise SaaS SWE, Data, QA, Support, Finance (Pune / Hyderabad)',
+    totalOpenJobs: 35,
+    indiaRelevantJobs: 8,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'outreach',
+    organization: 'Outreach',
+    careersUrl: 'https://www.outreach.io/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, AI, Data, Support, Operations (India)',
+    totalOpenJobs: 13,
+    indiaRelevantJobs: 4,
+  }),
+  createAtsBoardCandidate({
+    provider: 'lever',
+    boardId: 'pocketfm',
+    organization: 'Pocket FM',
+    careersUrl: 'https://pocketfm.com/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'Consumer Tech SWE, Data, Product, Content, Marketing, Operations (Bengaluru)',
+    totalOpenJobs: 14,
+    indiaRelevantJobs: 2,
+  }),
+
+  // --- 9C. ASHBY PUBLIC POSTING API (17 live-verified boards) ---
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'sarvam',
+    organization: 'Sarvam AI',
+    careersUrl: 'https://www.sarvam.ai/careers',
+    geographicScope: 'Pan-India',
+    roleTracksSummary: 'AI/ML Research, SWE, Applied AI, Product, Design, Operations (Bengaluru)',
+    totalOpenJobs: 45,
+    indiaRelevantJobs: 45,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'composio',
+    organization: 'Composio',
+    careersUrl: 'https://composio.dev/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'AI Developer Tools, SWE, Internships, Growth, Product (Bengaluru)',
+    totalOpenJobs: 33,
+    indiaRelevantJobs: 5,
+    starterActivationRecommended: true,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'atlan',
+    organization: 'Atlan',
+    careersUrl: 'https://atlan.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Data & AI Governance, SWE, Product, Design, Customer Success (Remote India)',
+    totalOpenJobs: 10,
+    indiaRelevantJobs: 5,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'supabase',
+    organization: 'Supabase',
+    careersUrl: 'https://supabase.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Database/Cloud SWE, DevRel, Support, Operations (Global Remote)',
+    totalOpenJobs: 81,
+    indiaRelevantJobs: 53,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'elevenlabs',
+    organization: 'ElevenLabs',
+    careersUrl: 'https://elevenlabs.io/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Audio AI Research, SWE, Growth, Operations (India / Global Remote)',
+    totalOpenJobs: 90,
+    indiaRelevantJobs: 7,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'signoz',
+    organization: 'SigNoz',
+    careersUrl: 'https://signoz.io/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Open-Source Observability, SWE, DevRel, Product, Support (Remote India)',
+    totalOpenJobs: 16,
+    indiaRelevantJobs: 15,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'plane',
+    organization: 'Plane',
+    careersUrl: 'https://plane.so/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Open-Source Product Management SaaS, SWE, Design, Growth (Bengaluru / Remote India)',
+    totalOpenJobs: 37,
+    indiaRelevantJobs: 14,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'sanity',
+    organization: 'Sanity',
+    careersUrl: 'https://www.sanity.io/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Content Cloud, SWE, Design, Developer Relations, Support (Global Remote)',
+    totalOpenJobs: 34,
+    indiaRelevantJobs: 24,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'anyscale',
+    organization: 'Anyscale',
+    careersUrl: 'https://www.anyscale.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Distributed AI/Ray Infrastructure, SWE, Solutions, Support (India)',
+    totalOpenJobs: 24,
+    indiaRelevantJobs: 5,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'notion',
+    organization: 'Notion',
+    careersUrl: 'https://www.notion.so/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'SWE, AI, Design, Product, Support, Operations (Hyderabad / India)',
+    totalOpenJobs: 171,
+    indiaRelevantJobs: 2,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'deepgram',
+    organization: 'Deepgram',
+    careersUrl: 'https://deepgram.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Voice AI, SWE, Solutions, Support (India / Remote)',
+    totalOpenJobs: 39,
+    indiaRelevantJobs: 2,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'sardine',
+    organization: 'Sardine',
+    careersUrl: 'https://www.sardine.ai/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Fraud/Risk AI, SWE, Data, Operations (India)',
+    totalOpenJobs: 33,
+    indiaRelevantJobs: 1,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'hackerone',
+    organization: 'HackerOne',
+    careersUrl: 'https://www.hackerone.com/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Cybersecurity, AppSec, SWE, Support, Operations (India)',
+    totalOpenJobs: 16,
+    indiaRelevantJobs: 4,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'apollo',
+    organization: 'Apollo.io',
+    careersUrl: 'https://www.apollo.io/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Data Platform, SWE, AI, Operations, Support (Remote India)',
+    totalOpenJobs: 28,
+    indiaRelevantJobs: 3,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'semgrep',
+    organization: 'Semgrep',
+    careersUrl: 'https://semgrep.dev/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Application Security, Static Analysis, SWE, Research (India)',
+    totalOpenJobs: 16,
+    indiaRelevantJobs: 3,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'temporal',
+    organization: 'Temporal',
+    careersUrl: 'https://temporal.io/careers',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Distributed Systems, Cloud, SWE, Solutions, Support (India)',
+    totalOpenJobs: 104,
+    indiaRelevantJobs: 2,
+  }),
+  createAtsBoardCandidate({
+    provider: 'ashby',
+    boardId: 'zapier',
+    organization: 'Zapier',
+    careersUrl: 'https://zapier.com/jobs',
+    geographicScope: 'Global (Open to India)',
+    roleTracksSummary: 'Automation, SWE, Product, Support, Operations (Global Remote)',
+    totalOpenJobs: 5,
+    indiaRelevantJobs: 1,
+  }),
 ];
+
+/**
+ * Curated C02.03B starter activation batch (10 verified official ATS boards across
+ * Greenhouse, Lever, and Ashby). These boards are NOT automatically activated;
+ * the owner reviews them via `preview-source-activation` and explicitly approves
+ * and activates them via `approve-sources` and `activate-sources`.
+ */
+export const STARTER_ATS_ACTIVATION_CANDIDATES: readonly MasterSourceCandidate[] =
+  MASTER_SOURCE_CANDIDATES.filter((c) => c.starterActivationRecommended === true);
+
+export const STARTER_ATS_ACTIVATION_CANDIDATE_IDS: readonly string[] =
+  STARTER_ATS_ACTIVATION_CANDIDATES.map((c) => c.id);
+
+export const STARTER_ATS_ACTIVATION_SOURCE_IDS: readonly string[] =
+  STARTER_ATS_ACTIVATION_CANDIDATES.map((c) => c.deterministicSourceId);
 
 export type MasterCandidateRegistrationMatch =
   | {
@@ -2521,14 +3364,15 @@ export function toMasterOnboardingPrefill(
     attributionRequirement: `Cite ${candidate.organization} and link directly to the canonical official notice URL.`,
     evidenceUrls: candidate.evidenceUrls,
     recommendedConnectorType:
-      candidate.expectedAcquisitionMethod === 'official_api' ||
+      candidate.recommendedConnectorType ||
+      (candidate.expectedAcquisitionMethod === 'official_api' ||
       candidate.expectedAcquisitionMethod === 'authorized_partner_feed'
         ? 'official_api'
         : candidate.expectedAcquisitionMethod === 'rss_atom_feed'
           ? 'rss_atom_feed'
           : candidate.expectedAcquisitionMethod === 'permitted_public_web_crawler'
             ? 'permitted_web_crawler'
-            : 'manual_and_org_submission',
+            : 'manual_and_org_submission'),
     accessPosture: candidate.automationEligible
       ? 'public_portal_review_required'
       : 'manual_curator_only',

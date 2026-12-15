@@ -12,7 +12,7 @@
  *   endpoint URL, or acquisition method.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import { cleanText } from '@/lib/ingestion/normalization';
@@ -35,6 +35,7 @@ import {
 } from '@/lib/ingestion/source-registry';
 import {
   MASTER_SOURCE_CANDIDATES,
+  STARTER_ATS_ACTIVATION_SOURCE_IDS,
   getMasterSourceCandidateById,
   matchMasterCandidateToDurableSources,
   type MasterSourceCandidate,
@@ -44,9 +45,14 @@ import {
   validateSafeIngestionUrl,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import type {
+  ConnectorSecureFetcherFn,
   ConnectorType,
   SourceConnectorConfig,
 } from '@/lib/ingestion/connectors/connector-registry';
+import {
+  secureExternalFetch,
+  SecureExternalFetchError,
+} from '@/lib/ingestion/secure-external-fetch';
 import {
   assertValidFirestoreDocId,
   createSourceIfAbsentInFirestore,
@@ -302,7 +308,9 @@ function buildConnectorConfigForSource(params: {
         requireRobotsTxt: connectorType === 'permitted_web_crawler',
         maxDepth: 1,
         maxResponseBytes:
-          connectorType === 'greenhouse_job_board'
+          connectorType === 'greenhouse_job_board' ||
+          connectorType === 'lever_job_board' ||
+          connectorType === 'ashby_job_board'
             ? 4 * 1024 * 1024
             : connectorType === 'permitted_web_crawler'
               ? 512 * 1024
@@ -436,7 +444,7 @@ export async function registerDurableSourceServer(
         canonicalEndpointUrl: endNorm.isValid ? endNorm.canonicalUrl : input.sourceEndpointUrl,
       });
 
-  const existingSources = await listSourcesFromFirestore({ db, limit: 250 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 500 });
   const dupCheck = detectDuplicateSourceRegistration(
     {
       id: deterministicId,
@@ -557,6 +565,1157 @@ export async function registerDurableSourceServer(
   return { source: saved, auditEventId };
 }
 
+// ============================================================================
+// C02.03B — OWNER-APPROVED BULK SOURCE ACTIVATION WORKFLOW
+// ============================================================================
+
+export const SOURCE_ACTIVATION_MANIFEST_SCHEMA_VERSION =
+  'eligibleiq.source-activation-manifest.v1' as const;
+
+const SOURCE_ACTIVATION_MANIFEST_TTL_MS = 72 * 60 * 60 * 1000;
+
+export type SourceActivationSmokeTestStatus =
+  | 'passed'
+  | 'failed'
+  | 'skipped'
+  | 'blocked_before_fetch';
+
+export interface SourceActivationSmokeTestResult {
+  executed: boolean;
+  status: SourceActivationSmokeTestStatus;
+  httpStatus: number | null;
+  observedPostingCount: number | null;
+  errorCode: string | null;
+  summary: string;
+}
+
+export interface SourceActivationManifestEntry {
+  sourceId: string;
+  sourceName: string;
+  foundInFirestore: boolean;
+  connectorType: ConnectorType | null;
+  ingestionMethod: SourceAcquisitionMethod | null;
+  acquisitionClassification: SourceAcquisitionClassification | null;
+  endpointUrl: string | null;
+  officialWebsiteUrl: string | null;
+  allowedDomains: string[];
+  allowedPaths: string[];
+  currentLifecycleState: SourceLifecycleState | null;
+  currentVerificationStatus: SourceVerificationStatus | null;
+  currentPermissionStatus: SourcePermissionStatus | null;
+  eligibleForApproval: boolean;
+  requiresExplicitAuthorizationOverride: boolean;
+  blockingReasons: string[];
+  smokeTest: SourceActivationSmokeTestResult;
+  recommendedPermissionStatus: Exclude<SourcePermissionStatus, 'prohibited_or_unverified'>;
+  /** Owner must explicitly flip to true before passing manifest to approve-sources / activate-sources. */
+  ownerApproved: boolean;
+  ownerVerificationNotes: string;
+}
+
+export interface SourceActivationManifestV1 {
+  schemaVersion: typeof SOURCE_ACTIVATION_MANIFEST_SCHEMA_VERSION;
+  generatedAt: string;
+  expiresAt: string;
+  manifestFingerprint: string;
+  selectionMode: 'explicit_source_ids' | 'starter_ats_batch';
+  requestedCount: number;
+  eligibleCount: number;
+  blockedCount: number;
+  entries: SourceActivationManifestEntry[];
+}
+
+export interface PreviewSourceActivationInput {
+  sourceIds?: string[];
+  useStarterBatch?: boolean;
+  runLiveSmokeTest?: boolean;
+  explicitAuthorizationOverrideNote?: string;
+}
+
+export interface ApproveSourcesBatchInput {
+  sourceIds?: string[];
+  manifest?: SourceActivationManifestV1 | null;
+  permissionStatus?: Exclude<SourcePermissionStatus, 'prohibited_or_unverified'>;
+  permissionBasis?: string;
+  verificationNotes?: string;
+  explicitAuthorizationOverrideNote?: string;
+  apply: boolean;
+  requireSmokeTestPass?: boolean;
+}
+
+export interface ApproveSourcesBatchOutcome {
+  sourceId: string;
+  sourceName: string;
+  outcome: 'approved' | 'would_approve' | 'already_approved' | 'blocked' | 'not_found';
+  previousState: string | null;
+  newState: string | null;
+  blockingReasons: string[];
+  smokeTest?: SourceActivationSmokeTestResult;
+}
+
+export interface ApproveSourcesBatchResult {
+  mode: 'dry_run' | 'apply';
+  evaluatedCount: number;
+  approvedOrWouldApproveCount: number;
+  alreadyApprovedCount: number;
+  blockedCount: number;
+  notFoundCount: number;
+  autoActivatedCount: 0;
+  auditEventId: string | null;
+  outcomes: ApproveSourcesBatchOutcome[];
+}
+
+export interface ActivateApprovedSourcesBatchInput {
+  sourceIds?: string[];
+  manifest?: SourceActivationManifestV1 | null;
+  reason?: string;
+  apply: boolean;
+}
+
+export interface ActivateApprovedSourcesBatchOutcome {
+  sourceId: string;
+  sourceName: string;
+  outcome: 'activated' | 'would_activate' | 'already_active' | 'blocked' | 'not_found';
+  previousState: string | null;
+  newState: string | null;
+  blockingReasons: string[];
+}
+
+export interface ActivateApprovedSourcesBatchResult {
+  mode: 'dry_run' | 'apply';
+  evaluatedCount: number;
+  activatedOrWouldActivateCount: number;
+  alreadyActiveCount: number;
+  blockedCount: number;
+  notFoundCount: number;
+  auditEventId: string | null;
+  outcomes: ActivateApprovedSourcesBatchOutcome[];
+}
+
+function assertOwnerSuperAdminActor(actor: DurableGovernanceActor, actionLabel: string): void {
+  if (!actor || actor.adminRole !== 'super_admin' || !actor.email || !actor.uid) {
+    throw new DurableIngestionStoreError(
+      'FORBIDDEN',
+      `${actionLabel} requires a verified owner super_admin actor.`,
+      403
+    );
+  }
+}
+
+function isRestrictedOrManualOnlySource(source: DurableSourceDocument): boolean {
+  if (
+    source.ingestionMethod === 'manual_submission' ||
+    source.ingestionMethod === 'admin_created' ||
+    source.ingestionMethod === 'organization_portal_submission'
+  ) {
+    return true;
+  }
+  if (
+    source.acquisitionClassification === 'manual_editorial_discovery' ||
+    source.acquisitionClassification === 'restricted_account_based'
+  ) {
+    return true;
+  }
+  const connectorType = source.connectorConfig?.connectorType;
+  if (connectorType === 'manual_and_org_submission') {
+    return true;
+  }
+  return false;
+}
+
+function inferEffectiveConnectorTypeForActivation(
+  source: DurableSourceDocument
+): ConnectorType {
+  if (source.connectorConfig?.connectorType) {
+    return source.connectorConfig.connectorType;
+  }
+  try {
+    const host = new URL(source.sourceEndpointUrl).hostname.toLowerCase();
+    if (host === 'boards-api.greenhouse.io') return 'greenhouse_job_board';
+    if (host === 'api.lever.co') return 'lever_job_board';
+    if (host === 'api.ashbyhq.com') return 'ashby_job_board';
+  } catch {
+    // Fall through to method default
+  }
+  return defaultConnectorTypeForMethod(source.ingestionMethod);
+}
+
+function computeSourceActivationManifestFingerprint(
+  entries: Array<{
+    sourceId: string;
+    endpointUrl: string | null;
+    connectorType: string | null;
+    allowedDomains: string[];
+  }>
+): string {
+  const canonical = entries
+    .map((e) => ({
+      sourceId: e.sourceId,
+      endpointUrl: e.endpointUrl || '',
+      connectorType: e.connectorType || '',
+      allowedDomains: [...e.allowedDomains].sort(),
+    }))
+    .sort((a, b) => a.sourceId.localeCompare(b.sourceId));
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 32);
+}
+
+async function runReadOnlySourceEndpointSmokeTest(params: {
+  source: DurableSourceDocument;
+  connectorType: ConnectorType;
+  secureFetcher: ConnectorSecureFetcherFn;
+}): Promise<SourceActivationSmokeTestResult> {
+  const { source, connectorType, secureFetcher } = params;
+  const isAtsBoard =
+    connectorType === 'greenhouse_job_board' ||
+    connectorType === 'lever_job_board' ||
+    connectorType === 'ashby_job_board';
+
+  // Build an in-memory read-only probe projection so secureExternalFetch enforces
+  // SSRF, DNS IP checks, domain/path allowlists, timeout, and size limits without
+  // mutating the Firestore source document.
+  const probeSource: SourceRegistryRecord = {
+    ...source,
+    lifecycleState: 'Active',
+    verificationStatus: 'verified',
+    permissionStatus: 'explicit_api_terms',
+    robotsTxtStatus: isAtsBoard ? 'permitted' : source.robotsTxtStatus === 'disallowed' ? 'disallowed' : 'permitted',
+    rateLimitPerMinute: Math.min(120, Math.max(1, Number(source.rateLimitPerMinute) || 12)),
+  };
+
+  const fetchCheck = validateApprovedSourceForFetch(probeSource, source.sourceEndpointUrl, {
+    allowDegraded: false,
+  });
+  if (!fetchCheck.allowed) {
+    return {
+      executed: false,
+      status: 'blocked_before_fetch',
+      httpStatus: null,
+      observedPostingCount: null,
+      errorCode: 'FETCH_GOVERNANCE_BLOCKED',
+      summary: fetchCheck.reasons.join(' '),
+    };
+  }
+
+  if (connectorType === 'manual_and_org_submission') {
+    return {
+      executed: false,
+      status: 'blocked_before_fetch',
+      httpStatus: null,
+      observedPostingCount: null,
+      errorCode: 'MANUAL_CONNECTOR_UNSUPPORTED',
+      summary: 'Manual/organization submission sources cannot run automated endpoint smoke tests.',
+    };
+  }
+
+  try {
+    const res = await secureFetcher(source.sourceEndpointUrl, {
+      method: 'GET',
+      approvedSource: probeSource,
+      expectedConnectorType: connectorType,
+      headers: {
+        Accept: isAtsBoard
+          ? 'application/json'
+          : 'application/json, text/html, application/xml, */*;q=0.8',
+      },
+      timeoutMs: Math.min(15_000, Math.max(5_000, Number(source.timeoutMs) || 10_000)),
+      maxResponseBytes: isAtsBoard
+        ? 4 * 1024 * 1024
+        : Math.min(
+            2 * 1024 * 1024,
+            Number(source.connectorConfig?.crawlPolicy?.maxResponseBytes) || 1024 * 1024
+          ),
+    });
+
+    if (res.accessRestrictionDetected) {
+      return {
+        executed: true,
+        status: 'failed',
+        httpStatus: res.statusCode,
+        observedPostingCount: null,
+        errorCode: 'ACCESS_RESTRICTED',
+        summary:
+          res.accessRestrictionReason ||
+          `Source endpoint reported an access restriction (HTTP ${res.statusCode}).`,
+      };
+    }
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      return {
+        executed: true,
+        status: 'failed',
+        httpStatus: res.statusCode,
+        observedPostingCount: null,
+        errorCode: `HTTP_${res.statusCode || 'ERR'}`,
+        summary: `Smoke test failed with HTTP ${res.statusCode}.`,
+      };
+    }
+
+    if (isAtsBoard) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(res.bodyText);
+      } catch {
+        return {
+          executed: true,
+          status: 'failed',
+          httpStatus: res.statusCode,
+          observedPostingCount: null,
+          errorCode: 'MALFORMED_JSON',
+          summary: 'ATS endpoint returned non-JSON payload.',
+        };
+      }
+
+      if (connectorType === 'greenhouse_job_board') {
+        const jobs = (parsed as { jobs?: unknown })?.jobs;
+        if (!Array.isArray(jobs)) {
+          return {
+            executed: true,
+            status: 'failed',
+            httpStatus: res.statusCode,
+            observedPostingCount: null,
+            errorCode: 'UNEXPECTED_ATS_SCHEMA',
+            summary: 'Greenhouse response missing expected jobs[] array.',
+          };
+        }
+        return {
+          executed: true,
+          status: 'passed',
+          httpStatus: res.statusCode,
+          observedPostingCount: jobs.length,
+          errorCode: null,
+          summary: `HTTP ${res.statusCode} OK — Greenhouse public job board returned ${jobs.length} live job posting(s).`,
+        };
+      }
+
+      if (connectorType === 'lever_job_board') {
+        if (!Array.isArray(parsed)) {
+          return {
+            executed: true,
+            status: 'failed',
+            httpStatus: res.statusCode,
+            observedPostingCount: null,
+            errorCode: 'UNEXPECTED_ATS_SCHEMA',
+            summary: 'Lever response was not a JSON postings array.',
+          };
+        }
+        return {
+          executed: true,
+          status: 'passed',
+          httpStatus: res.statusCode,
+          observedPostingCount: parsed.length,
+          errorCode: null,
+          summary: `HTTP ${res.statusCode} OK — Lever public postings API returned ${parsed.length} live posting(s).`,
+        };
+      }
+
+      if (connectorType === 'ashby_job_board') {
+        const jobs = (parsed as { jobs?: unknown })?.jobs;
+        if (!Array.isArray(jobs)) {
+          return {
+            executed: true,
+            status: 'failed',
+            httpStatus: res.statusCode,
+            observedPostingCount: null,
+            errorCode: 'UNEXPECTED_ATS_SCHEMA',
+            summary: 'Ashby response missing expected jobs[] array.',
+          };
+        }
+        return {
+          executed: true,
+          status: 'passed',
+          httpStatus: res.statusCode,
+          observedPostingCount: jobs.length,
+          errorCode: null,
+          summary: `HTTP ${res.statusCode} OK — Ashby public job board API returned ${jobs.length} live posting(s).`,
+        };
+      }
+    }
+
+    const bytesRead = Buffer.byteLength(res.bodyText || '', 'utf8');
+    return {
+      executed: true,
+      status: 'passed',
+      httpStatus: res.statusCode,
+      observedPostingCount: null,
+      errorCode: null,
+      summary: `HTTP ${res.statusCode} OK via secureExternalFetch (${bytesRead} bytes).`,
+    };
+  } catch (err) {
+    if (err instanceof SecureExternalFetchError) {
+      return {
+        executed: true,
+        status: 'failed',
+        httpStatus: null,
+        observedPostingCount: null,
+        errorCode: err.code,
+        summary: err.message,
+      };
+    }
+    return {
+      executed: true,
+      status: 'failed',
+      httpStatus: null,
+      observedPostingCount: null,
+      errorCode: 'SMOKE_TEST_EXCEPTION',
+      summary: err instanceof Error ? err.message : 'Smoke test failed unexpectedly.',
+    };
+  }
+}
+
+function evaluateSourceActivationEligibility(params: {
+  source: DurableSourceDocument;
+  connectorType: ConnectorType;
+  explicitAuthorizationOverrideNote?: string;
+}): {
+  blockingReasons: string[];
+  requiresExplicitAuthorizationOverride: boolean;
+  recommendedPermissionStatus: Exclude<SourcePermissionStatus, 'prohibited_or_unverified'>;
+} {
+  const { source, connectorType, explicitAuthorizationOverrideNote } = params;
+  const blockingReasons: string[] = [];
+  const restrictedOrManual = isRestrictedOrManualOnlySource(source);
+
+  if (restrictedOrManual) {
+    const overrideNote = cleanText(explicitAuthorizationOverrideNote || '');
+    if (overrideNote.length < 20) {
+      blockingReasons.push(
+        `Source "${source.id}" is classified as manual-only or restricted (${source.ingestionMethod} / ${source.acquisitionClassification || 'unclassified'}). Automated activation is refused without documented explicit authorization (>= 20 chars).`
+      );
+    }
+  }
+
+  if (source.lifecycleState === 'Rejected' || source.lifecycleState === 'Disabled') {
+    blockingReasons.push(
+      `Source lifecycleState is "${source.lifecycleState}" and cannot be bulk-activated.`
+    );
+  }
+
+  if (source.robotsTxtStatus === 'disallowed') {
+    blockingReasons.push('Source robotsTxtStatus is explicitly "disallowed".');
+  }
+
+  const ssrf = validateSafeIngestionUrl(source.sourceEndpointUrl, {
+    allowedDomains: source.allowedDomains,
+    allowedPaths: source.allowedPaths,
+  });
+  if (!ssrf.safe) {
+    blockingReasons.push(`Endpoint failed SSRF/allowlist validation: ${ssrf.blockedReason}`);
+  }
+
+  const redirectCheck = detectSuspiciousSourceRedirect({
+    officialWebsiteUrl: source.officialWebsiteUrl,
+    sourceEndpointUrl: source.sourceEndpointUrl,
+    allowedDomains: source.allowedDomains,
+  });
+  if (redirectCheck.suspicious) {
+    blockingReasons.push(...redirectCheck.reasons);
+  }
+
+  const boundsErrors = validateOperationalBounds({
+    pollingIntervalMinutes: Number(source.pollingIntervalMinutes),
+    rateLimitPerMinute: Number(source.rateLimitPerMinute),
+    timeoutMs: Number(source.timeoutMs),
+    maxRecordsPerRun: Number(source.maxRecordsPerRun),
+  });
+  blockingReasons.push(...boundsErrors);
+
+  const recommendedPermissionStatus: Exclude<SourcePermissionStatus, 'prohibited_or_unverified'> =
+    connectorType === 'greenhouse_job_board' ||
+    connectorType === 'lever_job_board' ||
+    connectorType === 'ashby_job_board' ||
+    source.ingestionMethod === 'official_api'
+      ? 'explicit_api_terms'
+      : source.ingestionMethod === 'authorized_partner_feed'
+        ? 'partner_agreement'
+        : source.ingestionMethod === 'rss_atom_feed'
+          ? 'public_rss_feed'
+          : 'robots_txt_permitted';
+
+  return {
+    blockingReasons,
+    requiresExplicitAuthorizationOverride: restrictedOrManual,
+    recommendedPermissionStatus,
+  };
+}
+
+/**
+ * Strictly read-only preview of owner-selected sources before approval/activation.
+ * Performs zero Firestore writes and runs bounded live read-only smoke tests via secureExternalFetch.
+ */
+export async function previewSourceActivationServer(
+  actor: DurableGovernanceActor,
+  input: PreviewSourceActivationInput,
+  options: {
+    db?: Firestore | null;
+    nowIso?: string;
+    secureFetcher?: ConnectorSecureFetcherFn;
+  } = {}
+): Promise<SourceActivationManifestV1> {
+  assertOwnerSuperAdminActor(actor, 'preview-source-activation');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const secureFetcher = options.secureFetcher ?? secureExternalFetch;
+
+  const selectionMode: SourceActivationManifestV1['selectionMode'] =
+    input.sourceIds && input.sourceIds.length > 0
+      ? 'explicit_source_ids'
+      : input.useStarterBatch
+        ? 'starter_ats_batch'
+        : 'explicit_source_ids';
+
+  const targetIds = Array.from(
+    new Set(
+      (input.sourceIds && input.sourceIds.length > 0
+        ? input.sourceIds
+        : input.useStarterBatch
+          ? [...STARTER_ATS_ACTIVATION_SOURCE_IDS]
+          : []
+      )
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  if (targetIds.length === 0) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      'preview-source-activation requires explicit --source-ids=... or --starter-batch. Blanket preview/approval of all registered sources is prohibited.',
+      400
+    );
+  }
+
+  if (targetIds.length > 25) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `Batch source activation is capped at 25 explicitly selected sources per manifest (requested ${targetIds.length}).`,
+      400
+    );
+  }
+
+  const runLiveSmokeTest = input.runLiveSmokeTest !== false;
+  const entries: SourceActivationManifestEntry[] = [];
+
+  for (const sourceId of targetIds) {
+    const existing = await getSourceFromFirestore(sourceId, { db });
+    if (!existing) {
+      entries.push({
+        sourceId,
+        sourceName: sourceId,
+        foundInFirestore: false,
+        connectorType: null,
+        ingestionMethod: null,
+        acquisitionClassification: null,
+        endpointUrl: null,
+        officialWebsiteUrl: null,
+        allowedDomains: [],
+        allowedPaths: [],
+        currentLifecycleState: null,
+        currentVerificationStatus: null,
+        currentPermissionStatus: null,
+        eligibleForApproval: false,
+        requiresExplicitAuthorizationOverride: false,
+        blockingReasons: [
+          `Source "${sourceId}" is not onboarded in Firestore /sources yet. Run onboard-sources first.`,
+        ],
+        smokeTest: {
+          executed: false,
+          status: 'skipped',
+          httpStatus: null,
+          observedPostingCount: null,
+          errorCode: 'SOURCE_NOT_FOUND',
+          summary: 'Skipped because source document does not exist in Firestore.',
+        },
+        recommendedPermissionStatus: 'explicit_api_terms',
+        ownerApproved: false,
+        ownerVerificationNotes: '',
+      });
+      continue;
+    }
+
+    const connectorType = inferEffectiveConnectorTypeForActivation(existing);
+    const evalRes = evaluateSourceActivationEligibility({
+      source: existing,
+      connectorType,
+      explicitAuthorizationOverrideNote: input.explicitAuthorizationOverrideNote,
+    });
+
+    const blockingReasons = [...evalRes.blockingReasons];
+    let smokeTest: SourceActivationSmokeTestResult = {
+      executed: false,
+      status: 'skipped',
+      httpStatus: null,
+      observedPostingCount: null,
+      errorCode: null,
+      summary: 'Live smoke test skipped by caller option.',
+    };
+
+    if (runLiveSmokeTest) {
+      if (blockingReasons.length > 0) {
+        smokeTest = {
+          executed: false,
+          status: 'blocked_before_fetch',
+          httpStatus: null,
+          observedPostingCount: null,
+          errorCode: 'PRECONDITION_FAILED',
+          summary: 'Skipped live fetch because static governance checks failed.',
+        };
+      } else {
+        smokeTest = await runReadOnlySourceEndpointSmokeTest({
+          source: existing,
+          connectorType,
+          secureFetcher,
+        });
+        if (smokeTest.status !== 'passed') {
+          blockingReasons.push(
+            `Live endpoint smoke test failed (${smokeTest.errorCode || 'ERROR'}): ${smokeTest.summary}`
+          );
+        }
+      }
+    }
+
+    entries.push({
+      sourceId: existing.id,
+      sourceName: existing.name,
+      foundInFirestore: true,
+      connectorType,
+      ingestionMethod: existing.ingestionMethod,
+      acquisitionClassification: existing.acquisitionClassification ?? null,
+      endpointUrl: existing.sourceEndpointUrl,
+      officialWebsiteUrl: existing.officialWebsiteUrl,
+      allowedDomains: existing.allowedDomains || [],
+      allowedPaths: existing.allowedPaths || [],
+      currentLifecycleState: existing.lifecycleState,
+      currentVerificationStatus: existing.verificationStatus,
+      currentPermissionStatus: existing.permissionStatus,
+      eligibleForApproval: blockingReasons.length === 0,
+      requiresExplicitAuthorizationOverride: evalRes.requiresExplicitAuthorizationOverride,
+      blockingReasons,
+      smokeTest,
+      recommendedPermissionStatus: evalRes.recommendedPermissionStatus,
+      ownerApproved: false,
+      ownerVerificationNotes: '',
+    });
+  }
+
+  const expiresAt = new Date(Date.parse(nowIso) + SOURCE_ACTIVATION_MANIFEST_TTL_MS).toISOString();
+  const manifestFingerprint = computeSourceActivationManifestFingerprint(entries);
+  const eligibleCount = entries.filter((e) => e.eligibleForApproval).length;
+
+  return {
+    schemaVersion: SOURCE_ACTIVATION_MANIFEST_SCHEMA_VERSION,
+    generatedAt: nowIso,
+    expiresAt,
+    manifestFingerprint,
+    selectionMode,
+    requestedCount: entries.length,
+    eligibleCount,
+    blockedCount: entries.length - eligibleCount,
+    entries,
+  };
+}
+
+function resolveTargetSourceSelectionFromInput(params: {
+  sourceIds?: string[];
+  manifest?: SourceActivationManifestV1 | null;
+  nowIso: string;
+  actionName: string;
+}): Array<{
+  sourceId: string;
+  manifestEntry: SourceActivationManifestEntry | null;
+}> {
+  const { sourceIds, manifest, nowIso, actionName } = params;
+
+  if (manifest) {
+    if (manifest.schemaVersion !== SOURCE_ACTIVATION_MANIFEST_SCHEMA_VERSION) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `${actionName} rejected manifest: unsupported schemaVersion "${String(
+          (manifest as { schemaVersion?: unknown }).schemaVersion || ''
+        )}".`,
+        400
+      );
+    }
+    const expMs = Date.parse(manifest.expiresAt);
+    const nowMs = Date.parse(nowIso);
+    if (Number.isNaN(expMs) || expMs < nowMs) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `${actionName} rejected expired manifest (expired at ${manifest.expiresAt}). Re-run preview-source-activation.`,
+        400
+      );
+    }
+    const expectedFp = computeSourceActivationManifestFingerprint(manifest.entries || []);
+    if (expectedFp !== manifest.manifestFingerprint) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `${actionName} rejected manifest: manifestFingerprint mismatch (source endpoints or IDs were modified after preview).`,
+        400
+      );
+    }
+
+    const approvedEntries = (manifest.entries || []).filter((e) => e.ownerApproved === true);
+    if (approvedEntries.length === 0) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `${actionName} found 0 entries with "ownerApproved": true in the manifest. Explicitly mark approved sources before proceeding.`,
+        400
+      );
+    }
+    if (approvedEntries.length > 25) {
+      throw new DurableIngestionStoreError(
+        'VALIDATION_ERROR',
+        `${actionName} caps batch transitions at 25 sources per operation.`,
+        400
+      );
+    }
+    return approvedEntries.map((entry) => ({
+      sourceId: entry.sourceId,
+      manifestEntry: entry,
+    }));
+  }
+
+  const explicit = Array.from(
+    new Set((sourceIds || []).map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (explicit.length === 0) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `${actionName} requires explicit --source-ids=... or a reviewed --manifest=<path>. Blanket approval/activation of all registered sources is prohibited.`,
+      400
+    );
+  }
+  if (explicit.length > 25) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      `${actionName} caps batch transitions at 25 sources per operation (requested ${explicit.length}).`,
+      400
+    );
+  }
+
+  return explicit.map((sourceId) => ({ sourceId, manifestEntry: null }));
+}
+
+/**
+ * Owner-authorized approval of explicitly selected sources.
+ * Moves eligible sources to `verificationStatus: 'verified'`, `lifecycleState: 'Paused'`
+ * (approved-but-inactive), with `connectorConfig.isEnabled: false`.
+ * Dry-run by default (`apply: false` performs zero Firestore writes).
+ */
+export async function approveSourcesBatchServer(
+  actor: DurableGovernanceActor,
+  input: ApproveSourcesBatchInput,
+  options: {
+    db?: Firestore | null;
+    nowIso?: string;
+    secureFetcher?: ConnectorSecureFetcherFn;
+  } = {}
+): Promise<ApproveSourcesBatchResult> {
+  assertOwnerSuperAdminActor(actor, 'approve-sources');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const secureFetcher = options.secureFetcher ?? secureExternalFetch;
+  const mode: 'dry_run' | 'apply' = input.apply ? 'apply' : 'dry_run';
+
+  const targets = resolveTargetSourceSelectionFromInput({
+    sourceIds: input.sourceIds,
+    manifest: input.manifest,
+    nowIso,
+    actionName: 'approve-sources',
+  });
+
+  const globalNotes = cleanText(input.verificationNotes || '');
+  const requireSmokeTestPass = input.requireSmokeTestPass !== false;
+  const outcomes: ApproveSourcesBatchOutcome[] = [];
+  const approvedSourceIds: string[] = [];
+
+  for (const target of targets) {
+    const existing = await getSourceFromFirestore(target.sourceId, { db });
+    if (!existing) {
+      outcomes.push({
+        sourceId: target.sourceId,
+        sourceName: target.manifestEntry?.sourceName || target.sourceId,
+        outcome: 'not_found',
+        previousState: null,
+        newState: null,
+        blockingReasons: [`Source "${target.sourceId}" was not found in Firestore /sources.`],
+      });
+      continue;
+    }
+
+    const effectiveNotes = cleanText(
+      target.manifestEntry?.ownerVerificationNotes || globalNotes
+    );
+    const connectorType = inferEffectiveConnectorTypeForActivation(existing);
+    const evalRes = evaluateSourceActivationEligibility({
+      source: existing,
+      connectorType,
+      explicitAuthorizationOverrideNote: input.explicitAuthorizationOverrideNote,
+    });
+    const blockingReasons = [...evalRes.blockingReasons];
+
+    if (effectiveNotes.length < 10) {
+      blockingReasons.push(
+        'Explicit owner verification notes (>= 10 characters) are required via --notes/--reason or manifest ownerVerificationNotes.'
+      );
+    }
+
+    if (
+      target.manifestEntry &&
+      target.manifestEntry.endpointUrl &&
+      target.manifestEntry.endpointUrl !== existing.sourceEndpointUrl
+    ) {
+      blockingReasons.push(
+        `Source endpoint changed in Firestore since manifest preview (${target.manifestEntry.endpointUrl} -> ${existing.sourceEndpointUrl}). Re-run preview-source-activation.`
+      );
+    }
+
+    let smokeTest: SourceActivationSmokeTestResult | undefined =
+      target.manifestEntry?.smokeTest;
+
+    if (blockingReasons.length === 0 && requireSmokeTestPass) {
+      if (!smokeTest || smokeTest.status !== 'passed') {
+        smokeTest = await runReadOnlySourceEndpointSmokeTest({
+          source: existing,
+          connectorType,
+          secureFetcher,
+        });
+      }
+      if (smokeTest.status !== 'passed') {
+        blockingReasons.push(
+          `Live endpoint smoke test did not pass (${smokeTest.errorCode || 'FAILED'}): ${smokeTest.summary}`
+        );
+      }
+    }
+
+    if (
+      existing.verificationStatus === 'verified' &&
+      existing.permissionStatus !== 'prohibited_or_unverified' &&
+      blockingReasons.length === 0
+    ) {
+      outcomes.push({
+        sourceId: existing.id,
+        sourceName: existing.name,
+        outcome: 'already_approved',
+        previousState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+        newState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+        blockingReasons: [],
+        smokeTest,
+      });
+      continue;
+    }
+
+    if (blockingReasons.length > 0) {
+      outcomes.push({
+        sourceId: existing.id,
+        sourceName: existing.name,
+        outcome: 'blocked',
+        previousState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+        newState: null,
+        blockingReasons,
+        smokeTest,
+      });
+      continue;
+    }
+
+    const effectivePermissionStatus =
+      input.permissionStatus ?? evalRes.recommendedPermissionStatus;
+    const isAtsBoard =
+      connectorType === 'greenhouse_job_board' ||
+      connectorType === 'lever_job_board' ||
+      connectorType === 'ashby_job_board';
+    const nextPermissionBasis = cleanText(
+      input.permissionBasis ||
+        (isAtsBoard
+          ? `Owner-verified official public ATS job board API (${connectorType}) for ${existing.name}. ${effectiveNotes}`
+          : `Owner-verified official source (${effectivePermissionStatus}) for ${existing.name}. ${effectiveNotes}`)
+    );
+
+    const nextConnectorConfig = buildConnectorConfigForSource({
+      sourceId: existing.id,
+      ingestionMethod: existing.ingestionMethod,
+      endpointUrl: existing.sourceEndpointUrl,
+      existing: existing.connectorConfig,
+      override: {
+        connectorType,
+        isEnabled: false,
+        crawlPolicy: {
+          requireRobotsTxt: !isAtsBoard,
+          maxDepth: 1,
+          maxResponseBytes: isAtsBoard
+            ? 4 * 1024 * 1024
+            : existing.connectorConfig?.crawlPolicy?.maxResponseBytes ?? 512 * 1024,
+        },
+      },
+    });
+
+    const approvedDoc: DurableSourceDocument = {
+      ...existing,
+      permissionStatus: effectivePermissionStatus,
+      permissionBasis: nextPermissionBasis,
+      robotsTxtStatus: isAtsBoard
+        ? 'permitted'
+        : existing.robotsTxtStatus === 'unverified'
+          ? 'permitted'
+          : existing.robotsTxtStatus,
+      verificationStatus: 'verified',
+      // Approved-but-inactive: activation is a separate explicit step
+      lifecycleState: existing.lifecycleState === 'Active' ? 'Active' : 'Paused',
+      healthStatus:
+        existing.lifecycleState === 'Active'
+          ? existing.lastSuccessAt
+            ? existing.consecutiveFailures > 0
+              ? 'degraded'
+              : 'healthy'
+            : 'never_checked'
+          : 'paused',
+      verifiedBy: actor.email,
+      termsNotes: cleanText(
+        `${existing.termsNotes ? `${existing.termsNotes} | ` : ''}Approved (${nowIso.slice(0, 10)}) by ${actor.email}: ${effectiveNotes}${
+          input.explicitAuthorizationOverrideNote
+            ? ` | Explicit override: ${cleanText(input.explicitAuthorizationOverrideNote)}`
+            : ''
+        }`
+      ),
+      connectorConfig:
+        existing.lifecycleState === 'Active'
+          ? { ...nextConnectorConfig, isEnabled: existing.connectorConfig?.isEnabled ?? true }
+          : nextConnectorConfig,
+      updatedAt: nowIso,
+    };
+
+    const reqCheck = validateSourceVerificationRequirements(approvedDoc);
+    if (!reqCheck.canVerifyAndActivate) {
+      outcomes.push({
+        sourceId: existing.id,
+        sourceName: existing.name,
+        outcome: 'blocked',
+        previousState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+        newState: null,
+        blockingReasons: reqCheck.blockingErrors,
+        smokeTest,
+      });
+      continue;
+    }
+
+    if (mode === 'apply') {
+      await upsertSourceInFirestore(approvedDoc, { db });
+      approvedSourceIds.push(approvedDoc.id);
+    }
+
+    outcomes.push({
+      sourceId: existing.id,
+      sourceName: existing.name,
+      outcome: mode === 'apply' ? 'approved' : 'would_approve',
+      previousState: `${existing.lifecycleState} / ${existing.verificationStatus} (${existing.permissionStatus})`,
+      newState: `${approvedDoc.lifecycleState} / verified (${approvedDoc.permissionStatus})`,
+      blockingReasons: [],
+      smokeTest,
+    });
+  }
+
+  let auditEventId: string | null = null;
+  if (mode === 'apply' && approvedSourceIds.length > 0) {
+    auditEventId = await recordSourceAuditLog({
+      db,
+      actor,
+      action: 'durable_sources_batch_approved',
+      sourceId:
+        approvedSourceIds.length === 1
+          ? approvedSourceIds[0]
+          : `batch_approve_${approvedSourceIds.length}`,
+      sourceLabel: `Owner approved ${approvedSourceIds.length} source(s): ${approvedSourceIds.join(', ')}`,
+      previousState: 'Pending Verification / unverified',
+      newState: 'Paused / verified (approved_inactive)',
+      reason:
+        globalNotes ||
+        `Owner approved ${approvedSourceIds.length} explicitly selected source(s) via reviewed manifest.`,
+      timestamp: nowIso,
+    });
+  }
+
+  return {
+    mode,
+    evaluatedCount: outcomes.length,
+    approvedOrWouldApproveCount: outcomes.filter(
+      (o) => o.outcome === 'approved' || o.outcome === 'would_approve'
+    ).length,
+    alreadyApprovedCount: outcomes.filter((o) => o.outcome === 'already_approved').length,
+    blockedCount: outcomes.filter((o) => o.outcome === 'blocked').length,
+    notFoundCount: outcomes.filter((o) => o.outcome === 'not_found').length,
+    autoActivatedCount: 0,
+    auditEventId,
+    outcomes,
+  };
+}
+
+/**
+ * Owner-authorized activation of already-approved (`verificationStatus === 'verified'`) sources.
+ * Transitions approved sources from `Paused` (approved_inactive) to `Active` with
+ * `connectorConfig.isEnabled: true`. Never approves unverified sources.
+ * Dry-run by default (`apply: false` performs zero Firestore writes).
+ */
+export async function activateApprovedSourcesBatchServer(
+  actor: DurableGovernanceActor,
+  input: ActivateApprovedSourcesBatchInput,
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<ActivateApprovedSourcesBatchResult> {
+  assertOwnerSuperAdminActor(actor, 'activate-sources');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const mode: 'dry_run' | 'apply' = input.apply ? 'apply' : 'dry_run';
+
+  const targets = resolveTargetSourceSelectionFromInput({
+    sourceIds: input.sourceIds,
+    manifest: input.manifest,
+    nowIso,
+    actionName: 'activate-sources',
+  });
+
+  const reason =
+    cleanText(input.reason || '') ||
+    'Owner explicitly activated verified official ATS sources for bounded durable ingestion.';
+
+  const outcomes: ActivateApprovedSourcesBatchOutcome[] = [];
+  const activatedSourceIds: string[] = [];
+
+  for (const target of targets) {
+    const existing = await getSourceFromFirestore(target.sourceId, { db });
+    if (!existing) {
+      outcomes.push({
+        sourceId: target.sourceId,
+        sourceName: target.manifestEntry?.sourceName || target.sourceId,
+        outcome: 'not_found',
+        previousState: null,
+        newState: null,
+        blockingReasons: [`Source "${target.sourceId}" was not found in Firestore /sources.`],
+      });
+      continue;
+    }
+
+    const blockingReasons: string[] = [];
+    if (existing.verificationStatus !== 'verified') {
+      blockingReasons.push(
+        `Source "${existing.id}" is not approved yet (verificationStatus="${existing.verificationStatus}"). Run approve-sources before activate-sources.`
+      );
+    }
+    if (existing.permissionStatus === 'prohibited_or_unverified') {
+      blockingReasons.push(
+        `Source "${existing.id}" still has permissionStatus="prohibited_or_unverified".`
+      );
+    }
+    if (existing.lifecycleState === 'Rejected' || existing.lifecycleState === 'Disabled') {
+      blockingReasons.push(
+        `Source "${existing.id}" has lifecycleState="${existing.lifecycleState}" and cannot be activated.`
+      );
+    }
+
+    const connectorType = inferEffectiveConnectorTypeForActivation(existing);
+    const reqCheck = validateSourceVerificationRequirements(existing);
+    if (!reqCheck.canVerifyAndActivate) {
+      blockingReasons.push(...reqCheck.blockingErrors);
+    }
+
+    const activatedCandidate: DurableSourceDocument = {
+      ...existing,
+      lifecycleState: 'Active',
+      healthStatus: existing.lastSuccessAt
+        ? existing.consecutiveFailures > 0
+          ? 'degraded'
+          : 'healthy'
+        : 'never_checked',
+      connectorConfig: buildConnectorConfigForSource({
+        sourceId: existing.id,
+        ingestionMethod: existing.ingestionMethod,
+        endpointUrl: existing.sourceEndpointUrl,
+        existing: existing.connectorConfig,
+        override: {
+          connectorType,
+          isEnabled: true,
+        },
+      }),
+      updatedAt: nowIso,
+    };
+
+    const fetchCheck = validateApprovedSourceForFetch(
+      activatedCandidate,
+      activatedCandidate.sourceEndpointUrl,
+      { allowDegraded: false }
+    );
+    if (!fetchCheck.allowed) {
+      blockingReasons.push(...fetchCheck.reasons);
+    }
+
+    if (blockingReasons.length > 0) {
+      outcomes.push({
+        sourceId: existing.id,
+        sourceName: existing.name,
+        outcome: 'blocked',
+        previousState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+        newState: null,
+        blockingReasons,
+      });
+      continue;
+    }
+
+    if (existing.lifecycleState === 'Active' && existing.connectorConfig?.isEnabled === true) {
+      outcomes.push({
+        sourceId: existing.id,
+        sourceName: existing.name,
+        outcome: 'already_active',
+        previousState: 'Active / verified',
+        newState: 'Active / verified',
+        blockingReasons: [],
+      });
+      continue;
+    }
+
+    if (mode === 'apply') {
+      await upsertSourceInFirestore(activatedCandidate, { db });
+      activatedSourceIds.push(activatedCandidate.id);
+    }
+
+    outcomes.push({
+      sourceId: existing.id,
+      sourceName: existing.name,
+      outcome: mode === 'apply' ? 'activated' : 'would_activate',
+      previousState: `${existing.lifecycleState} / ${existing.verificationStatus}`,
+      newState: 'Active / verified (connector enabled)',
+      blockingReasons: [],
+    });
+  }
+
+  let auditEventId: string | null = null;
+  if (mode === 'apply' && activatedSourceIds.length > 0) {
+    auditEventId = await recordSourceAuditLog({
+      db,
+      actor,
+      action: 'durable_sources_batch_activated',
+      sourceId:
+        activatedSourceIds.length === 1
+          ? activatedSourceIds[0]
+          : `batch_activate_${activatedSourceIds.length}`,
+      sourceLabel: `Owner activated ${activatedSourceIds.length} verified source(s): ${activatedSourceIds.join(', ')}`,
+      previousState: 'Paused / verified',
+      newState: 'Active / verified',
+      reason,
+      timestamp: nowIso,
+    });
+  }
+
+  return {
+    mode,
+    evaluatedCount: outcomes.length,
+    activatedOrWouldActivateCount: outcomes.filter(
+      (o) => o.outcome === 'activated' || o.outcome === 'would_activate'
+    ).length,
+    alreadyActiveCount: outcomes.filter((o) => o.outcome === 'already_active').length,
+    blockedCount: outcomes.filter((o) => o.outcome === 'blocked').length,
+    notFoundCount: outcomes.filter((o) => o.outcome === 'not_found').length,
+    auditEventId,
+    outcomes,
+  };
+}
+
 export interface OnboardMasterCandidateInput {
   candidateId: string;
   submitForVerificationImmediately?: boolean;
@@ -660,16 +1819,24 @@ export async function onboardMasterCandidateDurableServer(
     ? 'Pending Verification'
     : 'Draft';
 
+  const isAtsBoardConnector =
+    candidate.recommendedConnectorType === 'greenhouse_job_board' ||
+    candidate.recommendedConnectorType === 'lever_job_board' ||
+    candidate.recommendedConnectorType === 'ashby_job_board';
+
   const connectorConfig = buildConnectorConfigForSource({
     sourceId: candidate.deterministicSourceId,
     ingestionMethod: candidate.expectedAcquisitionMethod,
     endpointUrl: endNorm.canonicalUrl,
     override: {
+      ...(candidate.recommendedConnectorType
+        ? { connectorType: candidate.recommendedConnectorType }
+        : {}),
       isEnabled: false,
       crawlPolicy: {
-        requireRobotsTxt: true,
+        requireRobotsTxt: !isAtsBoardConnector,
         maxDepth: 1,
-        maxResponseBytes: 512 * 1024,
+        maxResponseBytes: isAtsBoardConnector ? 4 * 1024 * 1024 : 512 * 1024,
       },
     },
   });
@@ -709,9 +1876,16 @@ export async function onboardMasterCandidateDurableServer(
     healthStatus: 'never_checked',
     freshnessStatus: 'unchecked',
     pollingIntervalMinutes: candidate.recommendedPollingIntervalMinutes,
-    rateLimitPerMinute: 6,
-    timeoutMs: Math.round(Number(platformSettings.ingestion.httpProbeTimeoutMs) || 8000),
-    maxRecordsPerRun: Math.min(50, Math.round(Number(platformSettings.ingestion.maxRecordsPerSource) || 50)),
+    rateLimitPerMinute: isAtsBoardConnector ? 12 : 6,
+    timeoutMs: Math.round(
+      Math.max(
+        isAtsBoardConnector ? 10_000 : 8000,
+        Number(platformSettings.ingestion.httpProbeTimeoutMs) || 8000
+      )
+    ),
+    maxRecordsPerRun: isAtsBoardConnector
+      ? Math.min(100, Math.max(50, Math.round(Number(platformSettings.ingestion.maxRecordsPerSource) || 50)))
+      : Math.min(50, Math.round(Number(platformSettings.ingestion.maxRecordsPerSource) || 50)),
     lastSyncAt: null,
     lastSuccessAt: null,
     lastErrorAt: null,
@@ -898,16 +2072,24 @@ function buildMasterCandidateDurableDoc(params: {
     ? 'Pending Verification'
     : 'Draft';
 
+  const isAtsBoardConnector =
+    candidate.recommendedConnectorType === 'greenhouse_job_board' ||
+    candidate.recommendedConnectorType === 'lever_job_board' ||
+    candidate.recommendedConnectorType === 'ashby_job_board';
+
   const connectorConfig = buildConnectorConfigForSource({
     sourceId: candidate.deterministicSourceId,
     ingestionMethod: candidate.expectedAcquisitionMethod,
     endpointUrl: endNorm.canonicalUrl,
     override: {
+      ...(candidate.recommendedConnectorType
+        ? { connectorType: candidate.recommendedConnectorType }
+        : {}),
       isEnabled: false,
       crawlPolicy: {
-        requireRobotsTxt: true,
+        requireRobotsTxt: !isAtsBoardConnector,
         maxDepth: 1,
-        maxResponseBytes: 512 * 1024,
+        maxResponseBytes: isAtsBoardConnector ? 4 * 1024 * 1024 : 512 * 1024,
       },
     },
   });
@@ -947,9 +2129,13 @@ function buildMasterCandidateDurableDoc(params: {
     healthStatus: 'never_checked',
     freshnessStatus: 'unchecked',
     pollingIntervalMinutes: candidate.recommendedPollingIntervalMinutes,
-    rateLimitPerMinute: 6,
-    timeoutMs: Math.round(httpProbeTimeoutMs || 8000),
-    maxRecordsPerRun: Math.min(50, Math.round(maxRecordsPerSource || 50)),
+    rateLimitPerMinute: isAtsBoardConnector ? 12 : 6,
+    timeoutMs: Math.round(
+      Math.max(isAtsBoardConnector ? 10_000 : 8000, httpProbeTimeoutMs || 8000)
+    ),
+    maxRecordsPerRun: isAtsBoardConnector
+      ? Math.min(100, Math.max(50, Math.round(maxRecordsPerSource || 50)))
+      : Math.min(50, Math.round(maxRecordsPerSource || 50)),
     lastSyncAt: null,
     lastSuccessAt: null,
     lastErrorAt: null,
@@ -980,7 +2166,7 @@ export async function previewMasterSourceBatchOnboardingServer(
 ): Promise<MasterSourceBatchPreviewResult> {
   const db = getDbOrThrow(options.db);
   const selected = resolveBatchCandidates(input);
-  const existingSources = await listSourcesFromFirestore({ db, limit: 350 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 500 });
   const targetLifecycleState: 'Draft' | 'Pending Verification' =
     input.submitForVerificationImmediately ? 'Pending Verification' : 'Draft';
 
@@ -1084,7 +2270,7 @@ export async function onboardMasterCandidatesBatchDurableServer(
     );
   }
 
-  const existingSources = await listSourcesFromFirestore({ db, limit: 350 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 500 });
   const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
   const submitForVerification = Boolean(input.submitForVerificationImmediately);
   const targetLifecycleState: 'Draft' | 'Pending Verification' = submitForVerification
@@ -1288,7 +2474,7 @@ export async function updateDurableSourceServer(
     errors.push(...redirectCheck.reasons);
   }
 
-  const siblingSources = (await listSourcesFromFirestore({ db, limit: 250 })).filter(
+  const siblingSources = (await listSourcesFromFirestore({ db, limit: 500 })).filter(
     (s) => s.id !== existing.id
   );
   const dupCheck = detectDuplicateSourceRegistration(

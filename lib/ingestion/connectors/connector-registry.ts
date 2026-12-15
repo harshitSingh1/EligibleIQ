@@ -36,10 +36,15 @@ import {
 } from '@/lib/ingestion/ingestion-types';
 
 import { GreenhouseJobBoardConnector } from '@/lib/ingestion/connectors/greenhouse-connector';
+import { LeverJobBoardConnector } from '@/lib/ingestion/connectors/lever-connector';
+import { AshbyJobBoardConnector } from '@/lib/ingestion/connectors/ashby-connector';
+import type { AtsPostingAnalysisResult } from '@/lib/ingestion/ats-eligibility-and-relevance';
 
 export type ConnectorType =
   | 'official_api'
   | 'greenhouse_job_board'
+  | 'lever_job_board'
+  | 'ashby_job_board'
   | 'rss_atom_feed'
   | 'permitted_web_crawler'
   | 'manual_and_org_submission';
@@ -97,6 +102,7 @@ export interface SyncCheckpoint {
   lastModifiedHeader: string | null;
   lastPublishedMarker: string | null;
   lastRecordHash: string | null;
+  seenExternalPostingMarkers?: Record<string, string>;
   updatedAt: string;
 }
 
@@ -121,6 +127,7 @@ export interface RawDiscoveredRecord {
   rawPayloadJson: Record<string, unknown>;
   minimalSnippetText: string;
   fetchedAt: string;
+  atsAnalysis?: AtsPostingAnalysisResult;
 }
 
 export interface ConnectorSecureFetchResponse {
@@ -139,6 +146,8 @@ export type ConnectorSecureFetcherFn = (
     expectedConnectorType:
       | 'official_api'
       | 'greenhouse_job_board'
+      | 'lever_job_board'
+      | 'ashby_job_board'
       | 'rss_atom_feed'
       | 'permitted_web_crawler';
     headers?: Record<string, string>;
@@ -228,6 +237,15 @@ export interface ConnectorBatchResult {
     | 'network_timeout'
     | 'validation_error';
   errorMessage: string | null;
+  fetchAttempts?: number;
+  httpOutcomes?: Record<string, number>;
+  totalDiscoveredInFeed?: number;
+  excludedForAudienceCount?: number;
+  skippedDetailFetchUnchangedCount?: number;
+  snapshotComplete?: boolean;
+  snapshotExternalIds?: string[];
+  snapshotFingerprint?: string | null;
+  retryAfterSeconds?: number | null;
 }
 
 export interface SourceConnector {
@@ -1672,6 +1690,8 @@ export class SourceConnectorRegistry {
   constructor() {
     this.register(new OfficialApiConnector());
     this.register(new GreenhouseJobBoardConnector());
+    this.register(new LeverJobBoardConnector());
+    this.register(new AshbyJobBoardConnector());
     this.register(new RssAtomFeedConnector());
     this.register(new PermittedWebCrawlerConnector());
     this.register(new ManualAndOrgSubmissionConnector());

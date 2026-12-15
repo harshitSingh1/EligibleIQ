@@ -151,11 +151,23 @@ export interface CategoryCoverageItem {
   sharePercent: number;
 }
 
+export type SourceGovernanceHealthState =
+  | 'pending_permission_review'
+  | 'approved_inactive'
+  | 'active_awaiting_first_run'
+  | 'active_healthy'
+  | 'active_stale'
+  | 'degraded'
+  | 'failing'
+  | 'disabled_or_rejected';
+
 export interface CatalogueFreshnessBreakdown {
   checkedWithin7Days: number;
   checked8To30Days: number;
   staleOver30Days: number;
   neverChecked: number;
+  metadataOnlyOrNeverExternallyVerified?: number;
+  failedOrQuarantinedVerification?: number;
   freshnessPercent: number | null;
 }
 
@@ -240,33 +252,59 @@ function isValidHttpUrl(value: string | null | undefined): boolean {
   }
 }
 
+export function classifyDurableSourceGovernanceHealth(
+  source: DurableSourceDocument,
+  referenceTimeMs: number
+): SourceGovernanceHealthState {
+  if (source.lifecycleState === 'Disabled' || source.lifecycleState === 'Rejected') {
+    return 'disabled_or_rejected';
+  }
+  if (
+    source.lifecycleState === 'Draft' ||
+    source.lifecycleState === 'Pending Verification' ||
+    source.verificationStatus !== 'verified'
+  ) {
+    return 'pending_permission_review';
+  }
+  if (source.lifecycleState === 'Paused' || source.connectorConfig?.isEnabled === false) {
+    return 'approved_inactive';
+  }
+  const failures = Number(source.consecutiveFailures) || 0;
+  if (source.healthStatus === 'failing' || failures >= 3) {
+    return 'failing';
+  }
+  if (source.lifecycleState === 'Degraded' || source.healthStatus === 'degraded' || failures > 0) {
+    return 'degraded';
+  }
+  const lastReference = parseIsoDateMs(source.lastSuccessAt || source.lastSyncAt);
+  if (lastReference === null) {
+    return 'active_awaiting_first_run';
+  }
+  if (source.freshnessStatus === 'stale' || source.freshnessStatus === 'expired_check') {
+    return 'active_stale';
+  }
+  const pollingMs = Math.max(60, Number(source.pollingIntervalMinutes) || 1440) * 60 * 1000;
+  if (referenceTimeMs - lastReference > pollingMs * 2) {
+    return 'active_stale';
+  }
+  return 'active_healthy';
+}
+
 export function isDurableSourceStale(
   source: DurableSourceDocument,
   referenceTimeMs: number
 ): boolean {
-  if (source.lifecycleState === 'Disabled' || source.lifecycleState === 'Rejected') {
-    return false;
-  }
-  if (
-    source.freshnessStatus === 'stale' ||
-    source.freshnessStatus === 'expired_check' ||
-    source.freshnessStatus === 'unchecked'
-  ) {
-    return true;
-  }
-  if (source.lifecycleState === 'Degraded' || source.healthStatus === 'degraded') {
-    return true;
-  }
-  const lastReference = parseIsoDateMs(source.lastSuccessAt || source.lastSyncAt);
-  if (lastReference === null) {
-    return source.lifecycleState === 'Active';
-  }
-  const pollingMs = Math.max(60, Number(source.pollingIntervalMinutes) || 1440) * 60 * 1000;
-  return referenceTimeMs - lastReference > pollingMs * 2;
+  const state = classifyDurableSourceGovernanceHealth(source, referenceTimeMs);
+  return state === 'active_stale' || state === 'degraded';
 }
 
 export function isDurableSourceFailing(source: DurableSourceDocument): boolean {
-  if (source.lifecycleState === 'Disabled' || source.lifecycleState === 'Rejected') {
+  if (
+    source.lifecycleState === 'Disabled' ||
+    source.lifecycleState === 'Rejected' ||
+    source.lifecycleState === 'Draft' ||
+    source.lifecycleState === 'Pending Verification'
+  ) {
     return false;
   }
   return source.healthStatus === 'failing' || (Number(source.consecutiveFailures) || 0) > 0;
@@ -365,17 +403,39 @@ export function buildAdminPriorityQueue(params: {
   const expiringAvailable = domains.catalogue.status === 'available';
   const expiringCount = expiringAvailable ? expiringPublished.length : null;
 
-  // 7. Stale sources
-  const staleSources = records.durableSources.filter((src) =>
-    isDurableSourceStale(src, referenceTimeMs)
-  );
+  // 7. Stale active sources (never treat pending_permission_review or approved_inactive sources as stale)
+  const sourceStates = records.durableSources.map((src) => ({
+    source: src,
+    state: classifyDurableSourceGovernanceHealth(src, referenceTimeMs),
+  }));
+  const staleSources = sourceStates
+    .filter((entry) => entry.state === 'active_stale' || entry.state === 'degraded')
+    .map((entry) => entry.source);
+  const pendingReviewSourcesCount = sourceStates.filter(
+    (entry) => entry.state === 'pending_permission_review'
+  ).length;
+  const approvedInactiveSourcesCount = sourceStates.filter(
+    (entry) => entry.state === 'approved_inactive'
+  ).length;
+  const awaitingFirstRunSourcesCount = sourceStates.filter(
+    (entry) => entry.state === 'active_awaiting_first_run'
+  ).length;
+  const activeOperationalSourcesCount = sourceStates.filter(
+    (entry) =>
+      entry.state === 'active_healthy' ||
+      entry.state === 'active_stale' ||
+      entry.state === 'active_awaiting_first_run' ||
+      entry.state === 'degraded' ||
+      entry.state === 'failing'
+  ).length;
   const sourcesAvailable = domains.sources.status === 'available';
   const staleSourcesCount = sourcesAvailable ? staleSources.length : null;
 
-  // 8. Ingestion failures (failing sources + recent failed ingestion runs)
+  // 8. Ingestion failures (failing sources + recent failed ingestion runs; distinguish 0 runs clearly)
   const failingSources = records.durableSources.filter((src) =>
     isDurableSourceFailing(src)
   );
+  const totalIngestionRunsCount = records.durableRuns.length;
   const recentFailedRuns = records.durableRuns.filter((run) => {
     if ((Number(run.sourcesFailed) || 0) <= 0) return false;
     const completedMs = parseIsoDateMs(run.completedAt || run.startedAt);
@@ -565,15 +625,17 @@ export function buildAdminPriorityQueue(params: {
     },
     {
       id: 'stale_sources',
-      title: 'Stale sources',
+      title: 'Stale active sources',
       actionLabel: 'Inspect sources',
       detail: !sourcesAvailable
         ? domains.sources.message || 'Durable source registry is temporarily unavailable.'
         : records.durableSources.length === 0
           ? 'No durable ingestion sources are registered in Firestore yet.'
-          : staleSourcesCount === 0
-            ? `All ${records.durableSources.length} registered sources are within their freshness window.`
-            : `${staleSourcesCount} of ${records.durableSources.length} registered sources are stale, degraded, or unchecked.`,
+          : activeOperationalSourcesCount === 0
+            ? `0 active automated sources (${pendingReviewSourcesCount} pending permission review${approvedInactiveSourcesCount > 0 ? `, ${approvedInactiveSourcesCount} approved inactive` : ''}). Unactivated sources are not counted as stale.`
+            : staleSourcesCount === 0
+              ? `All ${activeOperationalSourcesCount} active source${activeOperationalSourcesCount === 1 ? '' : 's'} are within freshness bounds${awaitingFirstRunSourcesCount > 0 ? ` (${awaitingFirstRunSourcesCount} awaiting first run)` : ''}.`
+              : `${staleSourcesCount} of ${activeOperationalSourcesCount} active source${activeOperationalSourcesCount === 1 ? '' : 's'} are stale or degraded (${pendingReviewSourcesCount} pending permission review).`,
       count: staleSourcesCount,
       availability: sourcesAvailable ? 'available' : 'unavailable',
       urgency: !sourcesAvailable
@@ -592,20 +654,24 @@ export function buildAdminPriorityQueue(params: {
     },
     {
       id: 'ingestion_failures',
-      title: 'Ingestion failures',
+      title: 'Ingestion runs & failures',
       actionLabel: 'Inspect runs',
       detail: !ingestionAvailable
         ? domains.ingestion.message || 'Ingestion telemetry is temporarily unavailable.'
-        : ingestionFailuresCount === 0
-          ? 'No failing sources or failed ingestion runs recorded in the last 7 days.'
-          : `${failingSources.length} failing ${failingSources.length === 1 ? 'source' : 'sources'} and ${recentFailedRuns.length} recent ${recentFailedRuns.length === 1 ? 'run' : 'runs'} with source errors.`,
+        : ingestionFailuresCount! > 0
+          ? `${failingSources.length} failing ${failingSources.length === 1 ? 'source' : 'sources'} and ${recentFailedRuns.length} recent ${recentFailedRuns.length === 1 ? 'run' : 'runs'} with source errors.`
+          : totalIngestionRunsCount === 0
+            ? 'No ingestion runs yet. Approve and activate official sources to execute the first bounded ingestion run.'
+            : `${totalIngestionRunsCount} ingestion ${totalIngestionRunsCount === 1 ? 'run' : 'runs'} recorded with 0 source failures in the last 7 days.`,
       count: ingestionFailuresCount,
       availability: ingestionAvailable ? 'available' : 'unavailable',
       urgency: !ingestionAvailable
         ? 'unavailable'
         : ingestionFailuresCount! > 0
           ? 'critical'
-          : 'clear',
+          : totalIngestionRunsCount === 0
+            ? 'routine'
+            : 'clear',
       target: {
         section: canAccess('ingestion_monitoring', 'view_admin_dashboard')
           ? 'ingestion_monitoring'
@@ -691,6 +757,8 @@ export function computeAuthoritativeCatalogueHealth(params: {
         checked8To30Days: 0,
         staleOver30Days: 0,
         neverChecked: 0,
+        metadataOnlyOrNeverExternallyVerified: 0,
+        failedOrQuarantinedVerification: 0,
         freshnessPercent: null,
       },
       missingMetadata: {
@@ -724,6 +792,8 @@ export function computeAuthoritativeCatalogueHealth(params: {
   let checked8To30Days = 0;
   let staleOver30Days = 0;
   let neverChecked = 0;
+  let metadataOnlyOrNeverExternallyVerified = 0;
+  let failedOrQuarantinedVerification = 0;
 
   let missingOfficialUrl = 0;
   let missingSummary = 0;
@@ -784,11 +854,23 @@ export function computeAuthoritativeCatalogueHealth(params: {
     if (isActionable) catEntry.actionable += 1;
     categoryTotals.set(opp.category, catEntry);
 
-    const lastCheckedMs = parseIsoDateMs(opp.lastVerifiedAt || opp.lastChecked);
-    if (lastCheckedMs === null) {
+    // Truthful external verification freshness: only credit verified, non-quarantined
+    // records with an explicit `lastVerifiedAt` timestamp (never conflate metadata-only
+    // `lastChecked` edits or quarantined/failed verification attempts with fresh checks).
+    const isQuarantinedOrFailedVerification =
+      opp.quarantinedForReview === true ||
+      opp.verificationStatus === 'needs_review' ||
+      opp.verificationStatus === 'rejected';
+    const lastVerifiedMs = parseIsoDateMs(opp.lastVerifiedAt);
+
+    if (isQuarantinedOrFailedVerification) {
+      failedOrQuarantinedVerification += 1;
+      neverChecked += 1;
+    } else if (!hasEvidence || lastVerifiedMs === null) {
+      metadataOnlyOrNeverExternallyVerified += 1;
       neverChecked += 1;
     } else {
-      const ageMs = Math.max(0, referenceTimeMs - lastCheckedMs);
+      const ageMs = Math.max(0, referenceTimeMs - lastVerifiedMs);
       if (ageMs <= SEVEN_DAYS_MS) checkedWithin7Days += 1;
       else if (ageMs <= staleWindowMs) checked8To30Days += 1;
       else staleOver30Days += 1;
@@ -926,6 +1008,8 @@ export function computeAuthoritativeCatalogueHealth(params: {
       checked8To30Days,
       staleOver30Days,
       neverChecked,
+      metadataOnlyOrNeverExternallyVerified,
+      failedOrQuarantinedVerification,
       freshnessPercent,
     },
     missingMetadata: {

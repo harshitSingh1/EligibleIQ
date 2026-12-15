@@ -27,7 +27,10 @@ import { randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
-import { hasAdminPermission } from '@/lib/admin/admin-engine';
+import {
+  getCanonicalLifecycleStatus,
+  hasAdminPermission,
+} from '@/lib/admin/admin-engine';
 import {
   ACADEMIC_STAGES,
   OPPORTUNITY_CATEGORIES,
@@ -160,7 +163,17 @@ async function syncDurableSourceOutcomeInFirestore(params: {
 const HARD_MAX_SOURCES_PER_BATCH = 25;
 const HARD_MAX_RECORDS_PER_SOURCE = 100;
 const CATALOGUE_DUPLICATE_SCAN_LIMIT = 500;
+const DEFAULT_MAX_DAILY_REQUESTS_PER_SOURCE = 60;
+const CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5;
+const CIRCUIT_BREAKER_COOLDOWN_MS = 6 * 60 * 60_000; // 6 hours
 const DANGEROUS_TEXT_RE = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|on(?:error|load|click)\s*=/i;
+
+/**
+ * Policy configuration hook for future auto-publication workflows.
+ * Kept strictly disabled (`false`) in C02.03B: all newly ingested records and
+ * material/closure changes enter private `ingestionStagingItems` (`pending_review`).
+ */
+export const INGESTION_AUTO_PUBLISH_POLICY_ENABLED = false as const;
 
 export interface RunDurableIngestionBatchOptions {
   db?: Firestore | null;
@@ -198,24 +211,45 @@ function getDbOrThrow(dbOverride?: Firestore | null): Firestore {
 type AutomatedConnectorType =
   | 'official_api'
   | 'greenhouse_job_board'
+  | 'lever_job_board'
+  | 'ashby_job_board'
   | 'rss_atom_feed'
   | 'permitted_web_crawler';
 
-function resolveConnectorTypeForSource(
+export function resolveConnectorTypeForSource(
   source: DurableSourceDocument
 ): AutomatedConnectorType | null {
-  if (source.connectorConfig?.connectorType) {
-    const ct = source.connectorConfig.connectorType;
+  const ctRaw = source.connectorConfig?.connectorType as string | undefined;
+  if (ctRaw) {
+    if (ctRaw === 'greenhouse_job_board' || ctRaw === 'greenhouse_job_board_api') {
+      return 'greenhouse_job_board';
+    }
+    if (ctRaw === 'lever_job_board' || ctRaw === 'lever_job_board_api') {
+      return 'lever_job_board';
+    }
+    if (ctRaw === 'ashby_job_board' || ctRaw === 'ashby_job_board_api') {
+      return 'ashby_job_board';
+    }
     if (
-      ct === 'official_api' ||
-      ct === 'greenhouse_job_board' ||
-      ct === 'rss_atom_feed' ||
-      ct === 'permitted_web_crawler'
+      ctRaw === 'official_api' ||
+      ctRaw === 'rss_atom_feed' ||
+      ctRaw === 'permitted_web_crawler'
     ) {
-      return ct;
+      return ctRaw;
     }
     return null;
   }
+
+  // Fallback inference from authoritative ATS API endpoint hostnames
+  try {
+    const host = new URL(source.sourceEndpointUrl).hostname.toLowerCase();
+    if (host === 'boards-api.greenhouse.io') return 'greenhouse_job_board';
+    if (host === 'api.lever.co') return 'lever_job_board';
+    if (host === 'api.ashbyhq.com') return 'ashby_job_board';
+  } catch {
+    // ignore URL parse errors
+  }
+
   switch (source.ingestionMethod) {
     case 'official_api':
     case 'authorized_partner_feed':
@@ -235,12 +269,15 @@ function buildEffectiveConnectorConfig(
   robotsOverride?: string
 ): SourceConnectorConfig {
   const existing = source.connectorConfig;
-  const defaultMaxBytes =
-    connectorType === 'greenhouse_job_board'
-      ? 4 * 1024 * 1024
-      : connectorType === 'permitted_web_crawler'
-        ? 512 * 1024
-        : 1024 * 1024;
+  const isAtsBoard =
+    connectorType === 'greenhouse_job_board' ||
+    connectorType === 'lever_job_board' ||
+    connectorType === 'ashby_job_board';
+  const defaultMaxBytes = isAtsBoard
+    ? 4 * 1024 * 1024
+    : connectorType === 'permitted_web_crawler'
+      ? 512 * 1024
+      : 1024 * 1024;
   return {
     id: existing?.id || `cfg-${source.id}`,
     sourceId: source.id,
@@ -252,6 +289,8 @@ function buildEffectiveConnectorConfig(
     requestHeaders: existing?.requestHeaders,
     paginationConfig: existing?.paginationConfig,
     fieldMapping: existing?.fieldMapping,
+    maxRecordsPerRun: existing?.maxRecordsPerRun ?? source.maxRecordsPerRun,
+    maxDetailFetchesPerRun: existing?.maxDetailFetchesPerRun,
     crawlPolicy: {
       maxDepth: existing?.crawlPolicy?.maxDepth ?? 1,
       maxResponseBytes: existing?.crawlPolicy?.maxResponseBytes ?? defaultMaxBytes,
@@ -644,25 +683,180 @@ function extractCycleYear(text: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-function findMatchingExistingOpportunity(params: {
+export interface ExtractedAtsPostingKey {
+  provider: 'greenhouse' | 'lever' | 'ashby';
+  board: string | null;
+  postingId: string;
+  normalizedKey: string;
+}
+
+/**
+ * Extracts a stable primary key `(provider, postingId)` from either an ingestion
+ * `externalRecordId` (`greenhouse:stripe:7644300`, `lever:hevodata:{uuid}`, `ashby:sarvam:{uuid}`)
+ * OR from official employer/ATS URLs (`?gh_jid=7644300`, `/jobs/7644300`, `job.7664971`,
+ * `jobs.lever.co/{site}/{uuid}`, `jobs.ashbyhq.com/{board}/{uuid}`).
+ *
+ * Enables deterministic deduplication across repeated runs, career-site URL changes,
+ * multiple source records for the same board, and manual imports vs ATS ingestion.
+ */
+export function extractAtsPostingKeyFromUrlsOrExternalId(params: {
+  externalRecordId?: string | null;
+  urls?: Array<string | null | undefined>;
+}): ExtractedAtsPostingKey | null {
+  const extRaw = cleanText(params.externalRecordId || '');
+  const extMatch = extRaw.match(/^(greenhouse|lever|ashby):([^:]+):(.+)$/i);
+  if (extMatch) {
+    const provider = extMatch[1].toLowerCase() as 'greenhouse' | 'lever' | 'ashby';
+    const board = extMatch[2].trim().toLowerCase();
+    const postingId = extMatch[3].trim().toLowerCase();
+    if (postingId) {
+      return {
+        provider,
+        board,
+        postingId,
+        normalizedKey: `${provider}:${postingId}`,
+      };
+    }
+  }
+
+  for (const rawUrl of params.urls || []) {
+    const cleaned = cleanText(rawUrl || '');
+    if (!cleaned) continue;
+    try {
+      const parsed = new URL(cleaned);
+      const host = parsed.hostname.toLowerCase();
+      const pathname = parsed.pathname;
+
+      // 1. Greenhouse: `?gh_jid=123456`, `boards.greenhouse.io/{board}/jobs/{id}`, `job-boards.greenhouse.io/{board}/jobs/{id}`,
+      //    `stripe.com/jobs/listing/.../7644300`, `rubrik.com/.../job.7664971`, `celonis.com/.../jobs/123456`
+      const ghJid = parsed.searchParams.get('gh_jid');
+      if (ghJid && /^[0-9]{5,20}$/.test(ghJid.trim())) {
+        return {
+          provider: 'greenhouse',
+          board: null,
+          postingId: ghJid.trim(),
+          normalizedKey: `greenhouse:${ghJid.trim()}`,
+        };
+      }
+      if (
+        host === 'boards.greenhouse.io' ||
+        host === 'job-boards.greenhouse.io' ||
+        host === 'boards-api.greenhouse.io'
+      ) {
+        const ghPath =
+          pathname.match(/^\/(?:v1\/boards\/)?([a-z0-9._-]+)\/jobs\/([0-9]{5,20})/i) ||
+          pathname.match(/\/jobs\/([0-9]{5,20})/i);
+        if (ghPath) {
+          const board = ghPath.length >= 3 ? ghPath[1].toLowerCase() : null;
+          const postingId = ghPath.length >= 3 ? ghPath[2] : ghPath[1];
+          return {
+            provider: 'greenhouse',
+            board,
+            postingId,
+            normalizedKey: `greenhouse:${postingId}`,
+          };
+        }
+      }
+      const customGhJobDot = pathname.match(/\/job\.([0-9]{6,20})(?:\/|$)/i);
+      if (customGhJobDot) {
+        return {
+          provider: 'greenhouse',
+          board: null,
+          postingId: customGhJobDot[1],
+          normalizedKey: `greenhouse:${customGhJobDot[1]}`,
+        };
+      }
+      const customGhListingId = pathname.match(/\/jobs\/(?:listing\/[^/]+\/)?([0-9]{6,20})(?:\/|$)/i);
+      if (customGhListingId) {
+        return {
+          provider: 'greenhouse',
+          board: null,
+          postingId: customGhListingId[1],
+          normalizedKey: `greenhouse:${customGhListingId[1]}`,
+        };
+      }
+
+      // 2. Lever: `jobs.lever.co/{site}/{uuid}` or `api.lever.co/v0/postings/{site}/{uuid}`
+      if (host === 'jobs.lever.co' || host === 'api.lever.co') {
+        const leverMatch =
+          pathname.match(/^\/v0\/postings\/([a-z0-9._-]+)\/([a-f0-9-]{8,64})/i) ||
+          pathname.match(/^\/([a-z0-9._-]+)\/([a-f0-9-]{8,64})/i);
+        if (leverMatch) {
+          const board = leverMatch[1].toLowerCase();
+          const postingId = leverMatch[2].toLowerCase();
+          return {
+            provider: 'lever',
+            board,
+            postingId,
+            normalizedKey: `lever:${postingId}`,
+          };
+        }
+      }
+
+      // 3. Ashby: `jobs.ashbyhq.com/{board}/{uuid}`
+      if (host === 'jobs.ashbyhq.com') {
+        const ashbyMatch = pathname.match(/^\/([a-z0-9._-]+)\/([a-f0-9-]{8,64})/i);
+        if (ashbyMatch) {
+          const board = ashbyMatch[1].toLowerCase();
+          const postingId = ashbyMatch[2].toLowerCase();
+          return {
+            provider: 'ashby',
+            board,
+            postingId,
+            normalizedKey: `ashby:${postingId}`,
+          };
+        }
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  }
+
+  return null;
+}
+
+export function findMatchingExistingOpportunity(params: {
   existingOpportunities: OpportunityRecord[];
   proposed: DurableStagedOpportunityPayload;
   ingestionIdentityId: string;
+  externalRecordId?: string | null;
 }): {
   matched: OpportunityRecord | null;
   matchType: 'none' | 'exact_canonical_url' | 'exact_identity' | 'high_similarity_match';
   similarityScore: number;
 } {
-  const { existingOpportunities, proposed, ingestionIdentityId } = params;
+  const { existingOpportunities, proposed, ingestionIdentityId, externalRecordId } = params;
   const proposedCanon = canonicalizeUrl(proposed.canonicalUrl || proposed.officialUrl).canonicalUrl;
+  const proposedAppCanon = proposed.applicationUrl
+    ? canonicalizeUrl(proposed.applicationUrl).canonicalUrl
+    : '';
   const proposedYear = extractCycleYear(`${proposed.title} ${proposed.deadline}`);
+  const proposedAtsKey = extractAtsPostingKeyFromUrlsOrExternalId({
+    externalRecordId,
+    urls: [proposed.applicationUrl, proposed.officialUrl, proposed.canonicalUrl],
+  });
 
-  // 1. Exact canonical URL or source identity match (respecting recurring cycle separation)
+  // 1. Primary key `(provider, externalPostingId)`, ingestionIdentityId, or canonical URL match
   for (const opp of existingOpportunities) {
     const oppYear = extractCycleYear(`${opp.title} ${opp.deadline}`);
     const isDifferentCycle =
       proposedYear !== null && oppYear !== null && proposedYear !== oppYear;
     if (isDifferentCycle) continue;
+
+    const oppExtId = (opp as unknown as Record<string, unknown>).externalRecordId;
+    const oppAtsKey = extractAtsPostingKeyFromUrlsOrExternalId({
+      externalRecordId: typeof oppExtId === 'string' ? oppExtId : null,
+      urls: [opp.applicationUrl, opp.officialUrl, opp.canonicalUrl],
+    });
+
+    if (
+      proposedAtsKey &&
+      oppAtsKey &&
+      proposedAtsKey.provider === oppAtsKey.provider &&
+      proposedAtsKey.postingId === oppAtsKey.postingId
+    ) {
+      return { matched: opp, matchType: 'exact_identity', similarityScore: 100 };
+    }
 
     const existingIdentity = (opp as unknown as Record<string, unknown>).ingestionIdentityId;
     if (typeof existingIdentity === 'string' && existingIdentity === ingestionIdentityId) {
@@ -670,18 +864,43 @@ function findMatchingExistingOpportunity(params: {
     }
 
     const oppCanon = canonicalizeUrl(opp.canonicalUrl || opp.officialUrl).canonicalUrl;
-    if (proposedCanon && oppCanon && proposedCanon === oppCanon) {
+    const oppAppCanon = opp.applicationUrl
+      ? canonicalizeUrl(opp.applicationUrl).canonicalUrl
+      : '';
+    if (
+      (proposedCanon && oppCanon && proposedCanon === oppCanon) ||
+      (proposedAppCanon && oppAppCanon && proposedAppCanon === oppAppCanon) ||
+      (proposedAppCanon && oppCanon && proposedAppCanon === oppCanon) ||
+      (proposedCanon && oppAppCanon && proposedCanon === oppAppCanon)
+    ) {
       return { matched: opp, matchType: 'exact_canonical_url', similarityScore: 100 };
     }
   }
 
-  // 2. Weighted 9-signal similarity match
+  // 2. Weighted 9-signal similarity match (NEVER merge two postings with distinct external ATS IDs!)
   let bestMatch: OpportunityRecord | null = null;
   let bestScore = 0;
 
   for (const opp of existingOpportunities) {
     const oppYear = extractCycleYear(`${opp.title} ${opp.deadline}`);
     if (proposedYear !== null && oppYear !== null && proposedYear !== oppYear) {
+      continue;
+    }
+
+    const oppExtId = (opp as unknown as Record<string, unknown>).externalRecordId;
+    const oppAtsKey = extractAtsPostingKeyFromUrlsOrExternalId({
+      externalRecordId: typeof oppExtId === 'string' ? oppExtId : null,
+      urls: [opp.applicationUrl, opp.officialUrl, opp.canonicalUrl],
+    });
+
+    // Hard safeguard: two postings from the same ATS with DIFFERENT posting IDs are
+    // distinct openings and must NEVER be falsely merged on similar titles!
+    if (
+      proposedAtsKey &&
+      oppAtsKey &&
+      proposedAtsKey.provider === oppAtsKey.provider &&
+      proposedAtsKey.postingId !== oppAtsKey.postingId
+    ) {
       continue;
     }
 
@@ -704,7 +923,12 @@ function findMatchingExistingOpportunity(params: {
       opp
     );
 
-    if (sim.totalScore >= 75 && sim.totalScore > bestScore) {
+    // Require high confidence AND same normalized organization when falling back to similarity
+    const sameOrg =
+      normalizeOrganizationKey(proposed.organization) ===
+      normalizeOrganizationKey(opp.organization);
+    const minSimilarityThreshold = proposedAtsKey ? 85 : 75;
+    if (sameOrg && sim.totalScore >= minSimilarityThreshold && sim.totalScore > bestScore) {
       bestScore = sim.totalScore;
       bestMatch = opp;
     }
@@ -731,9 +955,12 @@ async function loadExistingOpportunitiesBounded(db: Firestore): Promise<Opportun
     const raw = docSnap.data();
     const record = readCatalogueRecord(docSnap.id, raw, { allowDraftStatus: true });
     if (record) {
-      // Preserve optional ingestionIdentityId for deterministic matching
+      // Preserve optional ingestionIdentityId and externalRecordId for deterministic matching
       if (raw && typeof raw.ingestionIdentityId === 'string') {
         (record as unknown as Record<string, unknown>).ingestionIdentityId = raw.ingestionIdentityId;
+      }
+      if (raw && typeof raw.externalRecordId === 'string') {
+        (record as unknown as Record<string, unknown>).externalRecordId = raw.externalRecordId;
       }
       list.push(record);
     }
@@ -804,10 +1031,15 @@ export async function runDurableIngestionBatch(
   let sourcesSucceeded = 0;
   let sourcesFailed = 0;
   let sourcesSkipped = 0;
+  let totalDiscoveredInFeed = 0;
+  let totalExcludedForAudience = 0;
+  let totalDeduplicatedExisting = 0;
+  let totalFlaggedClosed = 0;
   let totalStagedNew = 0;
   let totalStagedMaterialChanges = 0;
   let totalSkippedUnchanged = 0;
   let totalRejectedMalformed = 0;
+  const todayUtc = startedAt.slice(0, 10);
 
   for (const source of candidateSources) {
     const sourceStartMs = Date.now();
@@ -824,6 +1056,7 @@ export async function runDurableIngestionBatch(
       sourceOutcomes.push({
         sourceId: source.id,
         sourceName: source.name || source.id,
+        connectorType,
         status: 'skipped_unapproved',
         fetchedCount: 0,
         capturedRawCount: 0,
@@ -831,6 +1064,14 @@ export async function runDurableIngestionBatch(
         stagedMaterialChangeCount: 0,
         skippedUnchangedCount: 0,
         rejectedMalformedCount: 0,
+        totalDiscoveredInFeed: 0,
+        excludedForAudienceCount: 0,
+        deduplicatedExistingCount: 0,
+        flaggedClosedCount: 0,
+        fetchAttempts: 0,
+        httpOutcomes: {},
+        snapshotComplete: false,
+        snapshotFingerprint: null,
         checkpointAdvanced: false,
         errorCode: 'SOURCE_NOT_APPROVED',
         errorMessage:
@@ -842,8 +1083,37 @@ export async function runDurableIngestionBatch(
       continue;
     }
 
-    // Load resumable checkpoint and enforce retry backoff window
+    // Load resumable checkpoint and enforce retry backoff, circuit breaker, & daily request budget
     const existingCheckpoint = await getIngestionCheckpointFromFirestore(source.id, { db });
+    if (
+      !options.ignoreBackoff &&
+      existingCheckpoint?.circuitBreakerOpenUntilIso &&
+      Date.parse(existingCheckpoint.circuitBreakerOpenUntilIso) > nowMs
+    ) {
+      sourcesSkipped += 1;
+      sourceOutcomes.push({
+        sourceId: source.id,
+        sourceName: source.name,
+        connectorType,
+        status: 'skipped_backoff',
+        fetchedCount: 0,
+        capturedRawCount: 0,
+        stagedNewCount: 0,
+        stagedMaterialChangeCount: 0,
+        skippedUnchangedCount: 0,
+        rejectedMalformedCount: 0,
+        fetchAttempts: 0,
+        httpOutcomes: {},
+        snapshotComplete: false,
+        checkpointAdvanced: false,
+        errorCode: 'CIRCUIT_BREAKER_OPEN',
+        errorMessage: `Source "${source.id}" circuit breaker is open until ${existingCheckpoint.circuitBreakerOpenUntilIso}.`,
+        retryAfterIso: existingCheckpoint.circuitBreakerOpenUntilIso,
+        durationMs: Math.max(0, Date.now() - sourceStartMs),
+      });
+      continue;
+    }
+
     if (
       !options.ignoreBackoff &&
       existingCheckpoint?.retryAfterIso &&
@@ -853,6 +1123,7 @@ export async function runDurableIngestionBatch(
       sourceOutcomes.push({
         sourceId: source.id,
         sourceName: source.name,
+        connectorType,
         status: 'skipped_backoff',
         fetchedCount: 0,
         capturedRawCount: 0,
@@ -860,10 +1131,42 @@ export async function runDurableIngestionBatch(
         stagedMaterialChangeCount: 0,
         skippedUnchangedCount: 0,
         rejectedMalformedCount: 0,
+        fetchAttempts: 0,
+        httpOutcomes: {},
+        snapshotComplete: false,
         checkpointAdvanced: false,
         errorCode: 'BACKOFF_ACTIVE',
         errorMessage: `Source "${source.id}" is in retry backoff until ${existingCheckpoint.retryAfterIso}.`,
         retryAfterIso: existingCheckpoint.retryAfterIso,
+        durationMs: Math.max(0, Date.now() - sourceStartMs),
+      });
+      continue;
+    }
+
+    const priorDailyCount =
+      existingCheckpoint?.dailyRequestDateUtc === todayUtc
+        ? existingCheckpoint.dailyRequestCount ?? 0
+        : 0;
+    if (!options.ignoreBackoff && priorDailyCount >= DEFAULT_MAX_DAILY_REQUESTS_PER_SOURCE) {
+      sourcesSkipped += 1;
+      sourceOutcomes.push({
+        sourceId: source.id,
+        sourceName: source.name,
+        connectorType,
+        status: 'skipped_backoff',
+        fetchedCount: 0,
+        capturedRawCount: 0,
+        stagedNewCount: 0,
+        stagedMaterialChangeCount: 0,
+        skippedUnchangedCount: 0,
+        rejectedMalformedCount: 0,
+        fetchAttempts: 0,
+        httpOutcomes: {},
+        snapshotComplete: false,
+        checkpointAdvanced: false,
+        errorCode: 'DAILY_BUDGET_EXHAUSTED',
+        errorMessage: `Source "${source.id}" reached its daily request budget (${priorDailyCount}/${DEFAULT_MAX_DAILY_REQUESTS_PER_SOURCE}).`,
+        retryAfterIso: null,
         durationMs: Math.max(0, Date.now() - sourceStartMs),
       });
       continue;
@@ -887,6 +1190,7 @@ export async function runDurableIngestionBatch(
             lastModifiedHeader: existingCheckpoint.lastModifiedHeader,
             lastPublishedMarker: existingCheckpoint.lastPublishedMarker,
             lastRecordHash: existingCheckpoint.lastRecordHash,
+            seenExternalPostingMarkers: existingCheckpoint.seenExternalPostingMarkers,
             updatedAt: existingCheckpoint.updatedAt,
           }
         : null;
@@ -899,13 +1203,22 @@ export async function runDurableIngestionBatch(
         secureFetcher: effectiveSecureFetcher,
       });
 
+      const batchFetchAttempts = batch.fetchAttempts ?? 1;
+      const updatedDailyCount = priorDailyCount + batchFetchAttempts;
+
       if (batch.errorClassification) {
         const nextFailures = (existingCheckpoint?.consecutiveFailures ?? 0) + 1;
-        const retryAfterIso = new Date(
-          nowMs + computeExponentialBackoffMs(nextFailures)
-        ).toISOString();
+        const backoffMs =
+          typeof batch.retryAfterSeconds === 'number' && batch.retryAfterSeconds > 0
+            ? Math.min(24 * 60 * 60_000, batch.retryAfterSeconds * 1000)
+            : computeExponentialBackoffMs(nextFailures);
+        const retryAfterIso = new Date(nowMs + backoffMs).toISOString();
+        const circuitBreakerOpenUntilIso =
+          nextFailures >= CIRCUIT_BREAKER_FAILURE_THRESHOLD
+            ? new Date(nowMs + CIRCUIT_BREAKER_COOLDOWN_MS).toISOString()
+            : existingCheckpoint?.circuitBreakerOpenUntilIso ?? null;
 
-        // Preserve last committed cursor/etag/hash on failure; only record retry metadata
+        // Preserve last committed cursor/etag/hash/snapshot on failure; only record retry metadata
         await saveIngestionCheckpointInFirestore(
           {
             sourceId: source.id,
@@ -915,6 +1228,11 @@ export async function runDurableIngestionBatch(
             lastModifiedHeader: existingCheckpoint?.lastModifiedHeader ?? null,
             lastPublishedMarker: existingCheckpoint?.lastPublishedMarker ?? null,
             lastRecordHash: existingCheckpoint?.lastRecordHash ?? null,
+            seenExternalPostingMarkers: existingCheckpoint?.seenExternalPostingMarkers,
+            lastSnapshotExternalIds: existingCheckpoint?.lastSnapshotExternalIds,
+            dailyRequestDateUtc: todayUtc,
+            dailyRequestCount: updatedDailyCount,
+            circuitBreakerOpenUntilIso,
             consecutiveFailures: nextFailures,
             retryAfterIso,
             lastErrorCode: batch.errorClassification,
@@ -937,6 +1255,7 @@ export async function runDurableIngestionBatch(
         sourceOutcomes.push({
           sourceId: source.id,
           sourceName: source.name,
+          connectorType,
           status: 'failed',
           fetchedCount: 0,
           capturedRawCount: 0,
@@ -944,6 +1263,14 @@ export async function runDurableIngestionBatch(
           stagedMaterialChangeCount: 0,
           skippedUnchangedCount: 0,
           rejectedMalformedCount: 0,
+          totalDiscoveredInFeed: batch.totalDiscoveredInFeed ?? 0,
+          excludedForAudienceCount: batch.excludedForAudienceCount ?? 0,
+          deduplicatedExistingCount: 0,
+          flaggedClosedCount: 0,
+          fetchAttempts: batchFetchAttempts,
+          httpOutcomes: batch.httpOutcomes ?? {},
+          snapshotComplete: false,
+          snapshotFingerprint: null,
           checkpointAdvanced: false,
           errorCode: batch.errorClassification,
           errorMessage: batch.errorMessage || 'Connector fetch failed',
@@ -967,6 +1294,16 @@ export async function runDurableIngestionBatch(
             lastPublishedMarker: existingCheckpoint?.lastPublishedMarker ?? null,
             lastRecordHash:
               batch.nextCheckpoint.lastRecordHash ?? existingCheckpoint?.lastRecordHash ?? null,
+            seenExternalPostingMarkers:
+              batch.nextCheckpoint.seenExternalPostingMarkers ??
+              existingCheckpoint?.seenExternalPostingMarkers,
+            lastSnapshotExternalIds:
+              batch.snapshotComplete && batch.snapshotExternalIds
+                ? batch.snapshotExternalIds
+                : existingCheckpoint?.lastSnapshotExternalIds,
+            dailyRequestDateUtc: todayUtc,
+            dailyRequestCount: updatedDailyCount,
+            circuitBreakerOpenUntilIso: null,
             consecutiveFailures: 0,
             retryAfterIso: null,
             lastErrorCode: null,
@@ -986,16 +1323,26 @@ export async function runDurableIngestionBatch(
         });
 
         sourcesSucceeded += 1;
+        totalDiscoveredInFeed += batch.totalDiscoveredInFeed ?? 0;
         sourceOutcomes.push({
           sourceId: source.id,
           sourceName: source.name,
+          connectorType,
           status: 'not_modified',
           fetchedCount: 0,
           capturedRawCount: 0,
           stagedNewCount: 0,
           stagedMaterialChangeCount: 0,
-          skippedUnchangedCount: 0,
+          skippedUnchangedCount: batch.skippedDetailFetchUnchangedCount ?? 0,
           rejectedMalformedCount: 0,
+          totalDiscoveredInFeed: batch.totalDiscoveredInFeed ?? 0,
+          excludedForAudienceCount: batch.excludedForAudienceCount ?? 0,
+          deduplicatedExistingCount: 0,
+          flaggedClosedCount: 0,
+          fetchAttempts: batchFetchAttempts,
+          httpOutcomes: batch.httpOutcomes ?? {},
+          snapshotComplete: Boolean(batch.snapshotComplete),
+          snapshotFingerprint: batch.snapshotFingerprint ?? null,
           checkpointAdvanced: true,
           errorCode: null,
           errorMessage: null,
@@ -1019,6 +1366,8 @@ export async function runDurableIngestionBatch(
       let stagedNewCount = 0;
       let stagedMaterialChangeCount = 0;
       let skippedUnchangedCount = 0;
+      let deduplicatedExistingCount = 0;
+      let flaggedClosedCount = 0;
       let rejectedMalformedCount = 0;
 
       for (const raw of rawRecords) {
@@ -1074,7 +1423,10 @@ export async function runDurableIngestionBatch(
 
         // Stage 5 & 6: Normalization + strict schema validation
         const normalizedCandidate = connector.normalizeRecord(raw, source, startedAt);
-        const isStrictAtsConnector = connectorType === 'greenhouse_job_board';
+        const isStrictAtsConnector =
+          connectorType === 'greenhouse_job_board' ||
+          connectorType === 'lever_job_board' ||
+          connectorType === 'ashby_job_board';
         const proposedPayload = normalizeCandidateToStagedPayload({
           source,
           raw,
@@ -1185,12 +1537,55 @@ export async function runDurableIngestionBatch(
           existingOpportunities,
           proposed: proposedPayload,
           ingestionIdentityId: identity.ingestionIdentityId,
+          externalRecordId: raw.externalRecordId,
         });
+
+        const buildAudienceAndEvidence = (
+          dupSummary: string,
+          materialSummary: string
+        ): Pick<DurableIngestionStagingItem, 'audienceRelevance' | 'evidenceSummary'> => {
+          const a = raw.atsAnalysis;
+          return {
+            ...(a
+              ? {
+                  audienceRelevance: {
+                    category: a.audienceCategory,
+                    eligibleForStudentStaging: a.eligibleForStudentStaging,
+                    geographicStatus: a.geographicStatus,
+                    roleDomain: a.roleDomain,
+                    employmentType: a.employmentType,
+                    internshipTypeAndDuration: a.internshipTypeAndDuration,
+                    explicitlyAcceptsFreshers: a.explicitlyAcceptsFreshers,
+                    reasons: a.audienceReasons,
+                  },
+                }
+              : {}),
+            evidenceSummary: {
+              officialIdentity: `${proposedPayload.organization} — ${proposedPayload.title}${
+                raw.externalRecordId ? ` (${raw.externalRecordId})` : ''
+              }`,
+              provenance: `${source.name} (${connectorType}) fetched ${startedAt}`,
+              availabilityEvidence: `HTTP 200 public board listing (${proposedPayload.applicationUrl || proposedPayload.officialUrl}); deadline: ${proposedPayload.deadline} (${proposedPayload.deadlineType})`,
+              eligibilityEvidence: a
+                ? `${a.audienceCategory} (${a.geographicStatus}); experience=${a.experienceRequirementStatus}; degrees=${a.eligibleDegrees.join(', ') || 'unspecified'}; batches=${a.eligibleBatches.join(', ') || 'unspecified'}`
+                : proposedPayload.eligibilitySummary || 'Review official eligibility page.',
+              unknownFields: a
+                ? a.unknownMetadataFields
+                : proposedPayload.unknownEligibilityFields || [],
+              duplicateMatchSummary: dupSummary,
+              materialChangesSummary: materialSummary,
+              recommendedModerationAction: a
+                ? a.recommendedModerationAction
+                : 'stage_for_review',
+            },
+          };
+        };
 
         let stagingItemToPersist: DurableIngestionStagingItem | null = null;
         let isMaterialChangeProposal = false;
 
         if (dupCheck.matched) {
+          deduplicatedExistingCount += 1;
           const materialChanges = detectMaterialProposalChanges(dupCheck.matched, proposedPayload);
           if (materialChanges.length === 0) {
             // Identical to existing published/catalogue opportunity -> update raw lastSeenAt only
@@ -1283,6 +1678,10 @@ export async function runDurableIngestionBatch(
               warningIssues: quality.warnings,
             },
             materialChanges,
+            ...buildAudienceAndEvidence(
+              `Matched existing opportunity ${dupCheck.matched.id} via ${dupCheck.matchType} (score ${dupCheck.similarityScore})`,
+              materialChanges.map((c) => `${c.field}: ${c.previousValue} -> ${c.proposedValue}`).join('; ')
+            ),
             proposedOpportunity: proposedPayload,
             reviewedByUid: null,
             reviewedByEmail: null,
@@ -1368,6 +1767,7 @@ export async function runDurableIngestionBatch(
               warningIssues: quality.warnings,
             },
             materialChanges: [],
+            ...buildAudienceAndEvidence('No existing catalogue duplicate matched', 'New discovery'),
             proposedOpportunity: proposedPayload,
             reviewedByUid: null,
             reviewedByEmail: null,
@@ -1397,6 +1797,204 @@ export async function runDurableIngestionBatch(
         }
       }
 
+      // Stage 9B: Safe Complete-Snapshot Closure Detection (ONLY on authoritative HTTP 200 complete snapshot!)
+      // Never marks opportunities closed on partial, failed, rate-limited, or 304 fetches.
+      if (
+        batch.snapshotComplete === true &&
+        Array.isArray(batch.snapshotExternalIds) &&
+        batch.statusCode === 200 &&
+        !batch.errorClassification
+      ) {
+        const snapshotFullIds = new Set(batch.snapshotExternalIds.map((id) => id.toLowerCase()));
+        const snapshotNormalizedKeys = new Set<string>();
+        let boardProvider: 'greenhouse' | 'lever' | 'ashby' | null = null;
+        let boardSlug: string | null = null;
+        for (const fullId of batch.snapshotExternalIds) {
+          const parsed = extractAtsPostingKeyFromUrlsOrExternalId({ externalRecordId: fullId });
+          if (parsed) {
+            snapshotNormalizedKeys.add(parsed.normalizedKey);
+            if (!boardProvider) boardProvider = parsed.provider;
+            if (!boardSlug && parsed.board) boardSlug = parsed.board;
+          }
+        }
+
+        // Compare against previously active/published catalogue records belonging to this source or board
+        const priorSnapshotIds = new Set(
+          (existingCheckpoint?.lastSnapshotExternalIds || []).map((id) => id.toLowerCase())
+        );
+        for (const opp of existingOpportunities) {
+          const oppLifecycle = getCanonicalLifecycleStatus(opp);
+          if (oppLifecycle === 'expired' || oppLifecycle === 'archived' || oppLifecycle === 'rejected') {
+            continue;
+          }
+          const oppExtId = (opp as unknown as Record<string, unknown>).externalRecordId;
+          const oppAtsKey = extractAtsPostingKeyFromUrlsOrExternalId({
+            externalRecordId: typeof oppExtId === 'string' ? oppExtId : null,
+            urls: [opp.applicationUrl, opp.officialUrl, opp.canonicalUrl],
+          });
+          if (!oppAtsKey || !boardProvider || oppAtsKey.provider !== boardProvider) continue;
+
+          const matchesThisBoard =
+            opp.sourceName.toLowerCase() === source.name.toLowerCase() ||
+            (boardSlug && oppAtsKey.board && oppAtsKey.board === boardSlug) ||
+            (typeof oppExtId === 'string' && priorSnapshotIds.has(oppExtId.toLowerCase()));
+          if (!matchesThisBoard) continue;
+
+          const stillPresent =
+            snapshotNormalizedKeys.has(oppAtsKey.normalizedKey) ||
+            (typeof oppExtId === 'string' && snapshotFullIds.has(oppExtId.toLowerCase()));
+
+          if (!stillPresent) {
+            const closureIdentity = computeDeterministicIngestionIdentity({
+              sourceId: source.id,
+              externalRecordId: `${oppAtsKey.provider}:${boardSlug || source.id}:${oppAtsKey.postingId}`,
+              canonicalUrl: opp.canonicalUrl || opp.officialUrl,
+            });
+            const closureStagingId = computeDeterministicStagingId({
+              proposalKind: 'closure_detected_proposal',
+              ingestionIdentityId: closureIdentity.ingestionIdentityId,
+              targetOpportunityId: opp.id,
+            });
+            const closureChanges: DurableMaterialChangeEntry[] = [
+              {
+                field: 'deadline',
+                previousValue: opp.deadline,
+                proposedValue: 'Closed — absent from complete official ATS board snapshot',
+                severity: 'critical',
+              },
+            ];
+            const closureChangeHash = computeMaterialChangeHash(closureChanges);
+            const closureRawDoc: DurableRawRecordDocument = {
+              ingestionIdentityId: closureIdentity.ingestionIdentityId,
+              sourceId: source.id,
+              sourceName: source.name,
+              externalRecordId: `${oppAtsKey.provider}:${boardSlug || source.id}:${oppAtsKey.postingId}`,
+              sourceUrl: opp.officialUrl,
+              canonicalUrl: opp.canonicalUrl || opp.officialUrl,
+              canonicalFingerprint: closureIdentity.canonicalFingerprint,
+              contentHashSha256: closureChangeHash,
+              firstDiscoveredAt: startedAt,
+              lastSeenAt: startedAt,
+              lastContentChangedAt: startedAt,
+              observationCount: 1,
+              rawTitle: opp.title,
+              rawOrganization: opp.organization,
+              rawDeadlineText: 'Closed on official ATS board',
+              rawDescription: opp.summary,
+              rawApplicationUrl: opp.applicationUrl || opp.officialUrl,
+              rawEligibilityText: '',
+              rawCompensationText: opp.compensation,
+              rawLocationText: opp.location,
+              rawCategoryHint: opp.category,
+              minimalSnippetText: `Closure detected for ${opp.title} (${opp.organization})`.slice(0, 280),
+              extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
+              schemaVersion: GEMINI_EXTRACTION_SCHEMA_VERSION,
+              taxonomyVersion: TAXONOMY_SCHEMA_VERSION,
+              geminiAssisted: false,
+              extractionValidationStatus: 'valid',
+              extractionValidationErrors: [],
+              lastRunId: runId,
+              updatedAt: startedAt,
+            };
+            const closureStagingItem: DurableIngestionStagingItem = {
+              id: closureStagingId,
+              ingestionIdentityId: closureIdentity.ingestionIdentityId,
+              proposalKind: 'closure_detected_proposal',
+              status: 'pending_review',
+              targetOpportunityId: opp.id,
+              sourceId: source.id,
+              sourceName: source.name,
+              connectorType,
+              externalRecordId: closureRawDoc.externalRecordId,
+              canonicalUrl: opp.canonicalUrl || opp.officialUrl,
+              contentHashSha256: closureChangeHash,
+              materialChangeHash: closureChangeHash,
+              provenance: {
+                sourceId: source.id,
+                sourceName: source.name,
+                sourceCategory: source.sourceCategory,
+                officialWebsiteUrl: source.officialWebsiteUrl,
+                firstDiscoveredAt: startedAt,
+                lastSeenAt: startedAt,
+                extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
+                schemaVersion: GEMINI_EXTRACTION_SCHEMA_VERSION,
+                taxonomyVersion: TAXONOMY_SCHEMA_VERSION,
+                geminiAssisted: false,
+                contentHashSha256: closureChangeHash,
+              },
+              validation: {
+                schemaValid: true,
+                issues: [],
+                linkVerificationStatus: 'absent_from_complete_board_snapshot',
+                duplicateMatchType: 'exact_identity',
+                duplicateSimilarityScore: 100,
+                matchedOpportunityId: opp.id,
+              },
+              qualityReport: {
+                overallScore: 100,
+                qualityTier: 'Closure Proposal',
+                blockingIssues: [],
+                warningIssues: ['Posting was absent from a complete HTTP 200 official ATS board snapshot.'],
+              },
+              materialChanges: closureChanges,
+              evidenceSummary: {
+                officialIdentity: `${opp.organization} — ${opp.title} (${opp.id})`,
+                provenance: `${source.name} (${connectorType}) complete HTTP 200 snapshot (${batch.snapshotExternalIds.length} active postings)`,
+                availabilityEvidence: `Posting key "${oppAtsKey.normalizedKey}" not present in complete official board snapshot ${batch.snapshotFingerprint || ''}`,
+                eligibilityEvidence: 'Closure review — no automatic expiry without moderation review.',
+                unknownFields: [],
+                duplicateMatchSummary: `Matches published opportunity ${opp.id}`,
+                materialChangesSummary: 'Posting removed from live ATS board; recommend moderating to expired.',
+                recommendedModerationAction: 'review_closure_and_expire',
+              },
+              proposedOpportunity: {
+                title: opp.title,
+                organization: opp.organization,
+                category: opp.category,
+                classification: opp.classification || opp.category,
+                summary: opp.summary,
+                location: opp.location,
+                workMode: opp.workMode,
+                compensation: opp.compensation,
+                compensationType: opp.compensationType,
+                deadline: opp.deadline,
+                deadlineType: opp.deadlineType,
+                eligibleStages: opp.eligibleStages,
+                eligibleDegrees: opp.eligibleDegrees,
+                eligibleBatches: opp.eligibleBatches,
+                maxExperienceMonths: opp.maxExperienceMonths,
+                requiredSkills: opp.requiredSkills,
+                requiredExam: opp.requiredExam,
+                officialUrl: opp.officialUrl,
+                applicationUrl: opp.applicationUrl,
+                canonicalUrl: opp.canonicalUrl,
+                sourceType: opp.sourceType,
+                sourceName: opp.sourceName,
+                eligibilitySummary:
+                  (opp as unknown as { eligibilitySummary?: string }).eligibilitySummary || '',
+              },
+              reviewedByUid: null,
+              reviewedByEmail: null,
+              reviewedAt: null,
+              reviewDecisionReason: null,
+              publishedOpportunityId: null,
+              publicationAuditEventId: null,
+              createdAt: startedAt,
+              updatedAt: startedAt,
+            };
+
+            const persistedClosure = await persistRawAndStagingAtomically({
+              db,
+              rawRecord: closureRawDoc,
+              stagingItem: closureStagingItem,
+            });
+            if (!persistedClosure.wasUnchangedNoOp) {
+              flaggedClosedCount += 1;
+            }
+          }
+        }
+      }
+
       // Advance resumable checkpoint ONLY after all records in the source batch persisted durably
       const nextCheckpoint: DurableIngestionCheckpoint = {
         sourceId: source.id,
@@ -1413,6 +2011,16 @@ export async function runDurableIngestionBatch(
           null,
         lastRecordHash:
           batch.nextCheckpoint.lastRecordHash ?? existingCheckpoint?.lastRecordHash ?? null,
+        seenExternalPostingMarkers:
+          batch.nextCheckpoint.seenExternalPostingMarkers ??
+          existingCheckpoint?.seenExternalPostingMarkers,
+        lastSnapshotExternalIds:
+          batch.snapshotComplete && batch.snapshotExternalIds
+            ? batch.snapshotExternalIds.slice(0, 500)
+            : existingCheckpoint?.lastSnapshotExternalIds,
+        dailyRequestDateUtc: todayUtc,
+        dailyRequestCount: updatedDailyCount,
+        circuitBreakerOpenUntilIso: null,
         consecutiveFailures: 0,
         retryAfterIso: null,
         lastErrorCode: null,
@@ -1431,6 +2039,10 @@ export async function runDurableIngestionBatch(
       });
 
       sourcesSucceeded += 1;
+      totalDiscoveredInFeed += batch.totalDiscoveredInFeed ?? rawRecords.length;
+      totalExcludedForAudience += batch.excludedForAudienceCount ?? 0;
+      totalDeduplicatedExisting += deduplicatedExistingCount;
+      totalFlaggedClosed += flaggedClosedCount;
       totalStagedNew += stagedNewCount;
       totalStagedMaterialChanges += stagedMaterialChangeCount;
       totalSkippedUnchanged += skippedUnchangedCount;
@@ -1439,6 +2051,7 @@ export async function runDurableIngestionBatch(
       sourceOutcomes.push({
         sourceId: source.id,
         sourceName: source.name,
+        connectorType,
         status: 'succeeded',
         fetchedCount: rawRecords.length,
         capturedRawCount,
@@ -1446,6 +2059,14 @@ export async function runDurableIngestionBatch(
         stagedMaterialChangeCount,
         skippedUnchangedCount,
         rejectedMalformedCount,
+        totalDiscoveredInFeed: batch.totalDiscoveredInFeed ?? rawRecords.length,
+        excludedForAudienceCount: batch.excludedForAudienceCount ?? 0,
+        deduplicatedExistingCount,
+        flaggedClosedCount,
+        fetchAttempts: batchFetchAttempts,
+        httpOutcomes: batch.httpOutcomes ?? {},
+        snapshotComplete: Boolean(batch.snapshotComplete),
+        snapshotFingerprint: batch.snapshotFingerprint ?? null,
         checkpointAdvanced: true,
         errorCode: null,
         errorMessage: null,
@@ -1523,10 +2144,15 @@ export async function runDurableIngestionBatch(
     sourcesSucceeded,
     sourcesFailed,
     sourcesSkipped,
+    totalDiscoveredInFeed,
+    totalExcludedForAudience,
+    totalDeduplicatedExisting,
+    totalFlaggedClosed,
     totalStagedNew,
     totalStagedMaterialChanges,
     totalSkippedUnchanged,
     totalRejectedMalformed,
+    autoPublishPolicyEnabled: INGESTION_AUTO_PUBLISH_POLICY_ENABLED,
     sourceOutcomes,
   };
 

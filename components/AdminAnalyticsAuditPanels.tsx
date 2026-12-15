@@ -219,25 +219,25 @@ export function CatalogueIntelligencePanel({
     ? [
         {
           key: '7d',
-          label: 'Verified within 7 days',
+          label: 'Externally verified within 7 days',
           value: catalogue.verificationFreshness.checkedWithin7Days,
           tone: 'iris' as const,
         },
         {
           key: '30d',
-          label: 'Verified 8 to 30 days ago',
+          label: 'Externally verified 8 to 30 days ago',
           value: catalogue.verificationFreshness.checked8To30Days,
           tone: 'blue' as const,
         },
         {
           key: 'stale',
-          label: 'Stale (>30 days)',
+          label: 'Stale external verification (>30 days)',
           value: catalogue.verificationFreshness.staleOver30Days,
           tone: 'coral' as const,
         },
         {
           key: 'never',
-          label: 'Never verified',
+          label: 'Not externally verified / quarantined',
           value: catalogue.verificationFreshness.neverChecked,
           tone: 'slate' as const,
         },
@@ -1485,24 +1485,28 @@ export function OperationalHealthPanel({
           <MetricKpiCard
             label="Registered sources"
             value={formatMetricNumber(operations.sources.totalRegistered)}
-            subtext={`Paused / disabled: ${formatMetricNumber(operations.sources.pausedOrDisabledCount)}`}
+            subtext={`Pending review: ${formatMetricNumber(operations.sources.pendingPermissionReviewCount ?? 0)} · Inactive: ${formatMetricNumber(operations.sources.pausedOrDisabledCount)}`}
           />
           <MetricKpiCard
             label="Active sources"
             value={formatMetricNumber(operations.sources.activeCount)}
-            subtext="Eligible for scheduled sync"
+            subtext={
+              (operations.sources.awaitingFirstRunCount ?? 0) > 0
+                ? `${formatMetricNumber(operations.sources.awaitingFirstRunCount)} awaiting first run`
+                : 'Approved and enabled for sync'
+            }
             accent="iris"
           />
           <MetricKpiCard
-            label="Fresh sources"
+            label="Fresh active sources"
             value={formatMetricNumber(operations.sources.freshCount)}
-            subtext="Synced within polling SLA"
+            subtext="Active sources synced within SLA"
             accent="blue"
           />
           <MetricKpiCard
-            label="Stale sources"
+            label="Stale active sources"
             value={formatMetricNumber(operations.sources.staleCount)}
-            subtext="Past expected sync window"
+            subtext="Active sources past sync window"
             accent={(operations.sources.staleCount ?? 0) > 0 ? 'coral' : undefined}
           />
           <MetricKpiCard
@@ -1520,7 +1524,9 @@ export function OperationalHealthPanel({
           <div className={styles.cardTitleGroup}>
             <h3 className={styles.cardTitle}>Durable ingestion outcomes</h3>
             <p className={styles.cardSubtitle}>
-              Recorded runs in selected window ({operations.ingestion.availability}).
+              {operations.ingestion.runsInWindow === 0
+                ? 'No ingestion runs yet in selected window.'
+                : `Recorded runs in selected window (${operations.ingestion.availability}).`}
             </p>
           </div>
         </div>
@@ -1529,7 +1535,11 @@ export function OperationalHealthPanel({
           <MetricKpiCard
             label="Runs in window"
             value={formatMetricNumber(operations.ingestion.runsInWindow)}
-            subtext={`Runs with failures: ${formatMetricNumber(operations.ingestion.runsWithFailures)}`}
+            subtext={
+              operations.ingestion.runsInWindow === 0
+                ? 'No ingestion runs yet'
+                : `Runs with failures: ${formatMetricNumber(operations.ingestion.runsWithFailures)}`
+            }
             accent={(operations.ingestion.runsWithFailures ?? 0) > 0 ? 'coral' : 'iris'}
           />
           <MetricKpiCard

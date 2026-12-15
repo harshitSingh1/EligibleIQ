@@ -755,8 +755,8 @@ export function AdminOverviewConsole({
                 <h3 className={styles.healthPanelTitle}>Verification freshness</h3>
                 <span className={styles.healthPanelValue}>
                   {catalogueHealth.freshness.freshnessPercent !== null
-                    ? `${catalogueHealth.freshness.freshnessPercent}% checked in 30d`
-                    : 'Not yet checked'}
+                    ? `${catalogueHealth.freshness.freshnessPercent}% externally verified in 30d`
+                    : 'Not yet externally verified'}
                 </span>
               </div>
 
@@ -799,7 +799,7 @@ export function AdminOverviewConsole({
                 <div className={styles.breakdownRow}>
                   <span className={styles.breakdownLabelWrap}>
                     <span className={`${styles.legendDot} ${styles.dotViolet}`} />
-                    <span>Checked within 7 days</span>
+                    <span>Externally verified within 7 days</span>
                   </span>
                   <span className={styles.breakdownValue}>
                     {catalogueHealth.freshness.checkedWithin7Days}
@@ -808,7 +808,7 @@ export function AdminOverviewConsole({
                 <div className={styles.breakdownRow}>
                   <span className={styles.breakdownLabelWrap}>
                     <span className={`${styles.legendDot} ${styles.dotBlue}`} />
-                    <span>Checked 8 to 30 days ago</span>
+                    <span>Externally verified 8 to 30 days ago</span>
                   </span>
                   <span className={styles.breakdownValue}>
                     {catalogueHealth.freshness.checked8To30Days}
@@ -817,7 +817,7 @@ export function AdminOverviewConsole({
                 <div className={styles.breakdownRow}>
                   <span className={styles.breakdownLabelWrap}>
                     <span className={`${styles.legendDot} ${styles.dotCoral}`} />
-                    <span>Stale (over 30 days)</span>
+                    <span>Stale external verification (over 30 days)</span>
                   </span>
                   <span className={styles.breakdownValue}>
                     {catalogueHealth.freshness.staleOver30Days}
@@ -826,7 +826,13 @@ export function AdminOverviewConsole({
                 <div className={styles.breakdownRow}>
                   <span className={styles.breakdownLabelWrap}>
                     <span className={`${styles.legendDot} ${styles.dotNeutral}`} />
-                    <span>No verification check date</span>
+                    <span>
+                      Not externally verified / quarantined
+                      {typeof catalogueHealth.freshness.failedOrQuarantinedVerification === 'number' &&
+                      catalogueHealth.freshness.failedOrQuarantinedVerification > 0
+                        ? ` (${catalogueHealth.freshness.failedOrQuarantinedVerification} quarantined)`
+                        : ''}
+                    </span>
                   </span>
                   <span className={styles.breakdownValue}>
                     {catalogueHealth.freshness.neverChecked}
