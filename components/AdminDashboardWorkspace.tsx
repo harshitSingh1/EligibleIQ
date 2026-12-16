@@ -69,6 +69,10 @@ const DurableSourceWorkspace = dynamic(() => import('./DurableSourceWorkspace'),
   ssr: false,
   loading: AdminPanelFallback,
 });
+const AdminUnifiedStagingPanel = dynamic(() => import('./AdminUnifiedStagingPanel'), {
+  ssr: false,
+  loading: AdminPanelFallback,
+});
 const AdminProgramExamWorkspace = dynamic(() => import('./AdminProgramExamWorkspace'), {
   ssr: false,
   loading: AdminPanelFallback,
@@ -2595,6 +2599,17 @@ export function AdminDashboardWorkspace({
                   and provide a reason when rejecting or requesting changes.
                 </p>
               </div>
+
+              <AdminUnifiedStagingPanel
+                key={actor.uid}
+                canModerate={hasAdminPermission(actor.role, 'approve_reject_opportunity')}
+                canPublish={hasAdminPermission(actor.role, 'publish_opportunity')}
+                getToken={async () => {
+                  if (!user || user.uid !== actor.uid) throw new Error('Admin session unavailable');
+                  return user.getIdToken(false);
+                }}
+                onReviewed={() => setOverviewRefreshCounter(c => c + 1)}
+              />
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left: Pending Review Queue List */}
