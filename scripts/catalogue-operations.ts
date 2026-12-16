@@ -101,6 +101,11 @@ import {
   type RevalidationScope,
 } from '@/lib/catalogue/evidence-revalidation';
 import type { MasterSourceCandidateGroup } from '@/lib/ingestion/master-source-library';
+import {
+  formatDiscoveryVerificationReportAsCsv,
+  verifyDiscoveredEmployerSources,
+  type DiscoveryVerifierOptions,
+} from '@/lib/ingestion/employer-discovery-verifier';
 
 export const EXPECTED_PRODUCTION_PROJECT_ID = 'maukaloop';
 export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11';
@@ -132,6 +137,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'review-candidates',
   'publish-approved',
   'verify-public-catalogue',
+  'verify-discovered-sources',
 ] as const;
 
 export type CatalogueCliOperation = (typeof SUPPORTED_CLI_OPERATIONS)[number];
@@ -148,6 +154,16 @@ export interface ParsedCatalogueCliArgs {
   supersedeNoisyChg: boolean;
   pauseNonCompliant: boolean;
   backfillVerifiedMetadata: boolean;
+  verifyLive: boolean;
+  provider: string | null;
+  segment: string | null;
+  onlyIndiaRelevant: boolean;
+  onlyUnresolved: boolean;
+  onlyUnsupported: boolean;
+  batchSize: number | null;
+  maxRequests: number | null;
+  checkpoint: string | null;
+  resumeCheckpoint: boolean;
   file: string | null;
   manifest: string | null;
   out: string | null;
@@ -179,6 +195,16 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     supersedeNoisyChg: false,
     pauseNonCompliant: false,
     backfillVerifiedMetadata: false,
+    verifyLive: false,
+    provider: null,
+    segment: null,
+    onlyIndiaRelevant: false,
+    onlyUnresolved: false,
+    onlyUnsupported: false,
+    batchSize: null,
+    maxRequests: null,
+    checkpoint: null,
+    resumeCheckpoint: false,
     file: null,
     manifest: null,
     out: null,
@@ -236,8 +262,50 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
       result.backfillVerifiedMetadata = true;
       continue;
     }
+    if (arg === '--verify-live') {
+      result.verifyLive = true;
+      continue;
+    }
+    if (arg === '--only-india-relevant') {
+      result.onlyIndiaRelevant = true;
+      continue;
+    }
+    if (arg === '--only-unresolved') {
+      result.onlyUnresolved = true;
+      continue;
+    }
+    if (arg === '--only-unsupported') {
+      result.onlyUnsupported = true;
+      continue;
+    }
+    if (arg === '--resume') {
+      result.resumeCheckpoint = true;
+      continue;
+    }
     if (arg === '--allow-non-default-target') {
       result.allowNonDefaultTarget = true;
+      continue;
+    }
+    if (arg.startsWith('--provider=')) {
+      result.provider = arg.slice('--provider='.length).trim().toLowerCase() || null;
+      continue;
+    }
+    if (arg.startsWith('--segment=')) {
+      result.segment = arg.slice('--segment='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--checkpoint=')) {
+      result.checkpoint = arg.slice('--checkpoint='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--batch-size=')) {
+      const n = Number(arg.slice('--batch-size='.length).trim());
+      if (Number.isInteger(n) && n >= 1 && n <= 25) result.batchSize = n;
+      continue;
+    }
+    if (arg.startsWith('--max-requests=')) {
+      const n = Number(arg.slice('--max-requests='.length).trim());
+      if (Number.isInteger(n) && n >= 1 && n <= 50) result.maxRequests = n;
       continue;
     }
     if (arg.startsWith('--email=')) {
@@ -485,6 +553,7 @@ Operations:
   review-candidates        Generate 4-group bulk review report, CSV review file (--csv-out), and expiring fingerprinted approval manifest
   publish-approved         Publish ONLY explicitly approved candidate IDs or reviewed manifest
   verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
+  verify-discovered-sources Validate discovery manifest offline (default) or run bounded read-only ATS probes (--verify-live) with zero Firestore writes
 
 Required Identity Argument:
   --email=<owner-email>    OR    --uid=<owner-uid>
@@ -497,13 +566,23 @@ Safety & Control Flags:
   --supersede-noisy-chg    During audit-staging-quality / reconcile-staging, flag or supersede chg_* items with zero normalized diffs
   --pause-non-compliant    During audit-source-permissions --apply, pause Active/Degraded sources lacking documented permission evidence
   --backfill-verified-metadata During audit-source-permissions, backfill verified Master ATS API docs/terms URLs & timeout defaults
-  --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, reconcile-published, or diagnose-records
+  --verify-live            Opt-in live read-only HTTP probe for verify-discovered-sources (default is offline validation only)
+  --provider=<slug>        Filter verify-discovered-sources by ATS/portal provider (e.g. greenhouse, lever, ashby, smartrecruiters)
+  --segment=<id>           Filter verify-discovered-sources by employer segment
+  --only-india-relevant    Filter verify-discovered-sources to India-relevant leads
+  --only-unresolved        Filter verify-discovered-sources to homepage-only / unresolved portal endpoints
+  --only-unsupported       Filter verify-discovered-sources to unsupported ATS providers
+  --batch-size=<1..25>     Bounded batch size for verify-discovered-sources live checks
+  --max-requests=<1..50>   Hard HTTP request budget cap for verify-discovered-sources live checks
+  --checkpoint=<path>      Optional JSON checkpoint path for incremental resume across batches
+  --resume                 Resume verify-discovered-sources skipping IDs already completed in --checkpoint
+  --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, reconcile-published, diagnose-records, or verify-discovered-sources
   --format=json|jsonl|csv|auto Override format detection (default: auto)
   --scope=pending|published|all  Scope for revalidate-evidence (default: pending)
   --manifest=<path>        Reviewed manifest JSON path (UTF-8 with/without BOM) for publish-approved, approve-sources, or activate-sources
-  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, reconcile-published, audit-publications, reconcile-projections, or revalidate-evidence)
-  --out=<path>             Optional output path to save diagnostic, audit, reconciliation, review manifest, source activation manifest, or revalidation report JSON
-  --csv-out=<path>         Optional CSV export path for review-candidates, audit-staging-quality, or reconcile-staging
+  --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, reconcile-published, audit-publications, reconcile-projections, revalidate-evidence, or verify-discovered-sources)
+  --out=<path>             Optional output path to save diagnostic, audit, reconciliation, review manifest, source activation manifest, discovery verification, or revalidation report JSON
+  --csv-out=<path>         Optional CSV export path for review-candidates, audit-staging-quality, reconcile-staging, or verify-discovered-sources
   --group=<group>          Optional Master Source Library group filter for onboard-sources (e.g. employer_ats_boards)
   --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
   --source-ids=s1,s2       Explicit comma-separated source IDs for preview-source-activation, approve-sources, activate-sources, audit-source-permissions, or run-ingestion
@@ -513,6 +592,41 @@ Safety & Control Flags:
   --reason="<text>"        Audit log reason
   --authorization-override="<text>" Explicit documented authorization note (>= 20 chars) for manual-only/restricted sources
 `.trim());
+}
+
+export async function runVerifyDiscoveredSourcesOperation(
+  args: ParsedCatalogueCliArgs,
+  overrides: Partial<DiscoveryVerifierOptions> = {}
+) {
+  const report = await verifyDiscoveredEmployerSources({
+    manifestFilePath: args.file || args.manifest || null,
+    verifyLive: args.verifyLive,
+    provider: args.provider,
+    segment: args.segment,
+    onlyIndiaRelevant: args.onlyIndiaRelevant,
+    onlyUnresolved: args.onlyUnresolved,
+    onlyUnsupported: args.onlyUnsupported,
+    ids: args.ids.length > 0 ? args.ids : undefined,
+    batchSize: args.batchSize ?? undefined,
+    maxRequests: args.maxRequests ?? undefined,
+    checkpointPath: args.checkpoint ? ensureSafeLocalPath(args.checkpoint) : null,
+    resumeFromCheckpoint: args.resumeCheckpoint,
+    ...overrides,
+  });
+
+  if (args.out) {
+    const outPath = ensureSafeLocalPath(args.out);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+  }
+
+  if (args.csvOut) {
+    const csvPath = ensureSafeLocalPath(args.csvOut);
+    fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+    fs.writeFileSync(csvPath, formatDiscoveryVerificationReportAsCsv(report), 'utf8');
+  }
+
+  return report;
 }
 
 function ensureSafeLocalPath(rawFilePath: string): string {
@@ -1178,7 +1292,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     }
 
     case 'list-source-status': {
-      const sources = await listSourcesFromFirestore({ db, limit: 500 });
+      const sources = await listSourcesFromFirestore({ db, limit: 1000 });
       const byLifecycle: Record<string, number> = {};
       const byPermission: Record<string, number> = {};
       const byGovernanceState: Record<string, number> = {
@@ -1936,6 +2050,26 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
               officialUrl: o.officialUrl,
               verificationStatus: o.verificationStatus,
             })),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'verify-discovered-sources': {
+      // Always read-only against Firestore (zero Firestore writes even if --apply is passed).
+      const report = await runVerifyDiscoveredSourcesOperation(args, { nowIso });
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'verify-discovered-sources',
+            readOnlyFirestore: true,
+            verifyLive: args.verifyLive,
+            reportSavedTo: args.out || null,
+            csvSavedTo: args.csvOut || null,
+            report,
           },
           null,
           2

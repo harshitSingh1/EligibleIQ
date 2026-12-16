@@ -1195,6 +1195,48 @@
   border-top: 1px solid var(--ss-border);
 }
 
+.libraryTypoMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  font-size: 0.78rem;
+  color: var(--ss-ink-secondary);
+  line-height: 1.45;
+}
+
+.libraryInspectorDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 0.75rem;
+  background: var(--ss-surface-elevated);
+  border: 1px solid var(--ss-border);
+  font-size: 0.78rem;
+  color: var(--ss-ink-secondary);
+}
+
+.libraryEvidenceList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
+
+.libraryPaginationBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--ss-surface);
+  border: 1px solid var(--ss-border);
+}
+
 @media (max-width: 1180px) {
   .libraryFilterGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1218,4 +1260,3 @@
     grid-template-columns: 1fr;
   }
 }
-

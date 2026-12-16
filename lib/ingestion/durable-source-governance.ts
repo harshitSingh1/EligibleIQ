@@ -444,7 +444,7 @@ export async function registerDurableSourceServer(
         canonicalEndpointUrl: endNorm.isValid ? endNorm.canonicalUrl : input.sourceEndpointUrl,
       });
 
-  const existingSources = await listSourcesFromFirestore({ db, limit: 500 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 2000 });
   const dupCheck = detectDuplicateSourceRegistration(
     {
       id: deterministicId,
@@ -1861,7 +1861,7 @@ export async function onboardMasterCandidateDurableServer(
     );
   }
 
-  const existingSources = await listSourcesFromFirestore({ db, limit: 250 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 2000 });
   const existingMatch = matchMasterCandidateToDurableSources(candidate, existingSources);
   if (existingMatch.status !== 'unregistered') {
     return {
@@ -2280,7 +2280,7 @@ export async function previewMasterSourceBatchOnboardingServer(
 ): Promise<MasterSourceBatchPreviewResult> {
   const db = getDbOrThrow(options.db);
   const selected = resolveBatchCandidates(input);
-  const existingSources = await listSourcesFromFirestore({ db, limit: 500 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 2000 });
   const targetLifecycleState: 'Draft' | 'Pending Verification' =
     input.submitForVerificationImmediately ? 'Pending Verification' : 'Draft';
 
@@ -2384,7 +2384,7 @@ export async function onboardMasterCandidatesBatchDurableServer(
     );
   }
 
-  const existingSources = await listSourcesFromFirestore({ db, limit: 500 });
+  const existingSources = await listSourcesFromFirestore({ db, limit: 2000 });
   const { settings: platformSettings } = await getPlatformSettingsForBackend({ db });
   const submitForVerification = Boolean(input.submitForVerificationImmediately);
   const targetLifecycleState: 'Draft' | 'Pending Verification' = submitForVerification
@@ -2588,7 +2588,7 @@ export async function updateDurableSourceServer(
     errors.push(...redirectCheck.reasons);
   }
 
-  const siblingSources = (await listSourcesFromFirestore({ db, limit: 500 })).filter(
+  const siblingSources = (await listSourcesFromFirestore({ db, limit: 2000 })).filter(
     (s) => s.id !== existing.id
   );
   const dupCheck = detectDuplicateSourceRegistration(

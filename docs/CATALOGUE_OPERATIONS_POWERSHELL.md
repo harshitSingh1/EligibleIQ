@@ -518,3 +518,24 @@ node scripts/production-smoke.mjs
    - With valid Firebase config, test Google Sign-In, Passwordless Email OTP, account switching, and Sign Out; verify private tracker/workspace state clears immediately on sign-out.
 4. Open `/programs`, filter by `Qualification pathways` and `Dormant / Verify status`, and inspect `/programs/tcs-ion-nqt` and `/programs/iusstf-khorana-bose` for accurate domain notices.
 5. Sign in as Super Admin (`sharshitsingh007@gmail.com`) and verify `/admin` Overview, Moderation Queue, Analytics (`CatalogueIntelligencePanel`), and Source Ingestion panels render cleanly.
+
+---
+
+## Step 13 - Employer Discovery Validation & Bounded Live Probes (C02.03C.01)
+
+`verify-discovered-sources` is strictly read-only against Firestore (it executes **zero Firestore writes**, even if `--apply` is passed) and validates `data/employer-ats-discovery-c02-03c-01.json` offline by default.
+
+```powershell
+$OwnerEmail = "sharshitsingh007@gmail.com"
+
+# 1. Offline schema, deduplication, and provider classification audit (zero HTTP calls, zero Firestore writes)
+npx tsx scripts/catalogue-operations.ts verify-discovered-sources --email="$OwnerEmail" --out="tmp-discovery-offline.json" --csv-out="tmp-discovery-offline.csv"
+
+# 2. Filter strictly to unsupported providers or unresolved career portals (offline)
+npx tsx scripts/catalogue-operations.ts verify-discovered-sources --email="$OwnerEmail" --only-unsupported --csv-out="tmp-unsupported-portals.csv"
+npx tsx scripts/catalogue-operations.ts verify-discovered-sources --email="$OwnerEmail" --only-unresolved --csv-out="tmp-unresolved-portals.csv"
+
+# 3. Opt-in bounded read-only live probe of India-relevant Greenhouse leads with checkpoint resumption
+npx tsx scripts/catalogue-operations.ts verify-discovered-sources --email="$OwnerEmail" --verify-live --provider=greenhouse --only-india-relevant --batch-size=10 --max-requests=20 --checkpoint="tmp-discovery-checkpoint.json" --resume --out="tmp-discovery-live-greenhouse.json" --csv-out="tmp-discovery-live-greenhouse.csv"
+```
+

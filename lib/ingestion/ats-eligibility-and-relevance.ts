@@ -55,6 +55,14 @@ export type AtsGeographicEligibilityStatus =
   | 'non_india_excluded'
   | 'geographic_uncertain';
 
+export type AtsGranularIndiaRelevance =
+  | 'india_based'
+  | 'remote_india'
+  | 'global_remote_india_eligible'
+  | 'international_india_eligible'
+  | 'geographic_eligibility_unknown'
+  | 'not_india_relevant';
+
 export type AtsRoleDomain =
   | 'Software Engineering'
   | 'AI / ML'
@@ -94,6 +102,7 @@ export interface AtsPostingAnalysisResult {
   internshipTypeAndDuration: string | null;
   workMode: WorkMode;
   geographicStatus: AtsGeographicEligibilityStatus;
+  granularIndiaRelevance: AtsGranularIndiaRelevance;
   geographicReasons: string[];
   /** Backward-compatible coarse ATS relevance bucket. */
   audienceCategory: AtsAudienceRelevanceCategory;
@@ -177,13 +186,16 @@ const INDIA_REMOTE_CODE_CASE_SENSITIVE_RE =
   /\b(?:Remote\s*[-–—,/(]\s*IN\b|\bIN\s*[-–—,/(]\s*Remote\b)/;
 
 const GLOBAL_REMOTE_RE =
-  /\b(?:remote[\s\-–—,/(]*(?:global|worldwide|anywhere|international)|global\s+remote|work\s+from\s+anywhere|anywhere\s+in\s+the\s+world)\b/i;
+  /\b(?:remote[\s\-–—,/(]*(?:global|worldwide|anywhere|international)|(?:global|worldwide)[\s\-–—,/(]*remote|work\s+from\s+anywhere|anywhere\s+in\s+the\s+world)\b/i;
 
 const NON_INDIA_REGION_RE =
   /\b(?:united\s+states|\busa\b|\bu\.s\.a\.?\b|\bu\.s\.?\b|\bamerica\b|north\s+america|latin\s+america|\blatam\b|\bemea\b|\beurope\b|\buk\b|united\s+kingdom|london|england|scotland|ireland|dublin|germany|berlin|munich|france|paris|netherlands|amsterdam|spain|madrid|barcelona|italy|milan|poland|warsaw|krakow|sweden|stockholm|switzerland|zurich|denmark|copenhagen|norway|finland|austria|vienna|belgium|portugal|lisbon|czech|prague|romania|canada|toronto|vancouver|montreal|ottawa|australia|sydney|melbourne|new\s+zealand|singapore|japan|tokyo|korea|seoul|china|beijing|shanghai|hong\s+kong|taiwan|taipei|brazil|sao\s+paulo|mexico|argentina|colombia|israel|tel\s+aviv|uae|dubai|abu\s+dhabi|saudi\s+arabia|riyadh|san\s+francisco|new\s+york|nyc|seattle|austin|boston|chicago|los\s+angeles|denver|atlanta|miami|dallas|washington,?\s*d\.?c\.?|california|texas|florida|virginia|massachusetts|washington\s+state|illinois|georgia|colorado|north\s+carolina|remote\s+(?:in\s+(?:the\s+)?)?[-–—,/(]*\s*(?:us|usa|uk|eu|europe|emea|amer|namer|na|canada|latam|anz|us\s+only|uk\s+only|eu\s+only))\b/i;
 
 const EXPLICIT_WORK_AUTH_NON_INDIA_RE =
-  /\b(?:must\s+be\s+(?:located|residing|authorized\s+to\s+work)\s+in\s+(?:the\s+)?(?:united\s+states|us|usa|uk|canada|europe|eu|australia)|us\s+work\s+authorization\s+required|candidates\s+must\s+be\s+based\s+in\s+(?:the\s+)?(?:us|usa|uk|europe|canada))\b/i;
+  /\b(?:must\s+be\s+(?:located|residing|authorized\s+to\s+work)\s+in\s+(?:the\s+)?(?:united\s+states|us|usa|uk|canada|europe|eu|australia)|us\s+work\s+authorization\s+required|candidates\s+must\s+be\s+based\s+in\s+(?:the\s+)?(?:us|usa|uk|europe|canada)|no\s+visa\s+sponsorship|unable\s+to\s+sponsor\s+visas)\b/i;
+
+const INTERNATIONAL_INDIA_ELIGIBLE_RE =
+  /\b(?:visa\s+sponsorship\s+(?:provided|available|offered)|relocation\s+(?:support|assistance|package)\s+(?:provided|available)|open\s+to\s+international\s+(?:applicants|candidates|students)|open\s+to\s+candidates\s+from\s+(?:india|worldwide|any\s+country)|sponsors?\s+work\s+visas?)\b/i;
 
 export function evaluateAtsGeographicEligibility(params: {
   primaryLocation?: string | null;
@@ -194,6 +206,7 @@ export function evaluateAtsGeographicEligibility(params: {
   isRemoteHint?: boolean | null;
 }): {
   status: AtsGeographicEligibilityStatus;
+  granularIndiaRelevance: AtsGranularIndiaRelevance;
   workMode: WorkMode;
   reasons: string[];
 } {
@@ -235,31 +248,70 @@ export function evaluateAtsGeographicEligibility(params: {
   const hasGlobalRemote =
     GLOBAL_REMOTE_RE.test(combinedLocAndTitle) || GLOBAL_REMOTE_RE.test(desc.slice(0, 1200));
   const hasNonIndiaWorkAuthRestriction = EXPLICIT_WORK_AUTH_NON_INDIA_RE.test(desc);
+  const hasInternationalSponsorship =
+    INTERNATIONAL_INDIA_ELIGIBLE_RE.test(desc) && !hasNonIndiaWorkAuthRestriction;
 
   if (hasIndiaInLocations || hasIndiaInTitle) {
     if (workMode === 'Remote' || hasIndiaRemote) {
       reasons.push(`India-eligible remote location matched ("${primary || allLocationText || title}").`);
-      return { status: 'india_remote_eligible', workMode: 'Remote', reasons };
+      return {
+        status: 'india_remote_eligible',
+        granularIndiaRelevance: 'remote_india',
+        workMode: 'Remote',
+        reasons,
+      };
     }
     reasons.push(`Explicit India location matched ("${primary || allLocationText || title}").`);
-    return { status: 'india_explicit', workMode, reasons };
+    return {
+      status: 'india_explicit',
+      granularIndiaRelevance: 'india_based',
+      workMode,
+      reasons,
+    };
   }
 
   if (hasIndiaRemote && !hasNonIndiaWorkAuthRestriction) {
     reasons.push(`Explicit India/APAC remote eligibility matched ("${primary || title}").`);
-    return { status: 'india_remote_eligible', workMode: 'Remote', reasons };
+    return {
+      status: 'india_remote_eligible',
+      granularIndiaRelevance: 'remote_india',
+      workMode: 'Remote',
+      reasons,
+    };
   }
 
   if (hasGlobalRemote && !hasNonIndiaWorkAuthRestriction && !NON_INDIA_REGION_RE.test(allLocationText)) {
     reasons.push(`Explicit global/worldwide remote eligibility with no non-India residency restriction.`);
-    return { status: 'india_remote_eligible', workMode: 'Remote', reasons };
+    return {
+      status: 'india_remote_eligible',
+      granularIndiaRelevance: 'global_remote_india_eligible',
+      workMode: 'Remote',
+      reasons,
+    };
+  }
+
+  if (NON_INDIA_REGION_RE.test(allLocationText) && hasInternationalSponsorship) {
+    reasons.push(
+      `International role ("${primary || allLocationText}") explicitly mentions visa sponsorship, relocation support, or international applicant eligibility.`
+    );
+    return {
+      status: 'india_remote_eligible',
+      granularIndiaRelevance: 'international_india_eligible',
+      workMode,
+      reasons,
+    };
   }
 
   if (NON_INDIA_REGION_RE.test(allLocationText) || hasNonIndiaWorkAuthRestriction) {
     reasons.push(
-      `Location "${primary || allLocationText || 'unspecified'}" indicates non-India region or work authorization.`
+      `Location "${primary || allLocationText || 'unspecified'}" indicates non-India region or restricted work authorization.`
     );
-    return { status: 'non_india_excluded', workMode, reasons };
+    return {
+      status: 'non_india_excluded',
+      granularIndiaRelevance: 'not_india_relevant',
+      workMode,
+      reasons,
+    };
   }
 
   // Bare "Remote" or unspecified location MUST NEVER be assumed India-eligible
@@ -267,11 +319,21 @@ export function evaluateAtsGeographicEligibility(params: {
     reasons.push(
       `Location "${primary || 'unspecified'}" is bare remote or omits country; not assumed India-eligible.`
     );
-    return { status: 'geographic_uncertain', workMode, reasons };
+    return {
+      status: 'geographic_uncertain',
+      granularIndiaRelevance: 'geographic_eligibility_unknown',
+      workMode,
+      reasons,
+    };
   }
 
   reasons.push(`Location "${primary}" could not be confirmed as India-eligible.`);
-  return { status: 'geographic_uncertain', workMode, reasons };
+  return {
+    status: 'geographic_uncertain',
+    granularIndiaRelevance: 'geographic_eligibility_unknown',
+    workMode,
+    reasons,
+  };
 }
 
 // =============================================================================
@@ -842,6 +904,16 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
         : 'needs_eligibility_verification';
     recommendedModerationAction = 'stage_for_review';
     audienceReasons.push('Explicit internship / student enrollment role in India-eligible location.');
+  } else if (requiresEarlyCareerExperience && minExperienceMonths !== undefined && minExperienceMonths >= 18) {
+    audienceCategory = 'early_career';
+    audienceRelevance = 'early_career_experience_required';
+    relevanceConfidence = 'high';
+    eligibleForStudentStaging = false;
+    eligibilityVerificationStatus = 'needs_eligibility_verification';
+    recommendedModerationAction = 'exclude_experienced';
+    audienceReasons.push(
+      `Job description requires ${Math.round(minExperienceMonths / 12)}+ years prior experience; excluded from fresher/new-grad student track.`
+    );
   } else if (isNewGrad) {
     audienceCategory = 'explicit_new_grad';
     audienceRelevance = 'new_grad';
@@ -927,6 +999,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     internshipTypeAndDuration: emp.internshipTypeAndDuration,
     workMode: geo.workMode,
     geographicStatus: geo.status,
+    granularIndiaRelevance: geo.granularIndiaRelevance,
     geographicReasons: geo.reasons,
     audienceCategory,
     audienceRelevance,
@@ -972,6 +1045,7 @@ export function evaluateLightweightAtsListingPromising(params: {
   promising: boolean;
   priorityScore: number;
   geographicStatus: AtsGeographicEligibilityStatus;
+  granularIndiaRelevance: AtsGranularIndiaRelevance;
   isExplicitlySeniorTitle: boolean;
   isEntryOrStudentTitle: boolean;
   reasons: string[];
@@ -1016,6 +1090,7 @@ export function evaluateLightweightAtsListingPromising(params: {
     promising: isIndiaEligible && !isExplicitlySeniorTitle,
     priorityScore,
     geographicStatus: geo.status,
+    granularIndiaRelevance: geo.granularIndiaRelevance,
     isExplicitlySeniorTitle,
     isEntryOrStudentTitle,
     reasons,

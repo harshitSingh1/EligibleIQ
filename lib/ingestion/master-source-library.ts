@@ -43,6 +43,22 @@ import {
   ASHBY_API_HOST,
   buildAshbyJobBoardEndpointUrl,
 } from '@/lib/ingestion/connectors/ashby-connector';
+import {
+  ALL_ATS_PROVIDER_SLUGS,
+  DISCOVERED_EMPLOYER_CANDIDATES,
+  EMPLOYER_DISCOVERY_SEGMENTS,
+  deduplicateDiscoveryCandidates,
+  getAtsProviderDisplayLabel,
+  getDiscoveryLifecycleLabel,
+  isSupportedAutomatedAtsProvider,
+  normalizeEmployerLookupName,
+  type DiscoveredAtsProviderSlug,
+  type DiscoveryIndiaRelevanceHint,
+  type DiscoveryLifecycleState,
+  type DiscoveryMethod,
+  type DiscoveryVerificationOutcome,
+  type EmployerDiscoverySegment,
+} from '@/lib/ingestion/employer-ats-discovery';
 
 export type MasterSourceCandidateGroup =
   | 'government_national'
@@ -65,6 +81,8 @@ export interface MasterSourceCandidate {
   deterministicSourceId: string;
   sourceName: string;
   organization: string;
+  aliases?: string[];
+  employerSegment?: EmployerDiscoverySegment;
   candidateGroup: MasterSourceCandidateGroup;
   officialDiscoveryUrl: string;
   officialWebsiteUrl: string;
@@ -72,6 +90,7 @@ export interface MasterSourceCandidate {
   sourceCategory: SourceTaxonomyCategorySlug;
   supportedOpportunityCategories: OpportunityCategory[];
   geographicScope: MasterSourceGeographicScope;
+  indiaRelevanceHint?: DiscoveryIndiaRelevanceHint;
   acquisitionClassification: SourceAcquisitionClassification;
   expectedAcquisitionMethod: SourceAcquisitionMethod;
   recommendedPollingIntervalMinutes: number;
@@ -85,6 +104,7 @@ export interface MasterSourceCandidate {
   requiresEditorialReview: boolean;
   automationEligible: boolean;
   atsProvider?: 'greenhouse' | 'lever' | 'ashby';
+  atsProviderName?: DiscoveredAtsProviderSlug;
   atsBoardId?: string;
   recommendedConnectorType?: ConnectorType;
   starterActivationRecommended?: boolean;
@@ -99,6 +119,17 @@ export interface MasterSourceCandidate {
   permittedAcquisitionScope?: string | null;
   permittedDisplayScope?: string | null;
   defaultTimeoutMs?: number | null;
+  discoveryMethod?: DiscoveryMethod;
+  discoveredOn?: string;
+  lastVerificationAttemptAt?: string | null;
+  lastSuccessfulApiVerificationAt?: string | null;
+  verificationOutcome?: DiscoveryVerificationOutcome;
+  discoveryLifecycleState?: DiscoveryLifecycleState;
+  earlyCareerHiringEvidence?: string | null;
+  unsupportedProviderReason?: string | null;
+  ownerApproved?: boolean;
+  failureReason?: string | null;
+  migrationNotes?: string[];
 }
 
 export interface MasterCandidateGroupMeta {
@@ -352,13 +383,50 @@ interface AtsBoardCandidateInput {
   careersUrl: string;
   geographicScope: MasterSourceGeographicScope;
   roleTracksSummary: string;
-  totalOpenJobs: number;
-  indiaRelevantJobs: number;
+  totalOpenJobs?: number;
+  indiaRelevantJobs?: number;
+  verifiedOn?: string;
+  liveVerifiedSnapshot?: {
+    verifiedOn: string;
+    totalOpenJobs: number;
+    indiaRelevantJobs: number;
+  };
+  employerSegment?: EmployerDiscoverySegment;
+  indiaRelevanceHint?: DiscoveryIndiaRelevanceHint;
   starterActivationRecommended?: boolean;
   defaultTimeoutMs?: number;
 }
 
-function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCandidate {
+function inferEmployerSegment(input: AtsBoardCandidateInput): EmployerDiscoverySegment {
+  if (input.employerSegment) return input.employerSegment;
+  const hay = `${input.organization} ${input.roleTracksSummary}`.toLowerCase();
+  if (/\b(?:fintech|payments|trading|quant|banking|credit|wealth|fraud|fampay|paytm|cred|zeta|razorpay|groww|coinbase|adyen|sardine|worldquant|imc|tower research)\b/.test(hay)) {
+    return 'fintech_and_financial_services';
+  }
+  if (/\b(?:consulting|celonis|agoda|flexport|supply chain)\b/.test(hay)) {
+    return 'consulting_analytics_and_enterprise';
+  }
+  if (/\b(?:edtech|coursera|figma|design)\b/.test(hay)) {
+    return 'student_friendly_and_non_swe';
+  }
+  if (/\b(?:ai|ml|security|cyber|cloud|observability|data|saas|anthropic|databricks|glean|rubrik|zscaler|mongodb|elastic|okta|jfrog|datadog|fivetran|sumo|new relic|druva|netskope|cloudflare|harness|mixpanel|sarvam|composio|atlan|supabase|elevenlabs|signoz|plane|sanity|anyscale|deepgram|hackerone|semgrep|temporal)\b/.test(hay)) {
+    return 'ai_saas_and_cybersecurity';
+  }
+  if (input.geographicScope === 'Pan-India') {
+    return 'indian_startups_and_tech';
+  }
+  return 'global_tech_and_product';
+}
+
+function inferIndiaRelevanceHint(input: AtsBoardCandidateInput): DiscoveryIndiaRelevanceHint {
+  if (input.indiaRelevanceHint) return input.indiaRelevanceHint;
+  const tracks = input.roleTracksSummary.toLowerCase();
+  if (tracks.includes('global remote')) return 'global_remote_india_eligible';
+  if (tracks.includes('remote india') || tracks.includes('india / remote')) return 'remote_india';
+  return 'india_based';
+}
+
+export function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCandidate {
   const providerLabel =
     input.provider === 'greenhouse'
       ? 'Greenhouse'
@@ -425,6 +493,20 @@ function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCan
   const permittedAcquisitionScope = `Read-only GET requests to documented ${providerLabel} public job-board JSON API (${allowedPaths.join(', ')}) at <= 12 req/min.`;
   const permittedDisplayScope = `Store normalized metadata and concise factual summary in EligibleIQ with canonical attribution to ${input.organization} and direct outbound apply link to the official posting URL.`;
 
+  const snapshot =
+    input.liveVerifiedSnapshot ??
+    (typeof input.totalOpenJobs === 'number' && typeof input.indiaRelevantJobs === 'number'
+      ? {
+          verifiedOn: input.verifiedOn || '2026-12-15',
+          totalOpenJobs: input.totalOpenJobs,
+          indiaRelevantJobs: input.indiaRelevantJobs,
+        }
+      : undefined);
+
+  const onboardingNotes = snapshot
+    ? `Live-verified via secureExternalFetch on ${snapshot.verifiedOn} (${snapshot.totalOpenJobs} total jobs, ${snapshot.indiaRelevantJobs} India-relevant openings). Tracks: ${input.roleTracksSummary}. Remains Draft/Pending Verification until explicitly reviewed and approved by Super Admin.`
+    : `Public ${providerLabel} board discovered (Pending live ATS smoke verification). Tracks: ${input.roleTracksSummary}. Remains Draft/Pending Verification until explicitly reviewed and approved by Super Admin.`;
+
   const base = createCandidate({
     id,
     sourceName: `${input.organization} Official Careers (${providerLabel} Public ATS API)`,
@@ -441,32 +523,47 @@ function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCan
     evidenceUrls: [apiDocsUrl, usageTermsUrl, input.careersUrl, officialDiscoveryUrl],
     allowedPaths,
     accessRestrictions: `Documented public read-only ${providerLabel} job board JSON API. No authentication bypass, no scraping of login-gated portals, rate-limited polling (<= 6 req/min), and strict student/early-career audience filtering before staging.`,
-    onboardingNotes: `Live-verified via secureExternalFetch on 2026-12-15 (${input.totalOpenJobs} total jobs, ${input.indiaRelevantJobs} India-relevant openings). Tracks: ${input.roleTracksSummary}. Remains Draft/Pending Verification until explicitly reviewed and approved by Super Admin.`,
+    onboardingNotes,
   });
 
   return {
     ...base,
+    employerSegment: inferEmployerSegment(input),
+    indiaRelevanceHint: inferIndiaRelevanceHint(input),
     allowedDomains,
     allowedPaths,
     atsProvider: input.provider,
+    atsProviderName: input.provider,
     atsBoardId: input.boardId,
     recommendedConnectorType,
-    starterActivationRecommended: Boolean(input.starterActivationRecommended),
-    liveVerifiedSnapshot: {
-      verifiedOn: '2026-12-15',
-      totalOpenJobs: input.totalOpenJobs,
-      indiaRelevantJobs: input.indiaRelevantJobs,
-    },
+    starterActivationRecommended: Boolean(snapshot && input.starterActivationRecommended),
+    ...(snapshot ? { liveVerifiedSnapshot: snapshot } : {}),
     officialApiDocsUrl: apiDocsUrl,
     usageTermsUrl,
     employerRestrictions,
     permittedAcquisitionScope,
     permittedDisplayScope,
     defaultTimeoutMs: input.defaultTimeoutMs ?? null,
+    discoveryMethod: snapshot ? 'cli_probe_verified' : 'search_index_ats_board',
+    discoveredOn: snapshot?.verifiedOn || '2026-12-16',
+    lastVerificationAttemptAt: snapshot ? `${snapshot.verifiedOn}T00:00:00Z` : null,
+    lastSuccessfulApiVerificationAt: snapshot ? `${snapshot.verifiedOn}T00:00:00Z` : null,
+    verificationOutcome: snapshot
+      ? snapshot.totalOpenJobs > 0
+        ? 'passed_with_openings'
+        : 'passed_empty_board'
+      : 'not_run',
+    discoveryLifecycleState: snapshot
+      ? 'api_smoke_passed_unapproved'
+      : 'ownership_confirmed_unverified_api',
+    earlyCareerHiringEvidence: input.roleTracksSummary,
+    unsupportedProviderReason: null,
+    ownerApproved: false,
+    failureReason: null,
   };
 }
 
-export const MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
+const BASELINE_MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
   // =========================================================================
   // 1. GOVERNMENT & NATIONAL PORTALS
   // =========================================================================
@@ -3214,6 +3311,16 @@ export const MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
   }),
 ];
 
+export const DISCOVERY_DEDUPLICATION_SUMMARY = deduplicateDiscoveryCandidates(
+  DISCOVERED_EMPLOYER_CANDIDATES,
+  BASELINE_MASTER_SOURCE_CANDIDATES
+);
+
+export const MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
+  ...DISCOVERY_DEDUPLICATION_SUMMARY.uniqueCandidates,
+  ...BASELINE_MASTER_SOURCE_CANDIDATES,
+];
+
 /**
  * Curated C02.03B starter activation batch (10 verified official ATS boards across
  * Greenhouse, Lever, and Ashby). These boards are NOT automatically activated;
@@ -3407,6 +3514,19 @@ export function toMasterOnboardingPrefill(
 
 export interface MasterLibraryCoverageSummary {
   totalCandidates: number;
+  previouslyCataloguedCount: number;
+  newlyDiscoveredCount: number;
+  uniqueEmployersCount: number;
+  uniqueAtsBoardsCount: number;
+  supportedAtsConnectorsCount: number;
+  unsupportedProviderCount: number;
+  ownershipVerifiedCount: number;
+  apiVerifiedCount: number;
+  permissionApprovedCount: number | null;
+  activeSourcesCount: number | null;
+  indiaRelevantCount: number;
+  earlyCareerEvidenceCount: number;
+  failedVerificationCount: number;
   unregisteredCount: number;
   registeredVerifiedActiveCount: number;
   registeredDraftPendingCount: number;
@@ -3419,6 +3539,29 @@ export interface MasterLibraryCoverageSummary {
     total: number;
     registered: number;
     unregistered: number;
+  }>;
+  bySegment: Array<{
+    segment: EmployerDiscoverySegment;
+    label: string;
+    total: number;
+    verifiedApiCount: number;
+    registeredCount: number;
+  }>;
+  byProvider: Array<{
+    provider: string;
+    label: string;
+    supportedConnector: boolean;
+    total: number;
+    verifiedApiCount: number;
+  }>;
+  byDiscoveryLifecycle: Array<{
+    state: DiscoveryLifecycleState;
+    label: string;
+    total: number;
+  }>;
+  byCategory: Array<{
+    category: OpportunityCategory;
+    total: number;
   }>;
 }
 
@@ -3434,6 +3577,18 @@ export function computeMasterLibraryCoverageSummary(
   let manualOrRestrictedCount = 0;
   let unresolvedEndpointCount = 0;
 
+  let newlyDiscoveredCount = 0;
+  let previouslyCataloguedCount = 0;
+  let uniqueAtsBoardsCount = 0;
+  let supportedAtsConnectorsCount = 0;
+  let unsupportedProviderCount = 0;
+  let ownershipVerifiedCount = 0;
+  let apiVerifiedCount = 0;
+  let indiaRelevantCount = 0;
+  let earlyCareerEvidenceCount = 0;
+  let failedVerificationCount = 0;
+
+  const uniqueEmployerSet = new Set<string>();
   const groupCounters = new Map<
     MasterSourceCandidateGroup,
     { total: number; registered: number; unregistered: number }
@@ -3442,39 +3597,150 @@ export function computeMasterLibraryCoverageSummary(
     groupCounters.set(g.id, { total: 0, registered: 0, unregistered: 0 });
   }
 
+  const segmentCounters = new Map<
+    EmployerDiscoverySegment,
+    { total: number; verifiedApiCount: number; registeredCount: number }
+  >();
+  for (const s of EMPLOYER_DISCOVERY_SEGMENTS) {
+    segmentCounters.set(s.id, { total: 0, verifiedApiCount: 0, registeredCount: 0 });
+  }
+
+  const providerCounters = new Map<
+    string,
+    { supportedConnector: boolean; total: number; verifiedApiCount: number }
+  >();
+  const lifecycleCounters = new Map<DiscoveryLifecycleState, number>();
+  const categoryCounters = new Map<OpportunityCategory, number>();
+
   for (const cand of MASTER_SOURCE_CANDIDATES) {
+    uniqueEmployerSet.add(normalizeEmployerLookupName(cand.organization) || cand.organization.toLowerCase());
+    if (cand.id.startsWith('disc-')) {
+      newlyDiscoveredCount += 1;
+    } else {
+      previouslyCataloguedCount += 1;
+    }
+
+    if (cand.candidateGroup === 'employer_ats_boards') {
+      uniqueAtsBoardsCount += 1;
+    }
+
+    const providerSlug = cand.atsProviderName || cand.atsProvider || null;
+    const isSupported = isSupportedAutomatedAtsProvider(providerSlug);
+    const hasApiVerified =
+      Boolean(cand.liveVerifiedSnapshot) ||
+      cand.verificationOutcome === 'passed_with_openings' ||
+      cand.verificationOutcome === 'passed_empty_board';
+
+    if (isSupported) {
+      supportedAtsConnectorsCount += 1;
+    } else if (providerSlug && (ALL_ATS_PROVIDER_SLUGS as readonly string[]).includes(providerSlug)) {
+      unsupportedProviderCount += 1;
+    }
+
+    if (cand.endpointConfidence === 'established_official') {
+      ownershipVerifiedCount += 1;
+    }
+    if (hasApiVerified) {
+      apiVerifiedCount += 1;
+    }
+    if (
+      cand.geographicScope === 'Pan-India' ||
+      cand.geographicScope === 'Regional (India)' ||
+      (cand.indiaRelevanceHint && cand.indiaRelevanceHint !== 'not_india_relevant' && cand.indiaRelevanceHint !== 'geographic_eligibility_unknown')
+    ) {
+      indiaRelevantCount += 1;
+    }
+    if (cand.earlyCareerHiringEvidence) {
+      earlyCareerEvidenceCount += 1;
+    }
+    if (cand.verificationOutcome && cand.verificationOutcome.startsWith('failed_')) {
+      failedVerificationCount += 1;
+    }
+
     if (!cand.automationEligible) manualOrRestrictedCount += 1;
     if (cand.endpointConfidence === 'homepage_only_unresolved') {
       unresolvedEndpointCount += 1;
     }
 
-    const bucket = groupCounters.get(cand.candidateGroup)!;
-    bucket.total += 1;
+    const groupBucket = groupCounters.get(cand.candidateGroup)!;
+    groupBucket.total += 1;
 
-    if (!sourcesAvailable) {
-      unregisteredCount += 1;
-      bucket.unregistered += 1;
-      continue;
+    if (providerSlug) {
+      const pBucket = providerCounters.get(providerSlug) || {
+        supportedConnector: isSupported,
+        total: 0,
+        verifiedApiCount: 0,
+      };
+      pBucket.total += 1;
+      if (hasApiVerified) pBucket.verifiedApiCount += 1;
+      providerCounters.set(providerSlug, pBucket);
     }
 
-    const match = matchMasterCandidateToDurableSources(cand, durableSources);
-    if (match.status === 'unregistered') {
+    if (cand.discoveryLifecycleState) {
+      lifecycleCounters.set(
+        cand.discoveryLifecycleState,
+        (lifecycleCounters.get(cand.discoveryLifecycleState) || 0) + 1
+      );
+    }
+
+    for (const cat of cand.supportedOpportunityCategories) {
+      categoryCounters.set(cat, (categoryCounters.get(cat) || 0) + 1);
+    }
+
+    let isRegistered = false;
+    if (!sourcesAvailable) {
       unregisteredCount += 1;
-      bucket.unregistered += 1;
+      groupBucket.unregistered += 1;
     } else {
-      bucket.registered += 1;
-      if (match.status === 'registered_verified_active') {
-        registeredVerifiedActiveCount += 1;
-      } else if (match.status === 'registered_draft_or_pending') {
-        registeredDraftPendingCount += 1;
+      const match = matchMasterCandidateToDurableSources(cand, durableSources);
+      if (match.status === 'unregistered') {
+        unregisteredCount += 1;
+        groupBucket.unregistered += 1;
       } else {
-        registeredOtherCount += 1;
+        isRegistered = true;
+        groupBucket.registered += 1;
+        if (match.status === 'registered_verified_active') {
+          registeredVerifiedActiveCount += 1;
+        } else if (match.status === 'registered_draft_or_pending') {
+          registeredDraftPendingCount += 1;
+        } else {
+          registeredOtherCount += 1;
+        }
+      }
+    }
+
+    if (cand.employerSegment) {
+      const segBucket = segmentCounters.get(cand.employerSegment);
+      if (segBucket) {
+        segBucket.total += 1;
+        if (hasApiVerified) segBucket.verifiedApiCount += 1;
+        if (isRegistered) segBucket.registeredCount += 1;
       }
     }
   }
 
+  const permissionApprovedCount = sourcesAvailable
+    ? durableSources.filter((s) => s.permissionStatus !== 'prohibited_or_unverified').length
+    : null;
+  const activeSourcesCount = sourcesAvailable
+    ? durableSources.filter((s) => s.lifecycleState === 'Active').length
+    : null;
+
   return {
     totalCandidates: MASTER_SOURCE_CANDIDATES.length,
+    previouslyCataloguedCount,
+    newlyDiscoveredCount,
+    uniqueEmployersCount: uniqueEmployerSet.size,
+    uniqueAtsBoardsCount,
+    supportedAtsConnectorsCount,
+    unsupportedProviderCount,
+    ownershipVerifiedCount,
+    apiVerifiedCount,
+    permissionApprovedCount,
+    activeSourcesCount,
+    indiaRelevantCount,
+    earlyCareerEvidenceCount,
+    failedVerificationCount,
     unregisteredCount,
     registeredVerifiedActiveCount,
     registeredDraftPendingCount,
@@ -3491,5 +3757,34 @@ export function computeMasterLibraryCoverageSummary(
         unregistered: counts.unregistered,
       };
     }),
+    bySegment: EMPLOYER_DISCOVERY_SEGMENTS.map((s) => {
+      const counts = segmentCounters.get(s.id)!;
+      return {
+        segment: s.id,
+        label: s.shortLabel,
+        total: counts.total,
+        verifiedApiCount: counts.verifiedApiCount,
+        registeredCount: counts.registeredCount,
+      };
+    }),
+    byProvider: Array.from(providerCounters.entries())
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([provider, counts]) => ({
+        provider,
+        label: getAtsProviderDisplayLabel(provider),
+        supportedConnector: counts.supportedConnector,
+        total: counts.total,
+        verifiedApiCount: counts.verifiedApiCount,
+      })),
+    byDiscoveryLifecycle: Array.from(lifecycleCounters.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([state, total]) => ({
+        state,
+        label: getDiscoveryLifecycleLabel(state),
+        total,
+      })),
+    byCategory: Array.from(categoryCounters.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([category, total]) => ({ category, total })),
   };
 }

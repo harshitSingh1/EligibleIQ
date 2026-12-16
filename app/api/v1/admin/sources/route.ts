@@ -61,9 +61,9 @@ export async function GET(req: NextRequest) {
       const [firestoreSources, checkpoints] = await Promise.all([
         listSourcesFromFirestore({
           lifecycleState: lifecycleState || undefined,
-          limit: 200,
+          limit: 1000,
         }),
-        listIngestionCheckpointsFromFirestore({ limit: 200 }),
+        listIngestionCheckpointsFromFirestore({ limit: 500 }),
       ]);
       const filtered = firestoreSources.filter((s) => {
         if (sourceCategory && s.sourceCategory !== sourceCategory) return false;

@@ -438,7 +438,7 @@ export async function listSourcesFromFirestore(options: {
   lifecycleState?: SourceLifecycleState;
 } = {}): Promise<DurableSourceDocument[]> {
   const db = getDbOrThrow(options.db);
-  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 500));
+  const limit = Math.max(1, Math.min(options.limit ?? DEFAULT_SCAN_LIMIT, 2000));
   const snapshot = await db
     .collection(FIRESTORE_SOURCES_COLLECTION)
     .limit(limit)
