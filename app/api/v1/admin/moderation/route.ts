@@ -925,9 +925,9 @@ export async function POST(req: NextRequest) {
 
   if (parsed.data.action === 'moderate_staging_item') {
     const stagingId = String(parsed.data.stagingId || '').trim();
-    const decision = parsed.data.decision === 'reject' ? 'reject' : 'approve_and_publish';
-    if (!stagingId) {
-      return jsonError('VALIDATION_ERROR', 'stagingId is required.', { requestId });
+    const decision = parsed.data.decision;
+    if (!stagingId || (decision !== 'reject' && decision !== 'approve_and_publish')) {
+      return jsonError('VALIDATION_ERROR', 'stagingId and an explicit decision (reject or approve_and_publish) are required.', { requestId });
     }
     try {
       const reviewRes = await reviewAndPublishStagingItemServer(authResult.identity, {
