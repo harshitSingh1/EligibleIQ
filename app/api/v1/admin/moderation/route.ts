@@ -30,8 +30,15 @@ import {
   type BulkReviewReport,
 } from '@/lib/catalogue/bulk-import-and-review';
 import {
-  listRawRecordsFromFirestore,
+  DurableIngestionStoreError,
+  getRawRecordsByIdentitiesFromFirestore,
   listStagingItemsFromFirestore,
+  queryStagingItemsFromFirestore,
+  type DurableIngestionStagingItem,
+  type DurableRawRecordDocument,
+  type DurableStagingProposalKind,
+  type DurableStagingStatus,
+  type StagingQueryResult,
 } from '@/lib/ingestion/durable-firestore-store';
 import { reviewAndPublishStagingItemServer } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
@@ -137,10 +144,48 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const isExportRequest = exportFormat === 'csv' || exportFormat === 'json';
+
+  let stagingPageSize = 20;
+  const rawPageSize = url.searchParams.get('stagingPageSize');
+  if (rawPageSize !== null && rawPageSize.trim() !== '') {
+    const parsedSize = Number(rawPageSize);
+    if (!Number.isInteger(parsedSize) || parsedSize < 1 || parsedSize > 100) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'stagingPageSize must be an integer between 1 and 100.',
+        { status: 400, requestId }
+      );
+    }
+    stagingPageSize = parsedSize;
+  }
+
+  const rawStagingStatus = (url.searchParams.get('stagingStatus') || 'all').trim();
+  const stagingStatus = (
+    ['pending_review', 'approved_published', 'rejected', 'superseded', 'all'].includes(
+      rawStagingStatus
+    )
+      ? rawStagingStatus
+      : 'all'
+  ) as DurableStagingStatus | 'all';
+
+  const rawProposalKind = (url.searchParams.get('proposalKind') || 'all').trim();
+  const proposalKind = (
+    ['new_discovery', 'material_change_proposal', 'closure_detected_proposal', 'all'].includes(
+      rawProposalKind
+    )
+      ? rawProposalKind
+      : 'all'
+  ) as DurableStagingProposalKind | 'all';
+
+  const sourceIdFilter = (url.searchParams.get('sourceId') || '').trim() || undefined;
+  const stagingSearch = (url.searchParams.get('stagingSearch') || '').trim() || undefined;
+  const stagingCursor = (url.searchParams.get('stagingCursor') || '').trim() || undefined;
+
   const [
     catRes,
     stagingRes,
-    rawRes,
+    exportPendingRes,
     orgSnap,
     subSnap,
     campSnap,
@@ -148,8 +193,24 @@ export async function GET(req: NextRequest) {
     auditSnap,
   ] = await Promise.allSettled([
     loadAdminOpportunityCatalogue(permCheck.identity),
-    listStagingItemsFromFirestore({ limit: 250 }),
-    listRawRecordsFromFirestore({ limit: 250 }),
+    isExportRequest
+      ? Promise.resolve<StagingQueryResult | null>(null)
+      : queryStagingItemsFromFirestore({
+          db,
+          sourceId: sourceIdFilter,
+          status: stagingStatus,
+          proposalKind,
+          search: stagingSearch,
+          pageSize: stagingPageSize,
+          cursor: stagingCursor,
+        }),
+    isExportRequest
+      ? listStagingItemsFromFirestore({
+          db,
+          status: 'pending_review',
+          limit: 500,
+        })
+      : Promise.resolve<DurableIngestionStagingItem[]>([]),
     db.collection('organizations').limit(200).get(),
     db.collection('organizationOpportunitySubmissions').limit(200).get(),
     db.collection('campaigns').limit(200).get(),
@@ -157,10 +218,44 @@ export async function GET(req: NextRequest) {
     db.collection('adminAuditLogs').orderBy('timestamp', 'desc').limit(120).get(),
   ]);
 
+  if (stagingRes.status === 'rejected' && stagingRes.reason instanceof DurableIngestionStoreError) {
+    if (stagingRes.reason.statusCode === 400) {
+      return jsonError(stagingRes.reason.code, stagingRes.reason.message, {
+        status: 400,
+        requestId,
+      });
+    }
+  }
+
+  const stagingResult: StagingQueryResult | null =
+    stagingRes.status === 'fulfilled' ? stagingRes.value : null;
+
+  const stagingItems: DurableIngestionStagingItem[] = isExportRequest
+    ? exportPendingRes.status === 'fulfilled'
+      ? exportPendingRes.value
+      : []
+    : stagingResult?.items ?? [];
+
+  let rawRecords: DurableRawRecordDocument[] = [];
+  let rawRecordsAvailable = isExportRequest
+    ? true
+    : stagingRes.status === 'fulfilled';
+
+  if (!isExportRequest && stagingRes.status === 'fulfilled' && stagingItems.length > 0) {
+    try {
+      rawRecords = await getRawRecordsByIdentitiesFromFirestore(
+        stagingItems.map((s) => s.ingestionIdentityId),
+        { db }
+      );
+      rawRecordsAvailable = true;
+    } catch {
+      rawRecords = [];
+      rawRecordsAvailable = false;
+    }
+  }
+
   const opportunities: OpportunityRecord[] =
     catRes.status === 'fulfilled' ? catRes.value.opportunities : [];
-  const stagingItems = stagingRes.status === 'fulfilled' ? stagingRes.value : [];
-  const rawRecords = rawRes.status === 'fulfilled' ? rawRes.value : [];
   const organizations: OrganizationAccount[] =
     orgSnap.status === 'fulfilled'
       ? orgSnap.value.docs.map((d) => ({ ...(d.data() as OrganizationAccount), id: d.id }))
@@ -218,28 +313,37 @@ export async function GET(req: NextRequest) {
       : [];
 
   let reviewReport: BulkReviewReport | null = null;
-  try {
-    const nowIso = new Date().toISOString();
-    reviewReport = buildBulkReviewReport({
-      pendingOpportunities: opportunities.filter((o) => o.status === 'pending_review'),
-      pendingStagingItems: stagingItems.filter((s) => s.status === 'pending_review'),
-      publishedOpportunities: opportunities.filter((o) => o.status === 'published'),
-      referenceNowIso: nowIso,
-    });
-  } catch {
-    reviewReport = null;
+  if (
+    catRes.status === 'fulfilled' &&
+    (isExportRequest ? exportPendingRes.status === 'fulfilled' : stagingRes.status === 'fulfilled')
+  ) {
+    try {
+      const nowIso = new Date().toISOString();
+      reviewReport = buildBulkReviewReport({
+        pendingOpportunities: opportunities.filter((o) => o.status === 'pending_review'),
+        pendingStagingItems: stagingItems.filter((s) => s.status === 'pending_review'),
+        publishedOpportunities: opportunities.filter((o) => o.status === 'published'),
+        referenceNowIso: nowIso,
+      });
+    } catch {
+      reviewReport = null;
+    }
   }
 
-  if (exportFormat === 'csv' || exportFormat === 'json') {
-    const safeReport =
-      reviewReport ||
-      buildBulkReviewReport({
-        pendingOpportunities: [],
-        pendingStagingItems: [],
-        publishedOpportunities: [],
-      });
+  if (isExportRequest) {
+    if (
+      catRes.status !== 'fulfilled' ||
+      exportPendingRes.status !== 'fulfilled' ||
+      !reviewReport
+    ) {
+      return jsonError(
+        'UPSTREAM_UNAVAILABLE',
+        'Candidate review export could not be generated because authoritative catalogue or staging data is unavailable.',
+        { status: 503, requestId }
+      );
+    }
     if (exportFormat === 'csv') {
-      const csv = formatBulkReviewReportAsCsv(safeReport);
+      const csv = formatBulkReviewReportAsCsv(reviewReport);
       return new Response(csv, {
         status: 200,
         headers: {
@@ -249,7 +353,7 @@ export async function GET(req: NextRequest) {
         },
       });
     }
-    return new Response(JSON.stringify(safeReport, null, 2), {
+    return new Response(JSON.stringify(reviewReport, null, 2), {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
@@ -276,13 +380,26 @@ export async function GET(req: NextRequest) {
         reports,
         auditLogs,
         reviewReport,
+        stagingPagination: stagingResult
+          ? {
+              pageSize: stagingResult.pageSize,
+              hasMore: stagingResult.hasMore,
+              nextCursor: stagingResult.nextCursor,
+              truncated: stagingResult.truncated,
+              counts: stagingResult.counts,
+            }
+          : null,
         availability: {
           opportunities: catRes.status === 'fulfilled',
           staging: stagingRes.status === 'fulfilled',
+          rawRecords: rawRecordsAvailable,
+          submissions: subSnap.status === 'fulfilled',
           organizations: orgSnap.status === 'fulfilled',
           campaigns: campSnap.status === 'fulfilled',
           reports: reportSnap.status === 'fulfilled',
           auditLogs: auditSnap.status === 'fulfilled',
+          reviewReport: reviewReport !== null,
+          truncated: Boolean(stagingResult?.truncated),
         },
       },
       moderationEscalationTasks: listModerationEscalationTasks(),
@@ -324,6 +441,8 @@ export async function POST(req: NextRequest) {
     // Staging moderation
     stagingId?: string;
     verificationNotes?: string;
+    expectedUpdatedAt?: string | null;
+    expectedMaterialChangeHash?: string | null;
     decision?:
       | ModerationReviewRecord['decision']
       | 'archive'
@@ -927,28 +1046,37 @@ export async function POST(req: NextRequest) {
     const stagingId = String(parsed.data.stagingId || '').trim();
     const decision = parsed.data.decision;
     if (!stagingId || (decision !== 'reject' && decision !== 'approve_and_publish')) {
-      return jsonError('VALIDATION_ERROR', 'stagingId and an explicit decision (reject or approve_and_publish) are required.', { requestId });
+      return jsonError(
+        'VALIDATION_ERROR',
+        'stagingId and an explicit decision (reject or approve_and_publish) are required.',
+        { status: 400, requestId }
+      );
     }
     try {
       const reviewRes = await reviewAndPublishStagingItemServer(authResult.identity, {
         stagingId,
         decision,
-        reason: String(parsed.data.reason || parsed.data.verificationNotes || parsed.data.reviewNotes || ''),
-        verificationStatus:
-          parsed.data.verificationStatus === 'verified_third_party'
-            ? 'verified_third_party'
-            : 'officially_verified',
-        verificationMethod: String(
-          parsed.data.verificationMethod || 'Manual official source verification from moderation console'
-        ),
-        verificationNotes: String(
-          parsed.data.verificationNotes || parsed.data.reviewNotes || parsed.data.reason || ''
-        ),
+        reason: parsed.data.reason !== undefined ? String(parsed.data.reason) : undefined,
+        verificationStatus: parsed.data.verificationStatus,
+        verificationMethod:
+          parsed.data.verificationMethod !== undefined
+            ? String(parsed.data.verificationMethod)
+            : undefined,
+        verificationNotes:
+          parsed.data.verificationNotes !== undefined
+            ? String(parsed.data.verificationNotes)
+            : parsed.data.reviewNotes !== undefined
+              ? String(parsed.data.reviewNotes)
+              : undefined,
+        expectedUpdatedAt: parsed.data.expectedUpdatedAt,
+        expectedMaterialChangeHash: parsed.data.expectedMaterialChangeHash,
       });
-      invalidateAllPublicCaches();
+      if (reviewRes.publicProjectionSynced) {
+        invalidateAllPublicCaches();
+      }
       return jsonSuccess(reviewRes, { requestId, cacheStatus: 'BYPASS' });
     } catch (err) {
-      if (err instanceof CatalogueServiceError) {
+      if (err instanceof CatalogueServiceError || err instanceof DurableIngestionStoreError) {
         return jsonError(err.code, err.message, { status: err.statusCode, requestId });
       }
       return jsonError('UPSTREAM_UNAVAILABLE', 'Staging moderation could not be persisted.', {

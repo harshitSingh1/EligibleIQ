@@ -10,9 +10,9 @@ import {
 } from '@/lib/backend';
 import { loadAdminOpportunityCatalogue } from '@/lib/catalogue/server';
 import {
+  getStagingCountsFromFirestore,
   listIngestionRunsFromFirestore,
   listSourcesFromFirestore,
-  listStagingItemsFromFirestore,
   type DurableIngestionRunRecord,
   type DurableSourceDocument,
 } from '@/lib/ingestion/durable-firestore-store';
@@ -191,9 +191,9 @@ export async function GET(req: NextRequest) {
       .limit(MAX_ADMIN_COLLECTION_SCAN)
       .get(),
     db.collection('campaigns').limit(MAX_ADMIN_COLLECTION_SCAN).get(),
-    listSourcesFromFirestore({ limit: 200 }),
+    listSourcesFromFirestore({ limit: 500 }),
     listIngestionRunsFromFirestore({ limit: 40 }),
-    listStagingItemsFromFirestore({ status: 'pending_review', limit: 100 }),
+    getStagingCountsFromFirestore({ db }),
     canViewAuditLogs
       ? db.collection('adminAuditLogs').limit(MAX_AUDIT_LOG_SCAN).get()
       : Promise.resolve(null),
@@ -316,7 +316,7 @@ export async function GET(req: NextRequest) {
     stagingPendingRes.status === 'fulfilled'
   ) {
     durableRuns = ingestionRunsRes.value;
-    durableStagingPendingCount = stagingPendingRes.value.length;
+    durableStagingPendingCount = stagingPendingRes.value.pendingReview;
   } else {
     domains.ingestion = {
       status: 'unavailable',

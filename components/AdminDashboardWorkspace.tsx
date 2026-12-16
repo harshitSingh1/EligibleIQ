@@ -130,6 +130,12 @@ import {
 } from '@/lib/catalogue/records';
 import type { SourceOnboardingPrefill } from '@/lib/catalogue/coverage-audit';
 import {
+  computeUnifiedModerationTabCounts,
+  type ModerationInboxAvailability,
+  type UnifiedModerationTabId,
+} from '@/lib/admin/moderation-staging-ui';
+import type { StagingCountsSummary } from '@/lib/ingestion/durable-firestore-store';
+import {
   IssueReportRecord,
   OpportunityCategory,
   OpportunityRecord,
@@ -310,6 +316,10 @@ export function AdminDashboardWorkspace({
   const [catalogueDiagnostics, setCatalogueDiagnostics] =
     useState<CatalogueDiagnosticsPayload | null>(null);
   const [overviewRefreshCounter, setOverviewRefreshCounter] = useState<number>(0);
+  const [moderationTab, setModerationTab] = useState<UnifiedModerationTabId>('all_pending');
+  const [stagingCountsState, setStagingCountsState] = useState<StagingCountsSummary | null>(null);
+  const [stagingInboxAvailability, setStagingInboxAvailability] =
+    useState<ModerationInboxAvailability | null>(null);
   const prevAdminUidRef = useRef<string | null>(null);
   const roleRegistryError =
     roleRegistryErrorState && user && roleRegistryErrorState.uid === user.uid
@@ -471,6 +481,9 @@ export function AdminDashboardWorkspace({
         setOverviewPayload(null);
         setOverviewStatus('idle');
         setOverviewError(null);
+        setStagingCountsState(null);
+        setStagingInboxAvailability(null);
+        setModerationTab('all_pending');
         setCatalogueDiagnostics(null);
         setDiagnosticsStatus('idle');
         setDiagnosticsError(null);
@@ -502,6 +515,9 @@ export function AdminDashboardWorkspace({
         setOverviewPayload(null);
         setOverviewStatus('idle');
         setOverviewError(null);
+        setStagingCountsState(null);
+        setStagingInboxAvailability(null);
+        setModerationTab('all_pending');
         setCatalogueDiagnostics(null);
         setDiagnosticsStatus('idle');
         setDiagnosticsError(null);
@@ -2149,19 +2165,42 @@ export function AdminDashboardWorkspace({
         ).length
       : undefined;
 
+  const effectivePendingStagingCount = stagingCountsState
+    ? stagingCountsState.pendingReview
+    : overviewPayload?.domains.ingestion.status === 'available'
+      ? overviewPayload.records.durableStagingPendingCount
+      : 0;
+
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
+  const moderationTabCounts = computeUnifiedModerationTabCounts({
+    stagingCounts: stagingCountsState ?? (overviewPayload?.domains.ingestion.status === 'available'
+      ? {
+          totalMatching: null,
+          pendingReview: overviewPayload.records.durableStagingPendingCount,
+          newDiscoveryPending: 0,
+          materialChangePending: 0,
+          closurePending: 0,
+          countMode: 'aggregation',
+          truncated: false,
+        }
+      : null),
+    canonicalPendingCount: pendingModerationOpps.length,
+    openReportsCount,
+  });
+
   const moderationQueueBadge =
     overviewPayload &&
     (overviewPayload.domains.catalogue.status === 'available' ||
-      overviewPayload.domains.reports.status === 'available')
+      overviewPayload.domains.reports.status === 'available' ||
+      stagingCountsState !== null)
       ? (overviewPayload.domains.catalogue.status === 'available'
           ? pendingModerationOpps.length
           : 0) +
         (overviewPayload.domains.reports.status === 'available'
-          ? reports.filter((r) => r.status === 'open').length
+          ? openReportsCount
           : 0) +
-        (overviewPayload.domains.ingestion.status === 'available'
-          ? overviewPayload.records.durableStagingPendingCount
-          : 0)
+        effectivePendingStagingCount
       : undefined;
 
   const NAV_ITEMS: {
@@ -2514,6 +2553,7 @@ export function AdminDashboardWorkspace({
               onBulkTransition={handleBulkLifecycleAction}
               onOpenModerationQueue={(oppId) => {
                 setActiveModerationOppId(oppId);
+                setModerationTab('canonical_review');
                 setActiveSection('moderation');
               }}
               isLoading={overviewStatus === 'loading'}
@@ -2589,27 +2629,173 @@ export function AdminDashboardWorkspace({
              ================================================================= */}
           {activeSection === 'moderation' && (
             <div className="space-y-6">
-              <div className="support-surface p-6">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Opportunity Moderation Queue &amp; 10-Point Verification
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)] mt-1">
-                  Opening a listing never automatically marks it verified.
-                  Complete the 10-point verification checklist before approving,
-                  and provide a reason when rejecting or requesting changes.
-                </p>
+              <div className="support-surface p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
+                      Unified Moderation &amp; Verification Workspace
+                    </h1>
+                    <p className="text-xs text-[var(--sw-muted)] mt-1">
+                      Review private ingestion staging candidates, material changes, canonical
+                      submissions, and student reports in one governed workflow. Opening a record
+                      never auto-approves or auto-publishes it.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--sw-muted)]">
+                    <span className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] px-2.5 py-1">
+                      Pending Staging:{' '}
+                      <strong className="text-[var(--sw-ink)]">
+                        {effectivePendingStagingCount}
+                      </strong>
+                    </span>
+                    <span className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] px-2.5 py-1">
+                      Canonical:{' '}
+                      <strong className="text-[var(--sw-ink)]">
+                        {pendingModerationOpps.length}
+                      </strong>
+                    </span>
+                    <span className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] px-2.5 py-1">
+                      Open Reports:{' '}
+                      <strong className="text-[var(--sw-ink)]">{openReportsCount}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Compact 5-Tab Navigation */}
+                <nav
+                  aria-label="Moderation queue tabs"
+                  className="flex flex-wrap items-center gap-1.5 border-t border-[var(--sw-border)] pt-3"
+                >
+                  {(
+                    [
+                      {
+                        id: 'all_pending',
+                        label: 'All pending',
+                        count: moderationTabCounts.all_pending,
+                      },
+                      {
+                        id: 'new_discoveries',
+                        label: 'New discoveries',
+                        count: moderationTabCounts.new_discoveries,
+                      },
+                      {
+                        id: 'material_changes',
+                        label: 'Material changes',
+                        count: moderationTabCounts.material_changes,
+                      },
+                      {
+                        id: 'canonical_review',
+                        label: 'Canonical review',
+                        count: moderationTabCounts.canonical_review,
+                      },
+                      {
+                        id: 'student_reports',
+                        label: 'Student reports',
+                        count: moderationTabCounts.student_reports,
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const isActive = moderationTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setModerationTab(tab.id)}
+                        className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-[var(--sw-action)] text-white'
+                            : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)] border border-[var(--sw-border)]'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono tabular-nums ${
+                            isActive
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[var(--sw-surface)] text-[var(--sw-ink)]'
+                          }`}
+                        >
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
               </div>
 
-              <AdminUnifiedStagingPanel
-                key={actor.uid}
-                canModerate={hasAdminPermission(actor.role, 'approve_reject_opportunity')}
-                canPublish={hasAdminPermission(actor.role, 'publish_opportunity')}
-                getToken={async () => {
-                  if (!user || user.uid !== actor.uid) throw new Error('Admin session unavailable');
-                  return user.getIdToken(false);
-                }}
-                onReviewed={() => setOverviewRefreshCounter(c => c + 1)}
-              />
+              {moderationTab === 'all_pending' &&
+                (pendingModerationOpps.length > 0 || openReportsCount > 0) && (
+                  <div
+                    role="status"
+                    className="support-surface px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="text-[var(--sw-ink)]">
+                      {pendingModerationOpps.length > 0 &&
+                        `${pendingModerationOpps.length} canonical listing(s) awaiting checklist review`}
+                      {pendingModerationOpps.length > 0 && openReportsCount > 0 ? ' · ' : ''}
+                      {openReportsCount > 0 &&
+                        `${openReportsCount} open student report(s) requiring investigation`}
+                      {stagingInboxAvailability?.truncated ? ' · Staged scan ceiling reached' : ''}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pendingModerationOpps.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setModerationTab('canonical_review')}
+                          className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] px-2.5 py-1 font-semibold text-[var(--sw-accent)] cursor-pointer"
+                        >
+                          Review canonical ({pendingModerationOpps.length})
+                        </button>
+                      )}
+                      {openReportsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setModerationTab('student_reports')}
+                          className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] px-2.5 py-1 font-semibold text-[var(--sw-accent)] cursor-pointer"
+                        >
+                          Inspect student reports ({openReportsCount})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+              {(moderationTab === 'all_pending' ||
+                moderationTab === 'new_discoveries' ||
+                moderationTab === 'material_changes') && (
+                <AdminUnifiedStagingPanel
+                  key={actor.uid}
+                  proposalKindFilter={
+                    moderationTab === 'new_discoveries'
+                      ? 'new_discovery'
+                      : moderationTab === 'material_changes'
+                        ? 'material_change_proposal'
+                        : 'all'
+                  }
+                  sources={
+                    overviewPayload?.records.durableSources.map((s) => ({
+                      id: s.id,
+                      name: s.name,
+                    })) ?? []
+                  }
+                  canModerate={hasAdminPermission(actor.role, 'approve_reject_opportunity')}
+                  canPublish={hasAdminPermission(actor.role, 'publish_opportunity')}
+                  getToken={async () => {
+                    if (!user || user.uid !== actor.uid) throw new Error('Admin session unavailable');
+                    return user.getIdToken(false);
+                  }}
+                  onCountsUpdated={(counts, availability) => {
+                    setStagingCountsState(counts);
+                    if (availability !== undefined) {
+                      setStagingInboxAvailability(availability);
+                    }
+                  }}
+                  onReviewed={() => setOverviewRefreshCounter((c) => c + 1)}
+                />
+              )}
+
+              {moderationTab === 'canonical_review' && (
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left: Pending Review Queue List */}
@@ -2851,8 +3037,9 @@ export function AdminDashboardWorkspace({
                   )}
                 </div>
               </div>
+              )}
 
-              {/* Student-Flagged Opportunities Section */}
+              {moderationTab === 'student_reports' && (
               <div className="support-surface p-6 space-y-4">
                 <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
                   <Flag className="w-4 h-4 text-[var(--sw-amber)]" />
@@ -2958,6 +3145,7 @@ export function AdminDashboardWorkspace({
                   </div>
                 )}
               </div>
+              )}
             </div>
           )}
 
@@ -2973,6 +3161,11 @@ export function AdminDashboardWorkspace({
               initialTab={sourceOnboardingDraft ? 'register' : 'registry'}
               initialDraft={sourceOnboardingDraft}
               onClearInitialDraft={() => setSourceOnboardingDraft(null)}
+              onOpenMonitoring={() => setActiveSection('ingestion_monitoring')}
+              onOpenModerationQueue={() => {
+                setModerationTab('all_pending');
+                setActiveSection('moderation');
+              }}
               getToken={async () => {
                 if (!user || user.uid !== actor.uid) {
                   throw new Error('Admin session unavailable');

@@ -15,39 +15,47 @@ import {
 import type {
   DurableIngestionStagingItem,
   DurableRawRecordDocument,
+  DurableStagingProposalKind,
   DurableStagingStatus,
 } from '@/lib/ingestion/durable-firestore-store';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
+import { formatProposalKindLabel } from '@/lib/admin/moderation-staging-ui';
 import {
   analyzeStagingMissingInformation,
   formatOperationalTimestamp,
 } from '@/lib/admin/source-studio';
 import styles from './AdminD06SourceStudio.module.css';
 
+export interface ResolveStagingItemPayload {
+  stagingId: string;
+  decision: 'approve_and_publish' | 'reject';
+  reason: string;
+  verificationStatus?: OpportunityRecord['verificationStatus'];
+  verificationMethod?: string;
+  verificationNotes?: string;
+  expectedUpdatedAt?: string | null;
+  expectedMaterialChangeHash?: string | null;
+  fieldOverrides?: {
+    title?: string;
+    organization?: string;
+    summary?: string;
+    deadline?: string;
+    compensation?: string;
+    officialUrl?: string;
+    applicationUrl?: string;
+    location?: string;
+  };
+}
+
 interface AdminSourceStagingQueueProps {
   stagingItems: DurableIngestionStagingItem[];
   rawRecordsByIdentity: Record<string, DurableRawRecordDocument>;
+  rawRecordsAvailable?: boolean;
+  hideInternalFilters?: boolean;
   canModerate: boolean;
   canPublish: boolean;
   busyStagingId: string | null;
-  onResolveStagingItem: (payload: {
-    stagingId: string;
-    decision: 'approve_and_publish' | 'reject';
-    reason: string;
-    verificationStatus?: OpportunityRecord['verificationStatus'];
-    verificationMethod?: string;
-    verificationNotes?: string;
-    fieldOverrides?: {
-      title?: string;
-      organization?: string;
-      summary?: string;
-      deadline?: string;
-      compensation?: string;
-      officialUrl?: string;
-      applicationUrl?: string;
-      location?: string;
-    };
-  }) => Promise<void>;
+  onResolveStagingItem: (payload: ResolveStagingItemPayload) => Promise<boolean | void>;
 }
 
 interface ReviewDraftState {
@@ -59,7 +67,7 @@ interface ReviewDraftState {
   applicationUrl: string;
   location: string;
   summary: string;
-  verificationStatus: 'officially_verified' | 'verified_third_party';
+  verificationStatus: '' | 'officially_verified' | 'verified_third_party';
   verificationMethod: string;
   verificationNotes: string;
   decisionReason: string;
@@ -76,8 +84,8 @@ function buildInitialDraft(item: DurableIngestionStagingItem): ReviewDraftState 
     applicationUrl: opp.applicationUrl || opp.officialUrl || '',
     location: opp.location || '',
     summary: opp.summary || '',
-    verificationStatus: 'officially_verified',
-    verificationMethod: `Verified against ${item.sourceName} official source record`,
+    verificationStatus: '',
+    verificationMethod: '',
     verificationNotes: '',
     decisionReason: '',
   };
@@ -86,21 +94,24 @@ function buildInitialDraft(item: DurableIngestionStagingItem): ReviewDraftState 
 export default function AdminSourceStagingQueue({
   stagingItems,
   rawRecordsByIdentity,
+  rawRecordsAvailable = true,
+  hideInternalFilters = false,
   canModerate,
   canPublish,
   busyStagingId,
   onResolveStagingItem,
 }: AdminSourceStagingQueueProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | DurableStagingStatus>('pending_review');
-  const [proposalFilter, setProposalFilter] = useState<
-    'all' | 'new_discovery' | 'material_change_proposal'
-  >('all');
+  const [proposalFilter, setProposalFilter] = useState<'all' | DurableStagingProposalKind>('all');
   const [search, setSearch] = useState('');
   const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
   const [draftsById, setDraftsById] = useState<Record<string, ReviewDraftState>>({});
   const [localError, setLocalError] = useState<string | null>(null);
 
   const filteredItems = useMemo(() => {
+    if (hideInternalFilters) {
+      return stagingItems;
+    }
     const q = search.trim().toLowerCase();
     return stagingItems.filter((item) => {
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
@@ -120,7 +131,7 @@ export default function AdminSourceStagingQueue({
       }
       return true;
     });
-  }, [stagingItems, statusFilter, proposalFilter, search]);
+  }, [stagingItems, statusFilter, proposalFilter, search, hideInternalFilters]);
 
   const openReviewDrawer = (item: DurableIngestionStagingItem) => {
     setLocalError(null);
@@ -151,14 +162,35 @@ export default function AdminSourceStagingQueue({
 
   const handleApproveAndPublish = async (item: DurableIngestionStagingItem) => {
     setLocalError(null);
-    const draft = draftsById[item.id] || buildInitialDraft(item);
-    if (!draft.verificationNotes.trim() || draft.verificationNotes.trim().length < 8) {
+    if (!rawRecordsAvailable) {
       setLocalError(
-        'Enter verification notes (at least 8 characters) confirming source evidence before publishing.'
+        'Raw source evidence is currently unavailable. Refresh until raw records load before publishing.'
       );
       return;
     }
-    await onResolveStagingItem({
+    const draft = draftsById[item.id] || buildInitialDraft(item);
+    if (
+      draft.verificationStatus !== 'officially_verified' &&
+      draft.verificationStatus !== 'verified_third_party'
+    ) {
+      setLocalError(
+        'Select an explicit verification classification ("Officially verified" or "Verified third party") before publishing.'
+      );
+      return;
+    }
+    if (draft.verificationMethod.trim().length < 3) {
+      setLocalError(
+        'Enter the specific verification method used (at least 3 characters, e.g. Official portal check).'
+      );
+      return;
+    }
+    if (!draft.verificationNotes.trim() || draft.verificationNotes.trim().length < 8) {
+      setLocalError(
+        'Enter concrete verification notes (at least 8 characters) confirming source evidence before publishing.'
+      );
+      return;
+    }
+    const outcome = await onResolveStagingItem({
       stagingId: item.id,
       decision: 'approve_and_publish',
       reason:
@@ -167,6 +199,8 @@ export default function AdminSourceStagingQueue({
       verificationStatus: draft.verificationStatus,
       verificationMethod: draft.verificationMethod.trim(),
       verificationNotes: draft.verificationNotes.trim(),
+      expectedUpdatedAt: item.updatedAt,
+      expectedMaterialChangeHash: item.materialChangeHash || null,
       fieldOverrides: {
         title: draft.title.trim() || undefined,
         organization: draft.organization.trim() || undefined,
@@ -178,7 +212,9 @@ export default function AdminSourceStagingQueue({
         summary: draft.summary.trim() || undefined,
       },
     });
-    setExpandedReviewId(null);
+    if (outcome !== false) {
+      setExpandedReviewId(null);
+    }
   };
 
   const handleReject = async (item: DurableIngestionStagingItem) => {
@@ -188,59 +224,74 @@ export default function AdminSourceStagingQueue({
       setLocalError('Provide a rejection reason of at least 5 characters.');
       return;
     }
-    await onResolveStagingItem({
+    const outcome = await onResolveStagingItem({
       stagingId: item.id,
       decision: 'reject',
       reason: draft.decisionReason.trim(),
+      expectedUpdatedAt: item.updatedAt,
+      expectedMaterialChangeHash: item.materialChangeHash || null,
     });
-    setExpandedReviewId(null);
+    if (outcome !== false) {
+      setExpandedReviewId(null);
+    }
   };
 
   return (
     <div className={styles.stagingList}>
-      <div className={styles.filterBar}>
-        <input
-          type="search"
-          className={styles.inputField}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search staged title, organization, source, or URL..."
-          aria-label="Search staged ingestion records"
-        />
-        <select
-          className={styles.selectField}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'all' | DurableStagingStatus)}
-          aria-label="Filter staging status"
-        >
-          <option value="pending_review">Pending review</option>
-          <option value="approved_published">Approved and published</option>
-          <option value="rejected">Rejected</option>
-          <option value="all">All staging states</option>
-        </select>
-        <select
-          className={styles.selectField}
-          value={proposalFilter}
-          onChange={(e) =>
-            setProposalFilter(
-              e.target.value as 'all' | 'new_discovery' | 'material_change_proposal'
-            )
-          }
-          aria-label="Filter proposal kind"
-        >
-          <option value="all">All proposals</option>
-          <option value="new_discovery">New discoveries</option>
-          <option value="material_change_proposal">Material change proposals</option>
-        </select>
-        <div className={styles.metaCell}>
-          <span className={styles.metaLabel}>Publication policy</span>
-          <span className={styles.metaValue}>Mandatory moderator approval</span>
+      {!hideInternalFilters && (
+        <div className={styles.filterBar}>
+          <input
+            type="search"
+            className={styles.inputField}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search staged title, organization, source, or URL..."
+            aria-label="Search staged ingestion records"
+          />
+          <select
+            className={styles.selectField}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | DurableStagingStatus)}
+            aria-label="Filter staging status"
+          >
+            <option value="pending_review">Pending review</option>
+            <option value="approved_published">Approved and published</option>
+            <option value="rejected">Rejected</option>
+            <option value="superseded">Superseded</option>
+            <option value="all">All staging states</option>
+          </select>
+          <select
+            className={styles.selectField}
+            value={proposalFilter}
+            onChange={(e) =>
+              setProposalFilter(e.target.value as 'all' | DurableStagingProposalKind)
+            }
+            aria-label="Filter proposal kind"
+          >
+            <option value="all">All proposals</option>
+            <option value="new_discovery">New discoveries</option>
+            <option value="material_change_proposal">Material change proposals</option>
+            <option value="closure_detected_proposal">Closure proposals</option>
+          </select>
+          <div className={styles.metaCell}>
+            <span className={styles.metaLabel}>Publication policy</span>
+            <span className={styles.metaValue}>Mandatory moderator approval</span>
+          </div>
+          <div className={styles.metaCell}>
+            <span className={styles.metaLabel}>Matching items</span>
+            <span className={styles.metaValue}>{filteredItems.length}</span>
+          </div>
         </div>
-        <div className={styles.metaCell}>
-          <span className={styles.metaLabel}>Matching items</span>
-          <span className={styles.metaValue}>{filteredItems.length}</span>
+      )}
+
+      {!rawRecordsAvailable && (
+        <div className={`${styles.noticeBanner} ${styles.noticeWarning}`} role="status">
+          <span>
+            Raw capture snippets failed to load for this page. Rejections remain permitted, while
+            publication approvals are temporarily disabled until raw source evidence is restored.
+          </span>
         </div>
-      </div>
+      )}
 
       {localError && (
         <div className={`${styles.noticeBanner} ${styles.noticeError}`} role="alert">
@@ -260,9 +311,8 @@ export default function AdminSourceStagingQueue({
           <FileSearch className="w-7 h-7 opacity-70" />
           <h3 className={styles.emptyTitle}>No staged ingestion records match this filter</h3>
           <p className={styles.emptyBody}>
-            Ingested records from approved sources land in private Firestore staging and wait
-            here for human review. Automated connectors never publish directly to the student
-            catalogue.
+            Ingested records from approved sources land in private Firestore staging and wait here
+            for human review. Automated connectors never publish directly to the student catalogue.
           </p>
         </div>
       ) : (
@@ -296,15 +346,14 @@ export default function AdminSourceStagingQueue({
                     </span>
                     <span
                       className={`${styles.statusTag} ${
-                        item.proposalKind === 'material_change_proposal'
+                        item.proposalKind === 'material_change_proposal' ||
+                        item.proposalKind === 'closure_detected_proposal'
                           ? styles.statusAttention
                           : styles.statusMuted
                       }`}
                     >
                       <GitCompareArrows className="w-3.5 h-3.5" />
-                      {item.proposalKind === 'material_change_proposal'
-                        ? 'Material change'
-                        : 'New discovery'}
+                      {formatProposalKindLabel(item.proposalKind)}
                     </span>
                     {analysis.hasDuplicateSignal && (
                       <span className={`${styles.statusTag} ${styles.statusAttention}`}>
@@ -387,7 +436,9 @@ export default function AdminSourceStagingQueue({
                         {raw.contentHashSha256.slice(0, 12)})
                       </span>
                       <pre className={styles.rawExcerpt}>
-                        {raw.minimalSnippetText || raw.rawDescription || 'No raw text snippet stored.'}
+                        {raw.minimalSnippetText ||
+                          raw.rawDescription ||
+                          'No raw text snippet stored.'}
                       </pre>
                     </div>
                   ) : (
@@ -457,7 +508,8 @@ export default function AdminSourceStagingQueue({
                 <div className={styles.evidenceBox}>
                   <h4 className={styles.sectionHeading}>
                     <GitCompareArrows className="w-4 h-4" />
-                    Detected Material Changes Against Published Record ({item.targetOpportunityId})
+                    Detected Material Changes Against Published Record (
+                    {item.targetOpportunityId || 'Unlinked target'})
                   </h4>
                   <div className={styles.diffTable}>
                     {item.materialChanges.map((chg, idx) => (
@@ -465,8 +517,12 @@ export default function AdminSourceStagingQueue({
                         <strong>
                           {chg.field} ({chg.severity})
                         </strong>
-                        <span className={styles.diffPrev}>{chg.previousValue || 'Empty'}</span>
-                        <span className={styles.diffNext}>{chg.proposedValue || 'Empty'}</span>
+                        <span className={styles.diffPrev}>
+                          Previous: {chg.previousValue || 'Empty'}
+                        </span>
+                        <span className={styles.diffNext}>
+                          Proposed: {chg.proposedValue || 'Empty'}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -495,9 +551,9 @@ export default function AdminSourceStagingQueue({
                     Moderator Verification &amp; Publication Decision
                   </h4>
                   <p className={styles.sectionSubtext}>
-                    Inspect extracted values against the official source link. Correct any fields
-                    below before approving to publish into the authoritative catalogue, or reject
-                    with an audit reason.
+                    Inspect extracted values against the official source link. Select explicit
+                    verification status, describe the verification check, and record evidence notes
+                    before approving publication, or reject with an audit reason.
                   </p>
 
                   <div className={styles.formGridTwo}>
@@ -576,7 +632,7 @@ export default function AdminSourceStagingQueue({
 
                   <div className={styles.formGridTwo}>
                     <label className={styles.fieldGroup}>
-                      <span className={styles.fieldLabel}>Verification status</span>
+                      <span className={styles.fieldLabel}>Verification classification (required)</span>
                       <select
                         className={styles.selectField}
                         value={draft.verificationStatus}
@@ -585,6 +641,7 @@ export default function AdminSourceStagingQueue({
                             item.id,
                             {
                               verificationStatus: e.target.value as
+                                | ''
                                 | 'officially_verified'
                                 | 'verified_third_party',
                             },
@@ -592,16 +649,18 @@ export default function AdminSourceStagingQueue({
                           )
                         }
                       >
+                        <option value="">Select verification status...</option>
                         <option value="officially_verified">Officially verified</option>
                         <option value="verified_third_party">Verified third party</option>
                       </select>
                     </label>
                     <label className={styles.fieldGroup}>
-                      <span className={styles.fieldLabel}>Verification method</span>
+                      <span className={styles.fieldLabel}>Verification method (required)</span>
                       <input
                         type="text"
                         className={styles.inputField}
                         value={draft.verificationMethod}
+                        placeholder="e.g. Verified listing directly on official ATS / careers domain"
                         onChange={(e) =>
                           updateDraft(item.id, { verificationMethod: e.target.value }, item)
                         }
@@ -643,7 +702,7 @@ export default function AdminSourceStagingQueue({
                       <button
                         type="button"
                         className={styles.btnCobalt}
-                        disabled={isBusy}
+                        disabled={isBusy || !rawRecordsAvailable}
                         onClick={() => void handleApproveAndPublish(item)}
                       >
                         <CheckCircle2 className="w-4 h-4" />
@@ -658,7 +717,7 @@ export default function AdminSourceStagingQueue({
                         onClick={() => void handleReject(item)}
                       >
                         <XCircle className="w-4 h-4" />
-                        {isBusy ? 'Rejecting...' : 'Reject Staged Record'}
+                        {isBusy ? 'Rejecting...' : 'Reject Staged Item'}
                       </button>
                     )}
                     {!canPublish && (

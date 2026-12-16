@@ -35,12 +35,13 @@ import {
 import { secureExternalFetch } from '@/lib/ingestion/secure-external-fetch';
 import {
   DurableIngestionStoreError,
+  DurableStagingProposalKind,
   DurableStagingStatus,
+  getRawRecordsByIdentitiesFromFirestore,
   getSourceFromFirestore,
   listIngestionCheckpointsFromFirestore,
   listIngestionRunsFromFirestore,
-  listRawRecordsFromFirestore,
-  listStagingItemsFromFirestore,
+  queryStagingItemsFromFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
 import {
   reviewAndPublishStagingItemServer,
@@ -76,38 +77,69 @@ export async function GET(req: NextRequest) {
   const sourceId = url.searchParams.get('sourceId') || undefined;
   const queueState = url.searchParams.get('queueState') as IngestionModerationLifecycleState | null;
   const reviewType = url.searchParams.get('reviewType') as IngestionReviewQueueItem['reviewType'] | null;
-  const stagingStatus = url.searchParams.get('stagingStatus') as DurableStagingStatus | null;
+  const stagingStatus = url.searchParams.get('stagingStatus') as DurableStagingStatus | 'all' | null;
+  const proposalKind = url.searchParams.get('proposalKind') as DurableStagingProposalKind | 'all' | null;
+  const stagingSearch = (url.searchParams.get('stagingSearch') || '').trim() || undefined;
+  const stagingCursor = (url.searchParams.get('stagingCursor') || '').trim() || undefined;
+  const rawPageSize = url.searchParams.get('stagingPageSize');
+  let stagingPageSize = 50;
+  if (rawPageSize !== null && rawPageSize.trim() !== '') {
+    const parsedSize = Number(rawPageSize);
+    if (!Number.isInteger(parsedSize) || parsedSize < 1 || parsedSize > 100) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'stagingPageSize must be an integer between 1 and 100.',
+        { status: 400, requestId }
+      );
+    }
+    stagingPageSize = parsedSize;
+  }
 
   if (mode === 'durable') {
     try {
-      const [runs, rawRecords, stagingItems, checkpoints] = await Promise.all([
+      const [runs, stagingResult, checkpoints] = await Promise.all([
         listIngestionRunsFromFirestore({ limit: 50 }),
-        listRawRecordsFromFirestore({ sourceId, limit: 100 }),
-        listStagingItemsFromFirestore({
+        queryStagingItemsFromFirestore({
           sourceId,
-          status: stagingStatus || undefined,
-          limit: 100,
+          status: stagingStatus || 'all',
+          proposalKind: proposalKind || 'all',
+          search: stagingSearch,
+          pageSize: stagingPageSize,
+          cursor: stagingCursor,
         }),
-        listIngestionCheckpointsFromFirestore({ limit: 200 }),
+        listIngestionCheckpointsFromFirestore({ limit: 300 }),
       ]);
+      const rawRecords =
+        stagingResult.items.length > 0
+          ? await getRawRecordsByIdentitiesFromFirestore(
+              stagingResult.items.map((item) => item.ingestionIdentityId)
+            )
+          : [];
       return jsonSuccess(
         {
           mode: 'durable',
           runs,
           rawRecords,
-          stagingItems,
+          stagingItems: stagingResult.items,
+          stagingPagination: {
+            pageSize: stagingResult.pageSize,
+            hasMore: stagingResult.hasMore,
+            nextCursor: stagingResult.nextCursor,
+            truncated: stagingResult.truncated,
+            counts: stagingResult.counts,
+          },
           checkpoints,
         },
         { requestId, cacheStatus: 'BYPASS' }
       );
     } catch (err) {
       if (err instanceof DurableIngestionStoreError) {
-        return jsonError(err.code, err.message, { requestId });
+        return jsonError(err.code, err.message, { status: err.statusCode, requestId });
       }
       return jsonError(
         'INTERNAL_SERVER_ERROR',
         'Failed to load durable ingestion records from Firestore.',
-        { requestId }
+        { status: 500, requestId }
       );
     }
   }
@@ -155,6 +187,8 @@ export async function POST(req: NextRequest) {
     verificationStatus?: OpportunityRecord['verificationStatus'];
     verificationMethod?: string;
     verificationNotes?: string;
+    expectedUpdatedAt?: string | null;
+    expectedMaterialChangeHash?: string | null;
     idempotencyKey?: string;
     injectedPayload?: ConnectorFetchContext['injectedPayload'];
     reviewItemId?: string;
@@ -375,6 +409,8 @@ export async function POST(req: NextRequest) {
         verificationStatus: parsed.data.verificationStatus,
         verificationMethod: parsed.data.verificationMethod,
         verificationNotes: parsed.data.verificationNotes,
+        expectedUpdatedAt: parsed.data.expectedUpdatedAt,
+        expectedMaterialChangeHash: parsed.data.expectedMaterialChangeHash,
         fieldOverrides: parsed.data.fieldOverrides,
       });
 
@@ -385,7 +421,7 @@ export async function POST(req: NextRequest) {
       return jsonSuccess(reviewRes, { requestId, cacheStatus: 'BYPASS' });
     } catch (err) {
       if (err instanceof CatalogueServiceError || err instanceof DurableIngestionStoreError) {
-        return jsonError(err.code, err.message, { requestId });
+        return jsonError(err.code, err.message, { status: err.statusCode, requestId });
       }
       return jsonError(
         'INTERNAL_SERVER_ERROR',

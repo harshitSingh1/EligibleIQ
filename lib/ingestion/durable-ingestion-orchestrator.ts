@@ -99,6 +99,7 @@ import {
   DurableRawRecordDocument,
   DurableSourceDocument,
   DurableStagedOpportunityPayload,
+  FIRESTORE_INGESTION_STAGING_COLLECTION,
   computeDeterministicIngestionIdentity,
   computeDeterministicStagingId,
   computeMaterialChangeHash,
@@ -109,7 +110,6 @@ import {
   persistRawAndStagingAtomically,
   saveIngestionCheckpointInFirestore,
   saveIngestionRunInFirestore,
-  updateStagingItemReviewStatusInFirestore,
   upsertSourceInFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
 import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
@@ -2444,6 +2444,8 @@ export interface ReviewStagingItemInput {
   verificationStatus?: OpportunityRecord['verificationStatus'];
   verificationMethod?: string;
   verificationNotes?: string;
+  expectedUpdatedAt?: string | null;
+  expectedMaterialChangeHash?: string | null;
   fieldOverrides?: Partial<{
     title: string;
     organization: string;
@@ -2459,13 +2461,60 @@ export interface ReviewStagingItemInput {
   }>;
 }
 
+const SYNTHETIC_VERIFICATION_METHOD_PATTERNS = [
+  /^manual official source verification from moderation console$/i,
+  /^manual official source verification from governed ingestion$/i,
+  /^manual official source check$/i,
+];
+
+function deriveCanonicalOppIdForNewDiscovery(ingestionIdentityId: string): string {
+  const normalized = ingestionIdentityId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `opp-${normalized}`.slice(0, 120);
+}
+
+function assertStagingPreconditions(
+  staging: DurableIngestionStagingItem,
+  input: ReviewStagingItemInput
+): void {
+  if (staging.status !== 'pending_review') {
+    throw new CatalogueServiceError(
+      'CONFLICT',
+      `Ingestion staging item "${staging.id}" is already in "${staging.status}" state.`,
+      409
+    );
+  }
+  if (
+    input.expectedUpdatedAt &&
+    staging.updatedAt !== input.expectedUpdatedAt
+  ) {
+    throw new CatalogueServiceError(
+      'CONFLICT',
+      `Staging item "${staging.id}" changed since it was loaded. Refresh the moderation queue before acting.`,
+      409
+    );
+  }
+  if (
+    input.expectedMaterialChangeHash !== undefined &&
+    staging.materialChangeHash !== input.expectedMaterialChangeHash
+  ) {
+    throw new CatalogueServiceError(
+      'CONFLICT',
+      `Material changes on "${staging.id}" updated since you opened it. Refresh to inspect the latest diff.`,
+      409
+    );
+  }
+}
+
 /**
  * Authoritative human moderation bridge between private `/ingestionStagingItems`
  * and the 01B.06A publication API (`upsertAdminOpportunityServer`).
  *
  * - `approve_and_publish` strictly requires `publish_opportunity` (`admin`/`super_admin`),
- *   explicit verificationStatus (`officially_verified` or `verified_third_party`), and
- *   recorded verification evidence (`verificationMethod` or `verificationNotes`).
+ *   explicit verificationStatus (`officially_verified` or `verified_third_party`),
+ *   non-synthetic `verificationMethod`, and `verificationNotes` (>= 5 chars).
+ * - Executes opportunity publish, public projection sync, audit event write, and
+ *   staging status transition inside a single atomic Firestore transaction with
+ *   optimistic concurrency & duplicate-canonical protection.
  * - `reject` requires `approve_reject_opportunity` (`moderator`/`admin`/`super_admin`)
  *   and an explicit reason (>= 5 chars), leaving `/opportunities` and `/publicOpportunities` untouched.
  */
@@ -2494,6 +2543,14 @@ export async function reviewAndPublishStagingItemServer(
     );
   }
 
+  if (input.decision !== 'approve_and_publish' && input.decision !== 'reject') {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'Decision must be explicitly "approve_and_publish" or "reject".',
+      400
+    );
+  }
+
   const requiredPerm =
     input.decision === 'approve_and_publish'
       ? 'publish_opportunity'
@@ -2519,13 +2576,7 @@ export async function reviewAndPublishStagingItemServer(
     );
   }
 
-  if (stagingItem.status !== 'pending_review') {
-    throw new CatalogueServiceError(
-      'CONFLICT',
-      `Ingestion staging item "${stagingItem.id}" is already in "${stagingItem.status}" state.`,
-      409
-    );
-  }
+  assertStagingPreconditions(stagingItem, input);
 
   if (input.decision === 'reject') {
     const reason = cleanText(input.reason || '');
@@ -2538,29 +2589,45 @@ export async function reviewAndPublishStagingItemServer(
     }
 
     const auditEventId = `aud-${randomUUID()}`;
-    const updatedStaging = await updateStagingItemReviewStatusInFirestore({
-      db,
-      stagingId: stagingItem.id,
-      status: 'rejected',
-      reviewedByUid: actor.uid,
-      reviewedByEmail: actor.email,
-      reviewedAt: nowIso,
-      reviewDecisionReason: reason,
-    });
+    const stagingRef = db.collection(FIRESTORE_INGESTION_STAGING_COLLECTION).doc(stagingItem.id);
 
-    await db.collection('adminAuditLogs').doc(auditEventId).set({
-      id: auditEventId,
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      actorRole: actor.adminRole,
-      action: 'ingestion_staging_rejected',
-      targetEntityType: 'ingestion_staging_item',
-      targetEntityId: stagingItem.id,
-      targetLabel: `${stagingItem.proposedOpportunity.title} (${stagingItem.sourceName})`,
-      previousState: 'pending_review',
-      newState: 'rejected',
-      reason,
-      timestamp: nowIso,
+    const updatedStaging = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(stagingRef);
+      if (!snap.exists) {
+        throw new CatalogueServiceError(
+          'NOT_FOUND',
+          `Ingestion staging item "${stagingItem.id}" was not found.`,
+          404
+        );
+      }
+      const fresh = snap.data() as DurableIngestionStagingItem;
+      assertStagingPreconditions(fresh, input);
+
+      const nextStaging: DurableIngestionStagingItem = {
+        ...fresh,
+        status: 'rejected',
+        reviewedByUid: actor.uid,
+        reviewedByEmail: actor.email!,
+        reviewedAt: nowIso,
+        reviewDecisionReason: reason,
+        updatedAt: nowIso,
+      };
+      tx.set(stagingRef, nextStaging);
+      tx.set(db.collection('adminAuditLogs').doc(auditEventId), {
+        id: auditEventId,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.adminRole,
+        action: 'ingestion_staging_rejected',
+        targetEntityType: 'ingestion_staging_item',
+        targetEntityId: stagingItem.id,
+        targetLabel: `${fresh.proposedOpportunity.title} (${fresh.sourceName})`,
+        previousState: 'pending_review',
+        newState: 'rejected',
+        reason,
+        timestamp: nowIso,
+      });
+      return nextStaging;
     });
 
     return {
@@ -2569,6 +2636,36 @@ export async function reviewAndPublishStagingItemServer(
       publicProjectionSynced: false,
       auditEventId,
     };
+  }
+
+  if (
+    input.verificationStatus !== 'officially_verified' &&
+    input.verificationStatus !== 'verified_third_party'
+  ) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'Publishing a staged item requires explicit verificationStatus ("officially_verified" or "verified_third_party").',
+      400
+    );
+  }
+  const verificationMethod = cleanText(input.verificationMethod || '');
+  if (
+    verificationMethod.length < 3 ||
+    SYNTHETIC_VERIFICATION_METHOD_PATTERNS.some((rx) => rx.test(verificationMethod))
+  ) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'Provide a concrete non-default verificationMethod describing how the official source was checked.',
+      400
+    );
+  }
+  const verificationNotes = cleanText(input.verificationNotes || '');
+  if (verificationNotes.length < 5) {
+    throw new CatalogueServiceError(
+      'VALIDATION_ERROR',
+      'Provide verificationNotes (minimum 5 characters) recording concrete evidence checked.',
+      400
+    );
   }
 
   // Approve & publish strictly via 01B.06A `upsertAdminOpportunityServer`
@@ -2593,49 +2690,93 @@ export async function reviewAndPublishStagingItemServer(
       : {}),
   };
 
+  const targetOppId =
+    stagingItem.targetOpportunityId ||
+    deriveCanonicalOppIdForNewDiscovery(stagingItem.ingestionIdentityId);
+  const stagingRef = db.collection(FIRESTORE_INGESTION_STAGING_COLLECTION).doc(stagingItem.id);
+  let committedStaging: DurableIngestionStagingItem | null = null;
+  let latestStagingInTx: DurableIngestionStagingItem = stagingItem;
+
+  const decisionReason =
+    cleanText(input.reason || '') ||
+    `Approved from durable ingestion staging item ${stagingItem.id} (${stagingItem.proposalKind})`;
+
   const publishRes = await upsertAdminOpportunityServer(
     actor,
     {
-      ...(stagingItem.targetOpportunityId ? { id: stagingItem.targetOpportunityId } : {}),
+      id: targetOppId,
       ...mergedProposal,
       targetStatus: 'published',
       verificationStatus: input.verificationStatus,
-      verificationMethod: input.verificationMethod,
-      verificationNotes: input.verificationNotes,
+      verificationMethod,
+      verificationNotes,
       primarySourceId: stagingItem.sourceId,
-      reason:
-        cleanText(input.reason || '') ||
-        `Approved from durable ingestion staging item ${stagingItem.id} (${stagingItem.proposalKind})`,
+      reason: decisionReason,
     },
-    { db, nowIso }
-  );
-
-  // Record deterministic ingestionIdentityId on authoritative opportunity doc (never on public projection)
-  await db
-    .collection('opportunities')
-    .doc(publishRes.opportunity.id)
-    .set(
-      {
+    {
+      db,
+      nowIso,
+      requirePublicProjectionOnPublish: true,
+      extraOppFields: {
         ingestionIdentityId: stagingItem.ingestionIdentityId,
         lastIngestionStagingId: stagingItem.id,
       },
-      { merge: true }
-    );
+      withinTransaction: {
+        readBeforeWrite: async ({ tx, existingData }) => {
+          const freshSnap = await tx.get(stagingRef);
+          if (!freshSnap.exists) {
+            throw new CatalogueServiceError(
+              'NOT_FOUND',
+              `Ingestion staging item "${stagingItem.id}" was not found.`,
+              404
+            );
+          }
+          const fresh = freshSnap.data() as DurableIngestionStagingItem;
+          assertStagingPreconditions(fresh, input);
+          latestStagingInTx = fresh;
 
-  const updatedStaging = await updateStagingItemReviewStatusInFirestore({
-    db,
-    stagingId: stagingItem.id,
-    status: 'approved_published',
-    reviewedByUid: actor.uid,
-    reviewedByEmail: actor.email,
-    reviewedAt: nowIso,
-    reviewDecisionReason: cleanText(input.reason || '') || 'Approved and published via 01B.06A',
-    publishedOpportunityId: publishRes.opportunity.id,
-    publicationAuditEventId: publishRes.auditEventId,
-  });
+          if (
+            !fresh.targetOpportunityId &&
+            existingData &&
+            existingData.status === 'published' &&
+            existingData.ingestionIdentityId === fresh.ingestionIdentityId
+          ) {
+            throw new CatalogueServiceError(
+              'CONFLICT',
+              `An approved canonical opportunity ("${targetOppId}") already exists for this ingestion identity. Refresh queues instead of creating a duplicate.`,
+              409
+            );
+          }
+
+          if (fresh.proposalKind === 'material_change_proposal' && !fresh.targetOpportunityId) {
+            throw new CatalogueServiceError(
+              'CONFLICT',
+              `Material change proposal "${fresh.id}" is missing targetOpportunityId and cannot be applied safely.`,
+              409
+            );
+          }
+        },
+        writeWithOpportunity: ({ tx, opportunity, auditEventId }) => {
+          const nextStaging: DurableIngestionStagingItem = {
+            ...latestStagingInTx,
+            status: 'approved_published',
+            reviewedByUid: actor.uid,
+            reviewedByEmail: actor.email!,
+            reviewedAt: nowIso,
+            reviewDecisionReason: decisionReason,
+            publishedOpportunityId: opportunity.id,
+            publicationAuditEventId: auditEventId,
+            updatedAt: nowIso,
+          };
+          tx.set(stagingRef, nextStaging);
+          committedStaging = nextStaging;
+        },
+      },
+    }
+  );
 
   return {
-    stagingItem: updatedStaging,
+    stagingItem: committedStaging || stagingItem,
     publishedOpportunity: publishRes.opportunity,
     publicProjectionSynced: publishRes.publicProjectionSynced,
     auditEventId: publishRes.auditEventId,

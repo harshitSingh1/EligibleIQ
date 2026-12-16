@@ -596,6 +596,165 @@ export async function listIngestionRunsFromFirestore(options: {
 // Private Raw Records & Private Review Staging (`/ingestionRawRecords`, `/ingestionStagingItems`)
 // =============================================================================
 
+export interface StagingCursorPayload {
+  v: 1;
+  updatedAt: string;
+  id: string;
+}
+
+export interface StagingQueryOptions {
+  db?: Firestore | null;
+  sourceId?: string;
+  status?: DurableStagingStatus | 'all';
+  proposalKind?: DurableStagingProposalKind | 'all';
+  search?: string;
+  pageSize?: number;
+  cursor?: string | null;
+}
+
+export interface StagingCountsSummary {
+  totalMatching: number | null;
+  pendingReview: number;
+  newDiscoveryPending: number;
+  materialChangePending: number;
+  closurePending: number;
+  countMode: 'aggregation' | 'scan_fallback';
+  truncated: boolean;
+}
+
+export interface StagingQueryResult {
+  items: DurableIngestionStagingItem[];
+  pageSize: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+  truncated: boolean;
+  counts: StagingCountsSummary;
+}
+
+const MAX_STAGING_PAGE_SIZE = 100;
+const DEFAULT_STAGING_PAGE_SIZE = 20;
+const BOUNDED_STAGING_SCAN_LIMIT = 2000;
+
+export function encodeStagingCursor(item: {
+  id: string;
+  updatedAt?: string;
+  createdAt?: string;
+}): string {
+  const payload: StagingCursorPayload = {
+    v: 1,
+    updatedAt: String(item.updatedAt || item.createdAt || ''),
+    id: String(item.id || ''),
+  };
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+}
+
+export function decodeStagingCursor(cursor: string): StagingCursorPayload {
+  const trimmed = cursor.trim();
+  if (!trimmed || trimmed.length > 512) {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      'Invalid staging pagination cursor.',
+      400
+    );
+  }
+  try {
+    const raw = Buffer.from(trimmed, 'base64url').toString('utf8');
+    const parsed = JSON.parse(raw) as Partial<StagingCursorPayload>;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.v !== 1 ||
+      typeof parsed.updatedAt !== 'string' ||
+      typeof parsed.id !== 'string' ||
+      !DOC_ID_REGEX.test(parsed.id)
+    ) {
+      throw new Error('Malformed cursor fields');
+    }
+    return {
+      v: 1,
+      updatedAt: parsed.updatedAt,
+      id: parsed.id,
+    };
+  } catch {
+    throw new DurableIngestionStoreError(
+      'VALIDATION_ERROR',
+      'Invalid staging pagination cursor.',
+      400
+    );
+  }
+}
+
+function isMissingFirestoreIndexError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  const message = String((err as { message?: unknown }).message || '');
+  return (
+    code === 9 ||
+    code === 'failed-precondition' ||
+    code === 'FAILED_PRECONDITION' ||
+    /requires an index|FAILED_PRECONDITION/i.test(message)
+  );
+}
+
+function compareStagingDesc(a: DurableIngestionStagingItem, b: DurableIngestionStagingItem): number {
+  const aTs = String(a.updatedAt || a.createdAt || '');
+  const bTs = String(b.updatedAt || b.createdAt || '');
+  const tsCmp = bTs.localeCompare(aTs);
+  if (tsCmp !== 0) return tsCmp;
+  return String(b.id || '').localeCompare(String(a.id || ''));
+}
+
+function passesStagingCursor(
+  item: DurableIngestionStagingItem,
+  cursor: StagingCursorPayload
+): boolean {
+  const ts = String(item.updatedAt || item.createdAt || '');
+  if (ts < cursor.updatedAt) return true;
+  if (ts > cursor.updatedAt) return false;
+  return String(item.id || '') < cursor.id;
+}
+
+function matchesStagingSearch(item: DurableIngestionStagingItem, searchLower: string): boolean {
+  if (!searchLower) return true;
+  const proposed = item.proposedOpportunity;
+  const haystack = [
+    item.id,
+    item.sourceName,
+    item.sourceId,
+    proposed?.title,
+    proposed?.organization,
+    proposed?.canonicalOrganization,
+    proposed?.category,
+    proposed?.location,
+    item.canonicalUrl,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(searchLower);
+}
+
+interface CountCapableQuery {
+  where: (field: string, op: '==', value: unknown) => CountCapableQuery;
+  select?: (...fields: string[]) => CountCapableQuery;
+  limit: (n: number) => CountCapableQuery;
+  count?: () => { get: () => Promise<{ data: () => { count?: number } }> };
+  get: () => Promise<{ size: number; docs: Array<{ id: string; data: () => unknown }> }>;
+}
+
+async function runCountQuery(
+  q: CountCapableQuery
+): Promise<{ count: number; usedAggregation: boolean }> {
+  if (typeof q.count === 'function') {
+    const aggSnap = await q.count().get();
+    const countVal = Number(aggSnap.data()?.count ?? 0);
+    return { count: Number.isFinite(countVal) ? countVal : 0, usedAggregation: true };
+  }
+  const selected = typeof q.select === 'function' ? q.select('status') : q;
+  const snap = await selected.limit(BOUNDED_STAGING_SCAN_LIMIT).get();
+  return { count: snap.size, usedAggregation: false };
+}
+
 export async function getRawRecordFromFirestore(
   ingestionIdentityId: string,
   options: { db?: Firestore | null } = {}
@@ -608,6 +767,48 @@ export async function getRawRecordFromFirestore(
     .get();
   if (!snap.exists) return null;
   return snap.data() as DurableRawRecordDocument;
+}
+
+export async function getRawRecordsByIdentitiesFromFirestore(
+  identityIds: string[],
+  options: { db?: Firestore | null } = {}
+): Promise<DurableRawRecordDocument[]> {
+  const db = getDbOrThrow(options.db);
+  const uniqueIds: string[] = [];
+  const seen = new Set<string>();
+  for (const rawId of identityIds) {
+    const trimmed = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!trimmed || !DOC_ID_REGEX.test(trimmed) || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    uniqueIds.push(trimmed);
+  }
+  if (uniqueIds.length === 0) return [];
+
+  const col = db.collection(FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION);
+  const results: DurableRawRecordDocument[] = [];
+  const CHUNK_SIZE = 100;
+
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    const refs = chunk.map((id) => col.doc(id));
+    if (typeof (db as { getAll?: unknown }).getAll === 'function') {
+      const snaps = await db.getAll(...refs);
+      for (const snap of snaps) {
+        if (snap.exists) {
+          results.push(snap.data() as DurableRawRecordDocument);
+        }
+      }
+    } else {
+      const snaps = await Promise.all(refs.map((ref) => ref.get()));
+      for (const snap of snaps) {
+        if (snap.exists) {
+          results.push(snap.data() as DurableRawRecordDocument);
+        }
+      }
+    }
+  }
+
+  return results;
 }
 
 export async function listRawRecordsFromFirestore(options: {
@@ -642,30 +843,286 @@ export async function getStagingItemFromFirestore(
   return snap.data() as DurableIngestionStagingItem;
 }
 
+export async function getStagingCountsFromFirestore(options: {
+  db?: Firestore | null;
+  sourceId?: string;
+} = {}): Promise<StagingCountsSummary> {
+  const db = getDbOrThrow(options.db);
+  const col = db.collection(FIRESTORE_INGESTION_STAGING_COLLECTION) as unknown as CountCapableQuery;
+  const sourceId = options.sourceId && options.sourceId !== 'all' ? options.sourceId.trim() : '';
+
+  const applyPendingFilters = (proposalKind?: DurableStagingProposalKind): CountCapableQuery => {
+    let q = col.where('status', '==', 'pending_review');
+    if (sourceId) q = q.where('sourceId', '==', sourceId);
+    if (proposalKind) q = q.where('proposalKind', '==', proposalKind);
+    return q;
+  };
+
+  try {
+    const [pendingRes, newRes, chgRes, clsRes] = await Promise.all([
+      runCountQuery(applyPendingFilters()),
+      runCountQuery(applyPendingFilters('new_discovery')),
+      runCountQuery(applyPendingFilters('material_change_proposal')),
+      runCountQuery(applyPendingFilters('closure_detected_proposal')),
+    ]);
+    const usedAgg =
+      pendingRes.usedAggregation &&
+      newRes.usedAggregation &&
+      chgRes.usedAggregation &&
+      clsRes.usedAggregation;
+    return {
+      totalMatching: null,
+      pendingReview: pendingRes.count,
+      newDiscoveryPending: newRes.count,
+      materialChangePending: chgRes.count,
+      closurePending: clsRes.count,
+      countMode: usedAgg ? 'aggregation' : 'scan_fallback',
+      truncated: !usedAgg && pendingRes.count >= BOUNDED_STAGING_SCAN_LIMIT,
+    };
+  } catch (err) {
+    if (!isMissingFirestoreIndexError(err)) {
+      throw err;
+    }
+    const baseQuery = col.where('status', '==', 'pending_review');
+    const selected =
+      typeof baseQuery.select === 'function'
+        ? baseQuery.select('proposalKind', 'sourceId')
+        : baseQuery;
+    const snap = await selected.limit(BOUNDED_STAGING_SCAN_LIMIT).get();
+    let pendingReview = 0;
+    let newDiscoveryPending = 0;
+    let materialChangePending = 0;
+    let closurePending = 0;
+
+    for (const d of snap.docs) {
+      const data = d.data() as Partial<DurableIngestionStagingItem>;
+      if (sourceId && data.sourceId !== sourceId) continue;
+      pendingReview += 1;
+      if (data.proposalKind === 'new_discovery') newDiscoveryPending += 1;
+      else if (data.proposalKind === 'material_change_proposal') materialChangePending += 1;
+      else if (data.proposalKind === 'closure_detected_proposal') closurePending += 1;
+    }
+
+    return {
+      totalMatching: null,
+      pendingReview,
+      newDiscoveryPending,
+      materialChangePending,
+      closurePending,
+      countMode: 'scan_fallback',
+      truncated: snap.size >= BOUNDED_STAGING_SCAN_LIMIT,
+    };
+  }
+}
+
+export async function queryStagingItemsFromFirestore(
+  options: StagingQueryOptions = {}
+): Promise<StagingQueryResult> {
+  const db = getDbOrThrow(options.db);
+  const pageSize = Math.max(
+    1,
+    Math.min(Math.floor(options.pageSize ?? DEFAULT_STAGING_PAGE_SIZE), MAX_STAGING_PAGE_SIZE)
+  );
+  const decodedCursor = options.cursor ? decodeStagingCursor(options.cursor) : null;
+  const sourceId = options.sourceId && options.sourceId !== 'all' ? options.sourceId.trim() : '';
+  const statusFilter =
+    options.status && options.status !== 'all' ? options.status : undefined;
+  const proposalFilter =
+    options.proposalKind && options.proposalKind !== 'all' ? options.proposalKind : undefined;
+  const searchLower = cleanText(options.search || '').toLowerCase();
+
+  const col = db.collection(FIRESTORE_INGESTION_STAGING_COLLECTION);
+
+  interface QueryLike {
+    where: (field: string, op: '==', value: unknown) => QueryLike;
+    orderBy?: (field: string, dir?: 'asc' | 'desc') => QueryLike;
+    startAfter?: (...values: unknown[]) => QueryLike;
+    limit: (n: number) => QueryLike;
+    count?: () => { get: () => Promise<{ data: () => { count?: number } }> };
+    get: () => Promise<{ size: number; docs: Array<{ id: string; data: () => unknown }> }>;
+  }
+
+  const buildFilteredQuery = (includeSecondaryFilters: boolean): QueryLike => {
+    let q = col as unknown as QueryLike;
+    if (statusFilter) {
+      q = q.where('status', '==', statusFilter);
+    }
+    if (includeSecondaryFilters || !statusFilter) {
+      if (proposalFilter && (includeSecondaryFilters || !statusFilter)) {
+        q = q.where('proposalKind', '==', proposalFilter);
+      }
+      if (sourceId && (includeSecondaryFilters || (!statusFilter && !proposalFilter))) {
+        q = q.where('sourceId', '==', sourceId);
+      }
+    }
+    return q;
+  };
+
+  let items: DurableIngestionStagingItem[] = [];
+  let hasMore = false;
+  let nextCursor: string | null = null;
+  let truncated = false;
+  let totalMatching: number | null = null;
+
+  const tryIndexedCursorQuery = async (): Promise<boolean> => {
+    if (searchLower) return false;
+    const baseQ = buildFilteredQuery(true);
+    if (typeof baseQ.orderBy !== 'function') return false;
+    if (decodedCursor && typeof baseQ.startAfter !== 'function') return false;
+
+    let q = baseQ.orderBy('updatedAt', 'desc');
+    if (typeof q.orderBy === 'function') {
+      q = q.orderBy('id', 'desc');
+    }
+    if (decodedCursor && q.startAfter) {
+      q = q.startAfter(decodedCursor.updatedAt, decodedCursor.id);
+    }
+    const snap = await q.limit(pageSize + 1).get();
+    const rawDocs = snap.docs.map((d) => d.data() as DurableIngestionStagingItem);
+    const filtered = rawDocs.filter((item) => {
+      if (statusFilter && item.status !== statusFilter) return false;
+      if (proposalFilter && item.proposalKind !== proposalFilter) return false;
+      if (sourceId && item.sourceId !== sourceId) return false;
+      if (decodedCursor && !passesStagingCursor(item, decodedCursor)) return false;
+      return true;
+    });
+    hasMore = filtered.length > pageSize;
+    items = filtered.slice(0, pageSize);
+    nextCursor = hasMore && items.length > 0 ? encodeStagingCursor(items[items.length - 1]) : null;
+
+    try {
+      const countRes = await runCountQuery(baseQ as unknown as CountCapableQuery);
+      totalMatching = countRes.count;
+    } catch {
+      totalMatching = null;
+    }
+    return true;
+  };
+
+  let executedIndexed = false;
+  try {
+    executedIndexed = await tryIndexedCursorQuery();
+  } catch (err) {
+    if (!isMissingFirestoreIndexError(err)) {
+      throw err;
+    }
+    executedIndexed = false;
+  }
+
+  let countsFromScan: StagingCountsSummary | null = null;
+  if (!executedIndexed) {
+    let fallbackSnap: { size: number; docs: Array<{ id: string; data: () => unknown }> };
+    try {
+      fallbackSnap = await buildFilteredQuery(true).limit(BOUNDED_STAGING_SCAN_LIMIT).get();
+    } catch (err) {
+      if (!isMissingFirestoreIndexError(err)) {
+        throw err;
+      }
+      fallbackSnap = await buildFilteredQuery(false).limit(BOUNDED_STAGING_SCAN_LIMIT).get();
+    }
+
+    truncated = fallbackSnap.size >= BOUNDED_STAGING_SCAN_LIMIT;
+    const allScanned = fallbackSnap.docs.map((d) => d.data() as DurableIngestionStagingItem);
+
+    const matching = allScanned
+      .filter((item) => {
+        if (statusFilter && item.status !== statusFilter) return false;
+        if (proposalFilter && item.proposalKind !== proposalFilter) return false;
+        if (sourceId && item.sourceId !== sourceId) return false;
+        if (!matchesStagingSearch(item, searchLower)) return false;
+        return true;
+      })
+      .sort(compareStagingDesc);
+
+    totalMatching = matching.length;
+    const afterCursor = decodedCursor
+      ? matching.filter((item) => passesStagingCursor(item, decodedCursor))
+      : matching;
+    hasMore = afterCursor.length > pageSize;
+    items = afterCursor.slice(0, pageSize);
+    nextCursor = hasMore && items.length > 0 ? encodeStagingCursor(items[items.length - 1]) : null;
+
+    if (statusFilter === 'pending_review' && !proposalFilter && !searchLower) {
+      let newDiscoveryPending = 0;
+      let materialChangePending = 0;
+      let closurePending = 0;
+      for (const item of matching) {
+        if (item.proposalKind === 'new_discovery') newDiscoveryPending += 1;
+        else if (item.proposalKind === 'material_change_proposal') materialChangePending += 1;
+        else if (item.proposalKind === 'closure_detected_proposal') closurePending += 1;
+      }
+      countsFromScan = {
+        totalMatching,
+        pendingReview: matching.length,
+        newDiscoveryPending,
+        materialChangePending,
+        closurePending,
+        countMode: 'scan_fallback',
+        truncated,
+      };
+    }
+  }
+
+  const counts = countsFromScan ?? (await getStagingCountsFromFirestore({ db, sourceId }));
+  if (totalMatching !== null) {
+    counts.totalMatching = totalMatching;
+  }
+
+  return {
+    items,
+    pageSize,
+    hasMore,
+    nextCursor,
+    truncated: truncated || counts.truncated,
+    counts,
+  };
+}
+
 export async function listStagingItemsFromFirestore(options: {
   db?: Firestore | null;
   sourceId?: string;
   status?: DurableStagingStatus;
+  proposalKind?: DurableStagingProposalKind;
   limit?: number;
 } = {}): Promise<DurableIngestionStagingItem[]> {
   const db = getDbOrThrow(options.db);
-  const limit = Math.max(1, Math.min(options.limit ?? 100, 250));
-  const snapshot = await db
-    .collection(FIRESTORE_INGESTION_STAGING_COLLECTION)
-    .limit(limit)
-    .get();
+  const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
+
+  const buildQuery = (includeSecondary: boolean) => {
+    let q = db.collection(FIRESTORE_INGESTION_STAGING_COLLECTION) as FirebaseFirestore.Query;
+    if (options.status) {
+      q = q.where('status', '==', options.status);
+    }
+    if (includeSecondary) {
+      if (options.proposalKind) {
+        q = q.where('proposalKind', '==', options.proposalKind);
+      }
+      if (options.sourceId) {
+        q = q.where('sourceId', '==', options.sourceId);
+      }
+    }
+    return q.limit(limit);
+  };
+
+  let snapshot: FirebaseFirestore.QuerySnapshot;
+  try {
+    snapshot = await buildQuery(true).get();
+  } catch (err) {
+    if (!isMissingFirestoreIndexError(err)) {
+      throw err;
+    }
+    snapshot = await buildQuery(false).get();
+  }
+
   return snapshot.docs
     .map((d) => d.data() as DurableIngestionStagingItem)
     .filter((item) => {
       if (options.sourceId && item.sourceId !== options.sourceId) return false;
       if (options.status && item.status !== options.status) return false;
+      if (options.proposalKind && item.proposalKind !== options.proposalKind) return false;
       return true;
     })
-    .sort((a, b) => {
-      const aMs = Date.parse(a.updatedAt || a.createdAt || '') || 0;
-      const bMs = Date.parse(b.updatedAt || b.createdAt || '') || 0;
-      return bMs - aMs;
-    });
+    .sort(compareStagingDesc);
 }
 
 /**
@@ -792,6 +1249,9 @@ export async function updateStagingItemReviewStatusInFirestore(params: {
   reviewDecisionReason: string | null;
   publishedOpportunityId?: string | null;
   publicationAuditEventId?: string | null;
+  requirePendingReview?: boolean;
+  expectedUpdatedAt?: string | null;
+  expectedMaterialChangeHash?: string | null;
 }): Promise<DurableIngestionStagingItem> {
   const db = getDbOrThrow(params.db);
   const validId = assertValidFirestoreDocId(params.stagingId, 'stagingId');
@@ -807,6 +1267,35 @@ export async function updateStagingItemReviewStatusInFirestore(params: {
       );
     }
     const existing = snap.data() as DurableIngestionStagingItem;
+
+    if (params.requirePendingReview !== false && existing.status !== 'pending_review') {
+      throw new DurableIngestionStoreError(
+        'CONFLICT',
+        `Ingestion staging item "${validId}" is already in "${existing.status}" state.`,
+        409
+      );
+    }
+    if (
+      params.expectedUpdatedAt &&
+      existing.updatedAt !== params.expectedUpdatedAt
+    ) {
+      throw new DurableIngestionStoreError(
+        'CONFLICT',
+        `Staging item "${validId}" was updated by another session or ingestion run. Refresh the queue and inspect again.`,
+        409
+      );
+    }
+    if (
+      params.expectedMaterialChangeHash !== undefined &&
+      existing.materialChangeHash !== params.expectedMaterialChangeHash
+    ) {
+      throw new DurableIngestionStoreError(
+        'CONFLICT',
+        `Material changes on "${validId}" changed since you opened it. Refresh to review the latest diff.`,
+        409
+      );
+    }
+
     const updated: DurableIngestionStagingItem = stripUndefined({
       ...existing,
       status: params.status,

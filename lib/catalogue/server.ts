@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import type { ApiErrorCode, PaginationMeta } from '@/lib/backend/core/api-utils';
@@ -1256,7 +1256,24 @@ export interface AdminUpsertOpportunityInput extends Record<string, unknown> {
 export async function upsertAdminOpportunityServer(
   actor: VerifiedServerIdentity | null | undefined,
   input: AdminUpsertOpportunityInput,
-  options: { db?: Firestore | null; nowIso?: string } = {}
+  options: {
+    db?: Firestore | null;
+    nowIso?: string;
+    requirePublicProjectionOnPublish?: boolean;
+    extraOppFields?: Record<string, unknown>;
+    withinTransaction?: {
+      readBeforeWrite?: (ctx: {
+        tx: Transaction;
+        existingData: Record<string, unknown> | null;
+        oppId: string;
+      }) => Promise<void>;
+      writeWithOpportunity?: (ctx: {
+        tx: Transaction;
+        opportunity: OpportunityRecord;
+        auditEventId: string;
+      }) => void;
+    };
+  } = {}
 ): Promise<{
   opportunity: OpportunityRecord;
   publicProjectionSynced: boolean;
@@ -1337,6 +1354,10 @@ export async function upsertAdminOpportunityServer(
     const existingData = existingSnap.exists
       ? (existingSnap.data() as Record<string, unknown>)
       : null;
+
+    if (options.withinTransaction?.readBeforeWrite) {
+      await options.withinTransaction.readBeforeWrite({ tx, existingData, oppId });
+    }
 
     if (
       targetStatus === 'published' &&
@@ -1433,6 +1454,7 @@ export async function upsertAdminOpportunityServer(
       ...(verificationNotes ? { verificationNotes } : {}),
       ...(supportingEvidence ? { supportingEvidence } : {}),
       ...(primarySourceId ? { primarySourceId } : {}),
+      ...(options.extraOppFields ? options.extraOppFields : {}),
       createdBy:
         typeof existingData?.createdBy === 'string' && existingData.createdBy
           ? existingData.createdBy
@@ -1460,6 +1482,13 @@ export async function upsertAdminOpportunityServer(
       tx.set(publicRef, stripUndefined({ ...safePublic, publishedAt: nowIso }));
       publicProjectionSynced = true;
     } else {
+      if (targetStatus === 'published' && options.requirePublicProjectionOnPublish) {
+        throw new CatalogueServiceError(
+          'VALIDATION_ERROR',
+          'Published listing failed public catalogue eligibility or verification projection checks; publish aborted without partial writes.',
+          400
+        );
+      }
       tx.delete(publicRef);
     }
 
@@ -1486,6 +1515,14 @@ export async function upsertAdminOpportunityServer(
       ...(reason ? { reason } : {}),
       timestamp: nowIso,
     });
+
+    if (options.withinTransaction?.writeWithOpportunity) {
+      options.withinTransaction.writeWithOpportunity({
+        tx,
+        opportunity: canonicalDoc,
+        auditEventId,
+      });
+    }
 
     return { opportunity: canonicalDoc, publicProjectionSynced };
   });

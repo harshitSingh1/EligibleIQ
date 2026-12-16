@@ -45,14 +45,17 @@ interface StagingInspectorProps {
   actor: AdminActorIdentity;
   item: DurableIngestionStagingItem;
   rawRecord?: DurableRawRecordDocument | null;
+  rawRecordsAvailable?: boolean;
   isSubmitting: boolean;
   onSubmitDecision: (params: {
     stagingId: string;
     decision: 'approve_and_publish' | 'reject';
     reason: string;
-    verificationStatus: OpportunityRecord['verificationStatus'];
+    verificationStatus: 'officially_verified' | 'verified_third_party';
     verificationMethod: string;
     verificationNotes: string;
+    expectedUpdatedAt?: string | null;
+    expectedMaterialChangeHash?: string | null;
   }) => Promise<void>;
 }
 
@@ -60,16 +63,15 @@ export function AdminModerationStagingInspector({
   actor,
   item,
   rawRecord,
+  rawRecordsAvailable = true,
   isSubmitting,
   onSubmitDecision,
 }: StagingInspectorProps) {
   const [reason, setReason] = useState('');
   const [verificationStatus, setVerificationStatus] = useState<
-    OpportunityRecord['verificationStatus']
-  >('officially_verified');
-  const [verificationMethod, setVerificationMethod] = useState(
-    'Manual official source verification from governed ingestion'
-  );
+    '' | 'officially_verified' | 'verified_third_party'
+  >('');
+  const [verificationMethod, setVerificationMethod] = useState('');
   const [verificationNotes, setVerificationNotes] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -82,27 +84,61 @@ export function AdminModerationStagingInspector({
 
   const handleAction = async (decision: 'approve_and_publish' | 'reject') => {
     setLocalError(null);
-    if (decision === 'reject' && reason.trim().length < 5) {
-      setLocalError('Provide a clear rejection reason (minimum 5 characters).');
+    if (decision === 'reject') {
+      if (reason.trim().length < 5) {
+        setLocalError('Provide a clear rejection reason (minimum 5 characters).');
+        return;
+      }
+      await onSubmitDecision({
+        stagingId: item.id,
+        decision,
+        reason: reason.trim(),
+        verificationStatus: 'officially_verified',
+        verificationMethod: verificationMethod.trim(),
+        verificationNotes: verificationNotes.trim(),
+        expectedUpdatedAt: item.updatedAt,
+        expectedMaterialChangeHash: item.materialChangeHash || null,
+      });
+      return;
+    }
+
+    if (!rawRecordsAvailable) {
+      setLocalError(
+        'Raw source evidence is currently unavailable. Refresh until raw records load before approving publication.'
+      );
       return;
     }
     if (
-      decision === 'approve_and_publish' &&
-      verificationNotes.trim().length < 5 &&
-      reason.trim().length < 5
+      verificationStatus !== 'officially_verified' &&
+      verificationStatus !== 'verified_third_party'
     ) {
+      setLocalError(
+        'Select an explicit verification classification ("Officially Verified" or "Verified Third-Party Source") before publishing.'
+      );
+      return;
+    }
+    if (verificationMethod.trim().length < 3) {
+      setLocalError(
+        'Enter the specific verification method used (minimum 3 characters, e.g. official careers portal inspection).'
+      );
+      return;
+    }
+    if (verificationNotes.trim().length < 5) {
       setLocalError(
         'Record concrete verification evidence notes (minimum 5 characters) before publishing staged records.'
       );
       return;
     }
+
     await onSubmitDecision({
       stagingId: item.id,
       decision,
       reason: reason.trim() || verificationNotes.trim(),
       verificationStatus,
       verificationMethod: verificationMethod.trim(),
-      verificationNotes: verificationNotes.trim() || reason.trim(),
+      verificationNotes: verificationNotes.trim(),
+      expectedUpdatedAt: item.updatedAt,
+      expectedMaterialChangeHash: item.materialChangeHash || null,
     });
   };
 
@@ -398,6 +434,15 @@ export function AdminModerationStagingInspector({
               </div>
             )}
 
+            {!rawRecordsAvailable && (
+              <div className={styles.calloutWarn} role="status">
+                <span>
+                  Raw source capture evidence failed to load. Rejections remain enabled, while
+                  publication approvals are disabled until raw evidence is available.
+                </span>
+              </div>
+            )}
+
             {!canModerate ? (
               <div className={styles.calloutInfo}>
                 <Lock size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
@@ -410,7 +455,7 @@ export function AdminModerationStagingInspector({
               <>
                 <div className={styles.fieldGroup}>
                   <label htmlFor="stg-verif-status" className={styles.fieldLabel}>
-                    Verification Classification
+                    Verification Classification (Required)
                   </label>
                   <select
                     id="stg-verif-status"
@@ -418,10 +463,11 @@ export function AdminModerationStagingInspector({
                     value={verificationStatus}
                     onChange={(e) =>
                       setVerificationStatus(
-                        e.target.value as OpportunityRecord['verificationStatus']
+                        e.target.value as '' | 'officially_verified' | 'verified_third_party'
                       )
                     }
                   >
+                    <option value="">Select verification classification...</option>
                     <option value="officially_verified">Officially Verified</option>
                     <option value="verified_third_party">Verified Third-Party Source</option>
                   </select>
@@ -429,12 +475,13 @@ export function AdminModerationStagingInspector({
 
                 <div className={styles.fieldGroup}>
                   <label htmlFor="stg-verif-method" className={styles.fieldLabel}>
-                    Verification Method
+                    Verification Method (Required)
                   </label>
                   <input
                     id="stg-verif-method"
                     className={styles.input}
                     value={verificationMethod}
+                    placeholder="e.g. Verified official ATS / portal announcement directly"
                     onChange={(e) => setVerificationMethod(e.target.value)}
                   />
                 </div>
@@ -470,7 +517,7 @@ export function AdminModerationStagingInspector({
                     <button
                       type="button"
                       className={styles.primaryBtn}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || !rawRecordsAvailable}
                       onClick={() => void handleAction('approve_and_publish')}
                     >
                       <CheckCircle2 size={14} aria-hidden="true" />

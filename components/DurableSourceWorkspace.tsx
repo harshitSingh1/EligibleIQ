@@ -93,6 +93,7 @@ interface DurableSourceWorkspaceProps {
   onClearInitialDraft?: () => void;
   getToken: () => Promise<string>;
   onOpenMonitoring?: () => void;
+  onOpenModerationQueue?: () => void;
 }
 
 interface SourceEditFormState {
@@ -218,6 +219,7 @@ export default function DurableSourceWorkspace({
   onClearInitialDraft,
   getToken,
   onOpenMonitoring,
+  onOpenModerationQueue,
 }: DurableSourceWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<SourceStudioTab>(
     initialDraft ? 'register' : initialTab
@@ -926,6 +928,8 @@ export default function DurableSourceWorkspace({
     verificationStatus?: OpportunityRecord['verificationStatus'];
     verificationMethod?: string;
     verificationNotes?: string;
+    expectedUpdatedAt?: string | null;
+    expectedMaterialChangeHash?: string | null;
     fieldOverrides?: {
       title?: string;
       organization?: string;
@@ -936,8 +940,8 @@ export default function DurableSourceWorkspace({
       applicationUrl?: string;
       location?: string;
     };
-  }) => {
-    if (busyStagingId !== null) return;
+  }): Promise<boolean> => {
+    if (busyStagingId !== null) return false;
     setBusyStagingId(payload.stagingId);
     setNotice(null);
     try {
@@ -955,6 +959,9 @@ export default function DurableSourceWorkspace({
       });
       const json = await res.json();
       if (!res.ok || !(json?.success || json?.ok)) {
+        if (res.status === 409) {
+          void loadAll();
+        }
         throw new Error(json?.error?.message || 'Failed to resolve staging record.');
       }
       setNotice({
@@ -965,6 +972,7 @@ export default function DurableSourceWorkspace({
             : `Rejected staged item ${payload.stagingId} and recorded the audit reason.`,
       });
       await loadAll();
+      return true;
     } catch (err) {
       setNotice({
         tone: 'error',
@@ -973,6 +981,7 @@ export default function DurableSourceWorkspace({
           'Staging review action failed.'
         ),
       });
+      return false;
     } finally {
       setBusyStagingId(null);
     }
@@ -2274,14 +2283,31 @@ export default function DurableSourceWorkspace({
 
       {/* TAB 3: GENUINE INGESTION STAGING QUEUE */}
       {activeTab === 'staging' && (
-        <AdminSourceStagingQueue
-          stagingItems={stagingItems}
-          rawRecordsByIdentity={rawRecordsByIdentity}
-          canModerate={canModerate || canManage}
-          canPublish={canPublish || canManage}
-          busyStagingId={busyStagingId}
-          onResolveStagingItem={handleResolveStagingItem}
-        />
+        <div className="space-y-4">
+          {onOpenModerationQueue && (
+            <div className={`${styles.noticeBanner} ${styles.noticeSuccess}`}>
+              <span>
+                Need cursor pagination across all pending staging candidates, material changes,
+                and canonical listings? Review everything in the Unified Moderation Workspace.
+              </span>
+              <button
+                type="button"
+                className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                onClick={onOpenModerationQueue}
+              >
+                Open Unified Moderation Queue
+              </button>
+            </div>
+          )}
+          <AdminSourceStagingQueue
+            stagingItems={stagingItems}
+            rawRecordsByIdentity={rawRecordsByIdentity}
+            canModerate={Boolean(canModerate)}
+            canPublish={Boolean(canPublish)}
+            busyStagingId={busyStagingId}
+            onResolveStagingItem={handleResolveStagingItem}
+          />
+        </div>
       )}
 
       {/* TAB 4: RECORDED DURABLE INGESTION RUNS */}
