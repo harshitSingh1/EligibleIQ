@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "description": "Research-only ATS leads; not approved sources or verified vacancies. Public posting evidence does not establish API access or redistribution permission.",
+  "entries": [
+    {
+      "provider": "greenhouse",
+      "boardId": "zyngaearlycareers",
+      "organization": "Zynga Early Careers",
+      "evidenceUrl": "https://job-boards.greenhouse.io/zyngaearlycareers",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "greenhouse",
+      "boardId": "instawork",
+      "organization": "Instawork",
+      "evidenceUrl": "https://job-boards.greenhouse.io/instawork",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "greenhouse",
+      "boardId": "enterpret",
+      "organization": "Enterpret",
+      "evidenceUrl": "https://job-boards.greenhouse.io/enterpret/jobs/7847134003",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "greenhouse",
+      "boardId": "zinnov",
+      "organization": "Zinnov",
+      "evidenceUrl": "https://job-boards.greenhouse.io/zinnov/jobs/4412579009",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "greenhouse",
+      "boardId": "hackerrank",
+      "organization": "HackerRank",
+      "evidenceUrl": "https://job-boards.greenhouse.io/hackerrank/",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "greenhouse",
+      "boardId": "cloudsek",
+      "organization": "CloudSEK",
+      "evidenceUrl": "https://job-boards.greenhouse.io/cloudsek/jobs/6272361004",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "greenhouse",
+      "boardId": "konovo",
+      "organization": "Konovo",
+      "evidenceUrl": "https://job-boards.greenhouse.io/konovo/jobs/5473974008",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "ashby",
+      "boardId": "libra",
+      "organization": "Libra AI",
+      "evidenceUrl": "https://jobs.ashbyhq.com/libra/7dc0e3ac-0f05-452f-8f94-6a4ec4bf94c7",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "ashby",
+      "boardId": "span",
+      "organization": "SPAN",
+      "evidenceUrl": "https://jobs.ashbyhq.com/span/74c2553f-e6c1-4f6d-a6f0-6e4ccf703739/",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "ashby",
+      "boardId": "airbound",
+      "organization": "Airbound",
+      "evidenceUrl": "https://jobs.ashbyhq.com/airbound/25b390f1-6cf8-4ea1-891b-75b9d3eb01dc",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "ashby",
+      "boardId": "cynlr",
+      "organization": "CynLr",
+      "evidenceUrl": "https://jobs.ashbyhq.com/cynlr/e49ddbc5-4de3-4d97-94ac-7b37201229d3",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    },
+    {
+      "provider": "ashby",
+      "boardId": "reo-dev",
+      "organization": "Reo.Dev",
+      "evidenceUrl": "https://jobs.ashbyhq.com/reo-dev/eefa3cdd-f16d-4d6d-847e-8fc8b698a5f5",
+      "discoveredOn": "2026-12-16",
+      "status": "pending_verification",
+      "apiSmokeTest": "not_run",
+      "permissionStatus": "prohibited_or_unverified",
+      "ownerApproved": false
+    }
+  ]
+}
