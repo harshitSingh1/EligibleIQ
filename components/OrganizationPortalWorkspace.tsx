@@ -316,7 +316,7 @@ export function OrganizationPortalWorkspace({
         return false;
       }
       const uid = user.uid;
-      const isCurrent = () => !signal?.aborted && auth.currentUser?.uid === uid;
+      const isCurrent = () => !signal?.aborted && auth?.currentUser?.uid === uid;
       if (!isCurrent()) return false;
       const preserveLoaded = Boolean(
         options?.loadedOwnerUid === uid
@@ -453,10 +453,10 @@ export function OrganizationPortalWorkspace({
     const token = await user.getIdToken();
     const response = await fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
     const payload = await response.json();
-    if (auth.currentUser?.uid !== uid) throw new Error('Account changed before operation completed.');
+    if (auth?.currentUser?.uid !== uid) throw new Error('Account changed before operation completed.');
     if (!response.ok || !payload.success) throw new Error(payload.error?.message || 'Operation could not be persisted.');
     await reloadWorkspace(undefined, { loadedOwnerUid: workspaceOwnerUid });
-    if (auth.currentUser?.uid !== uid) throw new Error('Account changed.');
+    if (auth?.currentUser?.uid !== uid) throw new Error('Account changed.');
     return payload.data;
   }, [user, reloadWorkspace, workspaceOwnerUid]);
 

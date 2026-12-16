@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "NEXT_TELEMETRY_DISABLED=1 ELIGIBLEIQ_LOW_MEMORY_DEV=true NODE_OPTIONS=--max-old-space-size=1280 next dev --port 3000 --hostname 0.0.0.0",
-    "build": "NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=1536 next build",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 ELIGIBLEIQ_LOW_MEMORY_DEV=true NODE_OPTIONS=--max-old-space-size=1664 next dev --port 3000 --hostname 0.0.0.0",
+    "build": "NEXT_TELEMETRY_DISABLED=1 NODE_ENV=production NODE_OPTIONS=--max-old-space-size=1536 next build",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start --port 3000 --hostname 0.0.0.0",
     "lint": "NODE_OPTIONS=--max-old-space-size=768 eslint --cache --cache-location /tmp/.eslintcache .",
     "test": "node scripts/run-tests-isolated.mjs",

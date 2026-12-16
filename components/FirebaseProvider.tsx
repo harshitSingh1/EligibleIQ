@@ -386,7 +386,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     const coordinator = new AuthSessionCoordinator({
       fetchSupabaseSession: fetchSupabaseServerSessionDetailed,
       refreshSupabaseSession: refreshSupabaseServerSession,
-      getCurrentFirebaseUser: () => auth.currentUser,
+      getCurrentFirebaseUser: () => auth?.currentUser ?? null,
       resolveFirebaseAdminRole: async (fbUser) => {
         try {
           const token = await fbUser.getIdToken(false);
@@ -507,7 +507,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       if (st.status === 'authenticated' && st.user && st.user.emailVerified === true) {
         coordinator.clearLogoutLock();
       }
-      if (auth.currentUser) return;
+      if (auth?.currentUser) return;
       if (
         st.status === 'authenticated' &&
         st.user &&
@@ -555,10 +555,15 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Single authoritative Firebase listener covering sign-in, sign-out, and ID token refresh
-    const unsubscribeAuth = onIdTokenChanged(auth, (currentUser) => {
-      if (!isMounted) return;
-      void coordinator.handleFirebaseAuthEvent(currentUser);
-    });
+    const unsubscribeAuth = auth
+      ? onIdTokenChanged(auth, (currentUser) => {
+          if (!isMounted) return;
+          void coordinator.handleFirebaseAuthEvent(currentUser);
+        })
+      : (() => {
+          void coordinator.handleFirebaseAuthEvent(null);
+          return () => {};
+        })();
 
     return () => {
       isMounted = false;
@@ -593,7 +598,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       Boolean(firebaseUser) &&
       canPerformAdminFirestoreWrite(
         canonicalIdentity,
-        auth.currentUser?.uid ?? null
+        auth?.currentUser?.uid ?? null
       );
 
     if (!canReadAdminCatalogue) {
@@ -1212,13 +1217,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     if (
       canPerformDirectFirestoreWrite(
         canonicalIdentity,
-        auth.currentUser?.uid ?? null
+        auth?.currentUser?.uid ?? null
       ) &&
       firebaseUser
     ) {
       const canQueryAllReports = canPerformAdminFirestoreWrite(
         canonicalIdentity,
-        auth.currentUser?.uid ?? null
+        auth?.currentUser?.uid ?? null
       );
       const reportsQuery = canQueryAllReports
         ? query(collection(db, 'reports'))
@@ -1288,7 +1293,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     const priorUid = canonicalIdentity.authenticated
       ? canonicalIdentity.canonicalUid
       : null;
-    const priorFirebaseUid = firebaseUser?.uid ?? auth.currentUser?.uid ?? null;
+    const priorFirebaseUid = firebaseUser?.uid ?? auth?.currentUser?.uid ?? null;
     const shouldVaultPending =
       canonicalIdentity.kind === 'supabase' || Boolean(migrationReport?.pendingSync);
 
@@ -1696,7 +1701,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       const canWrite =
         canPerformDirectFirestoreWrite(
           canonicalIdentity,
-          auth.currentUser?.uid ?? null
+          auth?.currentUser?.uid ?? null
         ) && Boolean(firebaseUser);
 
       if (!canWrite || !firebaseUser) {
@@ -1726,7 +1731,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
       const canPublishAsAdmin = canPerformAdminFirestoreWrite(
         canonicalIdentity,
-        auth.currentUser?.uid ?? null
+        auth?.currentUser?.uid ?? null
       );
       const wantsAdminPublish = canPublishAsAdmin && publishDirectly;
 
@@ -1821,7 +1826,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         !firebaseUser ||
         !canPerformAdminFirestoreWrite(
           canonicalIdentity,
-          auth.currentUser?.uid ?? null
+          auth?.currentUser?.uid ?? null
         )
       ) {
         showToast('Only verified Firebase administrators can change publication status.');
@@ -1884,7 +1889,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       const canWrite =
         canPerformDirectFirestoreWrite(
           canonicalIdentity,
-          auth.currentUser?.uid ?? null
+          auth?.currentUser?.uid ?? null
         ) && Boolean(firebaseUser);
 
       if (!canWrite || !firebaseUser) {
@@ -1936,7 +1941,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       if (
         !canPerformAdminFirestoreWrite(
           canonicalIdentity,
-          auth.currentUser?.uid ?? null
+          auth?.currentUser?.uid ?? null
         )
       ) {
         showToast('Verified Firebase administrator privileges required to resolve reports.');
@@ -1972,7 +1977,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         Boolean(firebaseUser) &&
         canPerformAdminFirestoreWrite(
           canonicalIdentity,
-          auth.currentUser?.uid ?? null
+          auth?.currentUser?.uid ?? null
         );
 
       if (!canPersistAsAdmin || !firebaseUser) {

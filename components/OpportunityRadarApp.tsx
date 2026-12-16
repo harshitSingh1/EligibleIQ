@@ -1864,7 +1864,7 @@ export default function OpportunityRadarApp({
       return;
     }
 
-    if (!user?.emailVerified || auth.currentUser?.uid !== user.uid) {
+    if (!user?.emailVerified || auth?.currentUser?.uid !== user.uid) {
       setReportSubmitError('Sign in with a verified account to submit a report.');
       return;
     }
@@ -1910,7 +1910,7 @@ export default function OpportunityRadarApp({
       return;
     }
 
-    if (!user?.emailVerified || auth.currentUser?.uid !== user.uid) {
+    if (!user?.emailVerified || auth?.currentUser?.uid !== user.uid) {
       setSubmitOppError('Sign in with a verified account to submit an opportunity.');
       return;
     }

@@ -342,7 +342,7 @@ export async function fetchSupabaseServerSession(): Promise<AuthenticatedUserSum
 
 export const firebaseAuthAdapter: AuthProviderAdapter = {
   async signInWithGoogle(): Promise<AuthenticatedUserSummary> {
-    if (typeof window === 'undefined' || !resolvedFirebaseClientConfig.apiKey) {
+    if (typeof window === 'undefined' || !resolvedFirebaseClientConfig.apiKey || !auth) {
       throw createAuthAdapterError(
         'auth/provider-not-configured',
         'Google Sign-In is not configured in this environment. Please use passwordless email sign-in or continue as a guest.'
@@ -524,6 +524,12 @@ export const firebaseAuthAdapter: AuthProviderAdapter = {
     email: string,
     password: string
   ): Promise<AuthenticatedUserSummary> {
+    if (!auth) {
+      throw createAuthAdapterError(
+        'auth/provider-not-configured',
+        'Firebase email sign-in is not configured in this environment.'
+      );
+    }
     const credential = await signInWithEmailAndPassword(auth, email, password);
     return toAuthenticatedUserSummary(credential.user);
   },
@@ -533,6 +539,12 @@ export const firebaseAuthAdapter: AuthProviderAdapter = {
     password: string,
     displayName?: string
   ): Promise<AuthenticatedUserSummary> {
+    if (!auth) {
+      throw createAuthAdapterError(
+        'auth/provider-not-configured',
+        'Firebase email registration is not configured in this environment.'
+      );
+    }
     const credential = await createUserWithEmailAndPassword(auth, email, password);
     if (displayName && displayName.trim()) {
       try {
@@ -547,6 +559,12 @@ export const firebaseAuthAdapter: AuthProviderAdapter = {
   },
 
   async sendPasswordReset(email: string): Promise<void> {
+    if (!auth) {
+      throw createAuthAdapterError(
+        'auth/provider-not-configured',
+        'Password reset is not configured in this environment.'
+      );
+    }
     await sendPasswordResetEmail(auth, email);
   },
 
@@ -558,7 +576,7 @@ export const firebaseAuthAdapter: AuthProviderAdapter = {
       firebaseConfig.recaptchaSiteKey && firebaseConfig.recaptchaSiteKey.trim().length > 0
     );
 
-    if (typeof window === 'undefined' || !hasConfiguredRecaptcha) {
+    if (typeof window === 'undefined' || !hasConfiguredRecaptcha || !auth) {
       const configError = new Error(
         'Firebase Phone Authentication is not configured in firebase-applet-config.json.'
       ) as Error & { code: string };
@@ -642,7 +660,7 @@ export const firebaseAuthAdapter: AuthProviderAdapter = {
       }
     }
 
-    if (resolvedFirebaseClientConfig.apiKey || auth.currentUser) {
+    if (auth && (resolvedFirebaseClientConfig.apiKey || auth.currentUser)) {
       try {
         await signOut(auth);
       } catch {

@@ -507,7 +507,7 @@ export function SettingsWorkspace({
   };
 
   const handleSendPasswordReset = async () => {
-    if (!user?.email) return;
+    if (!user?.email || !auth) return;
     setIsSendingReset(true);
     setPasswordFeedback(null);
     try {

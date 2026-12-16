@@ -1,7 +1,7 @@
 'use client';
 
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
 
@@ -59,7 +59,17 @@ export const db = getFirestore(
   app,
   resolvedFirebaseClientConfig.firestoreDatabaseId
 );
-export const auth = getAuth(app);
+
+let resolvedAuth: Auth | null = null;
+if (resolvedFirebaseClientConfig.apiKey) {
+  try {
+    resolvedAuth = getAuth(app);
+  } catch {
+    resolvedAuth = null;
+  }
+}
+
+export const auth: Auth | null = resolvedAuth;
 export const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {

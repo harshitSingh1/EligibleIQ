@@ -317,7 +317,7 @@ export default function HelpCenterExperience() {
       if (isVerifiedSignedIn && canonicalIdentity.canonicalUid) {
         headers['X-Expected-Account-Uid'] = canonicalIdentity.canonicalUid;
         if (canonicalIdentity.kind === 'firebase') {
-          const current = auth.currentUser;
+          const current = auth?.currentUser;
           if (!current || current.uid !== canonicalIdentity.canonicalUid) {
             throw new Error('Your sign-in session changed. Refresh or sign in again.');
           }
@@ -370,7 +370,7 @@ export default function HelpCenterExperience() {
       } | null;
 
       if (signal?.aborted) return;
-      if (auth.currentUser && auth.currentUser.uid !== expectedUid) return;
+      if (auth?.currentUser && auth?.currentUser.uid !== expectedUid) return;
 
       if (!res.ok || !json?.success) {
         throw new Error(
