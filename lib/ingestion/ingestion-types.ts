@@ -173,6 +173,7 @@ export interface NormalizedOpportunityCandidate {
   deadline: string; // 'YYYY-MM-DD' or 'Rolling' or 'Unknown (Needs Review)'
   deadlineExactAt?: string;
   deadlineType: DeadlineType;
+  availabilityStatus?: OpportunityRecord['availabilityStatus'];
   deadlineConfidence: DeadlineConfidenceStatus;
   rawDeadlinePreserved: string;
   timezonePolicy: 'Asia/Kolkata (IST, UTC+05:30)';
@@ -185,6 +186,7 @@ export interface NormalizedOpportunityCandidate {
   maxExperienceMonths: number | null;
   experienceRequirementStatus?: OpportunityRecord['experienceRequirementStatus'];
   unknownEligibilityFields?: string[];
+  enrichmentStatus?: 'complete' | 'incomplete_title_summary_only';
   requiredSkills: string[];
   requiredExam: string;
   requiredDocuments: string[];

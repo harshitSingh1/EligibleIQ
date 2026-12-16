@@ -229,6 +229,13 @@ export interface SourceRegistryRecord {
   acquisitionClassification?: SourceAcquisitionClassification | null;
   endpointConfidence?: SourceEndpointConfidence | null;
   accessRestrictions?: string | null;
+  officialApiDocsUrl?: string | null;
+  usageTermsUrl?: string | null;
+  employerRestrictions?: string | null;
+  permittedAcquisitionScope?: string | null;
+  permittedDisplayScope?: string | null;
+  permissionReviewedAt?: string | null;
+  ownerReviewNotes?: string | null;
 }
 
 /**

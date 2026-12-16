@@ -63,6 +63,7 @@ import { isOpportunityDeadlineExpired } from '@/lib/opportunities-data';
 import {
   activateApprovedSourcesBatchServer,
   approveSourcesBatchServer,
+  auditSourcePermissionComplianceServer,
   onboardMasterCandidatesBatchDurableServer,
   previewMasterSourceBatchOnboardingServer,
   previewSourceActivationServer,
@@ -82,12 +83,16 @@ import {
 } from '@/lib/programs-exams/server';
 import { EXAM_PASSPORT_PRESETS } from '@/lib/passport/exam-passport';
 import {
+  auditOrReconcileStagingServer,
   buildBulkReviewReport,
+  formatBulkReviewReportAsCsv,
   importPortableCandidatesServer,
+  parseJsonWithOptionalBom,
   parsePortableCandidatesContent,
   publishApprovedCandidatesServer,
   reconcilePendingCandidatesFromDatasetServer,
   reconcilePublishedCatalogueFromDatasetServer,
+  stripUtf8Bom,
   type BulkPublishApprovalManifestV1,
   type BulkReviewCandidateReportItem,
 } from '@/lib/catalogue/bulk-import-and-review';
@@ -113,11 +118,14 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'preview-source-activation',
   'approve-sources',
   'activate-sources',
+  'audit-source-permissions',
   'onboard-programs',
   'onboard-exams',
   'list-source-status',
   'run-ingestion',
   'inspect-staging',
+  'audit-staging-quality',
+  'reconcile-staging',
   'import-candidates',
   'correct-pending',
   'revalidate-evidence',
@@ -137,9 +145,13 @@ export interface ParsedCatalogueCliArgs {
   submitForVerification: boolean;
   starterBatch: boolean;
   skipSmokeTest: boolean;
+  supersedeNoisyChg: boolean;
+  pauseNonCompliant: boolean;
+  backfillVerifiedMetadata: boolean;
   file: string | null;
   manifest: string | null;
   out: string | null;
+  csvOut: string | null;
   ids: string[];
   sourceIds: string[];
   group: string | null;
@@ -149,7 +161,7 @@ export interface ParsedCatalogueCliArgs {
   reason: string | null;
   notes: string | null;
   authorizationOverride: string | null;
-  format: 'json' | 'jsonl' | 'auto';
+  format: 'json' | 'jsonl' | 'csv' | 'auto';
   allowNonDefaultTarget: boolean;
   help: boolean;
 }
@@ -164,9 +176,13 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     submitForVerification: false,
     starterBatch: false,
     skipSmokeTest: false,
+    supersedeNoisyChg: false,
+    pauseNonCompliant: false,
+    backfillVerifiedMetadata: false,
     file: null,
     manifest: null,
     out: null,
+    csvOut: null,
     ids: [],
     sourceIds: [],
     group: null,
@@ -208,6 +224,18 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
       result.skipSmokeTest = true;
       continue;
     }
+    if (arg === '--supersede-noisy-chg') {
+      result.supersedeNoisyChg = true;
+      continue;
+    }
+    if (arg === '--pause-non-compliant') {
+      result.pauseNonCompliant = true;
+      continue;
+    }
+    if (arg === '--backfill-verified-metadata') {
+      result.backfillVerifiedMetadata = true;
+      continue;
+    }
     if (arg === '--allow-non-default-target') {
       result.allowNonDefaultTarget = true;
       continue;
@@ -230,6 +258,10 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     }
     if (arg.startsWith('--out=')) {
       result.out = arg.slice('--out='.length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith('--csv-out=')) {
+      result.csvOut = arg.slice('--csv-out='.length).trim() || null;
       continue;
     }
     if (arg.startsWith('--ids=')) {
@@ -283,7 +315,7 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     }
     if (arg.startsWith('--format=')) {
       const f = arg.slice('--format='.length).trim().toLowerCase();
-      if (f === 'json' || f === 'jsonl' || f === 'auto') result.format = f;
+      if (f === 'json' || f === 'jsonl' || f === 'csv' || f === 'auto') result.format = f;
       continue;
     }
     if (!arg.startsWith('--') && result.operation === null) {
@@ -439,15 +471,18 @@ Operations:
   preview-source-activation Read-only governance check + live endpoint smoke test for explicit --source-ids or --starter-batch
   approve-sources          Owner approval of explicitly selected/manifested sources -> verified + Paused (dry-run default; --apply required)
   activate-sources         Owner activation of already-approved sources -> Active + connector enabled (dry-run default; --apply required)
+  audit-source-permissions Audit active/verified sources for documented API/terms evidence & scope (--apply + --pause-non-compliant / --backfill-verified-metadata)
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
   run-ingestion            Preview or apply durable ingestion batch for approved active sources
   inspect-staging          Inspect durable /ingestionStagingItems and pending_review opportunities
+  audit-staging-quality    Read-only audit of pending /ingestionStagingItems quality, aliases, enrichment, and normalized diffs
+  reconcile-staging        Non-destructively normalize pending /ingestionStagingItems metadata (dry-run default; --apply required; never auto-publishes/deletes)
   import-candidates        Validate or import portable JSON/JSONL dataset into pending_review
   correct-pending          Non-destructively reconcile already-staged pending_review records against a corrected dataset
   revalidate-evidence      Revalidate pending/published official links, ATS APIs, and NSP portal statuses (dry-run default)
-  review-candidates        Generate 4-group bulk review report & expiring fingerprinted approval manifest
+  review-candidates        Generate 4-group bulk review report, CSV review file (--csv-out), and expiring fingerprinted approval manifest
   publish-approved         Publish ONLY explicitly approved candidate IDs or reviewed manifest
   verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
 
@@ -459,15 +494,19 @@ Safety & Control Flags:
   --approve-publish        Required IN ADDITION to --apply for publish-approved
   --starter-batch          Select the curated 10-board starter ATS batch for preview-source-activation
   --skip-smoke-test        Skip live read-only endpoint probe during preview-source-activation
+  --supersede-noisy-chg    During audit-staging-quality / reconcile-staging, flag or supersede chg_* items with zero normalized diffs
+  --pause-non-compliant    During audit-source-permissions --apply, pause Active/Degraded sources lacking documented permission evidence
+  --backfill-verified-metadata During audit-source-permissions, backfill verified Master ATS API docs/terms URLs & timeout defaults
   --file=<path>            Portable JSON/JSONL file path for import-candidates, correct-pending, reconcile-published, or diagnose-records
-  --format=json|jsonl|auto Override import format detection (default: auto)
+  --format=json|jsonl|csv|auto Override format detection (default: auto)
   --scope=pending|published|all  Scope for revalidate-evidence (default: pending)
-  --manifest=<path>        Reviewed manifest JSON path for publish-approved, approve-sources, or activate-sources
+  --manifest=<path>        Reviewed manifest JSON path (UTF-8 with/without BOM) for publish-approved, approve-sources, or activate-sources
   --ids=id1,id2,...        Explicit comma-separated candidate IDs (for publish-approved, repair-records, correct-pending, reconcile-published, audit-publications, reconcile-projections, or revalidate-evidence)
   --out=<path>             Optional output path to save diagnostic, audit, reconciliation, review manifest, source activation manifest, or revalidation report JSON
+  --csv-out=<path>         Optional CSV export path for review-candidates, audit-staging-quality, or reconcile-staging
   --group=<group>          Optional Master Source Library group filter for onboard-sources (e.g. employer_ats_boards)
   --submit-for-verification Put newly onboarded sources in Pending Verification instead of Draft
-  --source-ids=s1,s2       Explicit comma-separated source IDs for preview-source-activation, approve-sources, activate-sources, or run-ingestion
+  --source-ids=s1,s2       Explicit comma-separated source IDs for preview-source-activation, approve-sources, activate-sources, audit-source-permissions, or run-ingestion
   --max-sources=<1..20>    Bounded source cap for run-ingestion
   --max-records=<1..100>   Bounded record cap for run-ingestion, audit-publications, or revalidate-evidence
   --notes="<text>"         Explicit owner verification notes (>= 10 chars) for approve-sources
@@ -482,6 +521,10 @@ function ensureSafeLocalPath(rawFilePath: string): string {
     throw new Error('Invalid file path.');
   }
   return resolved;
+}
+
+function readTextFileUtf8NoBom(filePath: string): string {
+  return stripUtf8Bom(fs.readFileSync(filePath, 'utf8'));
 }
 
 async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
@@ -652,8 +695,11 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     case 'reconcile-published': {
       const datasetPathRel = args.file || 'data/verified-opportunity-candidates-c02-03a.json';
       const resolvedPath = ensureSafeLocalPath(datasetPathRel);
-      const rawContent = fs.readFileSync(resolvedPath, 'utf8');
-      const parsed = parsePortableCandidatesContent(rawContent, args.format);
+      const rawContent = readTextFileUtf8NoBom(resolvedPath);
+      const parsed = parsePortableCandidatesContent(
+        rawContent,
+        args.format === 'csv' ? 'auto' : args.format
+      );
       if (parsed.parseErrors.length > 0) {
         console.error(
           JSON.stringify(
@@ -720,8 +766,11 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       try {
         const resolvedDatasetPath = ensureSafeLocalPath(candidateFileRel);
         if (fs.existsSync(resolvedDatasetPath)) {
-          const rawDataset = fs.readFileSync(resolvedDatasetPath, 'utf8');
-          const parsedDataset = parsePortableCandidatesContent(rawDataset, args.format);
+          const rawDataset = readTextFileUtf8NoBom(resolvedDatasetPath);
+          const parsedDataset = parsePortableCandidatesContent(
+            rawDataset,
+            args.format === 'csv' ? 'auto' : args.format
+          );
           expectedCandidateIds = parsedDataset.candidates
             .map((entry) => (typeof entry.candidate.id === 'string' ? entry.candidate.id.trim() : ''))
             .filter(Boolean);
@@ -926,8 +975,8 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       let manifest: SourceActivationManifestV1 | null = null;
       if (args.manifest) {
         const manifestPath = ensureSafeLocalPath(args.manifest);
-        const rawManifest = fs.readFileSync(manifestPath, 'utf8');
-        manifest = JSON.parse(rawManifest) as SourceActivationManifestV1;
+        const rawManifest = readTextFileUtf8NoBom(manifestPath);
+        manifest = parseJsonWithOptionalBom<SourceActivationManifestV1>(rawManifest);
       }
 
       const result = await approveSourcesBatchServer(
@@ -960,8 +1009,8 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       let manifest: SourceActivationManifestV1 | null = null;
       if (args.manifest) {
         const manifestPath = ensureSafeLocalPath(args.manifest);
-        const rawManifest = fs.readFileSync(manifestPath, 'utf8');
-        manifest = JSON.parse(rawManifest) as SourceActivationManifestV1;
+        const rawManifest = readTextFileUtf8NoBom(manifestPath);
+        manifest = parseJsonWithOptionalBom<SourceActivationManifestV1>(rawManifest);
       }
 
       const result = await activateApprovedSourcesBatchServer(
@@ -980,6 +1029,39 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           {
             operation: 'activate-sources',
             result,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'audit-source-permissions': {
+      const auditResult = await auditSourcePermissionComplianceServer(
+        { uid: actor.uid, email: actor.email || '', adminRole: actor.adminRole },
+        {
+          sourceIds: args.sourceIds.length > 0 ? args.sourceIds : undefined,
+          pauseNonCompliant: args.pauseNonCompliant,
+          backfillVerifiedMasterMetadata: args.backfillVerifiedMetadata,
+          reason: args.reason || args.notes || undefined,
+          apply: args.apply,
+        },
+        { db, nowIso }
+      );
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(auditResult, null, 2), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'audit-source-permissions',
+            reportSavedTo: args.out || null,
+            result: auditResult,
           },
           null,
           2
@@ -1225,7 +1307,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     }
 
     case 'inspect-staging': {
-      const stagingItems = await listStagingItemsFromFirestore({ db, limit: 200 });
+      const stagingItems = await listStagingItemsFromFirestore({ db, limit: 250 });
       const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
       const pendingOpps = adminCat.opportunities.filter((o) => o.status === 'pending_review');
 
@@ -1239,6 +1321,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
               approved_published: stagingItems.filter((i) => i.status === 'approved_published')
                 .length,
               rejected: stagingItems.filter((i) => i.status === 'rejected').length,
+              superseded: stagingItems.filter((i) => i.status === 'superseded').length,
             },
             pendingStagingItems: stagingItems
               .filter((i) => i.status === 'pending_review')
@@ -1247,10 +1330,21 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
                 sourceId: i.sourceId,
                 sourceName: i.sourceName,
                 proposalKind: i.proposalKind,
+                targetOpportunityId: i.targetOpportunityId ?? null,
                 title: i.proposedOpportunity.title,
                 organization: i.proposedOpportunity.organization,
+                canonicalOrganization:
+                  i.proposedOpportunity.canonicalOrganization ?? i.proposedOpportunity.organization,
                 deadline: i.proposedOpportunity.deadline,
                 deadlineExactAt: i.proposedOpportunity.deadlineExactAt ?? null,
+                availabilityStatus: i.proposedOpportunity.availabilityStatus ?? null,
+                enrichmentStatus:
+                  i.enrichmentStatus ?? i.proposedOpportunity.enrichmentStatus ?? 'complete',
+                audienceRelevance:
+                  i.audienceRelevance?.audienceRelevance ?? i.audienceRelevance?.category ?? null,
+                relevanceConfidence: i.audienceRelevance?.relevanceConfidence ?? null,
+                materialChangesCount: i.materialChanges.length,
+                materialChanges: i.materialChanges,
                 officialUrl: i.proposedOpportunity.officialUrl,
                 experienceRequirementStatus:
                   i.proposedOpportunity.experienceRequirementStatus ?? 'unknown',
@@ -1276,13 +1370,117 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       return;
     }
 
+    case 'audit-staging-quality': {
+      // Strictly read-only audit of pending staging items.
+      const auditRes = await auditOrReconcileStagingServer(actor, {
+        db,
+        mode: 'dry_run',
+        nowIso,
+        supersedeNoisyMaterialChanges: args.supersedeNoisyChg,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(auditRes, null, 2), 'utf8');
+      }
+      if (args.csvOut) {
+        const csvPath = ensureSafeLocalPath(args.csvOut);
+        fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+        fs.writeFileSync(csvPath, formatBulkReviewReportAsCsv(auditRes.refreshedReport), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'audit-staging-quality',
+            readOnly: true,
+            reportSavedTo: args.out || null,
+            csvSavedTo: args.csvOut || null,
+            destructiveDeletesPermitted: auditRes.destructiveDeletesPermitted,
+            autoPublishedCount: auditRes.autoPublishedCount,
+            summary: {
+              totalStagingEvaluated: auditRes.totalStagingEvaluated,
+              wouldNormalizeCount: auditRes.normalizedOrWouldNormalizeCount,
+              wouldSupersedeNoisyChgCount: auditRes.supersededNoisyChgCount,
+              employerAliasesFixedCount: auditRes.employerAliasesFixedCount,
+              reclassifiedCount: auditRes.reclassifiedCount,
+              readyForApprovalCount: auditRes.readyForApprovalCount,
+              holdCount: auditRes.holdCount,
+              materialChangeReviewCount: auditRes.materialChangeReviewCount,
+              duplicateCount: auditRes.duplicateCount,
+              closedCount: auditRes.closedCount,
+            },
+            items: auditRes.items,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'reconcile-staging': {
+      const recRes = await auditOrReconcileStagingServer(actor, {
+        db,
+        mode,
+        nowIso,
+        reason: args.reason || undefined,
+        supersedeNoisyMaterialChanges: args.supersedeNoisyChg,
+      });
+
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(recRes, null, 2), 'utf8');
+      }
+      if (args.csvOut) {
+        const csvPath = ensureSafeLocalPath(args.csvOut);
+        fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+        fs.writeFileSync(csvPath, formatBulkReviewReportAsCsv(recRes.refreshedReport), 'utf8');
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'reconcile-staging',
+            mode: recRes.mode,
+            reportSavedTo: args.out || null,
+            csvSavedTo: args.csvOut || null,
+            destructiveDeletesPermitted: recRes.destructiveDeletesPermitted,
+            autoPublishedCount: recRes.autoPublishedCount,
+            auditEventId: recRes.auditEventId,
+            summary: {
+              totalStagingEvaluated: recRes.totalStagingEvaluated,
+              normalizedOrWouldNormalizeCount: recRes.normalizedOrWouldNormalizeCount,
+              supersededNoisyChgCount: recRes.supersededNoisyChgCount,
+              employerAliasesFixedCount: recRes.employerAliasesFixedCount,
+              reclassifiedCount: recRes.reclassifiedCount,
+              readyForApprovalCount: recRes.readyForApprovalCount,
+              holdCount: recRes.holdCount,
+              materialChangeReviewCount: recRes.materialChangeReviewCount,
+              duplicateCount: recRes.duplicateCount,
+              closedCount: recRes.closedCount,
+            },
+            items: recRes.items,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
     case 'import-candidates': {
       if (!args.file) {
         throw new Error('import-candidates requires --file=<path-to-json-or-jsonl>.');
       }
       const filePath = ensureSafeLocalPath(args.file);
-      const rawContent = fs.readFileSync(filePath, 'utf8');
-      const parsed = parsePortableCandidatesContent(rawContent, args.format);
+      const rawContent = readTextFileUtf8NoBom(filePath);
+      const parsed = parsePortableCandidatesContent(
+        rawContent,
+        args.format === 'csv' ? 'auto' : args.format
+      );
       if (parsed.parseErrors.length > 0) {
         console.error(
           JSON.stringify(
@@ -1351,8 +1549,11 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         throw new Error('correct-pending requires --file=<path-to-corrected-json-or-jsonl>.');
       }
       const filePath = ensureSafeLocalPath(args.file);
-      const rawContent = fs.readFileSync(filePath, 'utf8');
-      const parsed = parsePortableCandidatesContent(rawContent, args.format);
+      const rawContent = readTextFileUtf8NoBom(filePath);
+      const parsed = parsePortableCandidatesContent(
+        rawContent,
+        args.format === 'csv' ? 'auto' : args.format
+      );
       if (parsed.parseErrors.length > 0) {
         console.error(
           JSON.stringify(
@@ -1522,7 +1723,15 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         console.error(`[catalogue-operations][review-candidates][WARNING] ${w}`);
       }
 
-      if (args.out) {
+      let manifestSavedTo: string | null = null;
+      let csvSavedTo: string | null = null;
+
+      if (args.format === 'csv' && args.out && !args.csvOut) {
+        const csvPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+        fs.writeFileSync(csvPath, formatBulkReviewReportAsCsv(report), 'utf8');
+        csvSavedTo = args.out;
+      } else if (args.out) {
         const outPath = ensureSafeLocalPath(args.out);
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
         fs.writeFileSync(
@@ -1530,20 +1739,51 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           JSON.stringify(report.approvalManifestTemplate, null, 2),
           'utf8'
         );
+        manifestSavedTo = args.out;
+      }
+
+      if (args.csvOut) {
+        const csvPath = ensureSafeLocalPath(args.csvOut);
+        fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+        fs.writeFileSync(csvPath, formatBulkReviewReportAsCsv(report), 'utf8');
+        csvSavedTo = args.csvOut;
       }
 
       const toCompactRow = (it: BulkReviewCandidateReportItem) => ({
         candidateId: it.candidateId,
-        title: it.title,
+        sourceKind: it.sourceKind,
+        proposalKind: it.proposalKind,
+        targetOpportunityId: it.targetOpportunityId,
+        sourceId: it.sourceId,
+        sourceName: it.sourceName,
+        canonicalOrganization: it.canonicalOrganization,
         organization: it.organization,
+        title: it.title,
         category: it.category,
         reviewStatus: it.reviewStatus,
+        recommendedAction: it.recommendedAction,
+        audienceRelevanceCategory: it.audienceRelevanceCategory,
+        relevanceConfidence: it.relevanceConfidence,
+        experienceRequirementStatus: it.experienceRequirementStatus,
+        minExperienceMonths: it.minExperienceMonths,
+        maxExperienceMonths: it.maxExperienceMonths,
+        eligibleDegrees: it.eligibleDegrees,
+        eligibleBatches: it.eligibleBatches,
+        location: it.location,
+        geographicEligibilityStatus: it.geographicEligibilityStatus,
         deadline: it.deadline,
         deadlineExactAt: it.deadlineExactAt,
         deadlineType: it.deadlineType,
         availabilityStatus: it.availabilityStatus,
+        availabilityVerificationStatus: it.availabilityVerificationStatus,
+        eligibilityVerificationStatus: it.eligibilityVerificationStatus,
+        enrichmentStatus: it.enrichmentStatus,
         applicationCycleType: it.applicationCycleType,
         officialEvidenceLinks: it.officialEvidenceLinks,
+        eligibilityEvidenceExcerpts: it.eligibilityEvidenceExcerpts,
+        duplicateWarnings: it.duplicateWarnings,
+        materialChangeSummary: it.materialChangeSummary,
+        blockingReasons: it.blockingReasons,
         reviewReasons: it.reviewReasons,
         verificationWarnings: it.verificationWarnings,
         proposedCorrections: it.proposedCorrections,
@@ -1567,10 +1807,12 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
               warnings: reviewWarnings,
             },
             manifestExpiresAt: report.approvalManifestTemplate.manifestExpiresAt,
-            approvalManifestSavedTo: args.out || null,
+            approvalManifestSavedTo: manifestSavedTo,
+            csvSavedTo,
             summary: {
               totalPendingCandidates: report.totalPendingCandidates,
               readyForApprovalCount: report.readyForApprovalCount,
+              materialChangeReviewCount: report.materialChangeReviewCount,
               holdNeedsVerificationCount: report.holdNeedsVerificationCount,
               rejectExpiredCount: report.rejectExpiredCount,
               rejectDuplicateCount: report.rejectDuplicateCount,
@@ -1602,8 +1844,8 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
       let manifest: BulkPublishApprovalManifestV1 | null = null;
       if (args.manifest) {
         const manifestPath = ensureSafeLocalPath(args.manifest);
-        const rawManifest = fs.readFileSync(manifestPath, 'utf8');
-        manifest = JSON.parse(rawManifest) as BulkPublishApprovalManifestV1;
+        const rawManifest = readTextFileUtf8NoBom(manifestPath);
+        manifest = parseJsonWithOptionalBom<BulkPublishApprovalManifestV1>(rawManifest);
       }
 
       const result = await publishApprovedCandidatesServer(

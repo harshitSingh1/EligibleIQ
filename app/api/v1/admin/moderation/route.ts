@@ -25,9 +25,15 @@ import {
   moderateOpportunityServer,
 } from '@/lib/catalogue/server';
 import {
+  buildBulkReviewReport,
+  formatBulkReviewReportAsCsv,
+  type BulkReviewReport,
+} from '@/lib/catalogue/bulk-import-and-review';
+import {
   listRawRecordsFromFirestore,
   listStagingItemsFromFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
+import { reviewAndPublishStagingItemServer } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
   generateRequestId,
   getFirebaseAdminFirestore,
@@ -88,7 +94,8 @@ export async function GET(req: NextRequest) {
   }
 
   const url = new URL(req.url);
-  const includeInbox = url.searchParams.get('include') === 'inbox';
+  const exportFormat = (url.searchParams.get('export') || '').trim().toLowerCase();
+  const includeInbox = url.searchParams.get('include') === 'inbox' || exportFormat === 'csv' || exportFormat === 'json';
 
   const roleAccess = requireServerAdminPermission(authResult, 'view_users_and_roles');
   const registryResult = roleAccess.allowed
@@ -141,8 +148,8 @@ export async function GET(req: NextRequest) {
     auditSnap,
   ] = await Promise.allSettled([
     loadAdminOpportunityCatalogue(permCheck.identity),
-    listStagingItemsFromFirestore({ limit: 150 }),
-    listRawRecordsFromFirestore({ limit: 150 }),
+    listStagingItemsFromFirestore({ limit: 250 }),
+    listRawRecordsFromFirestore({ limit: 250 }),
     db.collection('organizations').limit(200).get(),
     db.collection('organizationOpportunitySubmissions').limit(200).get(),
     db.collection('campaigns').limit(200).get(),
@@ -210,6 +217,48 @@ export async function GET(req: NextRequest) {
         })
       : [];
 
+  let reviewReport: BulkReviewReport | null = null;
+  try {
+    const nowIso = new Date().toISOString();
+    reviewReport = buildBulkReviewReport({
+      pendingOpportunities: opportunities.filter((o) => o.status === 'pending_review'),
+      pendingStagingItems: stagingItems.filter((s) => s.status === 'pending_review'),
+      publishedOpportunities: opportunities.filter((o) => o.status === 'published'),
+      referenceNowIso: nowIso,
+    });
+  } catch {
+    reviewReport = null;
+  }
+
+  if (exportFormat === 'csv' || exportFormat === 'json') {
+    const safeReport =
+      reviewReport ||
+      buildBulkReviewReport({
+        pendingOpportunities: [],
+        pendingStagingItems: [],
+        publishedOpportunities: [],
+      });
+    if (exportFormat === 'csv') {
+      const csv = formatBulkReviewReportAsCsv(safeReport);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="eligibleiq-moderation-review.csv"',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+    return new Response(JSON.stringify(safeReport, null, 2), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="eligibleiq-moderation-review.json"',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
   return jsonSuccess(
     {
       actor: {
@@ -226,6 +275,7 @@ export async function GET(req: NextRequest) {
         campaigns,
         reports,
         auditLogs,
+        reviewReport,
         availability: {
           opportunities: catRes.status === 'fulfilled',
           staging: stagingRes.status === 'fulfilled',
@@ -259,6 +309,7 @@ export async function POST(req: NextRequest) {
       | 'mutate_admin_role'
       | 'invalidate_public_caches'
       | 'moderate_opportunity_review'
+      | 'moderate_staging_item'
       | 'moderate_organization_verification'
       | 'moderate_campaign'
       | 'resolve_student_report';
@@ -270,6 +321,9 @@ export async function POST(req: NextRequest) {
     reason?: string;
     // Opportunity moderation
     opportunityId?: string;
+    // Staging moderation
+    stagingId?: string;
+    verificationNotes?: string;
     decision?:
       | ModerationReviewRecord['decision']
       | 'archive'
@@ -867,6 +921,41 @@ export async function POST(req: NextRequest) {
       },
       { requestId, cacheStatus: 'BYPASS' }
     );
+  }
+
+  if (parsed.data.action === 'moderate_staging_item') {
+    const stagingId = String(parsed.data.stagingId || '').trim();
+    const decision = parsed.data.decision === 'reject' ? 'reject' : 'approve_and_publish';
+    if (!stagingId) {
+      return jsonError('VALIDATION_ERROR', 'stagingId is required.', { requestId });
+    }
+    try {
+      const reviewRes = await reviewAndPublishStagingItemServer(authResult.identity, {
+        stagingId,
+        decision,
+        reason: String(parsed.data.reason || parsed.data.verificationNotes || parsed.data.reviewNotes || ''),
+        verificationStatus:
+          parsed.data.verificationStatus === 'verified_third_party'
+            ? 'verified_third_party'
+            : 'officially_verified',
+        verificationMethod: String(
+          parsed.data.verificationMethod || 'Manual official source verification from moderation console'
+        ),
+        verificationNotes: String(
+          parsed.data.verificationNotes || parsed.data.reviewNotes || parsed.data.reason || ''
+        ),
+      });
+      invalidateAllPublicCaches();
+      return jsonSuccess(reviewRes, { requestId, cacheStatus: 'BYPASS' });
+    } catch (err) {
+      if (err instanceof CatalogueServiceError) {
+        return jsonError(err.code, err.message, { status: err.statusCode, requestId });
+      }
+      return jsonError('UPSTREAM_UNAVAILABLE', 'Staging moderation could not be persisted.', {
+        status: 503,
+        requestId,
+      });
+    }
   }
 
   return jsonError('VALIDATION_ERROR', 'Unsupported admin moderation action.', {

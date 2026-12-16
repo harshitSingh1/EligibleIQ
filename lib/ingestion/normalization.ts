@@ -60,6 +60,89 @@ export function normalizeTitleKey(title: string | undefined | null): string {
     .trim();
 }
 
+const EMPLOYER_DISPLAY_ALIASES: Record<string, string> = {
+  fampay: 'FamPay',
+  'fam fampay': 'FamPay',
+  'fam app': 'FamPay',
+  rubrik: 'Rubrik',
+  paytm: 'Paytm',
+  one97: 'Paytm',
+  'one97 communications': 'Paytm',
+  'sarvam ai': 'Sarvam AI',
+  sarvam: 'Sarvam AI',
+  hevo: 'Hevo Data',
+  'hevo data': 'Hevo Data',
+  meesho: 'Meesho',
+  celonis: 'Celonis',
+  zscaler: 'Zscaler',
+  stripe: 'Stripe',
+  razorpay: 'Razorpay',
+  groww: 'Groww',
+  composio: 'Composio',
+};
+
+/**
+ * Normalizes messy ATS board/company names (e.g. "Rubrik Job Board", "Fam (FamPay)",
+ * "Sarvam AI Careers (Ashby)") into clean canonical employer display names and comparison keys.
+ */
+export function canonicalizeEmployerName(rawName: string | undefined | null): {
+  displayName: string;
+  canonicalKey: string;
+} {
+  let cleaned = cleanText(rawName);
+  if (!cleaned) return { displayName: '', canonicalKey: '' };
+
+  // Strip ATS platform/board labels in parentheses or suffixes
+  cleaned = cleaned
+    .replace(/\s*\((?:greenhouse|lever|ashby|workday|smartrecruiters|job\s*board|careers?)[^)]*\)\s*/gi, ' ')
+    .replace(/\s*[-–|]\s*(?:official\s+)?(?:careers?|jobs?|job\s*board|hiring|talent)\b.*$/i, '')
+    .replace(/\s+\b(?:official\s+)?(?:job\s+boards?|careers?\s+(?:portal|page)|careers?)\b$/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  // Explicit alias check on cleaned or parenthetical forms like "Fam (FamPay)"
+  const parenAliasMatch = /\(([^)]+)\)/.exec(cleaned);
+  const candidatesToCheck = [
+    normalizeOrganizationKey(cleaned),
+    parenAliasMatch ? normalizeOrganizationKey(parenAliasMatch[1]) : '',
+    normalizeOrganizationKey(cleaned.replace(/\([^)]*\)/g, ' ')),
+  ].filter(Boolean);
+
+  for (const key of candidatesToCheck) {
+    if (EMPLOYER_DISPLAY_ALIASES[key]) {
+      const displayName = EMPLOYER_DISPLAY_ALIASES[key];
+      return {
+        displayName,
+        canonicalKey: normalizeOrganizationKey(displayName),
+      };
+    }
+  }
+
+  return {
+    displayName: cleaned,
+    canonicalKey: normalizeOrganizationKey(cleaned),
+  };
+}
+
+/**
+ * Strips HTML tags, collapses whitespace, and lowercases text for noise-tolerant
+ * material change comparison without fabricating or mutating stored source prose.
+ */
+export function normalizeComparisonText(input: string | undefined | null): string {
+  const cleaned = cleanText(input);
+  if (!cleaned) return '';
+  return cleaned
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/(\d),(\d)/g, '$1$2')
+    .replace(/\b(rs|inr)\.(?=\s*\d)/gi, '$1 ')
+    .replace(/[,;•·|–—]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 export function canonicalizeUrl(rawUrl: string | undefined | null): {
   canonicalUrl: string;
   isValid: boolean;

@@ -404,8 +404,79 @@ npx tsx scripts/catalogue-operations.ts inventory --email="$OwnerEmail"
 
 ---
 
+## Step 11 — Production Candidate Quality, Staging Reconciliation, Permission Compliance & Incremental Continuation (C02.03B.01)
+
+Use this sequence to audit source permission compliance, normalize existing pending staging items (employer aliases, experience classification, availability honesty, `incomplete_title_summary_only` gating, and noisy `chg_*` diff suppression), drain deferred Greenhouse enrichment/batch continuations, and export both JSON + CSV review reports.
+
+> **Windows UTF-8 BOM Note**: PowerShell editors and `Set-Content -Encoding UTF8` in Windows PowerShell 5.1 prepend a UTF-8 BOM (`\uFEFF`). `scripts/catalogue-operations.ts` automatically strips leading UTF-8 BOMs from all `--file` and `--manifest` inputs, and you can also write clean UTF-8 without BOM using `Set-Content -Encoding utf8NoBOM` in PowerShell 7+.
+
+### 11.1 Audit & Reconcile Source Permission Compliance (Backfill Verified ATS Terms/Docs & Flag Missing Scope)
+
+```powershell
+# Strictly read-only permission compliance audit across active/verified sources
+npx tsx scripts/catalogue-operations.ts audit-source-permissions --email="$OwnerEmail" --out="tmp-source-permission-audit.json"
+
+# Dry-run backfill of verified official ATS API docs/terms URLs & Meesho 20s timeout
+npx tsx scripts/catalogue-operations.ts audit-source-permissions --email="$OwnerEmail" --backfill-verified-metadata --pause-non-compliant
+
+# Apply metadata backfill (and pause any non-compliant Active sources lacking documented API/terms evidence)
+npx tsx scripts/catalogue-operations.ts audit-source-permissions --email="$OwnerEmail" --backfill-verified-metadata --pause-non-compliant --apply --reason="C02.03B.01 source permission governance audit and timeout update"
+```
+
+### 11.2 Audit & Non-Destructively Reconcile Existing Pending Staging Quality
+
+```powershell
+# Read-only quality audit + normalized diff check (also writes inspectable CSV)
+npx tsx scripts/catalogue-operations.ts audit-staging-quality --email="$OwnerEmail" --supersede-noisy-chg --csv-out="tmp-staging-audit.csv" --out="tmp-staging-audit.json"
+
+# Dry-run preview of non-destructive staging metadata normalization (never auto-publishes or deletes)
+npx tsx scripts/catalogue-operations.ts reconcile-staging --email="$OwnerEmail" --supersede-noisy-chg
+
+# Apply non-destructive normalization (canonicalizes aliases like Rubrik Job Board -> Rubrik, Fam (FamPay) -> FamPay; holds incomplete/experienced/uncertain items; supersedes noisy chg_* items with zero substantive drift)
+npx tsx scripts/catalogue-operations.ts reconcile-staging --email="$OwnerEmail" --supersede-noisy-chg --apply --reason="C02.03B.01 normalize pending staging metadata and suppress noisy diffs"
+```
+
+### 11.3 Retry Meesho & Drain Incremental ATS Continuations (`pendingEnrichmentExternalIds` / `pendingBatchExternalIds`)
+
+```powershell
+# Retry Meesho with updated 20000ms bounded timeout + transient retry/backoff
+npx tsx scripts/catalogue-operations.ts run-ingestion --email="$OwnerEmail" --source-ids="src-master-ats-meesho" --max-records=25 --apply
+
+# Continue draining deferred Greenhouse/Lever/Ashby enrichments or batches across active boards (safe continuation skips 304 and skips cls_* closure until snapshotComplete=true)
+npx tsx scripts/catalogue-operations.ts run-ingestion --email="$OwnerEmail" --max-sources=10 --max-records=25 --apply
+```
+
+### 11.4 Export Side-by-Side CSV & Refreshed Fingerprinted Approval Manifest
+
+```powershell
+# Generate CSV review sheet (open in Excel/VS Code) AND refreshed fingerprinted approval manifest (all approved=false)
+npx tsx scripts/catalogue-operations.ts review-candidates --email="$OwnerEmail" --out="tmp-ats-approved-manifest.json" --csv-out="tmp-ats-review.csv"
+```
+
+Review `tmp-ats-review.csv` first (`proposalKind`, `targetOpportunityId`, `canonicalOrganization`, `audienceRelevanceCategory`, `experienceRequirementStatus`, `enrichmentStatus`, `availabilityStatus`, `materialChangeSummary`, `blockingReasons`, `officialEvidenceLinks`):
+- **`chg_*` (`material_change_requires_review`)**: Approving updates `targetOpportunityId` in-place cleanly without creating duplicates (and requires keeping the manifest's `expectedEvidenceFingerprint` unchanged plus explicit `verificationNotes`).
+- **Held items (`incomplete_title_summary_only`, `experience_unknown`, `geographic_eligibility_uncertain`, `experienced_only`)**: Keep `"approved": false` (or reject in Admin Moderation Console).
+
+### 11.5 Publish Explicitly Approved Candidates & Verify Live Catalogue Parity
+
+```powershell
+# Dry-run check of edited manifest
+npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-ats-approved-manifest.json" --approve-publish
+
+# Apply publication/update (BOM-safe even if edited in Windows PowerShell 5.1 / Notepad)
+npx tsx scripts/catalogue-operations.ts publish-approved --email="$OwnerEmail" --manifest="tmp-ats-approved-manifest.json" --approve-publish --apply --reason="Owner reviewed C02.03B.01 CSV and approved verified ATS listings"
+
+# Verify zero public projection anomalies & confirm inventory
+npx tsx scripts/catalogue-operations.ts audit-projections --email="$OwnerEmail"
+npx tsx scripts/catalogue-operations.ts verify-public-catalogue --email="$OwnerEmail"
+npx tsx scripts/catalogue-operations.ts inventory --email="$OwnerEmail"
+```
+
+---
+
 ## Known Boundaries & Limitations
 
 1. **Catalogue Query Scalability**: The current catalogue query layer uses a **5,000-record bounded scan** (`MAX_PUBLIC_CATALOGUE_SCAN_DOCS = 5000`) as a temporary safeguard against unbounded Firestore reads while preserving full-set filtering across the active catalogue. Before scaling EligibleIQ substantially beyond a few thousand active listings, migrate public catalogue filtering and sorting to dedicated Firestore composite-indexed server-side pagination / search indexing.
 2. **NSP Specification PDF Response Cap (Deferred to C02.03D)**: External evidence revalidation enforces a strict 32 KB bounded response cap when inspecting PDF headers/bodies. Larger official government PDFs (such as the Ishan Uday Special Scholarship Scheme specification PDF) remain honestly unresolved rather than raising or removing global response caps; dedicated streamed PDF parsing and official government document verification are scheduled for C02.03D.
+
 

@@ -30,6 +30,7 @@ import {
   validateSafeIngestionUrl,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import {
+  canonicalizeEmployerName,
   canonicalizeUrl,
   cleanText,
   normalizeExtractionToCandidate,
@@ -273,8 +274,11 @@ export function validateGreenhouseJobDetailUrl(
 export interface GreenhouseJobRelevanceResult {
   isIndiaOrRelevantRemote: boolean;
   isEntryOrStudentLevel: boolean;
+  isEntryOrStudentTitle: boolean;
   isExplicitlySenior: boolean;
   isPromisingForIndiaStudentCatalogue: boolean;
+  geographicStatus: ReturnType<typeof evaluateLightweightAtsListingPromising>['geographicStatus'];
+  priorityScore: number;
   reasons: string[];
 }
 
@@ -307,9 +311,6 @@ export function evaluateGreenhouseJobRelevance(
         .map((o) => `${cleanText(o?.name)} ${cleanText(o?.location)}`.trim())
         .filter(Boolean)
     : [];
-  const departmentText = Array.isArray(job.departments)
-    ? job.departments.map((d) => cleanText(d?.name)).filter(Boolean).join(' ')
-    : '';
 
   const lightweight = evaluateLightweightAtsListingPromising({
     title,
@@ -324,8 +325,11 @@ export function evaluateGreenhouseJobRelevance(
   return {
     isIndiaOrRelevantRemote,
     isEntryOrStudentLevel: lightweight.isEntryOrStudentTitle,
+    isEntryOrStudentTitle: lightweight.isEntryOrStudentTitle,
     isExplicitlySenior: lightweight.isExplicitlySeniorTitle,
     isPromisingForIndiaStudentCatalogue: lightweight.promising,
+    geographicStatus: lightweight.geographicStatus,
+    priorityScore: lightweight.priorityScore,
     reasons: lightweight.reasons,
   };
 }
@@ -567,10 +571,14 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         const reqHeaders: Record<string, string> = {
           accept: 'application/json',
         };
-        if (checkpoint?.lastEtag) {
+        const hasPendingContinuation = Boolean(
+          (checkpoint?.pendingBatchExternalIds && checkpoint.pendingBatchExternalIds.length > 0) ||
+            (checkpoint?.pendingEnrichmentExternalIds && checkpoint.pendingEnrichmentExternalIds.length > 0)
+        );
+        if (!hasPendingContinuation && checkpoint?.lastEtag) {
           reqHeaders['if-none-match'] = checkpoint.lastEtag;
         }
-        if (checkpoint?.lastModifiedHeader) {
+        if (!hasPendingContinuation && checkpoint?.lastModifiedHeader) {
           reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
         }
         const liveRes = await secureFetcher(config.endpointUrl, {
@@ -775,8 +783,14 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
     snapshotMarkerEntries.sort();
     const snapshotFingerprint = computeGreenhouseContentSha256(snapshotMarkerEntries.join('\n'));
 
-    // If the complete board snapshot fingerprint is identical to the previous checkpoint, short-circuit cleanly
+    const hasPendingContinuation = Boolean(
+      (checkpoint?.pendingBatchExternalIds && checkpoint.pendingBatchExternalIds.length > 0) ||
+        (checkpoint?.pendingEnrichmentExternalIds && checkpoint.pendingEnrichmentExternalIds.length > 0)
+    );
+
+    // If the complete board snapshot fingerprint is identical AND nothing is deferred from prior runs, short-circuit cleanly
     if (
+      !hasPendingContinuation &&
       checkpoint?.lastRecordHash &&
       checkpoint.lastRecordHash === snapshotFingerprint &&
       snapshotExternalIds.length > 0
@@ -791,6 +805,8 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
             effectivePayload.headers?.['last-modified'] ?? checkpoint.lastModifiedHeader ?? null,
           lastRecordHash: snapshotFingerprint,
           seenExternalPostingMarkers: nextPostingMarkers,
+          pendingBatchExternalIds: [],
+          pendingEnrichmentExternalIds: [],
           updatedAt: new Date().toISOString(),
         },
         rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
@@ -800,6 +816,11 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         httpOutcomes,
         totalDiscoveredInFeed: jobs.length,
         excludedForAudienceCount: 0,
+        excludedForGeographyCount: 0,
+        excludedForExperienceCount: 0,
+        deferredBatchExternalIds: [],
+        deferredEnrichmentExternalIds: [],
+        malformedCount: 0,
         skippedDetailFetchUnchangedCount: snapshotExternalIds.length,
         snapshotComplete: true,
         snapshotExternalIds,
@@ -809,29 +830,116 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
 
     const boundedCap = Math.max(
       1,
-      Math.min(source.maxRecordsPerRun, GREENHOUSE_MAX_RECORDS_HARD_CAP)
+      Math.min(
+        source.maxRecordsPerRun,
+        config.maxRecordsPerRun ?? source.maxRecordsPerRun,
+        GREENHOUSE_MAX_RECORDS_HARD_CAP
+      )
     );
 
     const filterForIndiaStudent =
       config.fieldMapping?.includeGlobalSeniorRoles !== true &&
       /india/i.test(source.countryOrRegionScope || 'India');
 
-    const candidateJobs: GreenhouseJobPayload[] = [];
+    const previousMarkers = checkpoint?.seenExternalPostingMarkers || {};
+    const hasPendingBatchContinuation = (checkpoint?.pendingBatchExternalIds?.length ?? 0) > 0;
+    const pendingContinuationSet = new Set([
+      ...(checkpoint?.pendingBatchExternalIds || []),
+      ...(checkpoint?.pendingEnrichmentExternalIds || []),
+    ]);
+
+    const prioritizedPromising: Array<{
+      job: GreenhouseJobPayload;
+      fullExternalKey: string | null;
+      marker: string;
+      priorityScore: number;
+      isEntryOrStudentTitle: boolean;
+      isPendingFromPriorRun: boolean;
+      isAlreadyProcessedUnchanged: boolean;
+    }> = [];
     let excludedForAudienceCount = 0;
+    let excludedForGeographyCount = 0;
+    let excludedForExperienceCount = 0;
+    let malformedCount = 0;
 
     for (const item of jobs) {
-      if (!item || typeof item !== 'object') continue;
+      if (!item || typeof item !== 'object') {
+        malformedCount += 1;
+        continue;
+      }
       const job = item as GreenhouseJobPayload;
+      if (job.id === undefined || job.id === null || !cleanText(job.title)) {
+        malformedCount += 1;
+        continue;
+      }
+      const numericJobId = String(job.id).trim();
+      const fullExternalKey = `greenhouse:${boardToken || source.id}:${numericJobId}`;
+      const isPendingFromPriorRun = pendingContinuationSet.has(fullExternalKey);
+      const marker =
+        typeof job.updated_at === 'string' && job.updated_at.trim()
+          ? job.updated_at.trim()
+          : `${cleanText(job.title)}|${cleanText(job.location?.name)}`;
+      const isAlreadyProcessedUnchanged = Boolean(
+        hasPendingBatchContinuation &&
+          !isPendingFromPriorRun &&
+          marker &&
+          previousMarkers[fullExternalKey] === marker
+      );
+
+      let priorityScore = 50;
+      let isEntryOrStudentTitle = false;
       if (filterForIndiaStudent) {
         const rel = evaluateGreenhouseJobRelevance(job);
         if (!rel.isPromisingForIndiaStudentCatalogue) {
           excludedForAudienceCount += 1;
+          if (
+            rel.geographicStatus === 'non_india_excluded' ||
+            rel.geographicStatus === 'geographic_uncertain'
+          ) {
+            excludedForGeographyCount += 1;
+          } else {
+            excludedForExperienceCount += 1;
+          }
           continue;
         }
+        priorityScore = rel.priorityScore;
+        isEntryOrStudentTitle = rel.isEntryOrStudentTitle;
       }
-      candidateJobs.push(job);
-      if (candidateJobs.length >= boundedCap) break;
+
+      prioritizedPromising.push({
+        job,
+        fullExternalKey,
+        marker,
+        priorityScore,
+        isEntryOrStudentTitle,
+        isPendingFromPriorRun,
+        isAlreadyProcessedUnchanged,
+      });
     }
+
+    const workQueue = hasPendingBatchContinuation
+      ? prioritizedPromising.filter(
+          (item) => item.isPendingFromPriorRun || !item.isAlreadyProcessedUnchanged
+        )
+      : prioritizedPromising;
+
+    // Prioritize deferred/pending items from prior runs and explicit intern/new-grad/entry titles first
+    workQueue.sort((a, b) => {
+      if (a.isPendingFromPriorRun !== b.isPendingFromPriorRun) {
+        return a.isPendingFromPriorRun ? -1 : 1;
+      }
+      if (a.isEntryOrStudentTitle !== b.isEntryOrStudentTitle) {
+        return a.isEntryOrStudentTitle ? -1 : 1;
+      }
+      return 0;
+    });
+
+    const candidateJobs = workQueue.slice(0, boundedCap);
+    const deferredBatchExternalIds = workQueue
+      .slice(boundedCap)
+      .map((p) => p.fullExternalKey)
+      .filter((k): k is string => Boolean(k))
+      .slice(0, 250);
 
     // Bounded incremental job-detail retrieval when lightweight listing omits `content`
     const requestedDetailCap = Number(
@@ -847,20 +955,18 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       )
     );
 
-    const previousMarkers = checkpoint?.seenExternalPostingMarkers || {};
     const enrichedJobs: GreenhouseJobPayload[] = [];
+    const deferredEnrichmentExternalIds: string[] = [];
     let detailFetchCount = 0;
     let skippedDetailFetchUnchangedCount = 0;
 
-    for (const job of candidateJobs) {
+    for (const candidate of candidateJobs) {
+      const { job, fullExternalKey, isEntryOrStudentTitle } = candidate;
       const hasContent = typeof job.content === 'string' && job.content.trim().length > 0;
       const numericJobId =
         job.id !== undefined && job.id !== null && /^[0-9]{1,20}$/.test(String(job.id).trim())
           ? String(job.id).trim()
           : null;
-      const fullExternalKey = numericJobId
-        ? `greenhouse:${boardToken || source.id}:${numericJobId}`
-        : null;
       const currentMarker =
         typeof job.updated_at === 'string' && job.updated_at.trim()
           ? job.updated_at.trim()
@@ -869,74 +975,82 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         fullExternalKey &&
           currentMarker &&
           previousMarkers[fullExternalKey] &&
-          previousMarkers[fullExternalKey] === currentMarker
+          previousMarkers[fullExternalKey] === currentMarker &&
+          !pendingContinuationSet.has(fullExternalKey)
       );
 
       let workingJob: GreenhouseJobPayload = job;
+      let detailFetchSkippedOrFailedDueToCap = false;
 
       if (!hasContent && isUnchangedSinceCheckpoint) {
         skippedDetailFetchUnchangedCount += 1;
-      } else if (
-        !hasContent &&
-        secureFetcher &&
-        boardToken &&
-        numericJobId &&
-        detailFetchCount < maxDetailFetches
-      ) {
-        const detailUrl = buildGreenhouseJobDetailEndpointUrl(boardToken, numericJobId);
-        const detailUrlCheck = validateGreenhouseJobDetailUrl(detailUrl, boardToken);
-        const detailSsrf = validateSafeIngestionUrl(detailUrl, {
-          allowedDomains: source.allowedDomains,
-          allowedPaths: source.allowedPaths,
-        });
+      } else if (!hasContent) {
+        if (secureFetcher && boardToken && numericJobId && detailFetchCount < maxDetailFetches) {
+          const detailUrl = buildGreenhouseJobDetailEndpointUrl(boardToken, numericJobId);
+          const detailUrlCheck = validateGreenhouseJobDetailUrl(detailUrl, boardToken);
+          const detailSsrf = validateSafeIngestionUrl(detailUrl, {
+            allowedDomains: source.allowedDomains,
+            allowedPaths: source.allowedPaths,
+          });
 
-        if (detailUrlCheck.valid && detailSsrf.safe) {
-          detailFetchCount += 1;
-          fetchAttempts += 1;
-          try {
-            const detailRes = await secureFetcher(detailUrl, {
-              method: 'GET',
-              approvedSource: source,
-              expectedConnectorType: 'greenhouse_job_board',
-              headers: { accept: 'application/json' },
-              timeoutMs: source.timeoutMs,
-              maxResponseBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
-            });
-            recordHttpOutcome(detailRes.statusCode);
-            if (detailRes.statusCode >= 200 && detailRes.statusCode < 300 && detailRes.bodyText) {
-              const parsedDetail = parseBoundedJsonSafely(detailRes.bodyText, {
-                maxBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
-                maxDepth: 15,
-                maxNodes: 10_000,
+          if (detailUrlCheck.valid && detailSsrf.safe) {
+            detailFetchCount += 1;
+            fetchAttempts += 1;
+            try {
+              const detailRes = await secureFetcher(detailUrl, {
+                method: 'GET',
+                approvedSource: source,
+                expectedConnectorType: 'greenhouse_job_board',
+                headers: { accept: 'application/json' },
+                timeoutMs: source.timeoutMs,
+                maxResponseBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
               });
-              if (parsedDetail.ok && parsedDetail.value && typeof parsedDetail.value === 'object') {
-                const detailObj = parsedDetail.value as GreenhouseJobPayload;
-                workingJob = {
-                  ...job,
-                  content: typeof detailObj.content === 'string' ? detailObj.content : job.content,
-                  application_deadline:
-                    detailObj.application_deadline ?? job.application_deadline ?? null,
-                  company_name: detailObj.company_name || job.company_name || null,
-                  departments: detailObj.departments || job.departments || null,
-                  offices: detailObj.offices || job.offices || null,
-                };
+              recordHttpOutcome(detailRes.statusCode);
+              if (detailRes.statusCode >= 200 && detailRes.statusCode < 300 && detailRes.bodyText) {
+                const parsedDetail = parseBoundedJsonSafely(detailRes.bodyText, {
+                  maxBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
+                  maxDepth: 15,
+                  maxNodes: 10_000,
+                });
+                if (parsedDetail.ok && parsedDetail.value && typeof parsedDetail.value === 'object') {
+                  const detailObj = parsedDetail.value as GreenhouseJobPayload;
+                  workingJob = {
+                    ...job,
+                    content: typeof detailObj.content === 'string' ? detailObj.content : job.content,
+                    application_deadline:
+                      detailObj.application_deadline ?? job.application_deadline ?? null,
+                    company_name: detailObj.company_name || job.company_name || null,
+                    departments: detailObj.departments || job.departments || null,
+                    offices: detailObj.offices || job.offices || null,
+                  };
+                }
+              } else if (fullExternalKey) {
+                detailFetchSkippedOrFailedDueToCap = true;
               }
+            } catch {
+              recordHttpOutcome(0);
+              detailFetchSkippedOrFailedDueToCap = true;
             }
-          } catch {
-            recordHttpOutcome(0);
-            // Fail closed for this single detail fetch without aborting the batch
           }
+        } else if (secureFetcher) {
+          detailFetchSkippedOrFailedDueToCap = true;
         }
       }
 
-      // Full audience screening (using fetched JD when available, or title + location when detail cap is reached):
-      // Catches titles like "Associate Software Engineer" that actually require 3+ years in JD,
-      // non-entry titles without a JD, and bare "Remote" listings without India/global eligibility.
+      const finalHasContent =
+        typeof workingJob.content === 'string' && workingJob.content.trim().length > 0;
+
+      if (!finalHasContent && detailFetchSkippedOrFailedDueToCap && fullExternalKey) {
+        if (deferredEnrichmentExternalIds.length < 250) {
+          deferredEnrichmentExternalIds.push(fullExternalKey);
+        }
+      }
+
+      // Full audience screening (using fetched JD when available, or strict title screening if un-enriched):
       if (filterForIndiaStudent) {
-        const sanitizedDesc =
-          typeof workingJob.content === 'string' && workingJob.content.trim()
-            ? sanitizeGreenhouseJobContent(workingJob.content)
-            : '';
+        const sanitizedDesc = finalHasContent
+          ? sanitizeGreenhouseJobContent(workingJob.content)
+          : '';
         const officeLocations = Array.isArray(workingJob.offices)
           ? workingJob.offices
               .map((o) => `${cleanText(o?.name)} ${cleanText(o?.location)}`.trim())
@@ -953,8 +1067,23 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
           secondaryLocations: officeLocations,
           department: deptText,
         });
-        if (!analysis.eligibleForStudentStaging) {
+
+        // If title explicitly indicates intern/new-grad/entry and detail was capped, keep in staged output
+        // strictly flagged as `incomplete_title_summary_only` (while also queued for enrichment next run).
+        // If generic title lacked full JD due to detail cap, defer rather than polluting staging with unknowns.
+        const keepAsDeferredIncompleteStudent =
+          !finalHasContent && detailFetchSkippedOrFailedDueToCap && isEntryOrStudentTitle;
+
+        if (!analysis.eligibleForStudentStaging && !keepAsDeferredIncompleteStudent) {
           excludedForAudienceCount += 1;
+          if (
+            analysis.geographicStatus === 'non_india_excluded' ||
+            analysis.geographicStatus === 'geographic_uncertain'
+          ) {
+            excludedForGeographyCount += 1;
+          } else {
+            excludedForExperienceCount += 1;
+          }
           continue;
         }
       }
@@ -962,13 +1091,23 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       enrichedJobs.push(workingJob);
     }
 
-    const latestUpdatedAt = enrichedJobs
-      .map((j) =>
-        typeof j.updated_at === 'string' ? String(j.updated_at) : ''
-      )
-      .filter(Boolean)
-      .sort()
-      .at(-1) || null;
+    const deferredKeySet = new Set([
+      ...deferredBatchExternalIds,
+      ...deferredEnrichmentExternalIds,
+    ]);
+    for (const defKey of deferredKeySet) {
+      delete nextPostingMarkers[defKey];
+    }
+
+    const latestUpdatedAt =
+      enrichedJobs
+        .map((j) => (typeof j.updated_at === 'string' ? String(j.updated_at) : ''))
+        .filter(Boolean)
+        .sort()
+        .at(-1) || null;
+
+    const snapshotComplete =
+      deferredBatchExternalIds.length === 0 && deferredEnrichmentExternalIds.length === 0;
 
     return {
       notModified: false,
@@ -980,6 +1119,8 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         lastPublishedMarker: latestUpdatedAt ?? checkpoint?.lastPublishedMarker ?? null,
         lastRecordHash: snapshotFingerprint,
         seenExternalPostingMarkers: nextPostingMarkers,
+        pendingBatchExternalIds: deferredBatchExternalIds,
+        pendingEnrichmentExternalIds: deferredEnrichmentExternalIds,
         updatedAt: new Date().toISOString(),
       },
       rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
@@ -989,8 +1130,13 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       httpOutcomes,
       totalDiscoveredInFeed: jobs.length,
       excludedForAudienceCount,
+      excludedForGeographyCount,
+      excludedForExperienceCount,
+      deferredBatchExternalIds,
+      deferredEnrichmentExternalIds,
+      malformedCount,
       skippedDetailFetchUnchangedCount,
-      snapshotComplete: true,
+      snapshotComplete,
       snapshotExternalIds,
       snapshotFingerprint,
     };
@@ -1027,15 +1173,19 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       if (seenExternalIds.has(extId)) continue;
       seenExternalIds.add(extId);
 
-      const rawOrganization = cleanText(
+      const rawOrgCandidate = cleanText(
         typeof job.company_name === 'string' && job.company_name.trim()
           ? job.company_name
           : source.name
       );
+      const rawOrganization =
+        canonicalizeEmployerName(rawOrgCandidate).displayName || rawOrgCandidate;
       const rawLocationText = cleanText(
         job.location && typeof job.location.name === 'string' ? job.location.name : ''
       );
       const rawDescription = sanitizeGreenhouseJobContent(job.content);
+      const enrichmentStatus: 'complete' | 'incomplete_title_summary_only' =
+        rawDescription.length > 0 ? 'complete' : 'incomplete_title_summary_only';
 
       const candidateUrl = cleanText(
         typeof job.absolute_url === 'string' ? job.absolute_url : ''
@@ -1110,6 +1260,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rawLocationText,
         rawCategoryHint,
         atsAnalysis,
+        enrichmentStatus,
         rawPayloadJson: {
           atsProvider: 'greenhouse',
           boardToken,
@@ -1119,14 +1270,17 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
           updated_at: job.updated_at ?? null,
           first_published: job.first_published ?? null,
           company_name: job.company_name ?? null,
+          canonical_organization: rawOrganization,
           location: job.location?.name ?? null,
           absolute_url: safeAppUrl || null,
           application_deadline: job.application_deadline ?? null,
           departments,
           offices,
           audienceRelevanceCategory: atsAnalysis.audienceCategory,
+          audienceRelevance: atsAnalysis.audienceRelevance,
           geographicStatus: atsAnalysis.geographicStatus,
           roleDomain: atsAnalysis.roleDomain,
+          enrichmentStatus,
         },
         minimalSnippetText: `${rawTitle} | ${rawOrganization}${
           rawLocationText ? ` | ${rawLocationText}` : ''
@@ -1207,6 +1361,9 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
 
     return {
       ...base,
+      organization:
+        canonicalizeEmployerName(rawRecord.rawOrganization || source.name).displayName ||
+        base.organization,
       category,
       summary:
         cleanText(rawRecord.rawDescription).slice(0, 560) ||
@@ -1227,6 +1384,11 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         ? { deadlineExactAt: base.deadlineExactAt }
         : {}),
       deadlineType: hasExplicitDeadline ? base.deadlineType : 'Deadline unspecified',
+      availabilityStatus: hasExplicitDeadline
+        ? base.deadlineExactAt
+          ? 'exact_official_closing_timestamp'
+          : 'official_fixed_deadline'
+        : 'open_deadline_unspecified',
       eligibleStages: atsAnalysis.eligibleStages,
       eligibleDegrees: atsAnalysis.eligibleDegrees,
       eligibleBatches: atsAnalysis.eligibleBatches,
@@ -1236,6 +1398,11 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       maxExperienceMonths: atsAnalysis.maxExperienceMonths,
       experienceRequirementStatus: atsAnalysis.experienceRequirementStatus,
       unknownEligibilityFields: atsAnalysis.unknownEligibilityFields,
+      enrichmentStatus:
+        rawRecord.enrichmentStatus ??
+        (cleanText(rawRecord.rawDescription).length > 0
+          ? 'complete'
+          : 'incomplete_title_summary_only'),
       requiredSkills: atsAnalysis.requiredSkills,
       requiredExam: 'None',
       requiredDocuments: [],

@@ -142,6 +142,30 @@ export function AdminModerationStagingInspector({
           </span>
         </div>
 
+        {item.proposalKind === 'material_change_proposal' && (
+          <div className={styles.calloutInfo} role="status">
+            <ShieldAlert size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+            <div>
+              <strong>Material Change Proposal (Updates Existing Listing):</strong> Approving and
+              publishing updates existing canonical record{' '}
+              <strong>{item.targetOpportunityId || 'linked target'}</strong> in place without
+              creating a duplicate listing.
+            </div>
+          </div>
+        )}
+
+        {(item.enrichmentStatus === 'incomplete_title_summary_only' ||
+          item.proposedOpportunity.enrichmentStatus === 'incomplete_title_summary_only') && (
+          <div className={styles.calloutWarn} role="status">
+            <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+            <div>
+              <strong>Incomplete Enrichment (Title/Summary Only):</strong> Full job description and
+              eligibility text have not been fetched yet. Run another bounded ingestion pass before
+              publishing.
+            </div>
+          </div>
+        )}
+
         {item.qualityReport.blockingIssues.length > 0 && (
           <div className={styles.calloutWarn} role="status">
             <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
@@ -152,20 +176,21 @@ export function AdminModerationStagingInspector({
           </div>
         )}
 
-        {item.validation.duplicateMatchType !== 'none' && (
-          <div className={styles.calloutWarn} role="status">
-            <ShieldAlert size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
-            <div>
-              <strong>Duplicate signal detected:</strong>{' '}
-              {item.validation.duplicateMatchType.replace(/_/g, ' ')} (
-              {Math.round(item.validation.duplicateSimilarityScore * 100)}% similarity
-              {item.validation.matchedOpportunityId
-                ? `, matched stable ID ${item.validation.matchedOpportunityId}`
-                : ''}
-              ).
+        {item.proposalKind !== 'material_change_proposal' &&
+          item.validation.duplicateMatchType !== 'none' && (
+            <div className={styles.calloutWarn} role="status">
+              <ShieldAlert size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+              <div>
+                <strong>Duplicate signal detected:</strong>{' '}
+                {item.validation.duplicateMatchType.replace(/_/g, ' ')} (
+                {Math.round(item.validation.duplicateSimilarityScore * 100)}% similarity
+                {item.validation.matchedOpportunityId
+                  ? `, matched stable ID ${item.validation.matchedOpportunityId}`
+                  : ''}
+                ).
+              </div>
             </div>
-          </div>
-        )}
+          )}
       </section>
 
       <div className={styles.sideBySide}>
@@ -258,6 +283,23 @@ export function AdminModerationStagingInspector({
                 <ul className={styles.factList}>
                   <li className={styles.factRow}>
                     <strong>Quality Tier:</strong> {item.qualityReport.qualityTier}
+                  </li>
+                  <li className={styles.factRow}>
+                    <strong>Audience Relevance:</strong>{' '}
+                    {item.audienceRelevance?.audienceRelevance ||
+                      item.audienceRelevance?.category ||
+                      'unknown'}{' '}
+                    (
+                    {Math.round((item.audienceRelevance?.relevanceConfidence ?? 0) * 100)}%
+                    confidence)
+                  </li>
+                  <li className={styles.factRow}>
+                    <strong>Enrichment Status:</strong>{' '}
+                    {item.enrichmentStatus || prop.enrichmentStatus || 'complete'}
+                  </li>
+                  <li className={styles.factRow}>
+                    <strong>Availability Status:</strong>{' '}
+                    {prop.availabilityStatus || 'Not classified'}
                   </li>
                   <li className={styles.factRow}>
                     <strong>Schema Valid:</strong> {item.validation.schemaValid ? 'Yes' : 'No'}

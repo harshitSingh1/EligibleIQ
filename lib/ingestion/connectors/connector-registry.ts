@@ -103,6 +103,8 @@ export interface SyncCheckpoint {
   lastPublishedMarker: string | null;
   lastRecordHash: string | null;
   seenExternalPostingMarkers?: Record<string, string>;
+  pendingBatchExternalIds?: string[];
+  pendingEnrichmentExternalIds?: string[];
   updatedAt: string;
 }
 
@@ -128,6 +130,7 @@ export interface RawDiscoveredRecord {
   minimalSnippetText: string;
   fetchedAt: string;
   atsAnalysis?: AtsPostingAnalysisResult;
+  enrichmentStatus?: 'complete' | 'incomplete_title_summary_only';
 }
 
 export interface ConnectorSecureFetchResponse {
@@ -241,6 +244,12 @@ export interface ConnectorBatchResult {
   httpOutcomes?: Record<string, number>;
   totalDiscoveredInFeed?: number;
   excludedForAudienceCount?: number;
+  excludedForGeographyCount?: number;
+  excludedForExperienceCount?: number;
+  deferredBatchExternalIds?: string[];
+  deferredEnrichmentExternalIds?: string[];
+  malformedCount?: number;
+  retryCount?: number;
   skippedDetailFetchUnchangedCount?: number;
   snapshotComplete?: boolean;
   snapshotExternalIds?: string[];

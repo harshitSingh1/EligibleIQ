@@ -66,6 +66,8 @@ export interface DurableIngestionCheckpoint {
   lastRecordHash: string | null;
   seenExternalPostingMarkers?: Record<string, string>;
   lastSnapshotExternalIds?: string[];
+  pendingBatchExternalIds?: string[];
+  pendingEnrichmentExternalIds?: string[];
   dailyRequestDateUtc?: string | null;
   dailyRequestCount?: number;
   circuitBreakerOpenUntilIso?: string | null;
@@ -90,8 +92,14 @@ export interface DurableIngestionSourceOutcome {
   rejectedMalformedCount: number;
   totalDiscoveredInFeed?: number;
   excludedForAudienceCount?: number;
+  excludedForGeographyCount?: number;
+  excludedForExperienceCount?: number;
   deduplicatedExistingCount?: number;
   flaggedClosedCount?: number;
+  deferredBatchCount?: number;
+  deferredEnrichmentCount?: number;
+  incompleteEnrichmentCount?: number;
+  retryCount?: number;
   fetchAttempts?: number;
   httpOutcomes?: Record<string, number>;
   snapshotComplete?: boolean;
@@ -117,8 +125,14 @@ export interface DurableIngestionRunRecord {
   sourcesSkipped: number;
   totalDiscoveredInFeed?: number;
   totalExcludedForAudience?: number;
+  totalExcludedForGeography?: number;
+  totalExcludedForExperience?: number;
   totalDeduplicatedExisting?: number;
   totalFlaggedClosed?: number;
+  totalDeferredBatch?: number;
+  totalDeferredEnrichment?: number;
+  totalIncompleteEnrichment?: number;
+  totalRetryCount?: number;
   totalStagedNew: number;
   totalStagedMaterialChanges: number;
   totalSkippedUnchanged: number;
@@ -167,6 +181,10 @@ export interface DurableMaterialChangeEntry {
     | 'applicationFee'
     | 'compensation'
     | 'eligibility'
+    | 'experience'
+    | 'location'
+    | 'workMode'
+    | 'category'
     | 'applicationUrl'
     | 'officialUrl'
     | 'title'
@@ -185,6 +203,7 @@ export type DurableStagingStatus = 'pending_review' | 'approved_published' | 're
 export interface DurableStagedOpportunityPayload {
   title: string;
   organization: string;
+  canonicalOrganization?: string;
   category: OpportunityRecord['category'];
   classification: string;
   summary: string;
@@ -195,6 +214,8 @@ export interface DurableStagedOpportunityPayload {
   deadline: string;
   deadlineExactAt?: string;
   deadlineType: OpportunityRecord['deadlineType'];
+  availabilityStatus?: OpportunityRecord['availabilityStatus'];
+  enrichmentStatus?: 'complete' | 'incomplete_title_summary_only';
   eligibleStages: OpportunityRecord['eligibleStages'];
   eligibleDegrees: string[];
   eligibleBatches: number[];
@@ -228,6 +249,8 @@ export interface DurableIngestionStagingItem {
   canonicalUrl: string;
   contentHashSha256: string;
   materialChangeHash: string | null;
+  enrichmentStatus?: 'complete' | 'incomplete_title_summary_only';
+  sourcePermissionStatus?: string;
   provenance: {
     sourceId: string;
     sourceName: string;
@@ -258,12 +281,17 @@ export interface DurableIngestionStagingItem {
   materialChanges: DurableMaterialChangeEntry[];
   audienceRelevance?: {
     category: string;
+    audienceRelevance?: string;
+    relevanceConfidence?: number;
     eligibleForStudentStaging: boolean;
     geographicStatus: string;
     roleDomain: string;
     employmentType: string;
     internshipTypeAndDuration: string | null;
     explicitlyAcceptsFreshers: boolean;
+    availabilityVerificationStatus?: string;
+    eligibilityVerificationStatus?: string;
+    eligibilityEvidenceExcerpts?: string[];
     reasons: string[];
   };
   evidenceSummary?: {
@@ -271,6 +299,7 @@ export interface DurableIngestionStagingItem {
     provenance: string;
     availabilityEvidence: string;
     eligibilityEvidence: string;
+    eligibilityEvidenceExcerpts?: string[];
     unknownFields: string[];
     duplicateMatchSummary: string;
     materialChangesSummary: string;

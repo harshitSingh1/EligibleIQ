@@ -729,10 +729,14 @@ export function classifyMaterialChangeField(
     case 'applicationFee':
       return 'compensation';
     case 'eligibility':
+    case 'experience':
       return 'eligibility';
     case 'applicationUrl':
     case 'officialUrl':
       return 'application_links';
+    case 'location':
+    case 'workMode':
+    case 'category':
     case 'title':
     case 'summary':
     default:
@@ -771,6 +775,14 @@ export function formatMaterialChangeFieldLabel(
       return 'Compensation';
     case 'eligibility':
       return 'Eligibility';
+    case 'experience':
+      return 'Experience Requirement';
+    case 'location':
+      return 'Location';
+    case 'workMode':
+      return 'Work Mode';
+    case 'category':
+      return 'Category';
     case 'applicationUrl':
       return 'Application Link';
     case 'officialUrl':

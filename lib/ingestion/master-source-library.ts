@@ -93,6 +93,12 @@ export interface MasterSourceCandidate {
     totalOpenJobs: number;
     indiaRelevantJobs: number;
   };
+  officialApiDocsUrl?: string | null;
+  usageTermsUrl?: string | null;
+  employerRestrictions?: string | null;
+  permittedAcquisitionScope?: string | null;
+  permittedDisplayScope?: string | null;
+  defaultTimeoutMs?: number | null;
 }
 
 export interface MasterCandidateGroupMeta {
@@ -349,6 +355,7 @@ interface AtsBoardCandidateInput {
   totalOpenJobs: number;
   indiaRelevantJobs: number;
   starterActivationRecommended?: boolean;
+  defaultTimeoutMs?: number;
 }
 
 function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCandidate {
@@ -375,6 +382,13 @@ function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCan
       : input.provider === 'lever'
         ? LEVER_API_DOCS_URL
         : ASHBY_API_DOCS_URL;
+
+  const usageTermsUrl =
+    input.provider === 'greenhouse'
+      ? 'https://legal.greenhouse.io/'
+      : input.provider === 'lever'
+        ? 'https://www.lever.co/terms-of-service/'
+        : 'https://www.ashbyhq.com/terms';
 
   const recommendedConnectorType: ConnectorType =
     input.provider === 'greenhouse'
@@ -407,6 +421,10 @@ function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCan
         ? [`/v0/postings/${input.boardId.toLowerCase()}`]
         : [`/posting-api/job-board/${input.boardId}`];
 
+  const employerRestrictions = `Public read-only ${providerLabel} job board for ${input.organization} (${input.careersUrl}). No applicant form automation, no login bypass, respect rate-limit ceiling and robots/terms restrictions.`;
+  const permittedAcquisitionScope = `Read-only GET requests to documented ${providerLabel} public job-board JSON API (${allowedPaths.join(', ')}) at <= 12 req/min.`;
+  const permittedDisplayScope = `Store normalized metadata and concise factual summary in EligibleIQ with canonical attribution to ${input.organization} and direct outbound apply link to the official posting URL.`;
+
   const base = createCandidate({
     id,
     sourceName: `${input.organization} Official Careers (${providerLabel} Public ATS API)`,
@@ -420,7 +438,7 @@ function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCan
     geographicScope: input.geographicScope,
     acquisitionClassification: 'official_api',
     recommendedPollingIntervalMinutes: 720,
-    evidenceUrls: [apiDocsUrl, input.careersUrl, officialDiscoveryUrl],
+    evidenceUrls: [apiDocsUrl, usageTermsUrl, input.careersUrl, officialDiscoveryUrl],
     allowedPaths,
     accessRestrictions: `Documented public read-only ${providerLabel} job board JSON API. No authentication bypass, no scraping of login-gated portals, rate-limited polling (<= 6 req/min), and strict student/early-career audience filtering before staging.`,
     onboardingNotes: `Live-verified via secureExternalFetch on 2026-12-15 (${input.totalOpenJobs} total jobs, ${input.indiaRelevantJobs} India-relevant openings). Tracks: ${input.roleTracksSummary}. Remains Draft/Pending Verification until explicitly reviewed and approved by Super Admin.`,
@@ -439,6 +457,12 @@ function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSourceCan
       totalOpenJobs: input.totalOpenJobs,
       indiaRelevantJobs: input.indiaRelevantJobs,
     },
+    officialApiDocsUrl: apiDocsUrl,
+    usageTermsUrl,
+    employerRestrictions,
+    permittedAcquisitionScope,
+    permittedDisplayScope,
+    defaultTimeoutMs: input.defaultTimeoutMs ?? null,
   };
 }
 
@@ -2941,6 +2965,7 @@ export const MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
     totalOpenJobs: 63,
     indiaRelevantJobs: 63,
     starterActivationRecommended: true,
+    defaultTimeoutMs: 20000,
   }),
   createAtsBoardCandidate({
     provider: 'lever',

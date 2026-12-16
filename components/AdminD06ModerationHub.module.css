@@ -779,6 +779,47 @@
   margin: 0;
 }
 
+.reviewTablePanel {
+  background: var(--mod-surface);
+  border: 1px solid var(--mod-border);
+  border-radius: 1.1rem;
+  padding: 1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.reviewTableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.reviewTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+  text-align: left;
+}
+
+.reviewTable th {
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid var(--mod-border-strong);
+  font-weight: 700;
+  color: var(--mod-ink-muted);
+  white-space: nowrap;
+}
+
+.reviewTable td {
+  padding: 0.6rem 0.65rem;
+  border-bottom: 1px solid var(--mod-border);
+  vertical-align: top;
+  color: var(--mod-ink);
+}
+
+.reviewTable tr:hover td {
+  background: var(--mod-surface-soft);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1180px) {
   .workbench {

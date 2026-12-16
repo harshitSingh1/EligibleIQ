@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
+  ExternalLink,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -23,6 +25,7 @@ import type {
   DurableIngestionStagingItem,
   DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
+import type { BulkReviewReport } from '@/lib/catalogue/bulk-import-and-review';
 import type { IssueReportRecord, OpportunityRecord } from '@/lib/opportunities-data';
 import type {
   AdminOrgVerificationDecision,
@@ -56,6 +59,7 @@ interface InboxPayload {
   campaigns: OrganizationCampaignRecord[];
   reports: IssueReportRecord[];
   auditLogs: AdminAuditEvent[];
+  reviewReport?: BulkReviewReport | null;
   availability: {
     opportunities: boolean;
     staging: boolean;
@@ -159,6 +163,55 @@ export default function AdminModerationHubWorkspace({
       setLoading(false);
     }
   }, [getToken]);
+
+  const [exportingFormat, setExportingFormat] = useState<'csv' | 'json' | null>(null);
+
+  const handleExportReview = useCallback(
+    async (format: 'csv' | 'json') => {
+      if (exportingFormat) return;
+      setExportingFormat(format);
+      setFeedbackBanner(null);
+      try {
+        const token = await getToken();
+        const res = await fetch(`/api/v1/admin/moderation?export=${format}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          throw new Error(`Unable to export ${format.toUpperCase()} candidate review report.`);
+        }
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download =
+          format === 'csv'
+            ? 'eligibleiq-moderation-review.csv'
+            : 'eligibleiq-moderation-review.json';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(objectUrl);
+        setFeedbackBanner({
+          kind: 'success',
+          message: `Downloaded candidate review export (${format.toUpperCase()}).`,
+        });
+      } catch (err) {
+        setFeedbackBanner({
+          kind: 'error',
+          message: sanitizeUserFacingError(
+            err instanceof Error ? err.message : null,
+            `Unable to export ${format.toUpperCase()} candidate review report.`
+          ),
+        });
+      } finally {
+        setExportingFormat(null);
+      }
+    },
+    [exportingFormat, getToken]
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadInbox(); }, 0);
@@ -440,6 +493,24 @@ export default function AdminModerationHubWorkspace({
               <RefreshCw size={14} aria-hidden="true" />
               {loading ? 'Refreshing...' : 'Refresh queues'}
             </button>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={loading || exportingFormat !== null}
+              onClick={() => void handleExportReview('csv')}
+            >
+              <Download size={14} aria-hidden="true" />
+              {exportingFormat === 'csv' ? 'Exporting CSV...' : 'Export Review CSV'}
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={loading || exportingFormat !== null}
+              onClick={() => void handleExportReview('json')}
+            >
+              <Download size={14} aria-hidden="true" />
+              {exportingFormat === 'json' ? 'Exporting JSON...' : 'Export Review JSON'}
+            </button>
           </div>
         </div>
         <div className={styles.heroArtworkWrap}>
@@ -595,6 +666,132 @@ export default function AdminModerationHubWorkspace({
           <option value="newest_first">Sort: Most Recent</option>
         </select>
       </section>
+
+      {/* Candidate Review & Staging Quality Overview Table */}
+      {data?.reviewReport &&
+        data.reviewReport.items.length > 0 &&
+        (filters.kind === 'all' || filters.kind === 'staging' || filters.kind === 'opportunity') && (
+          <section
+            className={styles.reviewTablePanel}
+            data-testid="moderation-candidate-review-table"
+            aria-label="Candidate review and staging quality summary"
+          >
+            <div className={styles.panelHeader}>
+              <div>
+                <h2 className={styles.panelTitle}>
+                  Candidate Review &amp; Staging Quality Queue ({data.reviewReport.totalPendingCandidates})
+                </h2>
+                <p className={styles.panelSub}>
+                  Ready: <strong>{data.reviewReport.readyForApprovalCount}</strong> · Material Changes (
+                  <code>chg_*</code>):{' '}
+                  <strong>{data.reviewReport.materialChangeReviewCount}</strong> · Held / Needs Check:{' '}
+                  <strong>{data.reviewReport.holdNeedsVerificationCount}</strong> · Closed / Duplicate:{' '}
+                  <strong>
+                    {data.reviewReport.rejectExpiredCount + data.reviewReport.rejectDuplicateCount}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            <div className={styles.reviewTableWrap}>
+              <table className={styles.reviewTable}>
+                <thead>
+                  <tr>
+                    <th>Candidate &amp; Proposal</th>
+                    <th>Employer</th>
+                    <th>Relevance &amp; Experience</th>
+                    <th>Enrichment &amp; Availability</th>
+                    <th>Changes / Blocking Reasons</th>
+                    <th>Review Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.reviewReport.items.slice(0, 40).map((row) => {
+                    const targetKey =
+                      row.sourceKind === 'ingestion_staging'
+                        ? `staging:${row.candidateId}`
+                        : `opportunity:${row.candidateId}`;
+                    const evidenceUrl = row.officialEvidenceLinks[0];
+                    return (
+                      <tr key={row.candidateId}>
+                        <td>
+                          <strong>{row.title}</strong>
+                          <div className="text-[11px] opacity-80">
+                            <code>{row.candidateId}</code> · {row.proposalKind.replace(/_/g, ' ')}
+                            {row.targetOpportunityId ? ` -> ${row.targetOpportunityId}` : ''}
+                          </div>
+                        </td>
+                        <td>
+                          <div>{row.canonicalOrganization || row.organization}</div>
+                          <div className="text-[11px] opacity-75">
+                            {row.location} ({row.geographicEligibilityStatus})
+                          </div>
+                        </td>
+                        <td>
+                          <div>
+                            {row.audienceRelevanceCategory} (
+                            {Math.round((row.relevanceConfidence || 0) * 100)}%)
+                          </div>
+                          <div className="text-[11px] opacity-75">
+                            Exp: {row.experienceRequirementStatus}
+                            {row.eligibleDegrees.length > 0
+                              ? ` · ${row.eligibleDegrees.join(', ')}`
+                              : ''}
+                          </div>
+                        </td>
+                        <td>
+                          <div>{row.availabilityStatus}</div>
+                          <div className="text-[11px] opacity-75">
+                            Enrichment: {row.enrichmentStatus}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="font-semibold">{row.reviewStatus.replace(/_/g, ' ')}</div>
+                          <div className="text-[11px] opacity-85">
+                            {row.materialChangeSummary ||
+                              row.blockingReasons.slice(0, 2).join('; ') ||
+                              row.reviewReasons.slice(0, 1).join('; ')}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              className={styles.ghostBtn}
+                              onClick={() => {
+                                setFilters((prev) => ({
+                                  ...prev,
+                                  kind:
+                                    row.sourceKind === 'ingestion_staging'
+                                      ? 'staging'
+                                      : 'opportunity',
+                                  scope: 'all',
+                                }));
+                                setSelectedKey(targetKey);
+                              }}
+                            >
+                              Inspect
+                            </button>
+                            {evidenceUrl && (
+                              <a
+                                href={evidenceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.ghostBtn}
+                              >
+                                Source
+                                <ExternalLink size={12} aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
       {/* Main Split Workbench */}
       {loading && !data ? (

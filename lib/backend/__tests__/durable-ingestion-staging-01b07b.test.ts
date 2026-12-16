@@ -704,7 +704,14 @@ describe('Prompt 01B.07B — Durable Opportunity Ingestion & Private Review Stag
     expect(proposal.targetOpportunityId).toBe('opp-dst-existing-1');
 
     const changedFields = proposal.materialChanges.map((c) => c.field).sort();
-    expect(changedFields).toEqual(['applicationUrl', 'compensation', 'deadline', 'eligibility']);
+    expect(changedFields).toEqual([
+      'applicationUrl',
+      'compensation',
+      'deadline',
+      'eligibility',
+      'experience',
+      'workMode',
+    ]);
 
     // CRITICAL INVARIANT: Published /opportunities and /publicOpportunities remain 100% UNCHANGED!
     const storedOpp = store.get('opportunities/opp-dst-existing-1')!;

@@ -52,17 +52,28 @@ import {
   upsertAdminOpportunityServer,
 } from '@/lib/catalogue/server';
 import {
+  FIRESTORE_INGESTION_STAGING_COLLECTION,
   listStagingItemsFromFirestore,
   type DurableIngestionStagingItem,
+  type DurableMaterialChangeEntry,
 } from '@/lib/ingestion/durable-firestore-store';
-import { reviewAndPublishStagingItemServer } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
+  detectMaterialProposalChanges,
+  reviewAndPublishStagingItemServer,
+} from '@/lib/ingestion/durable-ingestion-orchestrator';
+import {
+  analyzeAtsOpportunityRelevance,
+  mapAtsRelevanceConfidenceToScore,
+} from '@/lib/ingestion/ats-eligibility-and-relevance';
+import {
+  canonicalizeEmployerName,
   canonicalizeUrl,
   cleanText,
   normalizeOrganizationKey,
   normalizeTitleKey,
 } from '@/lib/ingestion/normalization';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
+import { randomUUID } from 'node:crypto';
 
 export const PORTABLE_CANDIDATE_SCHEMA_VERSION = 'eligibleiq.opportunity-candidates.v1';
 export const BULK_APPROVAL_MANIFEST_SCHEMA_VERSION = 'eligibleiq.bulk-publish-manifest.v1';
@@ -151,15 +162,26 @@ export interface ParsedPortableCandidatesResult {
   parseErrors: Array<{ index: number; line?: number; error: string }>;
 }
 
+export function stripUtf8Bom(rawContent: string): string {
+  if (typeof rawContent !== 'string') return '';
+  return rawContent.startsWith('\uFEFF') ? rawContent.slice(1) : rawContent;
+}
+
+export function parseJsonWithOptionalBom<T = unknown>(rawContent: string): T {
+  const cleaned = stripUtf8Bom(rawContent);
+  return JSON.parse(cleaned) as T;
+}
+
 /**
- * Parses a portable opportunity candidate dataset from JSON or JSONL with bounded size
- * and per-line error reporting.
+ * Parses a portable opportunity candidate dataset from JSON or JSONL with bounded size,
+ * Windows UTF-8 BOM tolerance, and per-line error reporting.
  */
 export function parsePortableCandidatesContent(
   rawContent: string,
   format: 'json' | 'jsonl' | 'auto' = 'auto'
 ): ParsedPortableCandidatesResult {
-  if (typeof rawContent !== 'string' || !rawContent.trim()) {
+  const bomCleaned = stripUtf8Bom(typeof rawContent === 'string' ? rawContent : '');
+  if (!bomCleaned.trim()) {
     return {
       format: format === 'jsonl' ? 'jsonl' : 'json',
       schemaVersion: PORTABLE_CANDIDATE_SCHEMA_VERSION,
@@ -168,7 +190,7 @@ export function parsePortableCandidatesContent(
       parseErrors: [{ index: 0, error: 'Import file content is empty.' }],
     };
   }
-  const byteLength = Buffer.byteLength(rawContent, 'utf8');
+  const byteLength = Buffer.byteLength(bomCleaned, 'utf8');
   if (byteLength > MAX_PORTABLE_IMPORT_BYTES) {
     return {
       format: format === 'jsonl' ? 'jsonl' : 'json',
@@ -184,7 +206,7 @@ export function parsePortableCandidatesContent(
     };
   }
 
-  const trimmed = rawContent.trim();
+  const trimmed = bomCleaned.trim();
   const effectiveFormat: 'json' | 'jsonl' =
     format !== 'auto'
       ? format
@@ -272,7 +294,7 @@ export function parsePortableCandidatesContent(
   }
 
   // JSONL format
-  const lines = rawContent.split(/\r?\n/);
+  const lines = bomCleaned.split(/\r?\n/);
   const candidates: Array<{ index: number; candidate: PortableOpportunityCandidateV1 }> = [];
   const parseErrors: Array<{ index: number; line?: number; error: string }> = [];
   let recordIdx = 0;
@@ -1380,21 +1402,46 @@ function hasExplicitRollingEvidence(supportingEvidence?: string, verificationNot
 
 export interface BulkReviewCandidateReportItem {
   candidateId: string;
+  sourceId: string | null;
+  sourceName: string;
   sourceKind: BulkReviewCandidateSourceKind;
+  proposalKind:
+    | 'new_discovery'
+    | 'material_change_proposal'
+    | 'closure_detected_proposal'
+    | 'opportunity_pending_review';
+  targetOpportunityId: string | null;
   title: string;
   organization: string;
+  canonicalOrganization: string;
   category: OpportunityRecord['category'];
   proposedClassification: string;
+  audienceRelevanceCategory: string | null;
+  relevanceConfidence: number | null;
+  minExperienceMonths: number | null;
+  maxExperienceMonths: number | null;
+  experienceRequirementStatus: ExperienceRequirementStatus;
+  eligibleBatches: number[];
+  eligibleDegrees: string[];
+  location: string;
+  geographicEligibilityStatus: string | null;
   deadline: string;
   deadlineExactAt: string | null;
   deadlineType: OpportunityRecord['deadlineType'];
   availabilityStatus: OpportunityAvailabilityStatus | null;
+  availabilityVerificationStatus: string | null;
+  eligibilityVerificationStatus: string | null;
+  enrichmentStatus: 'complete' | 'incomplete_title_summary_only' | 'not_applicable';
   applicationCycleType: ApplicationCycleType | null;
   isExpired: boolean;
   officialEvidenceLinks: string[];
+  eligibilityEvidenceExcerpts: string[];
   eligibilityUncertainty: string[];
   verificationWarnings: string[];
   duplicateWarnings: string[];
+  materialChangeSummary: string | null;
+  blockingReasons: string[];
+  recommendedAction: BulkReviewProposedAction;
   reviewStatus: BulkReviewDecisionStatus;
   reviewGroup: BulkReviewGroupKey;
   reviewReasons: string[];
@@ -1409,6 +1456,13 @@ export interface BulkReviewCandidateReportItem {
 export interface BulkApprovalManifestEntry {
   candidateId: string;
   sourceKind: BulkReviewCandidateSourceKind;
+  proposalKind?:
+    | 'new_discovery'
+    | 'material_change_proposal'
+    | 'closure_detected_proposal'
+    | 'opportunity_pending_review';
+  targetOpportunityId?: string | null;
+  materialChangeSummary?: string | null;
   title: string;
   organization: string;
   approved: boolean;
@@ -1447,6 +1501,7 @@ export interface BulkReviewReport {
   holdNeedsVerificationCount: number;
   rejectExpiredCount: number;
   rejectDuplicateCount: number;
+  materialChangeReviewCount: number;
   countsByStatus: Record<BulkReviewDecisionStatus, number>;
   countsByGroup: Record<BulkReviewGroupKey, number>;
   grouped: BulkReviewGroupedSummary;
@@ -1492,16 +1547,27 @@ function mapReviewStatusToGroup(
 export function evaluateCandidateForBulkReview(
   rec: {
     candidateId: string;
+    sourceId?: string | null;
     sourceKind: BulkReviewCandidateSourceKind;
+    proposalKind?:
+      | 'new_discovery'
+      | 'material_change_proposal'
+      | 'closure_detected_proposal'
+      | 'opportunity_pending_review';
+    targetOpportunityId?: string | null;
+    materialChanges?: DurableMaterialChangeEntry[];
     title: string;
     organization: string;
+    canonicalOrganization?: string;
     category: OpportunityRecord['category'];
     classification: string;
     summary?: string;
+    location?: string;
     deadline: string;
     deadlineExactAt?: string;
     deadlineType: OpportunityRecord['deadlineType'];
     availabilityStatus?: OpportunityAvailabilityStatus;
+    enrichmentStatus?: 'complete' | 'incomplete_title_summary_only';
     applicationCycleType?: ApplicationCycleType;
     openingDate?: string;
     importantDates?: string;
@@ -1526,6 +1592,12 @@ export function evaluateCandidateForBulkReview(
     lifecycleState?: OpportunityRecord['lifecycleState'];
     materialChangePending?: OpportunityRecord['materialChangePending'];
     storedEvidenceFingerprint?: string;
+    audienceRelevanceCategory?: string | null;
+    relevanceConfidence?: number | null;
+    geographicEligibilityStatus?: string | null;
+    availabilityVerificationStatus?: string | null;
+    eligibilityVerificationStatus?: string | null;
+    eligibilityEvidenceExcerpts?: string[];
   },
   publishedOpportunities: OpportunityRecord[],
   nowIso: string
@@ -1537,6 +1609,23 @@ export function evaluateCandidateForBulkReview(
       )
     )
   );
+
+  const canonicalOrganization = canonicalizeEmployerName(
+    rec.canonicalOrganization || rec.organization
+  ).displayName;
+  const effectiveProposalKind =
+    rec.proposalKind ??
+    (rec.sourceKind === 'ingestion_staging'
+      ? rec.candidateId.startsWith('chg_')
+        ? 'material_change_proposal'
+        : rec.candidateId.startsWith('cls_')
+          ? 'closure_detected_proposal'
+          : 'new_discovery'
+      : 'opportunity_pending_review');
+  const effectiveEnrichmentStatus: 'complete' | 'incomplete_title_summary_only' | 'not_applicable' =
+    rec.sourceKind === 'ingestion_staging'
+      ? rec.enrichmentStatus || 'complete'
+      : 'not_applicable';
 
   const eligibilityUncertainty: string[] = [];
   const verificationWarnings: string[] = [];
@@ -1572,7 +1661,7 @@ export function evaluateCandidateForBulkReview(
     supportingEvidence: rec.supportingEvidence,
   });
 
-  // 1. Eligibility uncertainty transparency
+  // 1. Eligibility uncertainty & relevance transparency
   const exp = resolveExperienceRequirement({
     minExperienceMonths: rec.minExperienceMonths,
     maxExperienceMonths: rec.maxExperienceMonths,
@@ -1593,6 +1682,54 @@ export function evaluateCandidateForBulkReview(
   }
   if (rec.ambiguousEligibilityNote) {
     eligibilityUncertainty.push(rec.ambiguousEligibilityNote);
+  }
+
+  // Enrichment completeness check
+  if (effectiveEnrichmentStatus === 'incomplete_title_summary_only') {
+    const enrichMsg =
+      'Detail page enrichment is incomplete (title/summary only); must complete detail fetch before moderation approval.';
+    verificationWarnings.push(enrichMsg);
+    reviewReasons.push(enrichMsg);
+  }
+
+  // Automated staging experience/audience hold checks (keeps C02.03A manual candidates compatible)
+  const relCat = rec.audienceRelevanceCategory || null;
+  const isExperiencedOnlyRelevance =
+    relCat === 'experienced_only' ||
+    relCat === 'experienced_excluded' ||
+    (rec.sourceKind === 'ingestion_staging' &&
+      exp.kind === 'explicit_range' &&
+      (rec.minExperienceMonths ?? 0) >= 36);
+  const isUncertainGeographyRelevance =
+    relCat === 'geographic_eligibility_uncertain' ||
+    relCat === 'non_india_excluded';
+  const isEarlyCareerExperienceRequired =
+    relCat === 'early_career_experience_required';
+  const isUnknownExperienceStaging =
+    rec.sourceKind === 'ingestion_staging' &&
+    effectiveProposalKind === 'new_discovery' &&
+    (exp.kind === 'unknown' || relCat === 'experience_unknown');
+
+  if (isExperiencedOnlyRelevance) {
+    const msg =
+      'Posting targets experienced professionals (3+ years or senior track) outside student/fresher eligibility.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  } else if (isUncertainGeographyRelevance) {
+    const msg =
+      'Geographic eligibility for Indian students/graduates is uncertain or non-India; verify India work authorization.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  } else if (isEarlyCareerExperienceRequired) {
+    const msg =
+      'Early-career role requires explicit prior industry experience; confirm whether freshers/students qualify.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
+  } else if (isUnknownExperienceStaging) {
+    const msg =
+      'Automated ingestion item has unconfirmed experience requirements (experience_unknown); hold for manual review before approval.';
+    verificationWarnings.push(msg);
+    reviewReasons.push(msg);
   }
 
   // 2. URL specificity & safety
@@ -1619,19 +1756,24 @@ export function evaluateCandidateForBulkReview(
     }
   }
 
-  const isExpired = isOpportunityDeadlineExpired(
-    {
-      deadline: rec.deadline,
-      deadlineExactAt: rec.deadlineExactAt,
-      deadlineType: rec.deadlineType,
-      availabilityStatus: rec.availabilityStatus,
-      status: 'published',
-      lifecycleState: 'published',
-    },
-    nowIso
-  );
+  const isClosureProposal = effectiveProposalKind === 'closure_detected_proposal';
+  const isExpired =
+    isClosureProposal ||
+    isOpportunityDeadlineExpired(
+      {
+        deadline: rec.deadline,
+        deadlineExactAt: rec.deadlineExactAt,
+        deadlineType: rec.deadlineType,
+        availabilityStatus: rec.availabilityStatus,
+        status: 'published',
+        lifecycleState: 'published',
+      },
+      nowIso
+    );
   if (isExpired) {
-    const expMsg = `Deadline (${rec.deadlineExactAt || rec.deadline}) has already passed or closed relative to ${nowIso}.`;
+    const expMsg = isClosureProposal
+      ? 'Closure detected on authoritative source snapshot; review to expire existing opportunity.'
+      : `Deadline (${rec.deadlineExactAt || rec.deadline}) has already passed or closed relative to ${nowIso}.`;
     verificationWarnings.push(expMsg);
     reviewReasons.push(expMsg);
     proposedCorrections.status = 'expired';
@@ -1726,24 +1868,42 @@ export function evaluateCandidateForBulkReview(
   }
 
   // 9. Material change / fingerprint drift detection
+  const isExplicitMaterialProposal = effectiveProposalKind === 'material_change_proposal';
+  const materialChangeSummary =
+    rec.materialChanges && rec.materialChanges.length > 0
+      ? rec.materialChanges
+          .map((c) => `${c.field}: ${c.previousValue} -> ${c.proposedValue}`)
+          .join('; ')
+      : rec.materialChangePending?.summary || null;
+
   const hasMaterialChange =
+    isExplicitMaterialProposal ||
     Boolean(rec.materialChangePending) ||
     rec.lifecycleState === 'changes_detected' ||
     (Boolean(rec.storedEvidenceFingerprint) &&
       rec.storedEvidenceFingerprint !== evidenceFingerprint);
   if (hasMaterialChange) {
-    const msg = rec.materialChangePending
-      ? `Material change pending review: ${rec.materialChangePending.summary}`
+    const msg = materialChangeSummary
+      ? `Material change pending review (${rec.targetOpportunityId || rec.candidateId}): ${materialChangeSummary}`
       : 'Underlying record metadata changed since prior evidence snapshot; fresh owner review required.';
     verificationWarnings.push(msg);
     reviewReasons.push(msg);
   }
 
   // 10. Duplicate detection against published catalogue
-  // Only compare opportunity-specific URLs (never treat a shared government submission portal
-  // like scholarships.gov.in/ApplicationForm/ as a duplicate key across distinct schemes).
+  // Never misclassify explicit material_change_proposal / closure_detected_proposal items
+  // as duplicates of their own targetOpportunityId!
+  const skipTargetDuplicateIds = new Set<string>([rec.candidateId]);
+  if (
+    (isExplicitMaterialProposal || isClosureProposal) &&
+    rec.targetOpportunityId
+  ) {
+    skipTargetDuplicateIds.add(rec.targetOpportunityId);
+  }
+
   const publishedCanonUrls = new Map<string, OpportunityRecord>();
   for (const pub of publishedOpportunities) {
+    if (skipTargetDuplicateIds.has(pub.id)) continue;
     for (const u of [pub.canonicalUrl, pub.officialUrl]) {
       if (!u || !assessOpportunityUrlSpecificity(u).isSpecific) continue;
       const c = canonicalizeUrl(u).canonicalUrl;
@@ -1761,16 +1921,16 @@ export function evaluateCandidateForBulkReview(
   for (const u of candidateSpecificUrls) {
     const canon = canonicalizeUrl(u).canonicalUrl;
     const existingPub = canon ? publishedCanonUrls.get(canon) : undefined;
-    if (existingPub && existingPub.id !== rec.candidateId) {
+    if (existingPub && !skipTargetDuplicateIds.has(existingPub.id)) {
       duplicateWarnings.push(
         `Canonical URL already live on published opportunity "${existingPub.id}" (${existingPub.title})`
       );
     }
   }
-  const normOrg = normalizeOrganizationKey(rec.organization);
+  const normOrg = normalizeOrganizationKey(canonicalOrganization);
   const normTitle = normalizeTitleKey(rec.title);
   for (const pub of publishedOpportunities) {
-    if (pub.id === rec.candidateId) continue;
+    if (skipTargetDuplicateIds.has(pub.id)) continue;
     if (normalizeOrganizationKey(pub.organization) !== normOrg) continue;
     const sim = computeTokenJaccard(normalizeTitleKey(pub.title), normTitle);
     if (sim >= 0.85) {
@@ -1803,6 +1963,7 @@ export function evaluateCandidateForBulkReview(
   } else if (hasMaterialChange) {
     reviewStatus = 'material_change_requires_review';
   } else if (
+    isExperiencedOnlyRelevance ||
     rec.sourceType === 'Community submission' ||
     (scholarshipCheck.isRenewalOnly && !/\brenewal\b/i.test(rec.title))
   ) {
@@ -1814,7 +1975,14 @@ export function evaluateCandidateForBulkReview(
     (!isOpenDeadlineUnspecified && isMissingOrUnspecifiedDeadlineText(rec.deadline))
   ) {
     reviewStatus = 'needs_deadline_verification';
-  } else if (isUnknownAvailability || scholarshipCheck.isRenewalOnly) {
+  } else if (
+    effectiveEnrichmentStatus === 'incomplete_title_summary_only' ||
+    isUncertainGeographyRelevance ||
+    isEarlyCareerExperienceRequired ||
+    isUnknownExperienceStaging ||
+    isUnknownAvailability ||
+    scholarshipCheck.isRenewalOnly
+  ) {
     reviewStatus = 'needs_availability_verification';
   }
 
@@ -1827,23 +1995,50 @@ export function evaluateCandidateForBulkReview(
       ? 'officially_verified'
       : 'verified_third_party';
 
+  const blockingReasons =
+    reviewStatus === 'ready_for_approval' ? [] : Array.from(new Set(reviewReasons));
+
   return {
     candidateId: rec.candidateId,
+    sourceId: rec.sourceId ?? null,
+    sourceName: rec.sourceName,
     sourceKind: rec.sourceKind,
+    proposalKind: effectiveProposalKind,
+    targetOpportunityId: rec.targetOpportunityId ?? null,
     title: rec.title,
     organization: rec.organization,
+    canonicalOrganization,
     category: rec.category,
     proposedClassification: rec.classification || rec.category,
+    audienceRelevanceCategory: relCat,
+    relevanceConfidence: rec.relevanceConfidence ?? null,
+    minExperienceMonths: rec.minExperienceMonths ?? null,
+    maxExperienceMonths: rec.maxExperienceMonths ?? null,
+    experienceRequirementStatus:
+      exp.kind === 'explicit_min_only' || exp.kind === 'explicit_max_only'
+        ? 'explicit_range'
+        : exp.kind,
+    eligibleBatches: rec.eligibleBatches || [],
+    eligibleDegrees: rec.eligibleDegrees || [],
+    location: rec.location || 'India',
+    geographicEligibilityStatus: rec.geographicEligibilityStatus ?? null,
     deadline: rec.deadline,
     deadlineExactAt: rec.deadlineExactAt ?? null,
     deadlineType: rec.deadlineType,
     availabilityStatus: rec.availabilityStatus ?? null,
+    availabilityVerificationStatus: rec.availabilityVerificationStatus ?? null,
+    eligibilityVerificationStatus: rec.eligibilityVerificationStatus ?? null,
+    enrichmentStatus: effectiveEnrichmentStatus,
     applicationCycleType: rec.applicationCycleType ?? null,
     isExpired: isExpired || scholarshipCheck.studentWindowExplicitlyClosed,
     officialEvidenceLinks: links,
+    eligibilityEvidenceExcerpts: rec.eligibilityEvidenceExcerpts || [],
     eligibilityUncertainty,
     verificationWarnings,
     duplicateWarnings,
+    materialChangeSummary,
+    blockingReasons,
+    recommendedAction: proposedPublicationAction,
     reviewStatus,
     reviewGroup,
     reviewReasons,
@@ -1886,12 +2081,15 @@ export function buildBulkReviewReport(params: {
       evaluateCandidateForBulkReview(
         {
           candidateId: opp.id,
+          sourceId: opp.primarySourceId ?? null,
           sourceKind: 'opportunity_pending_review',
+          proposalKind: 'opportunity_pending_review',
           title: opp.title,
           organization: opp.organization,
           category: opp.category,
           classification: opp.classification,
           summary: opp.summary,
+          location: opp.location,
           deadline: opp.deadline,
           deadlineExactAt: opp.deadlineExactAt,
           deadlineType: opp.deadlineType,
@@ -1930,19 +2128,51 @@ export function buildBulkReviewReport(params: {
   for (const st of params.pendingStagingItems ?? []) {
     if (st.status !== 'pending_review') continue;
     const p = st.proposedOpportunity;
+    const effectiveAvailabilityStatus: OpportunityAvailabilityStatus =
+      st.proposalKind === 'closure_detected_proposal'
+        ? 'closed_window'
+        : p.availabilityStatus ??
+          (isValidIsoCalendarDate(p.deadline)
+            ? p.deadlineExactAt
+              ? 'exact_official_closing_timestamp'
+              : 'official_fixed_deadline'
+            : p.deadlineType === 'Rolling applications'
+              ? 'explicit_rolling'
+              : 'open_deadline_unspecified');
+    const effectiveDeadlineType: OpportunityRecord['deadlineType'] =
+      effectiveAvailabilityStatus === 'open_deadline_unspecified' &&
+      isMissingOrUnspecifiedDeadlineText(p.deadline)
+        ? 'Deadline unspecified'
+        : p.deadlineType;
+
+    const evidenceExcerpts =
+      st.audienceRelevance?.eligibilityEvidenceExcerpts ||
+      st.evidenceSummary?.eligibilityEvidenceExcerpts ||
+      [];
+    const relCategory =
+      st.audienceRelevance?.audienceRelevance || st.audienceRelevance?.category || null;
+
     items.push(
       evaluateCandidateForBulkReview(
         {
           candidateId: st.id,
+          sourceId: st.sourceId,
           sourceKind: 'ingestion_staging',
+          proposalKind: st.proposalKind,
+          targetOpportunityId: st.targetOpportunityId,
+          materialChanges: st.materialChanges,
           title: p.title,
           organization: p.organization,
+          canonicalOrganization: p.canonicalOrganization,
           category: p.category,
           classification: p.classification,
           summary: p.summary,
+          location: p.location,
           deadline: p.deadline,
           deadlineExactAt: p.deadlineExactAt,
-          deadlineType: p.deadlineType,
+          deadlineType: effectiveDeadlineType,
+          availabilityStatus: effectiveAvailabilityStatus,
+          enrichmentStatus: st.enrichmentStatus || p.enrichmentStatus || 'complete',
           officialUrl: p.officialUrl,
           applicationUrl: p.applicationUrl,
           canonicalUrl: p.canonicalUrl,
@@ -1956,6 +2186,18 @@ export function buildBulkReviewReport(params: {
           experienceRequirementStatus: p.experienceRequirementStatus,
           unknownEligibilityFields: p.unknownEligibilityFields,
           compensation: p.compensation,
+          supportingEvidence:
+            st.evidenceSummary?.availabilityEvidence ||
+            evidenceExcerpts.join(' | ') ||
+            undefined,
+          audienceRelevanceCategory: relCategory,
+          relevanceConfidence: st.audienceRelevance?.relevanceConfidence ?? null,
+          geographicEligibilityStatus: st.audienceRelevance?.geographicStatus ?? null,
+          availabilityVerificationStatus:
+            st.audienceRelevance?.availabilityVerificationStatus ?? null,
+          eligibilityVerificationStatus:
+            st.audienceRelevance?.eligibilityVerificationStatus ?? null,
+          eligibilityEvidenceExcerpts: evidenceExcerpts,
           verificationMethod: `Live ingestion staging check for ${st.id} (${st.sourceName})`,
         },
         params.publishedOpportunities,
@@ -2014,8 +2256,11 @@ export function buildBulkReviewReport(params: {
     entries: items.map((item) => ({
       candidateId: item.candidateId,
       sourceKind: item.sourceKind,
+      proposalKind: item.proposalKind,
+      targetOpportunityId: item.targetOpportunityId,
+      materialChangeSummary: item.materialChangeSummary,
       title: item.title,
-      organization: item.organization,
+      organization: item.canonicalOrganization || item.organization,
       // Always false by default — owner must explicitly approve each item
       approved: false,
       verificationStatus: item.recommendedVerificationStatus,
@@ -2041,6 +2286,7 @@ export function buildBulkReviewReport(params: {
     ).length,
     rejectExpiredCount: countsByStatus.closed_or_expired,
     rejectDuplicateCount: countsByStatus.duplicate,
+    materialChangeReviewCount: countsByStatus.material_change_requires_review,
     countsByStatus,
     countsByGroup,
     grouped,
@@ -2412,18 +2658,42 @@ export async function publishApprovedCandidatesServer(
 
     if (staging) {
       const p = staging.proposedOpportunity;
+      const effectiveAvailabilityStatus: OpportunityAvailabilityStatus =
+        staging.proposalKind === 'closure_detected_proposal'
+          ? 'closed_window'
+          : p.availabilityStatus ??
+            (isValidIsoCalendarDate(p.deadline)
+              ? p.deadlineExactAt
+                ? 'exact_official_closing_timestamp'
+                : 'official_fixed_deadline'
+              : p.deadlineType === 'Rolling applications'
+                ? 'explicit_rolling'
+                : 'open_deadline_unspecified');
+      const effectiveDeadlineType: OpportunityRecord['deadlineType'] =
+        effectiveAvailabilityStatus === 'open_deadline_unspecified' &&
+        isMissingOrUnspecifiedDeadlineText(p.deadline)
+          ? 'Deadline unspecified'
+          : p.deadlineType;
       const liveEval = evaluateCandidateForBulkReview(
         {
           candidateId: staging.id,
+          sourceId: staging.sourceId,
           sourceKind: 'ingestion_staging',
+          proposalKind: staging.proposalKind,
+          targetOpportunityId: staging.targetOpportunityId,
+          materialChanges: staging.materialChanges,
           title: p.title,
           organization: p.organization,
+          canonicalOrganization: p.canonicalOrganization,
           category: p.category,
           classification: p.classification,
           summary: p.summary,
+          location: p.location,
           deadline: p.deadline,
           deadlineExactAt: p.deadlineExactAt,
-          deadlineType: p.deadlineType,
+          deadlineType: effectiveDeadlineType,
+          availabilityStatus: effectiveAvailabilityStatus,
+          enrichmentStatus: staging.enrichmentStatus || p.enrichmentStatus || 'complete',
           officialUrl: p.officialUrl,
           applicationUrl: p.applicationUrl,
           canonicalUrl: p.canonicalUrl,
@@ -2437,6 +2707,12 @@ export async function publishApprovedCandidatesServer(
           experienceRequirementStatus: p.experienceRequirementStatus,
           unknownEligibilityFields: p.unknownEligibilityFields,
           compensation: p.compensation,
+          supportingEvidence:
+            staging.evidenceSummary?.availabilityEvidence ||
+            staging.audienceRelevance?.eligibilityEvidenceExcerpts?.join(' | ') ||
+            undefined,
+          audienceRelevanceCategory:
+            staging.audienceRelevance?.audienceRelevance || staging.audienceRelevance?.category || null,
         },
         publishedOpps,
         nowIso
@@ -2473,7 +2749,15 @@ export async function publishApprovedCandidatesServer(
         continue;
       }
 
-      if (liveEval.reviewStatus !== 'ready_for_approval') {
+      const explicitlyReviewedMaterialChange =
+        staging.proposalKind === 'material_change_proposal' &&
+        liveEval.reviewStatus === 'material_change_requires_review' &&
+        Boolean(target.expectedEvidenceFingerprint) &&
+        target.expectedEvidenceFingerprint === liveEval.evidenceFingerprint &&
+        target.verificationNotes.length >= 10 &&
+        liveEval.enrichmentStatus !== 'incomplete_title_summary_only';
+
+      if (liveEval.reviewStatus !== 'ready_for_approval' && !explicitlyReviewedMaterialChange) {
         blockedCount += 1;
         outcomes.push({
           candidateId: staging.id,
@@ -3587,4 +3871,441 @@ export async function reconcilePublishedCatalogueFromDatasetServer(
     outcomes,
   };
 }
+
+// =============================================================================
+// C02.03B.01 Candidate Review CSV Export & Production Staging Reconciliation
+// =============================================================================
+
+function escapeCsvCell(value: unknown): string {
+  const raw =
+    value === null || value === undefined
+      ? ''
+      : Array.isArray(value)
+        ? value.join(' | ')
+        : String(value);
+  const clean = raw.replace(/\r\n|\r|\n/g, ' ');
+  if (/[",]/.test(clean)) {
+    return `"${clean.replace(/"/g, '""')}"`;
+  }
+  return clean;
+}
+
+/**
+ * Formats a BulkReviewReport into clean RFC-4180 UTF-8 CSV (no BOM) so owners
+ * can inspect all staged candidates, experience/relevance/enrichment flags,
+ * chg_* material changes, and official evidence links side-by-side.
+ */
+export function formatBulkReviewReportAsCsv(report: BulkReviewReport): string {
+  const headers = [
+    'candidateId',
+    'sourceKind',
+    'proposalKind',
+    'targetOpportunityId',
+    'sourceId',
+    'sourceName',
+    'canonicalOrganization',
+    'organization',
+    'title',
+    'category',
+    'reviewStatus',
+    'recommendedAction',
+    'audienceRelevanceCategory',
+    'relevanceConfidence',
+    'experienceRequirementStatus',
+    'minExperienceMonths',
+    'maxExperienceMonths',
+    'eligibleDegrees',
+    'eligibleBatches',
+    'location',
+    'geographicEligibilityStatus',
+    'deadline',
+    'deadlineExactAt',
+    'deadlineType',
+    'availabilityStatus',
+    'availabilityVerificationStatus',
+    'eligibilityVerificationStatus',
+    'enrichmentStatus',
+    'officialEvidenceLinks',
+    'eligibilityEvidenceExcerpts',
+    'duplicateWarnings',
+    'materialChangeSummary',
+    'blockingReasons',
+    'evidenceFingerprint',
+  ];
+
+  const rows: string[] = [headers.join(',')];
+  for (const item of report.items) {
+    rows.push(
+      [
+        item.candidateId,
+        item.sourceKind,
+        item.proposalKind,
+        item.targetOpportunityId,
+        item.sourceId,
+        item.sourceName,
+        item.canonicalOrganization,
+        item.organization,
+        item.title,
+        item.category,
+        item.reviewStatus,
+        item.recommendedAction,
+        item.audienceRelevanceCategory,
+        item.relevanceConfidence,
+        item.experienceRequirementStatus,
+        item.minExperienceMonths,
+        item.maxExperienceMonths,
+        item.eligibleDegrees,
+        item.eligibleBatches,
+        item.location,
+        item.geographicEligibilityStatus,
+        item.deadline,
+        item.deadlineExactAt,
+        item.deadlineType,
+        item.availabilityStatus,
+        item.availabilityVerificationStatus,
+        item.eligibilityVerificationStatus,
+        item.enrichmentStatus,
+        item.officialEvidenceLinks,
+        item.eligibilityEvidenceExcerpts,
+        item.duplicateWarnings,
+        item.materialChangeSummary,
+        item.blockingReasons,
+        item.evidenceFingerprint,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+  return rows.join('\n');
+}
+
+export interface StagingQualityReconciliationItem {
+  stagingId: string;
+  proposalKind: DurableIngestionStagingItem['proposalKind'];
+  targetOpportunityId: string | null;
+  title: string;
+  previousOrganization: string;
+  canonicalOrganization: string;
+  previousCategory: string | null;
+  recomputedRelevanceCategory: string;
+  recomputedConfidence: number;
+  enrichmentStatus: 'complete' | 'incomplete_title_summary_only';
+  availabilityStatus: OpportunityAvailabilityStatus;
+  materialChangesRemainingCount: number;
+  action:
+    | 'no_changes'
+    | 'would_normalize_metadata'
+    | 'normalized_metadata'
+    | 'would_mark_unchanged_superseded'
+    | 'marked_unchanged_superseded';
+  changedFields: string[];
+  reviewStatusAfterReconciliation: BulkReviewDecisionStatus;
+}
+
+export interface AuditOrReconcileStagingResult {
+  mode: 'dry_run' | 'apply';
+  destructiveDeletesPermitted: false;
+  autoPublishedCount: 0;
+  totalStagingEvaluated: number;
+  normalizedOrWouldNormalizeCount: number;
+  supersededNoisyChgCount: number;
+  employerAliasesFixedCount: number;
+  reclassifiedCount: number;
+  readyForApprovalCount: number;
+  holdCount: number;
+  materialChangeReviewCount: number;
+  duplicateCount: number;
+  closedCount: number;
+  auditEventId: string | null;
+  items: StagingQualityReconciliationItem[];
+  refreshedReport: BulkReviewReport;
+}
+
+export async function auditOrReconcileStagingServer(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: {
+    db?: Firestore | null;
+    mode?: 'dry_run' | 'apply';
+    nowIso?: string;
+    reason?: string;
+    supersedeNoisyMaterialChanges?: boolean;
+  } = {}
+): Promise<AuditOrReconcileStagingResult> {
+  if (!actor || !actor.uid || !actor.emailVerified || !actor.email) {
+    throw new CatalogueServiceError(
+      'UNAUTHENTICATED',
+      'Verified administrative authentication is required.',
+      401
+    );
+  }
+  const mode: 'dry_run' | 'apply' = options.mode === 'apply' ? 'apply' : 'dry_run';
+  if (mode === 'apply' && actor.adminRole !== 'super_admin') {
+    throw new CatalogueServiceError(
+      'FORBIDDEN',
+      'Applying staging reconciliation updates requires super_admin authority.',
+      403
+    );
+  }
+
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const db = options.db ?? null;
+  const adminCatalogue = await loadAdminOpportunityCatalogue(actor, {
+    db,
+    referenceDate: nowIso,
+  });
+  const allOpportunities = adminCatalogue.opportunities;
+  const oppsById = new Map<string, OpportunityRecord>(allOpportunities.map((o) => [o.id, o]));
+  const publishedOpportunities = allOpportunities.filter((o) => o.status === 'published');
+  const pendingOpportunities = allOpportunities.filter((o) => o.status === 'pending_review');
+
+  const stagingItems = await listStagingItemsFromFirestore({
+    db,
+    status: 'pending_review',
+    limit: 250,
+  });
+
+  const reconciliationItems: StagingQualityReconciliationItem[] = [];
+  const updatedStagingItems: DurableIngestionStagingItem[] = [];
+  let normalizedOrWouldNormalizeCount = 0;
+  let supersededNoisyChgCount = 0;
+  let employerAliasesFixedCount = 0;
+  let reclassifiedCount = 0;
+
+  for (const st of stagingItems) {
+    const p = st.proposedOpportunity;
+    const canonOrg = canonicalizeEmployerName(p.organization).displayName;
+    const analysis = analyzeAtsOpportunityRelevance({
+      title: p.title,
+      summary: p.summary,
+      location: p.location,
+      employmentTypeHint: p.category === 'Internships' ? 'Internship' : null,
+      officialUrl: p.officialUrl,
+      applicationUrl: p.applicationUrl,
+      compensationText: p.compensation,
+      rawDeadlineText: p.deadline,
+    });
+
+    const nextAvailabilityStatus: OpportunityAvailabilityStatus =
+      st.proposalKind === 'closure_detected_proposal'
+        ? 'closed_window'
+        : isValidIsoCalendarDate(p.deadline)
+          ? p.deadlineExactAt
+            ? 'exact_official_closing_timestamp'
+            : 'official_fixed_deadline'
+          : p.deadlineType === 'Rolling applications'
+            ? 'explicit_rolling'
+            : 'open_deadline_unspecified';
+
+    const nextEnrichmentStatus: 'complete' | 'incomplete_title_summary_only' =
+      st.enrichmentStatus ||
+      p.enrichmentStatus ||
+      (!p.summary ||
+      p.summary.length < 40 ||
+      /complete detail fetch pending|title\/summary only/i.test(p.summary)
+        ? 'incomplete_title_summary_only'
+        : 'complete');
+
+    const prevRelCategory =
+      st.audienceRelevance?.audienceRelevance || st.audienceRelevance?.category || null;
+    const changedFields: string[] = [];
+
+    if (canonOrg !== p.organization || p.canonicalOrganization !== canonOrg) {
+      changedFields.push('organization');
+      employerAliasesFixedCount += 1;
+    }
+    if (prevRelCategory !== analysis.audienceRelevance) {
+      changedFields.push('audienceRelevance');
+      reclassifiedCount += 1;
+    }
+    if (p.availabilityStatus !== nextAvailabilityStatus) {
+      changedFields.push('availabilityStatus');
+    }
+    if (st.enrichmentStatus !== nextEnrichmentStatus || p.enrichmentStatus !== nextEnrichmentStatus) {
+      changedFields.push('enrichmentStatus');
+    }
+    if (
+      p.experienceRequirementStatus !== analysis.experienceRequirementStatus ||
+      p.maxExperienceMonths !== analysis.maxExperienceMonths ||
+      p.minExperienceMonths !== analysis.minExperienceMonths
+    ) {
+      changedFields.push('experienceRequirement');
+    }
+
+    let nextMaterialChanges = st.materialChanges || [];
+    let shouldSupersedeAsNoisy = false;
+    if (st.proposalKind === 'material_change_proposal' && st.targetOpportunityId) {
+      const targetOpp = oppsById.get(st.targetOpportunityId);
+      if (targetOpp) {
+        const normalizedProposedPayload = {
+          ...p,
+          organization: canonOrg,
+          canonicalOrganization: canonOrg,
+          availabilityStatus: nextAvailabilityStatus,
+          enrichmentStatus: nextEnrichmentStatus,
+          minExperienceMonths: analysis.minExperienceMonths,
+          maxExperienceMonths: analysis.maxExperienceMonths,
+          experienceRequirementStatus: analysis.experienceRequirementStatus,
+        };
+        const recomputedDiffs = detectMaterialProposalChanges(targetOpp, normalizedProposedPayload);
+        if (recomputedDiffs.length === 0 && options.supersedeNoisyMaterialChanges) {
+          shouldSupersedeAsNoisy = true;
+          nextMaterialChanges = [];
+          changedFields.push('materialChanges');
+        } else if (recomputedDiffs.length !== st.materialChanges.length) {
+          nextMaterialChanges = recomputedDiffs;
+          changedFields.push('materialChanges');
+        }
+      }
+    }
+
+    const updatedDoc: DurableIngestionStagingItem = {
+      ...st,
+      status: shouldSupersedeAsNoisy ? 'superseded' : 'pending_review',
+      enrichmentStatus: nextEnrichmentStatus,
+      materialChanges: nextMaterialChanges,
+      proposedOpportunity: {
+        ...p,
+        organization: canonOrg,
+        canonicalOrganization: canonOrg,
+        availabilityStatus: nextAvailabilityStatus,
+        enrichmentStatus: nextEnrichmentStatus,
+        minExperienceMonths: analysis.minExperienceMonths,
+        maxExperienceMonths: analysis.maxExperienceMonths,
+        experienceRequirementStatus: analysis.experienceRequirementStatus,
+        eligibleDegrees:
+          analysis.eligibleDegrees.length > 0 ? analysis.eligibleDegrees : p.eligibleDegrees,
+        eligibleBatches:
+          analysis.eligibleBatches.length > 0 ? analysis.eligibleBatches : p.eligibleBatches,
+      },
+      audienceRelevance: {
+        category: analysis.audienceCategory,
+        audienceRelevance: analysis.audienceRelevance,
+        relevanceConfidence: mapAtsRelevanceConfidenceToScore(
+          analysis.relevanceConfidence,
+          analysis.audienceRelevance
+        ),
+        eligibleForStudentStaging: analysis.eligibleForStudentStaging,
+        geographicStatus: analysis.geographicStatus,
+        roleDomain: analysis.roleDomain,
+        employmentType: analysis.employmentType,
+        internshipTypeAndDuration: analysis.internshipTypeAndDuration,
+        explicitlyAcceptsFreshers: analysis.explicitlyAcceptsFreshers,
+        availabilityVerificationStatus: analysis.availabilityVerificationStatus,
+        eligibilityVerificationStatus: analysis.eligibilityVerificationStatus,
+        eligibilityEvidenceExcerpts: analysis.eligibilityEvidenceExcerpts,
+        reasons: analysis.audienceReasons,
+      },
+      ...(shouldSupersedeAsNoisy
+        ? {
+            reviewedByUid: actor.uid,
+            reviewedByEmail: actor.email,
+            reviewedAt: nowIso,
+            reviewDecisionReason:
+              'Superseded by C02.03B.01 normalized material-change diff audit (no substantive field drift).',
+          }
+        : {}),
+      updatedAt: changedFields.length > 0 ? nowIso : st.updatedAt,
+    };
+
+    if (changedFields.length > 0) {
+      if (shouldSupersedeAsNoisy) {
+        supersededNoisyChgCount += 1;
+      } else {
+        normalizedOrWouldNormalizeCount += 1;
+      }
+      if (mode === 'apply' && db) {
+        const sanitized = JSON.parse(JSON.stringify(updatedDoc));
+        await db.collection(FIRESTORE_INGESTION_STAGING_COLLECTION).doc(st.id).set(sanitized);
+      }
+    }
+
+    updatedStagingItems.push(updatedDoc);
+
+    const previewEval = buildBulkReviewReport({
+      pendingOpportunities: [],
+      pendingStagingItems: updatedDoc.status === 'pending_review' ? [updatedDoc] : [],
+      publishedOpportunities,
+      referenceNowIso: nowIso,
+    });
+
+    reconciliationItems.push({
+      stagingId: st.id,
+      proposalKind: st.proposalKind,
+      targetOpportunityId: st.targetOpportunityId,
+      title: p.title,
+      previousOrganization: p.organization,
+      canonicalOrganization: canonOrg,
+      previousCategory: prevRelCategory,
+      recomputedRelevanceCategory: analysis.audienceRelevance,
+      recomputedConfidence: mapAtsRelevanceConfidenceToScore(
+        analysis.relevanceConfidence,
+        analysis.audienceRelevance
+      ),
+      enrichmentStatus: nextEnrichmentStatus,
+      availabilityStatus: nextAvailabilityStatus,
+      materialChangesRemainingCount: nextMaterialChanges.length,
+      action:
+        changedFields.length === 0
+          ? 'no_changes'
+          : shouldSupersedeAsNoisy
+            ? mode === 'apply'
+              ? 'marked_unchanged_superseded'
+              : 'would_mark_unchanged_superseded'
+            : mode === 'apply'
+              ? 'normalized_metadata'
+              : 'would_normalize_metadata',
+      changedFields,
+      reviewStatusAfterReconciliation:
+        previewEval.items[0]?.reviewStatus || 'material_change_requires_review',
+    });
+  }
+
+  let auditEventId: string | null = null;
+  if (mode === 'apply' && db && (normalizedOrWouldNormalizeCount > 0 || supersededNoisyChgCount > 0)) {
+    auditEventId = `aud-${randomUUID()}`;
+    await db.collection('adminAuditLogs').doc(auditEventId).set({
+      id: auditEventId,
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.adminRole,
+      action: 'staging_quality_reconciled',
+      targetEntityType: 'ingestion_staging_batch',
+      targetEntityId: `staging_batch_${stagingItems.length}`,
+      targetLabel: `Reconciled ${stagingItems.length} staged items (${normalizedOrWouldNormalizeCount} normalized, ${supersededNoisyChgCount} superseded)`,
+      previousState: 'raw_staged_items',
+      newState: 'normalized_staged_items_pending_review',
+      reason:
+        cleanText(options.reason || '') ||
+        `Non-destructive C02.03B.01 staging quality reconciliation: ${employerAliasesFixedCount} employer aliases canonicalized, ${reclassifiedCount} relevance classifications updated.`,
+      timestamp: nowIso,
+    });
+  }
+
+  const refreshedReport = buildBulkReviewReport({
+    pendingOpportunities,
+    pendingStagingItems: updatedStagingItems.filter((s) => s.status === 'pending_review'),
+    publishedOpportunities,
+    referenceNowIso: nowIso,
+  });
+
+  return {
+    mode,
+    destructiveDeletesPermitted: false,
+    autoPublishedCount: 0,
+    totalStagingEvaluated: stagingItems.length,
+    normalizedOrWouldNormalizeCount,
+    supersededNoisyChgCount,
+    employerAliasesFixedCount,
+    reclassifiedCount,
+    readyForApprovalCount: refreshedReport.readyForApprovalCount,
+    holdCount: refreshedReport.holdNeedsVerificationCount,
+    materialChangeReviewCount: refreshedReport.countsByStatus.material_change_requires_review,
+    duplicateCount: refreshedReport.countsByStatus.duplicate,
+    closedCount: refreshedReport.countsByStatus.closed_or_expired,
+    auditEventId,
+    items: reconciliationItems,
+    refreshedReport,
+  };
+}
+
 

@@ -37,6 +37,18 @@ export type AtsAudienceRelevanceCategory =
   | 'experienced_excluded'
   | 'geographic_eligibility_uncertain';
 
+export type AtsC0203bAudienceRelevanceCategory =
+  | 'student_internship'
+  | 'explicit_fresher'
+  | 'new_grad'
+  | 'early_career_0_to_2_years'
+  | 'early_career_experience_required'
+  | 'experience_unknown'
+  | 'experienced_only'
+  | 'geographic_eligibility_uncertain';
+
+export type AtsRelevanceConfidence = 'high' | 'medium' | 'low';
+
 export type AtsGeographicEligibilityStatus =
   | 'india_explicit'
   | 'india_remote_eligible'
@@ -83,13 +95,25 @@ export interface AtsPostingAnalysisResult {
   workMode: WorkMode;
   geographicStatus: AtsGeographicEligibilityStatus;
   geographicReasons: string[];
+  /** Backward-compatible coarse ATS relevance bucket. */
   audienceCategory: AtsAudienceRelevanceCategory;
+  /** C02.03B.01 granular 8-state student/early-career audience relevance category. */
+  audienceRelevance: AtsC0203bAudienceRelevanceCategory;
+  relevanceConfidence: AtsRelevanceConfidence;
   eligibleForStudentStaging: boolean;
   audienceReasons: string[];
+  eligibilityEvidenceExcerpts: string[];
   explicitlyAcceptsFreshers: boolean;
   minExperienceMonths?: number;
   maxExperienceMonths: number | null;
   experienceRequirementStatus: NonNullable<OpportunityRecord['experienceRequirementStatus']>;
+  experienceRequirementLevel: 'required' | 'preferred' | 'unknown';
+  availabilityVerificationStatus: 'verified_open_explicit_deadline' | 'open_deadline_unspecified';
+  eligibilityVerificationStatus:
+    | 'verified_explicit'
+    | 'needs_eligibility_verification'
+    | 'excluded_experienced'
+    | 'excluded_geography';
   eligibleDegrees: string[];
   academicDisciplines: string[];
   eligibleBatches: number[];
@@ -267,11 +291,41 @@ const ENTRY_TRACK_TITLE_RE =
   /\b(?:fresher|entry[\s-]level|trainee|sde[\s-]*1\b|sde[\s-]*i\b|swe[\s-]*1\b|swe[\s-]*i\b|software\s+engineer\s+(?:i|1)\b|engineer\s+(?:i|1)\b|developer\s+(?:i|1)\b|analyst\s+(?:i|1)\b|designer\s+(?:i|1)\b|junior\b|jr\.?\b|associate\b|coordinator\b|graduate\b)\b/i;
 
 const SENIOR_OR_EXPERIENCED_TITLE_RE =
-  /\b(?:senior|sr\.?|staff|principal|distinguished|director|vice\s+president|\bvp\b|\bsvp\b|\bevp\b|head\s+of|chief\s+\w+\s+officer|\bcto\b|\bcfo\b|\bcoo\b|\bceo\b|\bcio\b|\bciso\b|engineering\s+manager|product\s+manager\s+(?:ii|iii|iv|2|3|4)|software\s+engineer\s+(?:ii|iii|iv|v|2|3|4|5)\b|sde[\s-]*(?:2|3|4|ii|iii|iv)\b|swe[\s-]*(?:2|3|4|ii|iii|iv)\b|engineer\s+(?:ii|iii|iv|v|2|3|4)\b|analyst\s+(?:ii|iii|iv|2|3)\b|designer\s+(?:ii|iii|iv|2|3)\b|specialist\s+(?:ii|iii|iv|2|3)\b|consultant\s+(?:ii|iii|iv|2|3)\b|\blead\b|architect\b|manager\b|controller\b|business\s+partner\b|relations\s+partner\b|systems?\s+administrator\b|general\s+counsel|enterprise\s+account\s+executive|regional\s+sales|sales\s+director|solutions\s+architect|partner\s+manager|program\s+manager\s+(?:ii|iii|iv)|technical\s+program\s+manager)\b/i;
+  /\b(?:senior|sr\.?|staff|principal|distinguished|director|vice\s+president|\bvp\b|\bsvp\b|\bevp\b|head\s+of|chief\s+\w+\s+officer|\bcto\b|\bcfo\b|\bcoo\b|\bceo\b|\bcio\b|\bciso\b|engineering\s+manager|product\s+manager\s+(?:ii|iii|iv|2|3|4)|software\s+engineer\s+(?:ii|iii|iv|v|2|3|4|5)\b|sde[\s-]*(?:2|3|4|ii|iii|iv)\b|swe[\s-]*(?:2|3|4|ii|iii|iv)\b|engineer\s+(?:ii|iii|iv|v|2|3|4)\b|analyst\s+(?:ii|iii|iv|2|3)\b|designer\s+(?:ii|iii|iv|2|3)\b|specialist\s+(?:ii|iii|iv|2|3)\b|consultant\s+(?:ii|iii|iv|2|3)\b|\blead\b|architect\b|manager\b|controller\b|business\s+partner\b|relations\s+partner\b|systems?\s+administrator\b|general\s+counsel|enterprise\s+account\s+executive|enterprise\s+sales|regional\s+sales|sales\s+director|solutions\s+architect|partner\s+manager|program\s+manager\s+(?:ii|iii|iv)|technical\s+program\s+manager|strategic\s+deployment|database\s+reliability\s+engineer|account\s+executive)\b/i;
 
 // Exceptions where "manager" or "associate" is explicitly entry-level/student
 const ENTRY_MANAGER_EXCEPTION_RE =
   /\b(?:associate\s+product\s+manager|apm\s+(?:intern|program|rotational)|management\s+trainee|graduate\s+management|intern\b|internship\b|new\s+grad|campus)\b/i;
+
+const WRITTEN_NUMBER_MAP: Record<string, number> = {
+  zero: 0,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+
+function parseNumericOrWordToken(raw: string): number | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Number.parseFloat(trimmed);
+  if (trimmed in WRITTEN_NUMBER_MAP) return WRITTEN_NUMBER_MAP[trimmed];
+  return null;
+}
+
+function addEvidenceExcerpt(list: string[], snippet: string | undefined | null): void {
+  const cleaned = cleanText(snippet || '');
+  if (!cleaned || cleaned.length < 6) return;
+  const bounded = cleaned.slice(0, 180);
+  if (!list.some((existing) => existing.toLowerCase() === bounded.toLowerCase())) {
+    if (list.length < 4) list.push(bounded);
+  }
+}
 
 export function classifyAtsRoleDomain(
   title: string,
@@ -466,63 +520,98 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   });
   const roleDomain = classifyAtsRoleDomain(title, input.department, input.team);
 
-  // 3. Experience extraction (strictly from explicit statements in JD or explicit numeric ranges)
+  // 3. Experience extraction (strictly from explicit statements in JD or explicit numeric/word ranges)
   let minExperienceMonths: number | undefined;
   let maxExperienceMonths: number | null = null;
   let experienceRequirementStatus: AtsPostingAnalysisResult['experienceRequirementStatus'] = 'unknown';
+  let experienceRequirementLevel: AtsPostingAnalysisResult['experienceRequirementLevel'] = 'unknown';
   let explicitlyAcceptsFreshers = false;
+  const eligibilityEvidenceExcerpts: string[] = [];
 
-  // 3a. Numeric month range (e.g. "0-18 months", "no more than 18 months", "0-6 months")
+  const WORD_OR_NUM = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|\\d{1,2}(?:\\.\\d+)?)';
+
+  // 3a. Numeric month range (e.g. "0-18 months", "no more than 18 months", "up to 24 months")
   const maxMonthsMatch = description.match(
-    /\b(?:no\s+more\s+than|up\s+to|maximum(?:\s+of)?|max\.?|less\s+than)\s*(\d{1,2})\s*months?\s+(?:of\s+)?(?:relevant\s+|full[\s-]*time\s+|professional\s+|industry\s+|work\s+)?experience\b/i
+    new RegExp(
+      `\\b(?:no\\s+more\\s+than|up\\s+to|maximum(?:\\s+of)?|max\\.?|less\\s+than|0\\s*(?:-|–|—|to))\\s*(${WORD_OR_NUM})\\s*months?\\s+(?:of\\s+)?(?:relevant\\s+|full[\\s-]*time\\s+|professional\\s+|industry\\s+|work\\s+)?experience\\b`,
+      'i'
+    )
   );
   if (maxMonthsMatch) {
-    const m = Number(maxMonthsMatch[1]);
-    if (m >= 0 && m <= 36) {
+    const m = parseNumericOrWordToken(maxMonthsMatch[1]);
+    if (m !== null && m >= 0 && m <= 36) {
       minExperienceMonths = 0;
-      maxExperienceMonths = m;
-      experienceRequirementStatus = 'zero_experience_explicit';
+      maxExperienceMonths = Math.round(m);
+      experienceRequirementStatus = m === 0 ? 'zero_experience_explicit' : 'explicit_range';
       explicitlyAcceptsFreshers = true;
+      experienceRequirementLevel = /\b(?:preferred|desired|good\s+to\s+have)\b/i.test(maxMonthsMatch[0])
+        ? 'preferred'
+        : 'required';
+      addEvidenceExcerpt(eligibilityEvidenceExcerpts, maxMonthsMatch[0]);
     }
   }
 
-  // 3b. Numeric year range (e.g. "0-2 years", "1-3 years", "3-5 years of product management experience")
+  // 3b. Numeric or written year range (e.g. "0-2 years", "zero to two years", "1-3 years", "3-5 years of experience")
   if (experienceRequirementStatus === 'unknown') {
-    const yearRangeMatch = description.match(
-      /\b(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\s*\+?\s*years?\s+(?:of\s+)?(?:[a-z0-9/+&-]+\s+){0,5}experience\b/i
+    const yearRangeRe = new RegExp(
+      `([^.;]{0,35})\\b(${WORD_OR_NUM})\\s*(?:-|–|—|to)\\s*(${WORD_OR_NUM})\\s*\\+?\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,6}experience(?:[^.;]{0,35})`,
+      'i'
     );
+    const yearRangeMatch = description.match(yearRangeRe);
     if (yearRangeMatch) {
-      const minY = Number(yearRangeMatch[1]);
-      const maxY = Number(yearRangeMatch[2]);
-      if (minY >= 0 && maxY >= minY && maxY <= 20) {
-        minExperienceMonths = minY * 12;
-        maxExperienceMonths = maxY * 12;
-        experienceRequirementStatus = minY === 0 ? 'zero_experience_explicit' : 'explicit_range';
-        if (minY === 0) explicitlyAcceptsFreshers = true;
+      const minY = parseNumericOrWordToken(yearRangeMatch[2]);
+      const maxY = parseNumericOrWordToken(yearRangeMatch[3]);
+      if (minY !== null && maxY !== null && minY >= 0 && maxY >= minY && maxY <= 20) {
+        const isPreferredClause = /\b(?:preferred|desired|nice\s+to\s+have|plus|bonus)\b/i.test(
+          yearRangeMatch[0]
+        );
+        const excludesInternships = /\bexcluding\s+internships?\b/i.test(yearRangeMatch[0]);
+        minExperienceMonths = Math.round(minY * 12);
+        maxExperienceMonths = Math.round(maxY * 12);
+        experienceRequirementLevel = isPreferredClause ? 'preferred' : 'required';
+        if (minY === 0 && maxY === 0 && !excludesInternships) {
+          experienceRequirementStatus = 'zero_experience_explicit';
+          explicitlyAcceptsFreshers = true;
+        } else {
+          experienceRequirementStatus = 'explicit_range';
+          if (minY === 0 && !excludesInternships) {
+            explicitlyAcceptsFreshers = true;
+          }
+        }
+        addEvidenceExcerpt(eligibilityEvidenceExcerpts, yearRangeMatch[0]);
       }
     }
   }
 
-  // 3c. Explicit minimum years (e.g. "3+ years of experience", "Minimum 4+ years of production backend engineering experience")
+  // 3c. Explicit minimum years (e.g. "3+ years of experience", "two+ years of experience", "minimum 4+ years")
   if (experienceRequirementStatus === 'unknown') {
-    const minYearMatch =
-      description.match(
-        /\b(?:at\s+least|minimum(?:\s+of)?|min\.?)\s*(\d{1,2})\s*\+?\s*years?\s+(?:of\s+)?(?:[a-z0-9/+&-]+\s+){0,5}experience\b/i
-      ) ||
-      description.match(
-        /\b(\d{1,2})\+\s*years?\s+(?:of\s+)?(?:[a-z0-9/+&-]+\s+){0,5}experience\b/i
-      );
+    const minYearRe1 = new RegExp(
+      `([^.;]{0,30})\\b(?:at\\s+least|minimum(?:\\s+of)?|min\\.?|requires?)\\s*(${WORD_OR_NUM})\\s*\\+?\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,6}experience(?:[^.;]{0,30})`,
+      'i'
+    );
+    const minYearRe2 = new RegExp(
+      `([^.;]{0,30})\\b(${WORD_OR_NUM})\\+\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,6}experience(?:[^.;]{0,30})`,
+      'i'
+    );
+    const minYearMatch = description.match(minYearRe1) || description.match(minYearRe2);
     if (minYearMatch) {
-      const minY = Number(minYearMatch[1]);
-      if (minY > 0 && minY <= 20) {
-        minExperienceMonths = minY * 12;
+      const minY = parseNumericOrWordToken(minYearMatch[2]);
+      if (minY !== null && minY > 0 && minY <= 20) {
+        const isPreferredClause = /\b(?:preferred|desired|nice\s+to\s+have|plus|bonus)\b/i.test(
+          minYearMatch[0]
+        );
+        minExperienceMonths = Math.round(minY * 12);
         maxExperienceMonths = null;
         experienceRequirementStatus = 'explicit_range';
+        experienceRequirementLevel = isPreferredClause ? 'preferred' : 'required';
+        addEvidenceExcerpt(eligibilityEvidenceExcerpts, minYearMatch[0]);
       } else if (minY === 0) {
         minExperienceMonths = 0;
         maxExperienceMonths = 0;
         experienceRequirementStatus = 'zero_experience_explicit';
+        experienceRequirementLevel = 'required';
         explicitlyAcceptsFreshers = true;
+        addEvidenceExcerpt(eligibilityEvidenceExcerpts, minYearMatch[0]);
       }
     }
   }
@@ -530,40 +619,54 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   // 3d. Explicit maximum years (e.g. "up to 2 years of experience", "less than 1 year of experience")
   if (experienceRequirementStatus === 'unknown') {
     const maxYearMatch = description.match(
-      /\b(?:up\s+to|maximum(?:\s+of)?|max\.?|less\s+than|under)\s*(\d{1,2})\s*years?\s+(?:of\s+)?(?:[a-z0-9/+&-]+\s+){0,5}experience\b/i
+      new RegExp(
+        `\\b(?:up\\s+to|maximum(?:\\s+of)?|max\\.?|less\\s+than|under)\\s*(${WORD_OR_NUM})\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,5}experience\\b`,
+        'i'
+      )
     );
     if (maxYearMatch) {
-      const maxY = Number(maxYearMatch[1]);
-      if (maxY >= 0 && maxY <= 10) {
+      const maxY = parseNumericOrWordToken(maxYearMatch[1]);
+      if (maxY !== null && maxY >= 0 && maxY <= 10) {
         minExperienceMonths = 0;
-        maxExperienceMonths = maxY * 12;
-        experienceRequirementStatus = 'zero_experience_explicit';
+        maxExperienceMonths = Math.round(maxY * 12);
+        experienceRequirementStatus = maxY === 0 ? 'zero_experience_explicit' : 'explicit_range';
+        experienceRequirementLevel = 'required';
         explicitlyAcceptsFreshers = true;
+        addEvidenceExcerpt(eligibilityEvidenceExcerpts, maxYearMatch[0]);
       }
     }
   }
 
   // 3e. Explicit zero-experience / fresher wording in JD
-  if (
-    /\b(?:no\s+prior\s+(?:work\s+|industry\s+|professional\s+)?experience\s+(?:required|needed|necessary)|freshers?\s+(?:are\s+)?(?:welcome|eligible|encouraged|may\s+apply|can\s+apply)|0\s*years?\s+(?:of\s+)?experience|fresher\s+or\s+previous)\b/i.test(
-      lowerDesc
-    )
-  ) {
+  const fresherPhraseMatch = description.match(
+    /\b(?:no\s+prior\s+(?:work\s+|industry\s+|professional\s+)?experience\s+(?:required|needed|necessary)|freshers?\s+(?:are\s+)?(?:welcome|eligible|encouraged|may\s+apply|can\s+apply)|0\s*years?\s+(?:of\s+)?experience|fresher\s+or\s+previous|entry[\s-]level\s+role\s+(?:for|open\s+to)\s+(?:fresh\s+)?graduates?)\b/i
+  );
+  if (fresherPhraseMatch) {
     explicitlyAcceptsFreshers = true;
-    if (experienceRequirementStatus === 'unknown') {
-      minExperienceMonths = 0;
-      maxExperienceMonths = 0;
+    addEvidenceExcerpt(eligibilityEvidenceExcerpts, fresherPhraseMatch[0]);
+    if (experienceRequirementStatus === 'unknown' || minExperienceMonths === 0) {
+      if (minExperienceMonths === undefined) minExperienceMonths = 0;
+      if (maxExperienceMonths === null) maxExperienceMonths = 0;
       experienceRequirementStatus = 'zero_experience_explicit';
+      experienceRequirementLevel = 'required';
     }
   }
 
   // 4. Degrees, disciplines, graduation batches & academic stages (STRICTLY explicit)
   const degrees = new Set<string>();
-  if (/\b(?:b\.?\s*tech|b\.?\s*e\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering|science|arts|degree)|bs\/ba|b\.?s\.?\s+in\b)\b/i.test(description)) {
+  const degreeMatchBtech = description.match(
+    /\b(?:b\.?\s*tech|b\.?\s*e\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering|science|arts|degree)|bs\/ba|b\.?s\.?\s+in)\b/i
+  );
+  if (degreeMatchBtech) {
     degrees.add('B.Tech / B.E.');
+    addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchBtech[0]);
   }
-  if (/\b(?:m\.?\s*tech|m\.?\s*e\.?|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering|degree)|mca\b)\b/i.test(description)) {
+  const degreeMatchMtech = description.match(
+    /\b(?:m\.?\s*tech|m\.?\s*e\.?|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering|degree)|mca\b)\b/i
+  );
+  if (degreeMatchMtech) {
     degrees.add('M.Tech / M.E. / MCA');
+    addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchMtech[0]);
   }
   if (/\b(?:b\.?\s*sc\.?|bca\b|bachelor\s+of\s+science)\b/i.test(description)) {
     degrees.add('B.Sc / BCA');
@@ -598,6 +701,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   for (const bp of batchPatterns) {
     for (const m of description.matchAll(bp)) {
       batches.add(Number(m[1]));
+      addEvidenceExcerpt(eligibilityEvidenceExcerpts, m[0]);
     }
   }
 
@@ -637,6 +741,9 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     /(?:currently\s+(?:enrolled|pursuing)[^.]{10,180}\.|cgpa[^.]{3,100}\.|bachelor'?s[^.]{10,180}\.|graduating\s+in[^.]{5,120}\.)/i
   );
   const graduationRequirementsSummary = gradReqMatch ? cleanText(gradReqMatch[0]).slice(0, 240) : null;
+  if (graduationRequirementsSummary) {
+    addEvidenceExcerpt(eligibilityEvidenceExcerpts, graduationRequirementsSummary);
+  }
 
   // 5. Skills (matched strictly from description + title)
   const skillsSource = `${title} ${description}`;
@@ -662,6 +769,9 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     extractExplicitDeadlineFromText(description);
 
   // 7. Audience Relevance Classification (combining geo + title + JD)
+  // Strict anti-over-inclusion: generic titles ("Performance Engineer", "Data Scientist",
+  // "Solutions Engineer", "Database Reliability Engineer", "Sales Specialist") with omitted
+  // experience NEVER auto-qualify for student staging without positive student/fresher/0-2yr proof!
   const audienceReasons: string[] = [];
   const isSeniorTitle =
     SENIOR_OR_EXPERIENCED_TITLE_RE.test(title) && !ENTRY_MANAGER_EXCEPTION_RE.test(title);
@@ -670,29 +780,51 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     INTERNSHIP_TITLE_RE.test(title) ||
     /\bcurrently\s+enrolled\s+in\s+a\s+(?:bachelor|undergraduate|master|ph\.?d|degree)\b/i.test(lowerDesc);
   const isNewGrad = NEW_GRAD_TITLE_RE.test(title) || /\bnew\s+grad\s+(?:program|candidates|cohort)\b/i.test(lowerDesc);
-  const isEntryTrackTitle = ENTRY_TRACK_TITLE_RE.test(title);
+  const hasExplicitEntryTitle =
+    /\b(?:fresher|entry[\s-]level|trainee)\b/i.test(title) ||
+    emp.employmentType === 'Apprenticeship' ||
+    emp.employmentType === 'Fellowship';
+
   const requires3PlusYears = minExperienceMonths !== undefined && minExperienceMonths >= 36;
-  const requiresEarlyCareerRange =
+  const is0To2Years =
+    (minExperienceMonths === 0 && maxExperienceMonths !== null && maxExperienceMonths > 0 && maxExperienceMonths <= 24) ||
+    (minExperienceMonths !== undefined &&
+      minExperienceMonths > 0 &&
+      minExperienceMonths <= 12 &&
+      maxExperienceMonths !== null &&
+      maxExperienceMonths <= 24 &&
+      !explicitlyAcceptsFreshers);
+  const requiresEarlyCareerExperience =
     minExperienceMonths !== undefined &&
-    minExperienceMonths > 0 &&
+    minExperienceMonths >= 12 &&
     minExperienceMonths < 36 &&
-    (maxExperienceMonths === null || maxExperienceMonths <= 48);
+    !is0To2Years;
 
   let audienceCategory: AtsAudienceRelevanceCategory;
+  let audienceRelevance: AtsC0203bAudienceRelevanceCategory;
+  let relevanceConfidence: AtsRelevanceConfidence = 'low';
   let eligibleForStudentStaging = false;
+  let eligibilityVerificationStatus: AtsPostingAnalysisResult['eligibilityVerificationStatus'] =
+    'needs_eligibility_verification';
   let recommendedModerationAction: AtsPostingAnalysisResult['recommendedModerationAction'];
 
   if (geo.status === 'non_india_excluded' || geo.status === 'geographic_uncertain') {
     audienceCategory = 'geographic_eligibility_uncertain';
+    audienceRelevance = 'geographic_eligibility_uncertain';
+    relevanceConfidence = 'high';
     eligibleForStudentStaging = false;
+    eligibilityVerificationStatus = 'excluded_geography';
     recommendedModerationAction = 'exclude_non_india_or_uncertain_geo';
     audienceReasons.push(...geo.reasons);
   } else if (isSeniorTitle || requires3PlusYears) {
     audienceCategory = 'experienced_excluded';
+    audienceRelevance = 'experienced_only';
+    relevanceConfidence = 'high';
     eligibleForStudentStaging = false;
+    eligibilityVerificationStatus = 'excluded_experienced';
     recommendedModerationAction = 'exclude_experienced';
     if (isSeniorTitle) {
-      audienceReasons.push(`Title "${title}" indicates senior, lead, or management seniority.`);
+      audienceReasons.push(`Title "${title}" indicates senior, specialist, enterprise, or management seniority.`);
     }
     if (requires3PlusYears) {
       audienceReasons.push(
@@ -701,49 +833,72 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     }
   } else if (isInternshipOrStudent) {
     audienceCategory = 'explicit_internship_or_student';
+    audienceRelevance = 'student_internship';
+    relevanceConfidence = 'high';
     eligibleForStudentStaging = true;
+    eligibilityVerificationStatus =
+      degrees.size > 0 || batches.size > 0 || explicitlyAcceptsFreshers
+        ? 'verified_explicit'
+        : 'needs_eligibility_verification';
     recommendedModerationAction = 'stage_for_review';
     audienceReasons.push('Explicit internship / student enrollment role in India-eligible location.');
   } else if (isNewGrad) {
     audienceCategory = 'explicit_new_grad';
+    audienceRelevance = 'new_grad';
+    relevanceConfidence = 'high';
     eligibleForStudentStaging = true;
+    eligibilityVerificationStatus =
+      degrees.size > 0 || batches.size > 0 || explicitlyAcceptsFreshers
+        ? 'verified_explicit'
+        : 'needs_eligibility_verification';
     recommendedModerationAction = 'stage_for_review';
     audienceReasons.push('Explicit new graduate / campus / university grad role in India-eligible location.');
   } else if (explicitlyAcceptsFreshers || experienceRequirementStatus === 'zero_experience_explicit') {
     audienceCategory = 'explicitly_accepts_freshers';
+    audienceRelevance = 'explicit_fresher';
+    relevanceConfidence = 'high';
     eligibleForStudentStaging = true;
+    eligibilityVerificationStatus = 'verified_explicit';
     recommendedModerationAction = 'stage_for_review';
     audienceReasons.push('Job description explicitly accepts freshers or 0 years of experience.');
-  } else if (requiresEarlyCareerRange) {
+  } else if (is0To2Years) {
     audienceCategory = 'early_career';
+    audienceRelevance = 'early_career_0_to_2_years';
+    relevanceConfidence = 'medium';
     eligibleForStudentStaging = true;
-    recommendedModerationAction = 'stage_for_review';
+    eligibilityVerificationStatus = 'needs_eligibility_verification';
+    recommendedModerationAction = 'stage_with_unknown_fields_review';
     audienceReasons.push(
-      `Early-career experience range explicitly stated (${Math.round((minExperienceMonths ?? 12) / 12)}${
+      `Early-career 0–2 years experience range explicitly stated (${Math.round((minExperienceMonths ?? 0) / 12)}–${Math.round((maxExperienceMonths ?? 24) / 12)} years).`
+    );
+  } else if (requiresEarlyCareerExperience) {
+    audienceCategory = 'early_career';
+    audienceRelevance = 'early_career_experience_required';
+    relevanceConfidence = 'medium';
+    // 2+ years minimum or 1-3+ years experience is NOT fresher-eligible for student track
+    eligibleForStudentStaging = false;
+    eligibilityVerificationStatus = 'needs_eligibility_verification';
+    recommendedModerationAction = 'exclude_experienced';
+    audienceReasons.push(
+      `Requires prior industry experience (${Math.round((minExperienceMonths ?? 12) / 12)}${
         maxExperienceMonths !== null ? `–${Math.round(maxExperienceMonths / 12)}` : '+'
-      } years); NOT marked fresher-eligible.`
+      } years); held out of fresher/student track.`
     );
   } else {
     audienceCategory = 'experience_unknown';
-    // Non-senior India-eligible role where experience is omitted from JD.
-    // Stage for human moderation (never auto-publish) ONLY if title is an entry/contributor role
-    // without seniority markers (`Senior`/`Staff`/`Lead`/`Manager`/`II`/`III`/etc.), AND flag
-    // explicitly for human review of unknown experience.
-    const hasEntryOrContributorTrackCue =
-      isEntryTrackTitle ||
-      emp.employmentType === 'Apprenticeship' ||
-      emp.employmentType === 'Fellowship' ||
-      /\b(?:engineer|developer|designer|scientist|researcher|analyst|associate|coordinator|specialist|trainee|graduate|technologist)\b/i.test(
-        title
-      );
-    eligibleForStudentStaging = hasEntryOrContributorTrackCue;
-    recommendedModerationAction = hasEntryOrContributorTrackCue
+    audienceRelevance = 'experience_unknown';
+    relevanceConfidence = hasExplicitEntryTitle ? 'medium' : 'low';
+    // Only stage unknown-experience listings when title explicitly states Trainee/Fresher/Entry-level/Apprenticeship/Fellowship!
+    // Never stage generic "Performance Engineer", "Data Scientist", "Solutions Engineer", "Associate" without JD experience proof.
+    eligibleForStudentStaging = hasExplicitEntryTitle;
+    eligibilityVerificationStatus = 'needs_eligibility_verification';
+    recommendedModerationAction = hasExplicitEntryTitle
       ? 'stage_with_unknown_fields_review'
       : 'exclude_experienced';
     audienceReasons.push(
-      hasEntryOrContributorTrackCue
-        ? 'India-eligible non-senior contributor title with unspecified experience requirement; staged for manual eligibility confirmation (experience preserved as unknown).'
-        : 'Experience requirement is unspecified and title does not clearly indicate student, fresher, or entry-level contributor track; excluded from automated staging to prevent experienced-role pollution.'
+      hasExplicitEntryTitle
+        ? 'Explicit entry-level/trainee/apprenticeship title in India-eligible location with omitted JD experience; staged strictly with unknown-experience hold.'
+        : 'Experience requirement is omitted in job description and title does not explicitly confirm student, internship, new-grad, or fresher eligibility; excluded to prevent experienced-role noise.'
     );
   }
 
@@ -762,6 +917,9 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   if (!disclosedCompensation) unknownMetadataFields.push('compensation');
   if (!explicitDeadlineText) unknownMetadataFields.push('deadline');
 
+  const availabilityVerificationStatus: AtsPostingAnalysisResult['availabilityVerificationStatus'] =
+    explicitDeadlineText ? 'verified_open_explicit_deadline' : 'open_deadline_unspecified';
+
   return {
     category: emp.category,
     roleDomain,
@@ -771,12 +929,18 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     geographicStatus: geo.status,
     geographicReasons: geo.reasons,
     audienceCategory,
+    audienceRelevance,
+    relevanceConfidence,
     eligibleForStudentStaging,
     audienceReasons,
+    eligibilityEvidenceExcerpts,
     explicitlyAcceptsFreshers,
     ...(minExperienceMonths !== undefined ? { minExperienceMonths } : {}),
     maxExperienceMonths,
     experienceRequirementStatus,
+    experienceRequirementLevel,
+    availabilityVerificationStatus,
+    eligibilityVerificationStatus,
     eligibleDegrees,
     academicDisciplines,
     eligibleBatches,
@@ -857,3 +1021,57 @@ export function evaluateLightweightAtsListingPromising(params: {
     reasons,
   };
 }
+
+export function mapAtsRelevanceConfidenceToScore(
+  confidence: AtsRelevanceConfidence | number | null | undefined,
+  audienceRelevance?: AtsC0203bAudienceRelevanceCategory | string | null
+): number {
+  if (typeof confidence === 'number' && Number.isFinite(confidence)) {
+    return Math.min(1, Math.max(0, confidence));
+  }
+  switch (confidence) {
+    case 'high':
+      if (
+        audienceRelevance === 'student_internship' ||
+        audienceRelevance === 'explicit_fresher' ||
+        audienceRelevance === 'new_grad'
+      ) {
+        return 0.95;
+      }
+      return 0.9;
+    case 'medium':
+      return 0.72;
+    case 'low':
+    default:
+      return 0.35;
+  }
+}
+
+export function analyzeAtsOpportunityRelevance(params: {
+  title: string;
+  summary?: string | null;
+  location?: string | null;
+  employmentTypeHint?: string | null;
+  officialUrl?: string | null;
+  applicationUrl?: string | null;
+  compensationText?: string | null;
+  rawDeadlineText?: string | null;
+}): AtsPostingAnalysisResult {
+  const combinedUrl = `${params.officialUrl || ''} ${params.applicationUrl || ''}`.toLowerCase();
+  const provider: AtsProviderSlug = combinedUrl.includes('lever.co')
+    ? 'lever'
+    : combinedUrl.includes('ashbyhq.com')
+      ? 'ashby'
+      : 'greenhouse';
+
+  return analyzeAtsPosting({
+    provider,
+    title: params.title,
+    descriptionText: params.summary || '',
+    primaryLocation: params.location || '',
+    employmentTypeHint: params.employmentTypeHint ?? null,
+    explicitCompensationText: params.compensationText ?? null,
+    explicitDeadlineText: params.rawDeadlineText ?? null,
+  });
+}
+

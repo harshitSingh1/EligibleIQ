@@ -962,6 +962,68 @@ async function runReadOnlySourceEndpointSmokeTest(params: {
   }
 }
 
+function hasDocumentedApiOrTermsEvidence(source: DurableSourceDocument): boolean {
+  if (source.officialApiDocsUrl && source.officialApiDocsUrl.startsWith('http')) {
+    return true;
+  }
+  if (source.usageTermsUrl && source.usageTermsUrl.startsWith('http')) {
+    return true;
+  }
+  const evidence = Array.isArray(source.evidenceUrls) ? source.evidenceUrls : [];
+  return evidence.some((url) =>
+    /^(https?:\/\/)(developers\.|docs\.|legal\.|github\.com\/lever\/postings-api|.*\/(terms|legal|docs|api-docs|posting-api|robots\.txt))/i.test(
+      url
+    )
+  );
+}
+
+export function evaluateSourceGovernance(
+  source: SourceRegistryRecord,
+  options: { httpReachable200?: boolean } = {}
+): {
+  allowedToActivate: boolean;
+  blockingReasons: string[];
+  recommendedPermissionStatus: SourcePermissionStatus;
+  httpReachable200: boolean;
+} {
+  const reqCheck = validateSourceVerificationRequirements(source);
+  const blockingReasons = [...reqCheck.blockingErrors];
+  const isOfficialApiSource =
+    source.ingestionMethod === 'official_api' ||
+    source.ingestionMethod === 'authorized_partner_feed' ||
+    source.sourceCategory === 'authorized_partner_feed';
+
+  const hasApiOrTermsEvidence = hasDocumentedApiOrTermsEvidence(source as DurableSourceDocument);
+  if (isOfficialApiSource && !hasApiOrTermsEvidence) {
+    blockingReasons.push(
+      'Official API or partner feed sources require documented API docs or usage terms URLs; HTTP 200 reachability alone never qualifies.'
+    );
+  }
+
+  let recommendedPermissionStatus: SourcePermissionStatus = source.permissionStatus;
+  if (blockingReasons.length > 0 || source.permissionStatus === 'prohibited_or_unverified') {
+    recommendedPermissionStatus = 'prohibited_or_unverified';
+  } else if (isOfficialApiSource && hasApiOrTermsEvidence) {
+    recommendedPermissionStatus =
+      source.ingestionMethod === 'authorized_partner_feed'
+        ? 'partner_agreement'
+        : 'explicit_api_terms';
+  } else if (source.ingestionMethod === 'rss_atom_feed') {
+    recommendedPermissionStatus = 'public_rss_feed';
+  } else if (source.robotsTxtStatus === 'permitted') {
+    recommendedPermissionStatus = 'robots_txt_permitted';
+  } else {
+    recommendedPermissionStatus = 'prohibited_or_unverified';
+  }
+
+  return {
+    allowedToActivate: blockingReasons.length === 0,
+    blockingReasons: Array.from(new Set(blockingReasons)),
+    recommendedPermissionStatus,
+    httpReachable200: Boolean(options.httpReachable200),
+  };
+}
+
 function evaluateSourceActivationEligibility(params: {
   source: DurableSourceDocument;
   connectorType: ConnectorType;
@@ -1019,11 +1081,20 @@ function evaluateSourceActivationEligibility(params: {
   });
   blockingReasons.push(...boundsErrors);
 
-  const recommendedPermissionStatus: Exclude<SourcePermissionStatus, 'prohibited_or_unverified'> =
+  const isOfficialApiSource =
     connectorType === 'greenhouse_job_board' ||
     connectorType === 'lever_job_board' ||
     connectorType === 'ashby_job_board' ||
-    source.ingestionMethod === 'official_api'
+    source.ingestionMethod === 'official_api';
+
+  if (isOfficialApiSource && !hasDocumentedApiOrTermsEvidence(source)) {
+    blockingReasons.push(
+      `Source "${source.id}" requires documented official API documentation or usage terms URLs (officialApiDocsUrl / usageTermsUrl / docs evidenceUrls). HTTP 200 JSON responses alone never satisfy explicit_api_terms.`
+    );
+  }
+
+  const recommendedPermissionStatus: Exclude<SourcePermissionStatus, 'prohibited_or_unverified'> =
+    isOfficialApiSource
       ? 'explicit_api_terms'
       : source.ingestionMethod === 'authorized_partner_feed'
         ? 'partner_agreement'
@@ -1448,6 +1519,25 @@ export async function approveSourcesBatchServer(
       },
     });
 
+    const defaultApiDocsUrl =
+      existing.officialApiDocsUrl ??
+      (connectorType === 'greenhouse_job_board'
+        ? 'https://developers.greenhouse.io/job-board.html'
+        : connectorType === 'lever_job_board'
+          ? 'https://github.com/lever/postings-api'
+          : connectorType === 'ashby_job_board'
+            ? 'https://developers.ashbyhq.com/docs/public-job-posting-api'
+            : existing.evidenceUrls?.find((u) => /docs|api|terms|legal/i.test(u)) ?? null);
+    const defaultUsageTermsUrl =
+      existing.usageTermsUrl ??
+      (connectorType === 'greenhouse_job_board'
+        ? 'https://legal.greenhouse.io/'
+        : connectorType === 'lever_job_board'
+          ? 'https://www.lever.co/terms-of-service/'
+          : connectorType === 'ashby_job_board'
+            ? 'https://www.ashbyhq.com/terms'
+            : null);
+
     const approvedDoc: DurableSourceDocument = {
       ...existing,
       permissionStatus: effectivePermissionStatus,
@@ -1469,6 +1559,18 @@ export async function approveSourcesBatchServer(
             : 'never_checked'
           : 'paused',
       verifiedBy: actor.email,
+      officialApiDocsUrl: defaultApiDocsUrl,
+      usageTermsUrl: defaultUsageTermsUrl,
+      employerRestrictions:
+        existing.employerRestrictions ?? existing.accessRestrictions ?? cleanText(existing.termsNotes),
+      permittedAcquisitionScope:
+        existing.permittedAcquisitionScope ??
+        `Read-only GET requests to verified endpoint (${existing.allowedPaths?.join(', ') || existing.sourceEndpointUrl}) within rate limit ${existing.rateLimitPerMinute} req/min.`,
+      permittedDisplayScope:
+        existing.permittedDisplayScope ??
+        `Structured metadata and concise factual summary in EligibleIQ with canonical attribution (${existing.canonicalDomain}) and outbound official URL.`,
+      permissionReviewedAt: nowIso,
+      ownerReviewNotes: effectiveNotes,
       termsNotes: cleanText(
         `${existing.termsNotes ? `${existing.termsNotes} | ` : ''}Approved (${nowIso.slice(0, 10)}) by ${actor.email}: ${effectiveNotes}${
           input.explicitAuthorizationOverrideNote
@@ -2130,8 +2232,13 @@ function buildMasterCandidateDurableDoc(params: {
     freshnessStatus: 'unchecked',
     pollingIntervalMinutes: candidate.recommendedPollingIntervalMinutes,
     rateLimitPerMinute: isAtsBoardConnector ? 12 : 6,
-    timeoutMs: Math.round(
-      Math.max(isAtsBoardConnector ? 10_000 : 8000, httpProbeTimeoutMs || 8000)
+    timeoutMs: Math.min(
+      30_000,
+      Math.round(
+        candidate.defaultTimeoutMs && Number.isFinite(candidate.defaultTimeoutMs)
+          ? candidate.defaultTimeoutMs
+          : Math.max(isAtsBoardConnector ? 10_000 : 8000, httpProbeTimeoutMs || 8000)
+      )
     ),
     maxRecordsPerRun: isAtsBoardConnector
       ? Math.min(100, Math.max(50, Math.round(maxRecordsPerSource || 50)))
@@ -2150,6 +2257,13 @@ function buildMasterCandidateDurableDoc(params: {
     acquisitionClassification: candidate.acquisitionClassification,
     endpointConfidence: candidate.endpointConfidence,
     accessRestrictions: cleanText(candidate.accessRestrictions),
+    officialApiDocsUrl: candidate.officialApiDocsUrl ?? null,
+    usageTermsUrl: candidate.usageTermsUrl ?? null,
+    employerRestrictions: candidate.employerRestrictions ?? cleanText(candidate.accessRestrictions),
+    permittedAcquisitionScope: candidate.permittedAcquisitionScope ?? null,
+    permittedDisplayScope: candidate.permittedDisplayScope ?? null,
+    permissionReviewedAt: null,
+    ownerReviewNotes: null,
     connectorConfig,
   };
 
@@ -2827,3 +2941,265 @@ export async function transitionDurableSourceLifecycleServer(
 
   return { source: saved, auditEventId };
 }
+
+export interface SourcePermissionAuditEntry {
+  sourceId: string;
+  sourceName: string;
+  lifecycleState: SourceLifecycleState;
+  verificationStatus: SourceVerificationStatus;
+  permissionStatus: SourcePermissionStatus;
+  connectorType: ConnectorType;
+  compliant: boolean;
+  missingFields: string[];
+  warnings: string[];
+  actionTaken:
+    | 'none_compliant'
+    | 'would_flag'
+    | 'would_pause'
+    | 'paused_insufficient_permission'
+    | 'backfilled_verified_metadata'
+    | 'would_backfill_metadata';
+}
+
+export interface AuditSourcePermissionComplianceInput {
+  sourceIds?: string[];
+  onlyActiveOrVerified?: boolean;
+  pauseNonCompliant?: boolean;
+  backfillVerifiedMasterMetadata?: boolean;
+  reason?: string;
+  apply?: boolean;
+}
+
+export interface AuditSourcePermissionComplianceResult {
+  mode: 'dry_run' | 'apply';
+  auditedCount: number;
+  compliantCount: number;
+  nonCompliantCount: number;
+  pausedCount: number;
+  backfilledCount: number;
+  auditEventId: string | null;
+  entries: SourcePermissionAuditEntry[];
+}
+
+export async function auditSourcePermissionComplianceServer(
+  actor: DurableGovernanceActor,
+  input: AuditSourcePermissionComplianceInput = {},
+  options: { db?: Firestore | null; nowIso?: string } = {}
+): Promise<AuditSourcePermissionComplianceResult> {
+  assertOwnerSuperAdminActor(actor, 'audit-source-permissions');
+  const db = getDbOrThrow(options.db);
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const mode: 'dry_run' | 'apply' = input.apply ? 'apply' : 'dry_run';
+  const pauseNonCompliant = input.pauseNonCompliant === true;
+  const backfillVerified = input.backfillVerifiedMasterMetadata === true;
+
+  const allSources = await listSourcesFromFirestore({ db, limit: 500 });
+  const targetSet =
+    input.sourceIds && input.sourceIds.length > 0 ? new Set(input.sourceIds) : null;
+  const onlyActiveOrVerified = input.onlyActiveOrVerified ?? true;
+
+  const selectedSources = allSources.filter((source) => {
+    if (targetSet) return targetSet.has(source.id);
+    if (!onlyActiveOrVerified) return true;
+    return (
+      source.lifecycleState === 'Active' ||
+      source.lifecycleState === 'Degraded' ||
+      source.verificationStatus === 'verified'
+    );
+  });
+
+  const candidateById = new Map(
+    MASTER_SOURCE_CANDIDATES.map((cand) => [cand.deterministicSourceId, cand] as const)
+  );
+
+  const entries: SourcePermissionAuditEntry[] = [];
+  let compliantCount = 0;
+  let nonCompliantCount = 0;
+  let pausedCount = 0;
+  let backfilledCount = 0;
+  const modifiedSourceIds: string[] = [];
+
+  for (const source of selectedSources) {
+    const connectorType = inferEffectiveConnectorTypeForActivation(source);
+    let working = { ...source };
+    let didBackfill = false;
+
+    if (backfillVerified && working.verificationStatus === 'verified') {
+      const cand = candidateById.get(working.id);
+      const nextTimeout =
+        cand?.defaultTimeoutMs && working.timeoutMs < cand.defaultTimeoutMs
+          ? Math.min(30_000, cand.defaultTimeoutMs)
+          : working.timeoutMs;
+      const candidatePatch: Partial<DurableSourceDocument> = {};
+      if (!working.officialApiDocsUrl && cand?.officialApiDocsUrl) {
+        candidatePatch.officialApiDocsUrl = cand.officialApiDocsUrl;
+      }
+      if (!working.usageTermsUrl && cand?.usageTermsUrl) {
+        candidatePatch.usageTermsUrl = cand.usageTermsUrl;
+      }
+      if (!working.employerRestrictions && cand?.employerRestrictions) {
+        candidatePatch.employerRestrictions = cand.employerRestrictions;
+      }
+      if (!working.permittedAcquisitionScope && cand?.permittedAcquisitionScope) {
+        candidatePatch.permittedAcquisitionScope = cand.permittedAcquisitionScope;
+      }
+      if (!working.permittedDisplayScope && cand?.permittedDisplayScope) {
+        candidatePatch.permittedDisplayScope = cand.permittedDisplayScope;
+      }
+      if (!working.permissionReviewedAt && working.verifiedBy) {
+        candidatePatch.permissionReviewedAt = working.updatedAt || nowIso;
+      }
+      if (!working.ownerReviewNotes && working.termsNotes) {
+        candidatePatch.ownerReviewNotes = working.termsNotes;
+      }
+      if (nextTimeout !== working.timeoutMs) {
+        candidatePatch.timeoutMs = nextTimeout;
+      }
+      if (Object.keys(candidatePatch).length > 0) {
+        working = { ...working, ...candidatePatch, updatedAt: nowIso };
+        didBackfill = true;
+      }
+    }
+
+    const missingFields: string[] = [];
+    const warnings: string[] = [];
+
+    if (working.permissionStatus === 'prohibited_or_unverified') {
+      missingFields.push('permissionStatus (currently prohibited_or_unverified)');
+    }
+    if (!hasDocumentedApiOrTermsEvidence(working)) {
+      missingFields.push('officialApiDocsUrl or usageTermsUrl / documented evidenceUrls');
+    }
+    if (!working.employerRestrictions) {
+      missingFields.push('employerRestrictions');
+    }
+    if (!working.permittedAcquisitionScope) {
+      missingFields.push('permittedAcquisitionScope');
+    }
+    if (!working.permittedDisplayScope) {
+      missingFields.push('permittedDisplayScope');
+    }
+    if (!working.permissionReviewedAt) {
+      missingFields.push('permissionReviewedAt');
+    }
+    if (!working.ownerReviewNotes) {
+      warnings.push('ownerReviewNotes is empty.');
+    }
+
+    const isCompliant =
+      working.permissionStatus !== 'prohibited_or_unverified' &&
+      hasDocumentedApiOrTermsEvidence(working) &&
+      Boolean(working.permittedAcquisitionScope) &&
+      Boolean(working.permittedDisplayScope);
+
+    if (isCompliant) {
+      compliantCount += 1;
+      if (didBackfill && mode === 'apply') {
+        await upsertSourceInFirestore(working, { db });
+        backfilledCount += 1;
+        modifiedSourceIds.push(working.id);
+      } else if (didBackfill) {
+        backfilledCount += 1;
+      }
+      entries.push({
+        sourceId: working.id,
+        sourceName: working.name,
+        lifecycleState: working.lifecycleState,
+        verificationStatus: working.verificationStatus,
+        permissionStatus: working.permissionStatus,
+        connectorType,
+        compliant: true,
+        missingFields,
+        warnings,
+        actionTaken: didBackfill
+          ? mode === 'apply'
+            ? 'backfilled_verified_metadata'
+            : 'would_backfill_metadata'
+          : 'none_compliant',
+      });
+      continue;
+    }
+
+    nonCompliantCount += 1;
+    const canPause =
+      pauseNonCompliant &&
+      (working.lifecycleState === 'Active' || working.lifecycleState === 'Degraded');
+
+    if (canPause) {
+      if (mode === 'apply') {
+        const pausedDoc: DurableSourceDocument = {
+          ...working,
+          lifecycleState: 'Paused',
+          healthStatus: 'paused',
+          connectorConfig: working.connectorConfig
+            ? { ...working.connectorConfig, isEnabled: false }
+            : working.connectorConfig,
+          ownerReviewNotes: cleanText(
+            input.reason ||
+              working.ownerReviewNotes ||
+              `Paused by permission compliance audit: missing ${missingFields.join(', ')}`
+          ),
+          updatedAt: nowIso,
+        };
+        await upsertSourceInFirestore(pausedDoc, { db });
+        pausedCount += 1;
+        modifiedSourceIds.push(pausedDoc.id);
+      } else {
+        pausedCount += 1;
+      }
+    } else if (didBackfill && mode === 'apply') {
+      await upsertSourceInFirestore(working, { db });
+      backfilledCount += 1;
+      modifiedSourceIds.push(working.id);
+    }
+
+    entries.push({
+      sourceId: working.id,
+      sourceName: working.name,
+      lifecycleState: working.lifecycleState,
+      verificationStatus: working.verificationStatus,
+      permissionStatus: working.permissionStatus,
+      connectorType,
+      compliant: false,
+      missingFields,
+      warnings,
+      actionTaken: canPause
+        ? mode === 'apply'
+          ? 'paused_insufficient_permission'
+          : 'would_pause'
+        : 'would_flag',
+    });
+  }
+
+  let auditEventId: string | null = null;
+  if (mode === 'apply' && modifiedSourceIds.length > 0) {
+    auditEventId = await recordSourceAuditLog({
+      db,
+      actor,
+      action: 'source_permission_compliance_audit',
+      sourceId:
+        modifiedSourceIds.length === 1
+          ? modifiedSourceIds[0]
+          : `permission_audit_${modifiedSourceIds.length}`,
+      sourceLabel: `Permission audit (${compliantCount} compliant, ${nonCompliantCount} flagged, ${pausedCount} paused, ${backfilledCount} metadata backfilled)`,
+      newState: pauseNonCompliant ? 'Paused non-compliant sources' : 'Audited sources',
+      reason: cleanText(
+        input.reason ||
+          `Owner audited ${selectedSources.length} source(s) for documented permission evidence and acquisition/display scope.`
+      ),
+      timestamp: nowIso,
+    });
+  }
+
+  return {
+    mode,
+    auditedCount: selectedSources.length,
+    compliantCount,
+    nonCompliantCount,
+    pausedCount,
+    backfilledCount,
+    auditEventId,
+    entries,
+  };
+}
+

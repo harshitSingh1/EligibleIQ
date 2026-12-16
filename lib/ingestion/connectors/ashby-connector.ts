@@ -28,6 +28,7 @@ import {
   validateSafeIngestionUrl,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import {
+  canonicalizeEmployerName,
   canonicalizeUrl,
   cleanText,
   normalizeExtractionToCandidate,
@@ -196,12 +197,7 @@ export function buildAshbyJobBoardEndpointUrl(
 }
 
 function extractAshbyEmployerName(source: SourceRegistryRecord): string {
-  return cleanText(
-    source.name
-      .replace(/\s*\(Ashby[^)]*\)\s*/gi, '')
-      .replace(/\s*Official\s+Careers\s*/gi, '')
-      .replace(/\s*Careers\s*$/gi, '')
-  ) || source.name;
+  return canonicalizeEmployerName(source.name).displayName || source.name;
 }
 
 export function formatAshbyPrimaryAndSecondaryLocations(job: AshbyJobPayload): {
@@ -447,8 +443,15 @@ export class AshbyJobBoardConnector implements SourceConnector {
       fetchAttempts += 1;
       try {
         const reqHeaders: Record<string, string> = { accept: 'application/json' };
-        if (checkpoint?.lastEtag) reqHeaders['if-none-match'] = checkpoint.lastEtag;
-        if (checkpoint?.lastModifiedHeader) reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
+        const hasPendingContinuation = Boolean(
+          checkpoint?.pendingBatchExternalIds && checkpoint.pendingBatchExternalIds.length > 0
+        );
+        if (!hasPendingContinuation && checkpoint?.lastEtag) {
+          reqHeaders['if-none-match'] = checkpoint.lastEtag;
+        }
+        if (!hasPendingContinuation && checkpoint?.lastModifiedHeader) {
+          reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
+        }
 
         const liveRes = await secureFetcher(config.endpointUrl, {
           method: 'GET',
@@ -626,12 +629,12 @@ export class AshbyJobBoardConnector implements SourceConnector {
     const fingerprintParts: string[] = [];
     const seenPostingMarkers: Record<string, string> = {};
 
+    const previousMarkers = checkpoint?.seenExternalPostingMarkers || {};
     for (const job of allJobs) {
       const jid = typeof job.id === 'string' && job.id.trim() ? job.id.trim() : '';
       if (!jid) continue;
       snapshotExternalIds.push(`ashby:${boardName}:${jid}`);
       const marker = String(job.publishedAt ?? '');
-      seenPostingMarkers[jid] = marker;
       fingerprintParts.push(`${jid}|${marker}|${cleanText(job.title || '')}|${cleanText(job.location || '')}`);
     }
     fingerprintParts.sort();
@@ -643,13 +646,28 @@ export class AshbyJobBoardConnector implements SourceConnector {
       Math.min(source.maxRecordsPerRun, config.maxRecordsPerRun ?? source.maxRecordsPerRun, ASHBY_MAX_RECORDS_HARD_CAP)
     );
 
-    const eligibleJobs: Array<{ job: AshbyJobPayload; analysis: AtsPostingAnalysisResult }> = [];
+    const pendingSet = new Set(checkpoint?.pendingBatchExternalIds || []);
+    const hasPendingContinuation = pendingSet.size > 0;
+    const allEligibleJobs: Array<{
+      job: AshbyJobPayload;
+      analysis: AtsPostingAnalysisResult;
+      extKey: string;
+      marker: string;
+      isPending: boolean;
+      isAlreadyProcessedUnchanged: boolean;
+    }> = [];
     let excludedForAudienceCount = 0;
+    let excludedForGeographyCount = 0;
+    let excludedForExperienceCount = 0;
+    let malformedCount = 0;
 
     for (const job of allJobs) {
       const title = cleanText(job.title || '');
       const jid = cleanText(job.id || '');
-      if (!jid || !title) continue;
+      if (!jid || !title) {
+        malformedCount += 1;
+        continue;
+      }
 
       const description =
         cleanText(job.descriptionPlain || '') ||
@@ -674,11 +692,57 @@ export class AshbyJobBoardConnector implements SourceConnector {
 
       if (!includeGlobalSeniorRoles && !analysis.eligibleForStudentStaging) {
         excludedForAudienceCount += 1;
+        if (
+          analysis.geographicStatus === 'non_india_excluded' ||
+          analysis.geographicStatus === 'geographic_uncertain'
+        ) {
+          excludedForGeographyCount += 1;
+        } else {
+          excludedForExperienceCount += 1;
+        }
         continue;
       }
 
-      if (eligibleJobs.length < boundedCap) {
-        eligibleJobs.push({ job, analysis });
+      const extKey = `ashby:${boardName}:${jid}`;
+      const marker = String(job.publishedAt ?? '');
+      const isPending = pendingSet.has(extKey);
+      const prevMarker = previousMarkers[extKey] ?? previousMarkers[jid];
+      const isAlreadyProcessedUnchanged = Boolean(
+        hasPendingContinuation && !isPending && prevMarker !== undefined && prevMarker === marker
+      );
+      allEligibleJobs.push({
+        job,
+        analysis,
+        extKey,
+        marker,
+        isPending,
+        isAlreadyProcessedUnchanged,
+      });
+    }
+
+    const workQueue = hasPendingContinuation
+      ? allEligibleJobs.filter((item) => item.isPending || !item.isAlreadyProcessedUnchanged)
+      : allEligibleJobs;
+
+    workQueue.sort((a, b) => {
+      if (a.isPending !== b.isPending) return a.isPending ? -1 : 1;
+      return 0;
+    });
+
+    const selectedQueue = workQueue.slice(0, boundedCap);
+    const deferredItems = workQueue.slice(boundedCap);
+    const eligibleJobs = selectedQueue.map((item) => ({
+      job: item.job,
+      analysis: item.analysis,
+    }));
+    const deferredBatchExternalIds = deferredItems
+      .map((item) => item.extKey)
+      .slice(0, 250);
+
+    const deferredKeySet = new Set(deferredItems.map((d) => d.extKey));
+    for (const item of allEligibleJobs) {
+      if (!deferredKeySet.has(item.extKey)) {
+        seenPostingMarkers[item.extKey] = item.marker;
       }
     }
 
@@ -699,6 +763,7 @@ export class AshbyJobBoardConnector implements SourceConnector {
         lastPublishedMarker: latestPublishedAt ?? checkpoint?.lastPublishedMarker ?? null,
         lastRecordHash: snapshotFingerprint,
         seenExternalPostingMarkers: seenPostingMarkers,
+        pendingBatchExternalIds: deferredBatchExternalIds,
         updatedAt: new Date().toISOString(),
       },
       rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
@@ -708,7 +773,11 @@ export class AshbyJobBoardConnector implements SourceConnector {
       httpOutcomes,
       totalDiscoveredInFeed: allJobs.length,
       excludedForAudienceCount,
-      snapshotComplete: true,
+      excludedForGeographyCount,
+      excludedForExperienceCount,
+      deferredBatchExternalIds,
+      malformedCount,
+      snapshotComplete: deferredBatchExternalIds.length === 0,
       snapshotExternalIds,
       snapshotFingerprint,
     };
@@ -897,6 +966,9 @@ export class AshbyJobBoardConnector implements SourceConnector {
 
     return {
       ...base,
+      organization:
+        canonicalizeEmployerName(rawRecord.rawOrganization || extractAshbyEmployerName(source))
+          .displayName || base.organization,
       category: analysis.category,
       classification: `${analysis.roleDomain} (${analysis.employmentType})`,
       summary:
@@ -913,6 +985,11 @@ export class AshbyJobBoardConnector implements SourceConnector {
         ? { deadlineExactAt: base.deadlineExactAt }
         : {}),
       deadlineType: hasExplicitDeadline ? base.deadlineType : 'Deadline unspecified',
+      availabilityStatus: hasExplicitDeadline
+        ? base.deadlineExactAt
+          ? 'exact_official_closing_timestamp'
+          : 'official_fixed_deadline'
+        : 'open_deadline_unspecified',
       eligibleStages: analysis.eligibleStages,
       eligibleDegrees: analysis.eligibleDegrees,
       eligibleBatches: analysis.eligibleBatches,
@@ -922,6 +999,10 @@ export class AshbyJobBoardConnector implements SourceConnector {
       maxExperienceMonths: analysis.maxExperienceMonths,
       experienceRequirementStatus: analysis.experienceRequirementStatus,
       unknownEligibilityFields: analysis.unknownEligibilityFields,
+      enrichmentStatus:
+        cleanText(rawRecord.rawDescription).length > 0
+          ? 'complete'
+          : 'incomplete_title_summary_only',
       requiredSkills: analysis.requiredSkills,
       requiredExam: 'None',
       requiredDocuments: [],

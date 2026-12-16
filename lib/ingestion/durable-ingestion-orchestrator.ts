@@ -66,8 +66,10 @@ import {
 import {
   EXTRACTION_NORMALIZATION_VERSION,
   TAXONOMY_SCHEMA_VERSION,
+  canonicalizeEmployerName,
   canonicalizeUrl,
   cleanText,
+  normalizeComparisonText,
   normalizeOptionalApplicationFee,
   normalizeOptionalAssessmentDate,
   normalizeOrganizationKey,
@@ -80,6 +82,9 @@ import {
   GEMINI_EXTRACTION_SCHEMA_VERSION,
   executeUnifiedOpportunityExtraction,
 } from '@/lib/ingestion/ingestion-pipeline';
+import {
+  mapAtsRelevanceConfidenceToScore,
+} from '@/lib/ingestion/ats-eligibility-and-relevance';
 import {
   evaluateOpportunityDataQualityScore,
   verifyOpportunityDeadlineIntelligence,
@@ -185,6 +190,19 @@ export interface RunDurableIngestionBatchOptions {
   ignoreBackoff?: boolean;
   enableGeminiAssist?: boolean;
   nowMs?: number;
+  /**
+   * Maximum bounded in-batch transient retries for network_timeout / 429 / 5xx errors (0..3).
+   * Defaults to 2 retries (up to 3 total fetch attempts).
+   */
+  retryLimit?: number;
+  /**
+   * Injectable sleep hook for deterministic retry/backoff unit tests.
+   */
+  retrySleepMsFn?: (ms: number) => Promise<void>;
+  /**
+   * Injectable jitter hook returning [0, 1) for deterministic tests.
+   */
+  retryJitterFn?: () => number;
   /**
    * Injectable 01B.07A secure fetcher for deterministic tests.
    * Defaults to `secureExternalFetch`.
@@ -324,6 +342,31 @@ function computeExponentialBackoffMs(consecutiveFailures: number): number {
   return Math.min(maxMs, baseMs * Math.pow(2, Math.max(0, Math.min(consecutiveFailures - 1, 8))));
 }
 
+function computeTransientRetryDelayMs(params: {
+  retryIndex: number;
+  retryAfterSeconds?: number | null;
+  jitterFn?: () => number;
+}): number {
+  const jitter = Math.max(0, Math.min(0.9999, (params.jitterFn ?? Math.random)()));
+  if (typeof params.retryAfterSeconds === 'number' && params.retryAfterSeconds > 0) {
+    // Respect server Retry-After bounded inside a single request window
+    const clamped = Math.min(5_000, Math.max(100, params.retryAfterSeconds * 1000));
+    return Math.round(clamped * (0.75 + jitter * 0.25));
+  }
+  const baseMs = 400;
+  const maxDelayMs = 4_000;
+  const ceiling = Math.min(maxDelayMs, baseMs * Math.pow(2, Math.max(0, params.retryIndex)));
+  return Math.max(50, Math.round(jitter * ceiling));
+}
+
+function isRetryableErrorClassification(code: string | null | undefined): boolean {
+  return (
+    code === 'network_timeout' ||
+    code === 'http_429_rate_limited' ||
+    code === 'http_5xx_upstream_error'
+  );
+}
+
 function normalizeCandidateToStagedPayload(params: {
   source: DurableSourceDocument;
   raw: RawDiscoveredRecord;
@@ -339,6 +382,8 @@ function normalizeCandidateToStagedPayload(params: {
     deadline: string;
     deadlineExactAt?: string;
     deadlineType: OpportunityRecord['deadlineType'];
+    availabilityStatus?: OpportunityRecord['availabilityStatus'];
+    enrichmentStatus?: 'complete' | 'incomplete_title_summary_only';
     eligibleStages: OpportunityRecord['eligibleStages'];
     eligibleDegrees: string[];
     eligibleBatches: number[];
@@ -412,9 +457,24 @@ function normalizeCandidateToStagedPayload(params: {
   if ((candidate.eligibleDegrees || []).length === 0) unknownFieldsSet.add('degrees');
   if (effectiveBatches.length === 0) unknownFieldsSet.add('batches');
 
+  const canonicalOrg = canonicalizeEmployerName(candidate.organization || source.name)
+    .displayName.slice(0, 120);
+  const effectiveDeadline = cleanText(candidate.deadline || raw.rawDeadlineText || 'TBA').slice(0, 40);
+  const effectiveAvailabilityStatus: OpportunityRecord['availabilityStatus'] =
+    candidate.availabilityStatus ??
+    (effectiveDeadline &&
+    /^\d{4}-\d{2}-\d{2}$/.test(effectiveDeadline)
+      ? candidate.deadlineExactAt
+        ? 'exact_official_closing_timestamp'
+        : 'official_fixed_deadline'
+      : 'open_deadline_unspecified');
+  const effectiveEnrichmentStatus =
+    candidate.enrichmentStatus ?? raw.enrichmentStatus ?? 'complete';
+
   return {
     title: cleanText(candidate.title).slice(0, 160),
-    organization: cleanText(candidate.organization || source.name).slice(0, 120),
+    organization: canonicalOrg,
+    canonicalOrganization: canonicalOrg,
     category: OPPORTUNITY_CATEGORIES.includes(candidate.category)
       ? candidate.category
       : source.opportunityCategoriesSupported[0] || 'Fellowships',
@@ -428,11 +488,13 @@ function normalizeCandidateToStagedPayload(params: {
     compensationType: ALLOWED_COMPENSATION_TYPES.includes(candidate.compensationType)
       ? candidate.compensationType
       : 'Stipend',
-    deadline: cleanText(candidate.deadline || raw.rawDeadlineText || 'TBA').slice(0, 40),
+    deadline: effectiveDeadline,
     ...(candidate.deadlineExactAt ? { deadlineExactAt: candidate.deadlineExactAt } : {}),
     deadlineType: ALLOWED_DEADLINE_TYPES.includes(candidate.deadlineType)
       ? candidate.deadlineType
       : 'Officially announced',
+    availabilityStatus: effectiveAvailabilityStatus,
+    enrichmentStatus: effectiveEnrichmentStatus,
     eligibleStages: effectiveStages,
     eligibleDegrees: (candidate.eligibleDegrees || [])
       .map((d) => cleanText(d).slice(0, 60))
@@ -589,13 +651,25 @@ export function detectMaterialProposalChanges(
 ): DurableMaterialChangeEntry[] {
   const changes: DurableMaterialChangeEntry[] = [];
 
-  const normStr = (val?: string | null) => cleanText(val || '').toLowerCase();
+  const normStr = (val?: string | null) => normalizeComparisonText(val || '');
+  const isUnstatedDeadline = (val?: string | null) => {
+    const n = normStr(val);
+    return (
+      !n ||
+      n === 'tba' ||
+      n === 'unspecified' ||
+      n === 'deadline unspecified' ||
+      n === 'rolling applications' ||
+      n === 'rolling'
+    );
+  };
 
-  // 1. Deadline
+  // 1. Deadline (ignore superficial formatting noise and identical rolling/TBA variants)
   if (
     proposed.deadline &&
     normStr(proposed.deadline) !== 'tba' &&
-    normStr(proposed.deadline) !== normStr(existing.deadline)
+    normStr(proposed.deadline) !== normStr(existing.deadline) &&
+    !(isUnstatedDeadline(proposed.deadline) && isUnstatedDeadline(existing.deadline))
   ) {
     changes.push({
       field: 'deadline',
@@ -605,7 +679,7 @@ export function detectMaterialProposalChanges(
     });
   }
 
-  // 2. Compensation
+  // 2. Compensation (normalized whitespace/punctuation/HTML tolerance)
   if (
     proposed.compensation &&
     normStr(proposed.compensation) !== 'not specified' &&
@@ -619,7 +693,7 @@ export function detectMaterialProposalChanges(
     });
   }
 
-  // 3. Eligibility (stages / degrees / batches)
+  // 3. Eligibility (stages / degrees / batches with normalized tokens)
   const existingEligSig = normalizeEligibilitySignature({
     eligibleStages: existing.eligibleStages || [],
     eligibleDegrees: existing.eligibleDegrees || [],
@@ -639,7 +713,81 @@ export function detectMaterialProposalChanges(
     });
   }
 
-  // 4. Application URL
+  // 4. Experience range changes (when explicitly known; do not emit false diff on legacy maxExperienceMonths=0 vs zero_experience_explicit)
+  const buildExpSignature = (rec: {
+    minExperienceMonths?: number;
+    maxExperienceMonths?: number | null;
+    experienceRequirementStatus?: string;
+  }) => {
+    const effMax = rec.maxExperienceMonths ?? null;
+    const effMin =
+      rec.minExperienceMonths ??
+      (effMax === 0 || rec.experienceRequirementStatus === 'zero_experience_explicit' ? 0 : null);
+    const effStatus =
+      rec.experienceRequirementStatus ||
+      (effMax === 0 ? 'zero_experience_explicit' : effMax !== null ? 'explicit_range' : 'unknown');
+    return {
+      sig: `min:${effMin ?? 'null'}|max:${effMax ?? 'null'}|status:${effStatus}`,
+      isKnown: effStatus !== 'unknown' || effMax !== null || effMin !== null,
+    };
+  };
+  const existingExp = buildExpSignature(existing);
+  const proposedExp = buildExpSignature(proposed);
+  if (
+    existingExp.sig !== proposedExp.sig &&
+    proposedExp.isKnown &&
+    (existingExp.isKnown || proposed.maxExperienceMonths !== null)
+  ) {
+    changes.push({
+      field: 'experience',
+      previousValue: existingExp.sig,
+      proposedValue: proposedExp.sig,
+      severity: 'high',
+    });
+  }
+
+  // 5. Location & WorkMode (normalized comparison to ignore punctuation/HTML noise)
+  if (
+    proposed.location &&
+    normStr(proposed.location) &&
+    normStr(existing.location) &&
+    normStr(proposed.location) !== normStr(existing.location)
+  ) {
+    changes.push({
+      field: 'location',
+      previousValue: existing.location,
+      proposedValue: proposed.location,
+      severity: 'medium',
+    });
+  }
+  if (
+    proposed.workMode &&
+    existing.workMode &&
+    normStr(proposed.workMode) !== normStr(existing.workMode)
+  ) {
+    changes.push({
+      field: 'workMode',
+      previousValue: existing.workMode,
+      proposedValue: proposed.workMode,
+      severity: 'medium',
+    });
+  }
+
+  // 6. Category
+  if (
+    proposed.category &&
+    existing.category &&
+    normStr(proposed.category) !== normStr(existing.category)
+  ) {
+    changes.push({
+      field: 'category',
+      previousValue: existing.category,
+      proposedValue: proposed.category,
+      severity: 'medium',
+    });
+  }
+
+  // 7. Application URL (canonicalized, tracking params stripped)
   const existingAppUrl = canonicalizeUrl(existing.applicationUrl || existing.officialUrl).canonicalUrl;
   const proposedAppUrl = canonicalizeUrl(proposed.applicationUrl || proposed.officialUrl).canonicalUrl;
   if (proposedAppUrl && existingAppUrl && proposedAppUrl !== existingAppUrl) {
@@ -651,7 +799,7 @@ export function detectMaterialProposalChanges(
     });
   }
 
-  // 5. Optional Assessment Date & Application Fee
+  // 8. Optional Assessment Date & Application Fee
   if (
     proposed.assessmentDate &&
     normStr(proposed.assessmentDate) !== normStr(existing.assessmentDate)
@@ -776,11 +924,11 @@ export function extractAtsPostingKeyFromUrlsOrExternalId(params: {
         };
       }
 
-      // 2. Lever: `jobs.lever.co/{site}/{uuid}` or `api.lever.co/v0/postings/{site}/{uuid}`
+      // 2. Lever: `jobs.lever.co/{site}/{id}` or `api.lever.co/v0/postings/{site}/{id}`
       if (host === 'jobs.lever.co' || host === 'api.lever.co') {
         const leverMatch =
-          pathname.match(/^\/v0\/postings\/([a-z0-9._-]+)\/([a-f0-9-]{8,64})/i) ||
-          pathname.match(/^\/([a-z0-9._-]+)\/([a-f0-9-]{8,64})/i);
+          pathname.match(/^\/v0\/postings\/([a-z0-9._-]+)\/([a-z0-9_-]{6,64})/i) ||
+          pathname.match(/^\/([a-z0-9._-]+)\/([a-z0-9_-]{6,64})/i);
         if (leverMatch) {
           const board = leverMatch[1].toLowerCase();
           const postingId = leverMatch[2].toLowerCase();
@@ -793,9 +941,9 @@ export function extractAtsPostingKeyFromUrlsOrExternalId(params: {
         }
       }
 
-      // 3. Ashby: `jobs.ashbyhq.com/{board}/{uuid}`
+      // 3. Ashby: `jobs.ashbyhq.com/{board}/{id}`
       if (host === 'jobs.ashbyhq.com') {
-        const ashbyMatch = pathname.match(/^\/([a-z0-9._-]+)\/([a-f0-9-]{8,64})/i);
+        const ashbyMatch = pathname.match(/^\/([a-z0-9._-]+)\/([a-z0-9_-]{6,64})/i);
         if (ashbyMatch) {
           const board = ashbyMatch[1].toLowerCase();
           const postingId = ashbyMatch[2].toLowerCase();
@@ -1033,13 +1181,23 @@ export async function runDurableIngestionBatch(
   let sourcesSkipped = 0;
   let totalDiscoveredInFeed = 0;
   let totalExcludedForAudience = 0;
+  let totalExcludedForGeography = 0;
+  let totalExcludedForExperience = 0;
   let totalDeduplicatedExisting = 0;
   let totalFlaggedClosed = 0;
+  let totalDeferredBatch = 0;
+  let totalDeferredEnrichment = 0;
+  let totalIncompleteEnrichment = 0;
+  let totalRetryCount = 0;
   let totalStagedNew = 0;
   let totalStagedMaterialChanges = 0;
   let totalSkippedUnchanged = 0;
   let totalRejectedMalformed = 0;
   const todayUtc = startedAt.slice(0, 10);
+  const maxRetriesPerSource = Math.max(0, Math.min(options.retryLimit ?? 2, 3));
+  const retrySleep =
+    options.retrySleepMsFn ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
   for (const source of candidateSources) {
     const sourceStartMs = Date.now();
@@ -1191,19 +1349,51 @@ export async function runDurableIngestionBatch(
             lastPublishedMarker: existingCheckpoint.lastPublishedMarker,
             lastRecordHash: existingCheckpoint.lastRecordHash,
             seenExternalPostingMarkers: existingCheckpoint.seenExternalPostingMarkers,
+            pendingBatchExternalIds: existingCheckpoint.pendingBatchExternalIds,
+            pendingEnrichmentExternalIds: existingCheckpoint.pendingEnrichmentExternalIds,
             updatedAt: existingCheckpoint.updatedAt,
           }
         : null;
 
-      // Stage 2: Secure fetch via 01B.07A transport
-      const batch = await connector.fetchBatch({
+      // Stage 2: Secure fetch via 01B.07A transport with bounded exponential-backoff retry for transient errors
+      let batch = await connector.fetchBatch({
         source,
         config: connectorConfig,
         checkpoint: syncCheckpoint,
         secureFetcher: effectiveSecureFetcher,
       });
 
-      const batchFetchAttempts = batch.fetchAttempts ?? 1;
+      let retriesUsed = 0;
+      let cumulativeAttempts = batch.fetchAttempts ?? 1;
+      const cumulativeHttpOutcomes: Record<string, number> = { ...(batch.httpOutcomes || {}) };
+
+      while (
+        batch.errorClassification &&
+        isRetryableErrorClassification(batch.errorClassification) &&
+        retriesUsed < maxRetriesPerSource
+      ) {
+        const delayMs = computeTransientRetryDelayMs({
+          retryIndex: retriesUsed,
+          retryAfterSeconds: batch.retryAfterSeconds,
+          jitterFn: options.retryJitterFn,
+        });
+        await retrySleep(delayMs);
+        retriesUsed += 1;
+        batch = await connector.fetchBatch({
+          source,
+          config: connectorConfig,
+          checkpoint: syncCheckpoint,
+          secureFetcher: effectiveSecureFetcher,
+        });
+        cumulativeAttempts += batch.fetchAttempts ?? 1;
+        for (const [k, v] of Object.entries(batch.httpOutcomes || {})) {
+          cumulativeHttpOutcomes[k] = (cumulativeHttpOutcomes[k] || 0) + (v || 0);
+        }
+      }
+
+      const batchFetchAttempts = cumulativeAttempts;
+      const batchRetryCount = retriesUsed + (batch.retryCount ?? 0);
+      totalRetryCount += batchRetryCount;
       const updatedDailyCount = priorDailyCount + batchFetchAttempts;
 
       if (batch.errorClassification) {
@@ -1218,7 +1408,7 @@ export async function runDurableIngestionBatch(
             ? new Date(nowMs + CIRCUIT_BREAKER_COOLDOWN_MS).toISOString()
             : existingCheckpoint?.circuitBreakerOpenUntilIso ?? null;
 
-        // Preserve last committed cursor/etag/hash/snapshot on failure; only record retry metadata
+        // Preserve last committed cursor/etag/hash/snapshot/pending queues on failure; only record retry metadata
         await saveIngestionCheckpointInFirestore(
           {
             sourceId: source.id,
@@ -1230,6 +1420,8 @@ export async function runDurableIngestionBatch(
             lastRecordHash: existingCheckpoint?.lastRecordHash ?? null,
             seenExternalPostingMarkers: existingCheckpoint?.seenExternalPostingMarkers,
             lastSnapshotExternalIds: existingCheckpoint?.lastSnapshotExternalIds,
+            pendingBatchExternalIds: existingCheckpoint?.pendingBatchExternalIds,
+            pendingEnrichmentExternalIds: existingCheckpoint?.pendingEnrichmentExternalIds,
             dailyRequestDateUtc: todayUtc,
             dailyRequestCount: updatedDailyCount,
             circuitBreakerOpenUntilIso,
@@ -1265,10 +1457,16 @@ export async function runDurableIngestionBatch(
           rejectedMalformedCount: 0,
           totalDiscoveredInFeed: batch.totalDiscoveredInFeed ?? 0,
           excludedForAudienceCount: batch.excludedForAudienceCount ?? 0,
+          excludedForGeographyCount: batch.excludedForGeographyCount ?? 0,
+          excludedForExperienceCount: batch.excludedForExperienceCount ?? 0,
           deduplicatedExistingCount: 0,
           flaggedClosedCount: 0,
+          deferredBatchCount: 0,
+          deferredEnrichmentCount: 0,
+          incompleteEnrichmentCount: 0,
+          retryCount: batchRetryCount,
           fetchAttempts: batchFetchAttempts,
-          httpOutcomes: batch.httpOutcomes ?? {},
+          httpOutcomes: cumulativeHttpOutcomes,
           snapshotComplete: false,
           snapshotFingerprint: null,
           checkpointAdvanced: false,
@@ -1301,6 +1499,14 @@ export async function runDurableIngestionBatch(
               batch.snapshotComplete && batch.snapshotExternalIds
                 ? batch.snapshotExternalIds
                 : existingCheckpoint?.lastSnapshotExternalIds,
+            pendingBatchExternalIds:
+              batch.nextCheckpoint.pendingBatchExternalIds ??
+              existingCheckpoint?.pendingBatchExternalIds ??
+              [],
+            pendingEnrichmentExternalIds:
+              batch.nextCheckpoint.pendingEnrichmentExternalIds ??
+              existingCheckpoint?.pendingEnrichmentExternalIds ??
+              [],
             dailyRequestDateUtc: todayUtc,
             dailyRequestCount: updatedDailyCount,
             circuitBreakerOpenUntilIso: null,
@@ -1337,10 +1543,16 @@ export async function runDurableIngestionBatch(
           rejectedMalformedCount: 0,
           totalDiscoveredInFeed: batch.totalDiscoveredInFeed ?? 0,
           excludedForAudienceCount: batch.excludedForAudienceCount ?? 0,
+          excludedForGeographyCount: batch.excludedForGeographyCount ?? 0,
+          excludedForExperienceCount: batch.excludedForExperienceCount ?? 0,
           deduplicatedExistingCount: 0,
           flaggedClosedCount: 0,
+          deferredBatchCount: 0,
+          deferredEnrichmentCount: 0,
+          incompleteEnrichmentCount: 0,
+          retryCount: batchRetryCount,
           fetchAttempts: batchFetchAttempts,
-          httpOutcomes: batch.httpOutcomes ?? {},
+          httpOutcomes: cumulativeHttpOutcomes,
           snapshotComplete: Boolean(batch.snapshotComplete),
           snapshotFingerprint: batch.snapshotFingerprint ?? null,
           checkpointAdvanced: true,
@@ -1354,13 +1566,16 @@ export async function runDurableIngestionBatch(
 
       // Stage 3: Raw record capture (bounded)
       const effectiveRecordCap = Math.min(maxRecordsPerSource, source.maxRecordsPerRun);
-      const rawRecords = connector
-        .extractRawRecords(batch, {
-          source,
-          config: connectorConfig,
-          checkpoint: syncCheckpoint,
-        })
-        .slice(0, effectiveRecordCap);
+      const extractedRawAll = connector.extractRawRecords(batch, {
+        source,
+        config: connectorConfig,
+        checkpoint: syncCheckpoint,
+      });
+      const overflowFromOrchestrator = extractedRawAll
+        .slice(effectiveRecordCap)
+        .map((r) => r.externalRecordId)
+        .filter((id): id is string => Boolean(id));
+      const rawRecords = extractedRawAll.slice(0, effectiveRecordCap);
 
       let capturedRawCount = 0;
       let stagedNewCount = 0;
@@ -1369,6 +1584,7 @@ export async function runDurableIngestionBatch(
       let deduplicatedExistingCount = 0;
       let flaggedClosedCount = 0;
       let rejectedMalformedCount = 0;
+      let incompleteEnrichmentCount = 0;
 
       for (const raw of rawRecords) {
         const identity = computeDeterministicIngestionIdentity({
@@ -1543,32 +1759,46 @@ export async function runDurableIngestionBatch(
         const buildAudienceAndEvidence = (
           dupSummary: string,
           materialSummary: string
-        ): Pick<DurableIngestionStagingItem, 'audienceRelevance' | 'evidenceSummary'> => {
+        ): Pick<
+          DurableIngestionStagingItem,
+          'audienceRelevance' | 'evidenceSummary' | 'enrichmentStatus' | 'sourcePermissionStatus'
+        > => {
           const a = raw.atsAnalysis;
           return {
+            enrichmentStatus: proposedPayload.enrichmentStatus || 'complete',
+            sourcePermissionStatus: source.permissionStatus,
             ...(a
               ? {
                   audienceRelevance: {
                     category: a.audienceCategory,
+                    audienceRelevance: a.audienceRelevance,
+                    relevanceConfidence: mapAtsRelevanceConfidenceToScore(
+                      a.relevanceConfidence,
+                      a.audienceRelevance
+                    ),
                     eligibleForStudentStaging: a.eligibleForStudentStaging,
                     geographicStatus: a.geographicStatus,
                     roleDomain: a.roleDomain,
                     employmentType: a.employmentType,
                     internshipTypeAndDuration: a.internshipTypeAndDuration,
                     explicitlyAcceptsFreshers: a.explicitlyAcceptsFreshers,
+                    availabilityVerificationStatus: a.availabilityVerificationStatus,
+                    eligibilityVerificationStatus: a.eligibilityVerificationStatus,
+                    eligibilityEvidenceExcerpts: a.eligibilityEvidenceExcerpts,
                     reasons: a.audienceReasons,
                   },
                 }
               : {}),
             evidenceSummary: {
-              officialIdentity: `${proposedPayload.organization} — ${proposedPayload.title}${
+              officialIdentity: `${proposedPayload.canonicalOrganization || proposedPayload.organization} — ${proposedPayload.title}${
                 raw.externalRecordId ? ` (${raw.externalRecordId})` : ''
               }`,
-              provenance: `${source.name} (${connectorType}) fetched ${startedAt}`,
-              availabilityEvidence: `HTTP 200 public board listing (${proposedPayload.applicationUrl || proposedPayload.officialUrl}); deadline: ${proposedPayload.deadline} (${proposedPayload.deadlineType})`,
+              provenance: `${source.name} (${connectorType}) fetched ${startedAt} [permission=${source.permissionStatus}]`,
+              availabilityEvidence: `HTTP 200 public board listing (${proposedPayload.applicationUrl || proposedPayload.officialUrl}); deadline: ${proposedPayload.deadline} (${proposedPayload.deadlineType}); availability=${proposedPayload.availabilityStatus || 'open_deadline_unspecified'}`,
               eligibilityEvidence: a
-                ? `${a.audienceCategory} (${a.geographicStatus}); experience=${a.experienceRequirementStatus}; degrees=${a.eligibleDegrees.join(', ') || 'unspecified'}; batches=${a.eligibleBatches.join(', ') || 'unspecified'}`
+                ? `${a.audienceRelevance} (${a.geographicStatus}); experience=${a.experienceRequirementStatus}; enrichment=${proposedPayload.enrichmentStatus}; degrees=${a.eligibleDegrees.join(', ') || 'unspecified'}; batches=${a.eligibleBatches.join(', ') || 'unspecified'}`
                 : proposedPayload.eligibilitySummary || 'Review official eligibility page.',
+              eligibilityEvidenceExcerpts: a?.eligibilityEvidenceExcerpts || [],
               unknownFields: a
                 ? a.unknownMetadataFields
                 : proposedPayload.unknownEligibilityFields || [],
@@ -1576,10 +1806,16 @@ export async function runDurableIngestionBatch(
               materialChangesSummary: materialSummary,
               recommendedModerationAction: a
                 ? a.recommendedModerationAction
-                : 'stage_for_review',
+                : proposedPayload.enrichmentStatus === 'incomplete_title_summary_only'
+                  ? 'hold_incomplete_enrichment'
+                  : 'stage_for_review',
             },
           };
         };
+
+        if (proposedPayload.enrichmentStatus === 'incomplete_title_summary_only') {
+          incompleteEnrichmentCount += 1;
+        }
 
         let stagingItemToPersist: DurableIngestionStagingItem | null = null;
         let isMaterialChangeProposal = false;
@@ -1797,10 +2033,19 @@ export async function runDurableIngestionBatch(
         }
       }
 
-      // Stage 9B: Safe Complete-Snapshot Closure Detection (ONLY on authoritative HTTP 200 complete snapshot!)
-      // Never marks opportunities closed on partial, failed, rate-limited, or 304 fetches.
+      // Stage 9B: Safe Complete-Snapshot Closure Detection (ONLY on authoritative HTTP 200 complete snapshot
+      // with ZERO deferred batch or enrichment continuations!)
+      // Never marks opportunities closed on partial, deferred, failed, rate-limited, or 304 fetches.
+      const combinedDeferredBatchIds = Array.from(
+        new Set([...(batch.deferredBatchExternalIds || []), ...overflowFromOrchestrator])
+      );
+      const deferredEnrichmentIds = batch.deferredEnrichmentExternalIds || [];
+      const hasDeferredWork =
+        combinedDeferredBatchIds.length > 0 || deferredEnrichmentIds.length > 0;
+
       if (
         batch.snapshotComplete === true &&
+        !hasDeferredWork &&
         Array.isArray(batch.snapshotExternalIds) &&
         batch.statusCode === 200 &&
         !batch.errorClassification
@@ -2015,9 +2260,11 @@ export async function runDurableIngestionBatch(
           batch.nextCheckpoint.seenExternalPostingMarkers ??
           existingCheckpoint?.seenExternalPostingMarkers,
         lastSnapshotExternalIds:
-          batch.snapshotComplete && batch.snapshotExternalIds
+          batch.snapshotComplete && !hasDeferredWork && batch.snapshotExternalIds
             ? batch.snapshotExternalIds.slice(0, 500)
             : existingCheckpoint?.lastSnapshotExternalIds,
+        pendingBatchExternalIds: combinedDeferredBatchIds,
+        pendingEnrichmentExternalIds: deferredEnrichmentIds,
         dailyRequestDateUtc: todayUtc,
         dailyRequestCount: updatedDailyCount,
         circuitBreakerOpenUntilIso: null,
@@ -2041,8 +2288,13 @@ export async function runDurableIngestionBatch(
       sourcesSucceeded += 1;
       totalDiscoveredInFeed += batch.totalDiscoveredInFeed ?? rawRecords.length;
       totalExcludedForAudience += batch.excludedForAudienceCount ?? 0;
+      totalExcludedForGeography += batch.excludedForGeographyCount ?? 0;
+      totalExcludedForExperience += batch.excludedForExperienceCount ?? 0;
       totalDeduplicatedExisting += deduplicatedExistingCount;
       totalFlaggedClosed += flaggedClosedCount;
+      totalDeferredBatch += combinedDeferredBatchIds.length;
+      totalDeferredEnrichment += deferredEnrichmentIds.length;
+      totalIncompleteEnrichment += incompleteEnrichmentCount;
       totalStagedNew += stagedNewCount;
       totalStagedMaterialChanges += stagedMaterialChangeCount;
       totalSkippedUnchanged += skippedUnchangedCount;
@@ -2061,11 +2313,17 @@ export async function runDurableIngestionBatch(
         rejectedMalformedCount,
         totalDiscoveredInFeed: batch.totalDiscoveredInFeed ?? rawRecords.length,
         excludedForAudienceCount: batch.excludedForAudienceCount ?? 0,
+        excludedForGeographyCount: batch.excludedForGeographyCount ?? 0,
+        excludedForExperienceCount: batch.excludedForExperienceCount ?? 0,
         deduplicatedExistingCount,
         flaggedClosedCount,
+        deferredBatchCount: combinedDeferredBatchIds.length,
+        deferredEnrichmentCount: deferredEnrichmentIds.length,
+        incompleteEnrichmentCount,
+        retryCount: batchRetryCount,
         fetchAttempts: batchFetchAttempts,
-        httpOutcomes: batch.httpOutcomes ?? {},
-        snapshotComplete: Boolean(batch.snapshotComplete),
+        httpOutcomes: cumulativeHttpOutcomes,
+        snapshotComplete: Boolean(batch.snapshotComplete && !hasDeferredWork),
         snapshotFingerprint: batch.snapshotFingerprint ?? null,
         checkpointAdvanced: true,
         errorCode: null,
@@ -2074,7 +2332,7 @@ export async function runDurableIngestionBatch(
         durationMs: Math.max(0, Date.now() - sourceStartMs),
       });
     } catch (err) {
-      // Source-level error isolation: DO NOT advance committed cursor/etag/hash on failure
+      // Source-level error isolation: DO NOT advance committed cursor/etag/hash/pending queues on failure
       const nextFailures = (existingCheckpoint?.consecutiveFailures ?? 0) + 1;
       const retryAfterIso = new Date(
         nowMs + computeExponentialBackoffMs(nextFailures)
@@ -2091,6 +2349,10 @@ export async function runDurableIngestionBatch(
             lastModifiedHeader: existingCheckpoint?.lastModifiedHeader ?? null,
             lastPublishedMarker: existingCheckpoint?.lastPublishedMarker ?? null,
             lastRecordHash: existingCheckpoint?.lastRecordHash ?? null,
+            seenExternalPostingMarkers: existingCheckpoint?.seenExternalPostingMarkers,
+            lastSnapshotExternalIds: existingCheckpoint?.lastSnapshotExternalIds,
+            pendingBatchExternalIds: existingCheckpoint?.pendingBatchExternalIds,
+            pendingEnrichmentExternalIds: existingCheckpoint?.pendingEnrichmentExternalIds,
             consecutiveFailures: nextFailures,
             retryAfterIso,
             lastErrorCode: 'PERSISTENCE_OR_RUNTIME_ERROR',
@@ -2146,8 +2408,14 @@ export async function runDurableIngestionBatch(
     sourcesSkipped,
     totalDiscoveredInFeed,
     totalExcludedForAudience,
+    totalExcludedForGeography,
+    totalExcludedForExperience,
     totalDeduplicatedExisting,
     totalFlaggedClosed,
+    totalDeferredBatch,
+    totalDeferredEnrichment,
+    totalIncompleteEnrichment,
+    totalRetryCount,
     totalStagedNew,
     totalStagedMaterialChanges,
     totalSkippedUnchanged,

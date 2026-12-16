@@ -871,13 +871,13 @@ describe('C02.02B — Greenhouse Public Job Board ATS Connector Contract & Zero-
           id: 7490002,
           internal_job_id: 3200002,
           requisition_id: 'REQ-IND-002',
-          title: 'Backend Engineer, Payments',
+          title: 'Backend Engineer I, Payments (New Grad)',
           company_name: 'Stripe',
           location: { name: 'Remote - India' },
           absolute_url: 'https://boards.greenhouse.io/stripe/jobs/7490002',
           updated_at: '2026-12-12T09:00:00-05:00',
           application_deadline: null,
-          content: '&lt;div&gt;Work on distributed payment ledger APIs with global teams.&lt;/div&gt;',
+          content: '&lt;div&gt;Entry-level role open to freshers and 2027 graduates working on distributed payment ledger APIs.&lt;/div&gt;',
         },
         {
           // 3rd job must be capped out by maxRecordsPerRun=2
@@ -945,8 +945,27 @@ describe('C02.02B — Greenhouse Public Job Board ATS Connector Contract & Zero-
     expect(proposed.deadline).toBe('Unspecified');
     expect(proposed.deadlineType).toBe('Deadline unspecified');
 
-    // Run 2 with HTTP 304 Not Modified advances cleanly without creating duplicates
+    // Run 2 drains deferred item 7490003 (excluded as experience_unknown) to reach snapshotComplete=true,
+    // and Run 3 with HTTP 304 Not Modified advances cleanly via conditional ETag without creating duplicates.
     const run2 = await runDurableIngestionBatch({
+      db,
+      sourceIds: [approvedSource.id],
+      triggeredBy: 'admin@eligibleiq.in',
+      triggerType: 'manual_admin',
+      secureFetcher: async (_url, opts) => {
+        expect(opts.headers?.['if-none-match']).toBeUndefined();
+        return {
+          statusCode: 200,
+          headers: { etag: '"gh-etag-1"', 'content-type': 'application/json' },
+          bodyText: greenhouseApiResponse,
+        };
+      },
+    });
+    expect(run2.sourcesSucceeded).toBe(1);
+    expect(run2.sourceOutcomes[0].snapshotComplete).toBe(true);
+    expect((store.get('ingestionStagingItems')?.size ?? 0)).toBe(2);
+
+    const run3 = await runDurableIngestionBatch({
       db,
       sourceIds: [approvedSource.id],
       triggeredBy: 'admin@eligibleiq.in',
@@ -960,9 +979,9 @@ describe('C02.02B — Greenhouse Public Job Board ATS Connector Contract & Zero-
         };
       },
     });
-    expect(run2.sourcesSucceeded).toBe(1);
-    expect(run2.sourcesFailed).toBe(0);
-    expect(run2.sourceOutcomes[0].status).toBe('not_modified');
+    expect(run3.sourcesSucceeded).toBe(1);
+    expect(run3.sourcesFailed).toBe(0);
+    expect(run3.sourceOutcomes[0].status).toBe('not_modified');
     expect((store.get('ingestionStagingItems')?.size ?? 0)).toBe(2);
   });
 });

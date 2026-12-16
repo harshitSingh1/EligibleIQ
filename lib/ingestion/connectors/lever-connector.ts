@@ -28,6 +28,7 @@ import {
   validateSafeIngestionUrl,
 } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import {
+  canonicalizeEmployerName,
   canonicalizeUrl,
   cleanText,
   normalizeExtractionToCandidate,
@@ -176,12 +177,7 @@ export function buildLeverPostingsEndpointUrl(siteId: string): string {
 }
 
 function extractLeverEmployerName(source: SourceRegistryRecord): string {
-  return cleanText(
-    source.name
-      .replace(/\s*\(Lever[^)]*\)\s*/gi, '')
-      .replace(/\s*Official\s+Careers\s*/gi, '')
-      .replace(/\s*Careers\s*$/gi, '')
-  ) || source.name;
+  return canonicalizeEmployerName(source.name).displayName || source.name;
 }
 
 export function composeLeverDescriptionText(posting: LeverPostingPayload): string {
@@ -421,8 +417,15 @@ export class LeverJobBoardConnector implements SourceConnector {
       fetchAttempts += 1;
       try {
         const reqHeaders: Record<string, string> = { accept: 'application/json' };
-        if (checkpoint?.lastEtag) reqHeaders['if-none-match'] = checkpoint.lastEtag;
-        if (checkpoint?.lastModifiedHeader) reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
+        const hasPendingContinuation = Boolean(
+          checkpoint?.pendingBatchExternalIds && checkpoint.pendingBatchExternalIds.length > 0
+        );
+        if (!hasPendingContinuation && checkpoint?.lastEtag) {
+          reqHeaders['if-none-match'] = checkpoint.lastEtag;
+        }
+        if (!hasPendingContinuation && checkpoint?.lastModifiedHeader) {
+          reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
+        }
 
         const liveRes = await secureFetcher(config.endpointUrl, {
           method: 'GET',
@@ -596,13 +599,13 @@ export class LeverJobBoardConnector implements SourceConnector {
     const fingerprintParts: string[] = [];
     const seenPostingMarkers: Record<string, string> = {};
 
+    const previousMarkers = checkpoint?.seenExternalPostingMarkers || {};
     for (const p of allPostings) {
       const pid = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : '';
       if (!pid) continue;
       const extKey = `lever:${siteId}:${pid}`;
       snapshotExternalIds.push(extKey);
       const marker = String(p.createdAt ?? '');
-      seenPostingMarkers[pid] = marker;
       fingerprintParts.push(`${pid}|${marker}|${cleanText(p.text || '')}|${cleanText(p.categories?.location || '')}`);
     }
     fingerprintParts.sort();
@@ -614,13 +617,29 @@ export class LeverJobBoardConnector implements SourceConnector {
       Math.min(source.maxRecordsPerRun, config.maxRecordsPerRun ?? source.maxRecordsPerRun, LEVER_MAX_RECORDS_HARD_CAP)
     );
 
-    const eligiblePostings: Array<{ posting: LeverPostingPayload; analysis: AtsPostingAnalysisResult }> = [];
+    const pendingSet = new Set(checkpoint?.pendingBatchExternalIds || []);
+    const hasPendingContinuation = pendingSet.size > 0;
+    const allEligiblePostings: Array<{
+      posting: LeverPostingPayload;
+      analysis: AtsPostingAnalysisResult;
+      extKey: string;
+      pid: string;
+      marker: string;
+      isPending: boolean;
+      isAlreadyProcessedUnchanged: boolean;
+    }> = [];
     let excludedForAudienceCount = 0;
+    let excludedForGeographyCount = 0;
+    let excludedForExperienceCount = 0;
+    let malformedCount = 0;
 
     for (const posting of allPostings) {
       const title = cleanText(posting.text || '');
       const pid = cleanText(posting.id || '');
-      if (!pid || !title) continue;
+      if (!pid || !title) {
+        malformedCount += 1;
+        continue;
+      }
 
       const fullDesc = composeLeverDescriptionText(posting);
       const salaryText = formatLeverDisclosedSalary(posting);
@@ -645,11 +664,58 @@ export class LeverJobBoardConnector implements SourceConnector {
 
       if (!includeGlobalSeniorRoles && !analysis.eligibleForStudentStaging) {
         excludedForAudienceCount += 1;
+        if (
+          analysis.geographicStatus === 'non_india_excluded' ||
+          analysis.geographicStatus === 'geographic_uncertain'
+        ) {
+          excludedForGeographyCount += 1;
+        } else {
+          excludedForExperienceCount += 1;
+        }
         continue;
       }
 
-      if (eligiblePostings.length < boundedCap) {
-        eligiblePostings.push({ posting, analysis });
+      const extKey = `lever:${siteId}:${pid}`;
+      const marker = String(posting.createdAt ?? '');
+      const isPending = pendingSet.has(extKey);
+      const prevMarker = previousMarkers[extKey] ?? previousMarkers[pid];
+      const isAlreadyProcessedUnchanged = Boolean(
+        hasPendingContinuation && !isPending && prevMarker !== undefined && prevMarker === marker
+      );
+      allEligiblePostings.push({
+        posting,
+        analysis,
+        extKey,
+        pid,
+        marker,
+        isPending,
+        isAlreadyProcessedUnchanged,
+      });
+    }
+
+    const workQueue = hasPendingContinuation
+      ? allEligiblePostings.filter((item) => item.isPending || !item.isAlreadyProcessedUnchanged)
+      : allEligiblePostings;
+
+    workQueue.sort((a, b) => {
+      if (a.isPending !== b.isPending) return a.isPending ? -1 : 1;
+      return 0;
+    });
+
+    const selectedQueue = workQueue.slice(0, boundedCap);
+    const deferredItems = workQueue.slice(boundedCap);
+    const eligiblePostings = selectedQueue.map((item) => ({
+      posting: item.posting,
+      analysis: item.analysis,
+    }));
+    const deferredBatchExternalIds = deferredItems
+      .map((item) => item.extKey)
+      .slice(0, 250);
+
+    const deferredKeySet = new Set(deferredItems.map((d) => d.extKey));
+    for (const item of allEligiblePostings) {
+      if (!deferredKeySet.has(item.extKey)) {
+        seenPostingMarkers[item.extKey] = item.marker;
       }
     }
 
@@ -670,6 +736,7 @@ export class LeverJobBoardConnector implements SourceConnector {
             : checkpoint?.lastPublishedMarker ?? null,
         lastRecordHash: snapshotFingerprint,
         seenExternalPostingMarkers: seenPostingMarkers,
+        pendingBatchExternalIds: deferredBatchExternalIds,
         updatedAt: new Date().toISOString(),
       },
       rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null,
@@ -679,7 +746,11 @@ export class LeverJobBoardConnector implements SourceConnector {
       httpOutcomes,
       totalDiscoveredInFeed: allPostings.length,
       excludedForAudienceCount,
-      snapshotComplete: true,
+      excludedForGeographyCount,
+      excludedForExperienceCount,
+      deferredBatchExternalIds,
+      malformedCount,
+      snapshotComplete: deferredBatchExternalIds.length === 0,
       snapshotExternalIds,
       snapshotFingerprint,
     };
@@ -871,6 +942,9 @@ export class LeverJobBoardConnector implements SourceConnector {
 
     return {
       ...base,
+      organization:
+        canonicalizeEmployerName(rawRecord.rawOrganization || extractLeverEmployerName(source))
+          .displayName || base.organization,
       category: analysis.category,
       classification: `${analysis.roleDomain} (${analysis.employmentType})`,
       summary:
@@ -887,6 +961,11 @@ export class LeverJobBoardConnector implements SourceConnector {
         ? { deadlineExactAt: base.deadlineExactAt }
         : {}),
       deadlineType: hasExplicitDeadline ? base.deadlineType : 'Deadline unspecified',
+      availabilityStatus: hasExplicitDeadline
+        ? base.deadlineExactAt
+          ? 'exact_official_closing_timestamp'
+          : 'official_fixed_deadline'
+        : 'open_deadline_unspecified',
       eligibleStages: analysis.eligibleStages,
       eligibleDegrees: analysis.eligibleDegrees,
       eligibleBatches: analysis.eligibleBatches,
@@ -896,6 +975,10 @@ export class LeverJobBoardConnector implements SourceConnector {
       maxExperienceMonths: analysis.maxExperienceMonths,
       experienceRequirementStatus: analysis.experienceRequirementStatus,
       unknownEligibilityFields: analysis.unknownEligibilityFields,
+      enrichmentStatus:
+        cleanText(rawRecord.rawDescription).length > 0
+          ? 'complete'
+          : 'incomplete_title_summary_only',
       requiredSkills: analysis.requiredSkills,
       requiredExam: 'None',
       requiredDocuments: [],
