@@ -377,11 +377,25 @@ describe('Prompt 16 — 14.2 Opportunity CMS, Validation & Lifecycle Tests', () 
       status: 'expired',
       lifecycleState: 'rejected',
     };
+    const expiredOpp: OpportunityRecord = {
+      ...base,
+      id: 'opp-expired-1',
+      status: 'published',
+      lifecycleState: 'published',
+      deadline: '2026-11-12',
+      verificationStatus: 'officially_verified',
+      lastVerifiedAt: '2026-11-10T10:00:00Z',
+      isDemoData: false,
+    };
     const publishedOpp: OpportunityRecord = {
       ...base,
       id: 'opp-pub-1',
       status: 'published',
       lifecycleState: 'published',
+      deadline: '2027-06-30',
+      verificationStatus: 'officially_verified',
+      lastVerifiedAt: '2026-12-10T10:00:00Z',
+      isDemoData: false,
       verificationNotes: 'SECRET INTERNAL MODERATOR NOTE',
     };
 
@@ -389,6 +403,7 @@ describe('Prompt 16 — 14.2 Opportunity CMS, Validation & Lifecycle Tests', () 
       draftOpp,
       pendingOpp,
       rejectedOpp,
+      expiredOpp,
       publishedOpp,
     ]);
     expect(publicList.map((o) => o.id)).toEqual(['opp-pub-1']);

@@ -117,7 +117,10 @@ export function CatalogueIntelligencePanel({
   >('unregistered');
   const [onboardingGroup, setOnboardingGroup] = useState<string>('all');
 
-  const onboardingCandidates = catalogue.sourceOnboarding?.candidates || [];
+  const onboardingCandidates = useMemo(
+    () => catalogue.sourceOnboarding?.candidates || [],
+    [catalogue.sourceOnboarding?.candidates]
+  );
   const institutionGroups = useMemo(
     () => Array.from(new Set(onboardingCandidates.map((c) => c.institutionGroup))),
     [onboardingCandidates]

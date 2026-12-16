@@ -265,6 +265,9 @@ describe('Prompt 21 — Opportunity Source Registry & Data Ingestion Engine', ()
       const connectors = new SourceConnectorRegistry();
       expect(connectors.listConnectorTypes()).toEqual([
         'official_api',
+        'greenhouse_job_board',
+        'lever_job_board',
+        'ashby_job_board',
         'rss_atom_feed',
         'permitted_web_crawler',
         'manual_and_org_submission',

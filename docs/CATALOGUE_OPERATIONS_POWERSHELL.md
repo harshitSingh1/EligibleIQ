@@ -479,4 +479,42 @@ npx tsx scripts/catalogue-operations.ts inventory --email="$OwnerEmail"
 1. **Catalogue Query Scalability**: The current catalogue query layer uses a **5,000-record bounded scan** (`MAX_PUBLIC_CATALOGUE_SCAN_DOCS = 5000`) as a temporary safeguard against unbounded Firestore reads while preserving full-set filtering across the active catalogue. Before scaling EligibleIQ substantially beyond a few thousand active listings, migrate public catalogue filtering and sorting to dedicated Firestore composite-indexed server-side pagination / search indexing.
 2. **NSP Specification PDF Response Cap (Deferred to C02.03D)**: External evidence revalidation enforces a strict 32 KB bounded response cap when inspecting PDF headers/bodies. Larger official government PDFs (such as the Ishan Uday Special Scholarship Scheme specification PDF) remain honestly unresolved rather than raising or removing global response caps; dedicated streamed PDF parsing and official government document verification are scheduled for C02.03D.
 
+---
 
+## Step 12 — Cross-Platform Development, Resource-Safe Verification & Windows Browser Checklist (C02.03B.03)
+
+All `package.json` scripts (`dev`, `build`, `start`, `lint`, `typecheck`) invoke `scripts/run-with-env.mjs` so Windows PowerShell, `cmd.exe`, Linux, macOS, Bun, GitHub Actions, and Vercel execute identically without Unix-only `VAR=val` prefixes or hardcoded `/tmp/` paths.
+
+### 12.1 Windows PowerShell Development & Heap Override
+
+```powershell
+# Default bounded heap (1664 MB) — safe for 4 GB containers and local Windows
+bun run dev
+
+# Optional custom dev heap on higher-RAM Windows workstations
+$env:ELIGIBLEIQ_DEV_HEAP_MB = "3072"
+bun run dev
+```
+
+### 12.2 Sequential Resource-Safe Verification Order
+
+On memory-constrained hosts (4 GB RAM, 0 swap), ensure `next dev` is stopped before building or running the full isolated suite:
+
+```powershell
+bun run check:boundaries
+bun run typecheck
+bun run lint
+bun run test
+bun run build
+node scripts/production-smoke.mjs
+```
+
+### 12.3 Windows Local Browser Verification Checklist (`NOT RUN` in headless container)
+
+1. Start `bun run dev` locally with valid `NEXT_PUBLIC_FIREBASE_*` and server environment variables configured.
+2. Open `http://localhost:3000` in Chrome/Edge and confirm guest discovery renders public verified opportunities with zero console errors or hydration warnings.
+3. Verify auth states:
+   - With `NEXT_PUBLIC_FIREBASE_API_KEY` unset, confirm SSR/page load never crashes with `auth/invalid-api-key`, `authReady` finishes loading, and clicking Google Sign-In or Password Reset surfaces a clear configuration error rather than failing silently.
+   - With valid Firebase config, test Google Sign-In, Passwordless Email OTP, account switching, and Sign Out; verify private tracker/workspace state clears immediately on sign-out.
+4. Open `/programs`, filter by `Qualification pathways` and `Dormant / Verify status`, and inspect `/programs/tcs-ion-nqt` and `/programs/iusstf-khorana-bose` for accurate domain notices.
+5. Sign in as Super Admin (`sharshitsingh007@gmail.com`) and verify `/admin` Overview, Moderation Queue, Analytics (`CatalogueIntelligencePanel`), and Source Ingestion panels render cleanly.

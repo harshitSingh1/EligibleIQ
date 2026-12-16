@@ -7,8 +7,25 @@ describe('Phase 01 production boundaries', () => {
   it('rejects legacy seed listings without evidence and all demo records', () => {
     const record = { ...INITIAL_OPPORTUNITIES[0], status: 'published' as const, lifecycleState: 'published' as const, lastVerifiedAt: undefined, verificationStatus: undefined };
     expect(isLivePublicRecord(record)).toBe(false);
-    expect(isLivePublicRecord({ ...record, id: 'new-reviewed-record', isDemoData: false })).toBe(true);
-    expect(isLivePublicRecord({ ...record, id: 'new-demo-record', isDemoData: true })).toBe(false);
+    expect(isLivePublicRecord({ ...record, id: 'new-unverified-record', isDemoData: false })).toBe(false);
+    expect(
+      isLivePublicRecord({
+        ...record,
+        id: 'new-reviewed-record',
+        isDemoData: false,
+        verificationStatus: 'officially_verified',
+        lastVerifiedAt: '2026-12-10T10:00:00Z',
+      })
+    ).toBe(true);
+    expect(
+      isLivePublicRecord({
+        ...record,
+        id: 'new-demo-record',
+        isDemoData: true,
+        verificationStatus: 'officially_verified',
+        lastVerifiedAt: '2026-12-10T10:00:00Z',
+      })
+    ).toBe(false);
   });
   it('rejects explicit unverified publication and unsafe secondary URLs', () => {
     const record = { ...INITIAL_OPPORTUNITIES[0], id: 'reviewed-record', status: 'published' as const, lifecycleState: 'published' as const, isDemoData: false };

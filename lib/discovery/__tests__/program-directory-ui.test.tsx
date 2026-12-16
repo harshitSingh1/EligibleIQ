@@ -186,7 +186,7 @@ describe('D02.12–13 Program Library, Program Details, and Companies & Institut
     expect(dirHtml).toContain('All availability states');
     expect(dirHtml).toContain('Practice simulation only (not employment)');
 
-    const iusstf = getProgram('iusstf-khorana-sn-bose')!;
+    const iusstf = getProgram('iusstf-khorana-bose')!;
     const dormantDetailHtml = renderToStaticMarkup(
       <ProgramDetailView
         program={iusstf}
@@ -209,7 +209,7 @@ describe('D02.12–13 Program Library, Program Details, and Companies & Institut
     );
     expect(qualDetailHtml).toContain('Qualification Link (TCS iON NQT)');
     expect(qualDetailHtml).toContain('Job Listing Portal');
-    expect(qualDetailHtml).toContain('Program scope &amp; provenance');
+    expect(qualDetailHtml).toContain('Program <em>scope &amp; provenance.</em>');
   });
 });
 

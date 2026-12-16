@@ -507,7 +507,22 @@ export function SettingsWorkspace({
   };
 
   const handleSendPasswordReset = async () => {
-    if (!user?.email || !auth) return;
+    if (!user?.email) {
+      setPasswordFeedback({
+        type: 'error',
+        message: 'A signed-in account email is required to send password reset instructions.',
+      });
+      return;
+    }
+    if (!auth) {
+      const msg = 'Password reset is not configured in this environment.';
+      setPasswordFeedback({
+        type: 'error',
+        message: msg,
+      });
+      onShowToast(msg);
+      return;
+    }
     setIsSendingReset(true);
     setPasswordFeedback(null);
     try {

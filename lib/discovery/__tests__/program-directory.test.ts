@@ -318,10 +318,10 @@ describe('C02.01 Hidden and Recurring Program Directory expansion', () => {
     expect(PROGRAMS.length).toBeGreaterThanOrEqual(60);
 
     // Research institutes & national labs
-    expect(getProgram('iit-madras-srfp')).toBeDefined();
-    expect(getProgram('iisc-summer-fellowships')).toBeDefined();
-    expect(getProgram('iiser-summer-research')).toBeDefined();
-    expect(getProgram('niser-summer-research')).toBeDefined();
+    expect(getProgram('iitm-sfp')).toBeDefined();
+    expect(getProgram('iisc-research-internships')).toBeDefined();
+    expect(getProgram('iiser-pune-ssp')).toBeDefined();
+    expect(getProgram('niser-research-internship')).toBeDefined();
     expect(getProgram('tifr-vsrp')).toBeDefined();
     expect(getProgram('isro-internship')).toBeDefined();
     expect(getProgram('drdo-student-internship')).toBeDefined();
@@ -337,14 +337,17 @@ describe('C02.01 Hidden and Recurring Program Directory expansion', () => {
     expect(getProgram('barc-oces-dgfs')).toBeDefined();
 
     // Open-source, simulations, apprenticeships, scholarships, and international programs
-    expect(getProgram('linux-foundation-lfx')).toBeDefined();
+    expect(getProgram('lfx-mentorship')).toBeDefined();
     expect(getProgram('forage-simulations')).toBeDefined();
     expect(getProgram('nats')).toBeDefined();
     expect(getProgram('naps')).toBeDefined();
-    expect(getProgram('pm-vidyalaxmi')).toBeDefined();
+    expect(getProgram('national-scholarship-portal')).toBeDefined();
+    expect(getProgram('aicte-pragati-saksham-swanath')).toBeDefined();
+    expect(getProgram('reliance-foundation-scholarships')).toBeDefined();
+    expect(getProgram('dst-inspire-she')).toBeDefined();
     expect(getProgram('daad-wise')).toBeDefined();
     expect(getProgram('mitacs-globalink')).toBeDefined();
-    expect(getProgram('iusstf-khorana-sn-bose')).toBeDefined();
+    expect(getProgram('iusstf-khorana-bose')).toBeDefined();
 
     // Every program resolves valid condition & outcome labels
     for (const p of PROGRAMS) {
@@ -375,7 +378,7 @@ describe('C02.01 Hidden and Recurring Program Directory expansion', () => {
       'job listing portal'
     );
 
-    const iusstf = getProgram('iusstf-khorana-sn-bose')!;
+    const iusstf = getProgram('iusstf-khorana-bose')!;
     expect(mod.getProgramCondition(iusstf)).toBe('dormant');
     expect(mod.getProgramConditionLabel(iusstf)).toContain('Dormant');
   });

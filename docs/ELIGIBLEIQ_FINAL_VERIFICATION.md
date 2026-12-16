@@ -39,3 +39,23 @@ Code completion and production deployment readiness are strictly separated:
 2. **Security Rules Deployment**: Firestore security rules must be deployed via `firebase deploy --only firestore:rules`.
 3. **Migration & Backup Verification**: Hosted PostgreSQL migration history must be verified against migrations `0001` through `0025`.
 4. **Owner Approval**: Final sign-off from project owners is mandatory prior to live production activation.
+
+---
+
+## 4. C02.03B.03 Full Regression Recovery, Auth Safety & Cross-Platform Release Verification
+
+- **Resolved Test Regressions (Strict Production Gates Preserved)**:
+  - `lib/admin/__tests__/admin-engine.test.ts`: Updated `publishedOpp` fixture to a future verified listing and added explicit expired-record exclusion coverage without weakening `filterPublicPublishedOpportunities`.
+  - `lib/backend/__tests__/phase01-production-boundaries.test.ts`: Preserved strict `hasRecordedVerificationEvidence` enforcement in `isLivePublicRecord` while updating the reviewed-record assertion to include verification evidence.
+  - `lib/ingestion/__tests__/prompt21-source-ingestion.test.ts`: Updated expected `SourceConnectorRegistry.listConnectorTypes()` list to include the 3 C02.03B ATS connectors (`greenhouse_job_board`, `lever_job_board`, `ashby_job_board`).
+  - `lib/discovery/__tests__/program-directory.test.ts` & `lib/discovery/__tests__/program-directory-ui.test.tsx`: Aligned obsolete draft slugs with canonical `PROGRAMS` slugs (`iitm-sfp`, `iisc-research-internships`, `iiser-pune-ssp`, `niser-research-internship`, `lfx-mentorship`, `national-scholarship-portal`, `iusstf-khorana-bose`) and `ProgramDetailView` heading markup.
+- **Firebase Client Auth Null-Safety (`lib/firebase.ts` & Consumers)**:
+  - `auth` exports `Auth | null` when `NEXT_PUBLIC_FIREBASE_API_KEY` is absent so SSR and credential-free CI builds never crash with `auth/invalid-api-key`.
+  - `FirebaseProvider`, `firebase-auth-adapter.ts`, `student-api-client.ts`, `SettingsWorkspace.tsx`, `HelpCenterExperience.tsx`, and `OrganizationPortalWorkspace.tsx` distinguish unconfigured build/SSR environments from active browser auth and fail closed with explicit `auth/provider-not-configured` errors rather than silent failures or stuck loading states.
+- **Cross-Platform Tooling & Lint Hygiene**:
+  - Added `scripts/run-with-env.mjs` so `package.json` scripts (`dev`, `build`, `start`, `lint`, `typecheck`) run cleanly across Windows PowerShell, `cmd.exe`, Linux, macOS, Bun, GitHub Actions, and Vercel using `os.tmpdir()` cache paths and configurable `ELIGIBLEIQ_DEV_HEAP_MB` (default `1664`).
+  - Memoized `onboardingCandidates` in `components/AdminAnalyticsAuditPanels.tsx` to achieve 0 ESLint errors and 0 warnings.
+- **Sequential Resource-Safe Verification Order (4 GB / 0-Swap Hosts)**:
+  - Run `bun run check:boundaries` -> `bun run typecheck` -> `bun run lint` -> `bun run test` -> `bun run build` -> `node scripts/production-smoke.mjs` sequentially with `next dev` stopped, then restart `next dev` and confirm preview HTTP checks.
+  - Real Chromium browser verification remains **NOT RUN** in headless containers lacking a browser binary (see Step 12.3 of `docs/CATALOGUE_OPERATIONS_POWERSHELL.md` for the Windows local browser verification checklist).
+
