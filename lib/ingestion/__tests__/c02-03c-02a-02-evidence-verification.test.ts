@@ -484,7 +484,8 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(atsMeesho.preferredQualifications.length).toBeGreaterThan(0);
 
     const edu = normalizeEducationAndBatches(
-      'Any graduate may apply. B.Tech / B.E. preferred.'
+      'Any graduate may apply. B.Tech / B.E. preferred.',
+      ''
     );
     expect(edu.eligibleDegrees).not.toContain('B.Tech / B.E.');
   });
@@ -683,10 +684,10 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
         boardFetchCount += 1;
         return {
           ok: true,
-          status: 200,
+          statusCode: 200,
+          initialUrl: url,
           finalUrl: url,
-          contentType: 'application/json',
-          text: JSON.stringify({
+          bodyText: JSON.stringify({
             jobs: [
               {
                 id: 4051001,
@@ -707,19 +708,18 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
             ],
           }),
           headers: {},
-          redirected: false,
-          error: null,
+          accessRestrictionDetected: false,
         };
       }
       return {
         ok: false,
-        status: 429,
+        statusCode: 429,
+        initialUrl: url,
         finalUrl: url,
-        contentType: 'text/plain',
-        text: '',
+        bodyText: '',
         headers: {},
-        redirected: false,
-        error: 'Rate limited',
+        accessRestrictionDetected: true,
+        accessRestrictionReason: 'Rate limited',
       };
     };
 
@@ -780,13 +780,13 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       nowIso: '2026-12-16T11:05:00.000Z',
       fetcher: async () => ({
         ok: false,
-        status: 429,
+        statusCode: 429,
+        initialUrl: stg1.canonicalUrl,
         finalUrl: stg1.canonicalUrl,
-        contentType: 'text/plain',
-        text: '',
+        bodyText: '',
         headers: {},
-        redirected: false,
-        error: 'HTTP 429 Too Many Requests',
+        accessRestrictionDetected: true,
+        accessRestrictionReason: 'HTTP 429 Too Many Requests',
       }),
     });
     const availResilient = resilientBatch.assessments[0].checks.find((c) => c.id === 'availability');
