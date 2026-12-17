@@ -379,6 +379,7 @@ function makeStagingItem(
       eligibleBatches: [2027],
       maxExperienceMonths: 12,
       minExperienceMonths: 0,
+      experienceRequirementStatus: 'explicit_range',
       requiredSkills: ['TypeScript', 'Python'],
       requiredExam: 'None',
       officialUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
