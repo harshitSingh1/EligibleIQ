@@ -1028,7 +1028,8 @@ export function assessStagingItemOnServer(
     };
   } else if (
     rawCombinedText.length > 0 &&
-    proposed.experienceRequirementStatus !== 'unknown' &&
+    (proposed.experienceRequirementStatus === 'explicit_range' ||
+      proposed.experienceRequirementStatus === 'zero_experience_explicit') &&
     !(proposed.unknownEligibilityFields || []).includes('experience')
   ) {
     const ref = rawRef || stagingRef;
@@ -1478,7 +1479,8 @@ export function assessOpportunityOnServer(
           reason: opp.ambiguousEligibilityNote,
           evidenceRefs: [oppRef],
         }
-      : opp.experienceRequirementStatus !== 'unknown' && rawSupportText
+      : (opp.experienceRequirementStatus === 'explicit_range' ||
+          opp.experienceRequirementStatus === 'zero_experience_explicit') && rawSupportText
         ? {
             result: 'passed',
             reason: 'Structured eligibility & experience rules match supporting evidence.',
