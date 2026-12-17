@@ -25,6 +25,7 @@ import type {
   DurableIngestionStagingItem,
   DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
+import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import type { BulkReviewReport } from '@/lib/catalogue/bulk-import-and-review';
 import type { IssueReportRecord, OpportunityRecord } from '@/lib/opportunities-data';
 import type {
@@ -54,6 +55,7 @@ interface InboxPayload {
   opportunities: OpportunityRecord[];
   stagingItems: DurableIngestionStagingItem[];
   rawRecords: DurableRawRecordDocument[];
+  evidenceAssessmentByStagingId?: Record<string, PersistedVerificationAssessment>;
   organizations: OrganizationAccount[];
   submissions: OrganizationOpportunitySubmission[];
   campaigns: OrganizationCampaignRecord[];
@@ -931,6 +933,9 @@ export default function AdminModerationHubWorkspace({
                 actor={actor}
                 item={selectedStaging}
                 rawRecord={selectedStagingRaw}
+                evidenceAssessment={
+                  data?.evidenceAssessmentByStagingId?.[selectedStaging.id] ?? null
+                }
                 isSubmitting={isSubmitting}
                 onSubmitDecision={handleStagingDecision}
               />

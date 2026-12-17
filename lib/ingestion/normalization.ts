@@ -336,6 +336,26 @@ export function normalizeDeadline(
     };
   }
 
+  // Explicit "Unspecified" / "Deadline unspecified" / "Not disclosed" must NEVER become Rolling or invalid calendar date
+  if (
+    /^(?:unspecified|deadline\s+unspecified|not\s+(?:yet\s+)?specified|not\s+disclosed|no\s+(?:fixed\s+)?closing\s+date)$/i.test(
+      preserved
+    ) ||
+    /\b(?:deadline\s+unspecified|no\s+fixed\s+closing\s+date|closing\s+date\s+(?:is\s+)?(?:unspecified|not\s+specified|not\s+disclosed)|deadline\s+(?:is\s+)?(?:unspecified|not\s+specified|not\s+disclosed))\b/i.test(
+      preserved
+    )
+  ) {
+    return {
+      deadline: 'Unspecified',
+      deadlineType: 'Deadline unspecified',
+      deadlineConfidence: 'Missing / Unknown (Requires manual review)',
+      rawDeadlinePreserved: preserved,
+      requiresReview: false,
+      reviewReason:
+        'Official source leaves application deadline unspecified; confirm current availability independently and never convert to Rolling.',
+    };
+  }
+
   // Check for closed/expired keywords
   if (/\b(closed|expired|withdrawn|applications closed)\b/i.test(preserved)) {
     return {
@@ -536,43 +556,80 @@ export function normalizeCategory(
   };
 }
 
-export function normalizeCompensation(rawComp: string | undefined | null): {
+const UNDISCLOSED_COMPENSATION_RE =
+  /^(?:not\s+(?:stated|disclosed|specified|mentioned)(?:\s+in\s+source.*)?|unspecified|undisclosed|unknown|tba|tbd|n\/a|-|competitive|as\s+per\s+(?:company|industry|institute|organization)\s+(?:norms|standards|policy))$/i;
+
+export function isCompensationDisclosedText(rawComp: string | undefined | null): boolean {
+  const cleaned = cleanText(rawComp);
+  if (!cleaned) return false;
+  return !UNDISCLOSED_COMPENSATION_RE.test(cleaned);
+}
+
+function inferUndisclosedCompensationType(context?: {
+  category?: OpportunityCategory;
+  rawTitle?: string;
+}): OpportunityRecord['compensationType'] {
+  if (context?.category === 'Scholarships' || context?.category === 'Fellowships') {
+    return 'Grant / Scholarship';
+  }
+  if (context?.category === 'Hackathons' || context?.category === 'Competitions') {
+    return 'Prize Pool';
+  }
+  if (context?.category === 'Internships' || context?.category === 'Apprenticeships') {
+    return 'Stipend';
+  }
+  if (context?.rawTitle && /\b(intern|internship|apprentice)\b/i.test(context.rawTitle)) {
+    return 'Stipend';
+  }
+  return 'Salary';
+}
+
+export function normalizeCompensation(
+  rawComp: string | undefined | null,
+  context?: { category?: OpportunityCategory; rawTitle?: string }
+): {
   compensation: string;
   compensationType: OpportunityRecord['compensationType'];
+  isDisclosed: boolean;
   requiresReview: boolean;
 } {
   const cleaned = cleanText(rawComp);
-  if (!cleaned) {
+  if (!cleaned || UNDISCLOSED_COMPENSATION_RE.test(cleaned)) {
     return {
-      compensation: 'Not stated in source (Verify on official portal)',
-      compensationType: 'Unpaid / Academic',
+      compensation: cleaned || 'Not stated in source (Verify on official portal)',
+      compensationType: inferUndisclosedCompensationType(context),
+      isDisclosed: false,
       requiresReview: true,
     };
   }
 
   const lower = cleaned.toLowerCase();
   if (/\b(lpa|per annum|\/ year|ctc|salary)\b/.test(lower)) {
-    return { compensation: cleaned, compensationType: 'Salary', requiresReview: false };
+    return { compensation: cleaned, compensationType: 'Salary', isDisclosed: true, requiresReview: false };
   }
   if (/\b(prize|pool|cash award|winner)\b/.test(lower)) {
-    return { compensation: cleaned, compensationType: 'Prize Pool', requiresReview: false };
+    return { compensation: cleaned, compensationType: 'Prize Pool', isDisclosed: true, requiresReview: false };
   }
   if (/\b(scholarship|grant|tuition|honorarium|fellowship grant)\b/.test(lower)) {
-    return { compensation: cleaned, compensationType: 'Grant / Scholarship', requiresReview: false };
+    return { compensation: cleaned, compensationType: 'Grant / Scholarship', isDisclosed: true, requiresReview: false };
   }
-  if (/\b(unpaid|certificate only|academic credit)\b/.test(lower)) {
-    return { compensation: cleaned, compensationType: 'Unpaid / Academic', requiresReview: false };
+  if (/\b(unpaid|no\s+stipend|zero\s+stipend|certificate only|academic credit|volunteer)\b/.test(lower)) {
+    return { compensation: cleaned, compensationType: 'Unpaid / Academic', isDisclosed: true, requiresReview: false };
   }
   if (/\b(stipend|\/ month|per month|inr|rs\.?|₹|usd|\$)\b/.test(lower)) {
-    return { compensation: cleaned, compensationType: 'Stipend', requiresReview: false };
+    return { compensation: cleaned, compensationType: 'Stipend', isDisclosed: true, requiresReview: false };
   }
 
   return {
     compensation: cleaned,
-    compensationType: 'Stipend',
+    compensationType: inferUndisclosedCompensationType(context),
+    isDisclosed: true,
     requiresReview: true,
   };
 }
+
+const PREFERRED_CLAUSE_RE =
+  /\b(preferred|desirable|added\s+advantage|bonus|nice\s+to\s+have|good\s+to\s+have|preferable|plus)\b/i;
 
 export function normalizeEducationAndBatches(
   rawEducationText: string | undefined | null,
@@ -581,23 +638,38 @@ export function normalizeEducationAndBatches(
   eligibleStages: AcademicStage[];
   eligibleDegrees: string[];
   eligibleBatches: number[];
+  preferredQualifications: string[];
   requiresReview: boolean;
 } {
-  const combined = `${cleanText(rawEducationText)} ${cleanText(rawEligibilityText)}`;
-  const lower = combined.toLowerCase();
+  const combined = `${cleanText(rawEducationText)} ${cleanText(rawEligibilityText)}`.trim();
+  const clauses = combined
+    .split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)
+    .map((c) => cleanText(c))
+    .filter(Boolean);
+  const mandatoryClauses: string[] = [];
+  const preferredQualifications: string[] = [];
+  for (const clause of clauses) {
+    if (PREFERRED_CLAUSE_RE.test(clause)) {
+      preferredQualifications.push(clause);
+    } else {
+      mandatoryClauses.push(clause);
+    }
+  }
+  const mandatoryText = mandatoryClauses.join(' ');
+  const mandatoryLower = mandatoryText.toLowerCase();
 
   const stages = new Set<AcademicStage>();
-  if (/\b(1st year|first year|freshman|all years)\b/.test(lower)) stages.add('First Year');
-  if (/\b(2nd year|second year|sophomore|all years)\b/.test(lower)) stages.add('Second Year');
-  if (/\b(3rd year|third year|pre-final|penultimate|all years)\b/.test(lower)) stages.add('Third Year');
-  if (/\b(4th year|final year|graduating|all years)\b/.test(lower)) stages.add('Final Year');
-  if (/\b(recent graduate|graduated|fresher|passout)\b/.test(lower)) stages.add('Recent Graduate');
-  if (/\b(0-2 yrs|0-3 yrs|early career|experienced)\b/.test(lower)) stages.add('Early Career (0-3 Yrs)');
+  if (/\b(1st year|first year|freshman|all years)\b/.test(mandatoryLower)) stages.add('First Year');
+  if (/\b(2nd year|second year|sophomore|all years)\b/.test(mandatoryLower)) stages.add('Second Year');
+  if (/\b(3rd year|third year|pre-final|penultimate|all years)\b/.test(mandatoryLower)) stages.add('Third Year');
+  if (/\b(4th year|final year|graduating|all years)\b/.test(mandatoryLower)) stages.add('Final Year');
+  if (/\b(recent graduate|graduated|fresher|passout)\b/.test(mandatoryLower)) stages.add('Recent Graduate');
+  if (/\b(0-2 yrs|0-3 yrs|early career)\b/.test(mandatoryLower)) stages.add('Early Career (0-3 Yrs)');
 
-  const batchMatches = combined.match(/\b(202[4-9]|203[0-2])\b/g) || [];
-  const batches = Array.from(new Set(batchMatches.map(Number))).sort();
+  const batchMatches = mandatoryText.match(/\b(202[4-9]|203[0-2])\b/g) || [];
+  const batches = Array.from(new Set(batchMatches.map(Number))).sort((a, b) => a - b);
 
-  // Infer stage from batch if stage not explicitly named (anchor year: 2026-27 academic year)
+  // Infer stage ONLY when explicit batch year matches without inventing unstated batches
   if (stages.size === 0 && batches.length > 0) {
     if (batches.includes(2030) || batches.includes(2029)) stages.add('First Year');
     if (batches.includes(2029) || batches.includes(2028)) stages.add('Second Year');
@@ -607,12 +679,14 @@ export function normalizeEducationAndBatches(
   }
 
   const degrees = new Set<string>();
-  if (/\b(b\.?tech|b\.?e\.?|engineering|undergraduate)\b/.test(lower)) degrees.add('B.Tech / B.E.');
-  if (/\b(m\.?tech|mca|postgraduate|master)\b/.test(lower)) degrees.add('M.Tech / MCA');
-  if (/\b(b\.?sc|bca|science)\b/.test(lower)) degrees.add('B.Sc / BCA');
-  if (/\b(m\.?sc|dual degree|integrated)\b/.test(lower)) degrees.add('M.Sc / Integrated Dual Degree');
-  if (/\b(phd|doctoral)\b/.test(lower)) degrees.add('PhD / Doctoral');
-  if (/\b(all streams|any degree)\b/.test(lower)) {
+  const mentionsAnyStream = /\b(all streams|any degree|any graduate|any discipline|any bachelor)\b/.test(mandatoryLower);
+  if (/\b(b\.?tech|b\.?e\.?|engineering)\b/.test(mandatoryLower)) degrees.add('B.Tech / B.E.');
+  if (/\b(m\.?tech|mca|master of technology|master of computer applications)\b/.test(mandatoryLower)) degrees.add('M.Tech / MCA');
+  if (/\b(b\.?sc|bca|bachelor of science)\b/.test(mandatoryLower)) degrees.add('B.Sc / BCA');
+  if (/\b(m\.?sc|dual degree|integrated)\b/.test(mandatoryLower)) degrees.add('M.Sc / Integrated Dual Degree');
+  if (/\b(phd|doctoral|doctorate)\b/.test(mandatoryLower)) degrees.add('PhD / Doctoral');
+  if (/\b(mba|pgdm)\b/.test(mandatoryLower)) degrees.add('MBA / PGDM');
+  if (mentionsAnyStream) {
     degrees.add('B.Tech / B.E.');
     degrees.add('B.Sc / BCA');
     degrees.add('M.Tech / MCA');
@@ -624,9 +698,10 @@ export function normalizeEducationAndBatches(
   const requiresReview = stages.size === 0 || degrees.size === 0 || batches.length === 0;
 
   return {
-    eligibleStages: stages.size > 0 ? Array.from(stages) : ['Third Year', 'Final Year'],
-    eligibleDegrees: degrees.size > 0 ? Array.from(degrees) : ['B.Tech / B.E.'],
-    eligibleBatches: batches.length > 0 ? batches : [2027],
+    eligibleStages: Array.from(stages),
+    eligibleDegrees: Array.from(degrees),
+    eligibleBatches: batches,
+    preferredQualifications,
     requiresReview,
   };
 }
@@ -693,7 +768,10 @@ export function normalizeExtractionToCandidate(
     fieldsRequiringReview.push('category');
   }
 
-  const compResult = normalizeCompensation(payload.rawCompensationText);
+  const compResult = normalizeCompensation(payload.rawCompensationText, {
+    category: categoryResult.category,
+    rawTitle: title,
+  });
   if (compResult.requiresReview) {
     fieldsRequiringReview.push('compensation');
   }
@@ -758,6 +836,57 @@ export function normalizeExtractionToCandidate(
     fieldsRequiringReview.push('applicationFee');
   }
 
+  const combinedExperienceText = [
+    cleanText(payload.rawEligibilityText),
+    cleanText(payload.rawDescription),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  let extractedMaxExperienceMonths: number | null = null;
+  let extractedExperienceStatus:
+    | 'zero_experience_explicit'
+    | 'explicit_range'
+    | 'unknown' = 'unknown';
+
+  const rangeYearsMatch = combinedExperienceText.match(
+    /\b(\d+)\s*(?:-|to|–)\s*(\d+)\s*\+?\s*years?\s+(?:of\s+)?(?:relevant\s+|work\s+|industry\s+)?experience\b/i
+  );
+  const upToMonthsMatch = combinedExperienceText.match(
+    /\b(?:up\s+to|max(?:imum)?(?:\s+of)?)\s*(\d+)\s*months?\s+(?:of\s+)?(?:relevant\s+|work\s+)?experience\b/i
+  );
+  const upToYearsMatch = combinedExperienceText.match(
+    /\b(?:up\s+to|max(?:imum)?(?:\s+of)?)\s*(\d+)\s*years?\s+(?:of\s+)?(?:relevant\s+|work\s+)?experience\b/i
+  );
+  const explicitZeroExpMatch =
+    /\b(?:no\s+prior\s+(?:work\s+|industry\s+|professional\s+)?experience\s+(?:required|needed|necessary)|freshers?\s+(?:are\s+)?(?:welcome|eligible|encouraged|may\s+apply|can\s+apply)|0\s*years?\s+(?:of\s+)?experience)\b/i.test(
+      combinedExperienceText
+    );
+
+  if (rangeYearsMatch) {
+    const minY = Number(rangeYearsMatch[1]);
+    const maxY = Number(rangeYearsMatch[2]);
+    if (Number.isFinite(maxY) && maxY >= 0 && maxY <= 10) {
+      extractedMaxExperienceMonths = Math.round(maxY * 12);
+      extractedExperienceStatus =
+        minY === 0 && maxY === 0 ? 'zero_experience_explicit' : 'explicit_range';
+    }
+  } else if (upToMonthsMatch) {
+    const m = Number(upToMonthsMatch[1]);
+    if (Number.isFinite(m) && m >= 0 && m <= 120) {
+      extractedMaxExperienceMonths = Math.round(m);
+      extractedExperienceStatus = m === 0 ? 'zero_experience_explicit' : 'explicit_range';
+    }
+  } else if (upToYearsMatch) {
+    const y = Number(upToYearsMatch[1]);
+    if (Number.isFinite(y) && y >= 0 && y <= 10) {
+      extractedMaxExperienceMonths = Math.round(y * 12);
+      extractedExperienceStatus = y === 0 ? 'zero_experience_explicit' : 'explicit_range';
+    }
+  } else if (explicitZeroExpMatch) {
+    extractedMaxExperienceMonths = 0;
+    extractedExperienceStatus = 'zero_experience_explicit';
+  }
+
   return {
     id: candidateId,
     slug: slugBase || candidateId,
@@ -795,7 +924,8 @@ export function normalizeExtractionToCandidate(
     eligibleStages: eduResult.eligibleStages,
     eligibleDegrees: eduResult.eligibleDegrees,
     eligibleBatches: eduResult.eligibleBatches,
-    maxExperienceMonths: 12,
+    maxExperienceMonths: extractedMaxExperienceMonths,
+    experienceRequirementStatus: extractedExperienceStatus,
     requiredSkills: skills.length > 0 ? skills : ['Aptitude', 'Problem Solving'],
     requiredExam,
     requiredDocuments:
@@ -1081,10 +1211,18 @@ export function extractStructuredEligibilityRules(params: {
       .join(' | ')
   );
 
+  const rawClauses = rawPreserved
+    .split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)
+    .map((c) => cleanText(c))
+    .filter(Boolean);
+  const mandatoryClausesText = rawClauses
+    .filter((clause) => !/\b(preferred|desirable|added advantage|bonus|nice to have|good to have|plus)\b/i.test(clause))
+    .join(' | ');
+
   const term = normalizeIndianAcademicTerminology({
-    rawDegreeOrEducationText: params.rawEducationText,
-    rawBranchOrDisciplineText: params.rawBranchText,
-    rawEligibilityText: params.rawEligibilityText,
+    rawDegreeOrEducationText: mandatoryClausesText ? params.rawEducationText : '',
+    rawBranchOrDisciplineText: mandatoryClausesText ? params.rawBranchText : '',
+    rawEligibilityText: mandatoryClausesText || '',
   });
 
   // Extract graduation year range (e.g. "graduating between 2026 and 2028" or "2026-2028" or "2027, 2028")
@@ -1287,6 +1425,30 @@ export function normalizeIndianDateAndDeadline(params: {
       confidence: 'unknown',
       requiresReview: true,
       reviewReason: 'Deadline is absent in source content.',
+    };
+  }
+
+  if (
+    /^(?:unspecified|deadline\s+unspecified|not\s+(?:yet\s+)?specified|not\s+disclosed|no\s+(?:fixed\s+)?closing\s+date)$/i.test(
+      rawDateText
+    ) ||
+    /\b(?:deadline\s+unspecified|no\s+fixed\s+closing\s+date|closing\s+date\s+(?:is\s+)?(?:unspecified|not\s+specified|not\s+disclosed)|deadline\s+(?:is\s+)?(?:unspecified|not\s+specified|not\s+disclosed))\b/i.test(
+      rawDateText
+    )
+  ) {
+    return {
+      rawDateText,
+      normalizedIsoDate: null,
+      normalizedUtcTimestamp: null,
+      interpretedTimezone: defaultTz,
+      parsingBasis: 'unparseable_or_missing',
+      isConfirmedDate: false,
+      isRolling: false,
+      isAmbiguousFormat: false,
+      confidence: 'unknown',
+      requiresReview: false,
+      reviewReason:
+        'Official source leaves deadline unspecified; verify active availability separately without converting to Rolling.',
     };
   }
 

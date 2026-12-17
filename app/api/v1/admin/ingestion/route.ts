@@ -47,6 +47,12 @@ import {
   reviewAndPublishStagingItemServer,
   runDurableIngestionBatch,
 } from '@/lib/ingestion/durable-ingestion-orchestrator';
+import {
+  loadEvidenceAssessmentsByTargets,
+  runEvidenceAssessmentBatchServer,
+  summarizeEvidenceAssessments,
+} from '@/lib/ingestion/evidence-assessment-service';
+import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import { CatalogueServiceError } from '@/lib/catalogue/server';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 
@@ -115,12 +121,26 @@ export async function GET(req: NextRequest) {
               stagingResult.items.map((item) => item.ingestionIdentityId)
             )
           : [];
+      const evidenceAssessmentByStagingId: Record<string, PersistedVerificationAssessment> =
+        stagingResult.items.length > 0
+          ? await loadEvidenceAssessmentsByTargets(
+              stagingResult.items.map((item) => ({
+                targetKind: 'staging_item' as const,
+                targetId: item.id,
+              }))
+            ).catch(() => ({}))
+          : {};
+      const verificationSummary = summarizeEvidenceAssessments(
+        Object.values(evidenceAssessmentByStagingId)
+      );
       return jsonSuccess(
         {
           mode: 'durable',
           runs,
           rawRecords,
           stagingItems: stagingResult.items,
+          evidenceAssessmentByStagingId,
+          verificationSummary,
           stagingPagination: {
             pageSize: stagingResult.pageSize,
             hasMore: stagingResult.hasMore,
@@ -169,6 +189,7 @@ export async function POST(req: NextRequest) {
     action?:
       | 'run_durable_ingestion_batch'
       | 'review_durable_staging_item'
+      | 'assess_evidence_verification'
       | 'trigger_source_sync_job'
       | 'resolve_review_queue_item'
       | 'override_extracted_field'
@@ -184,6 +205,18 @@ export async function POST(req: NextRequest) {
     windowKey?: string;
     idempotencyWindowKey?: string;
     stagingId?: string;
+    stagingIds?: string[];
+    opportunityId?: string;
+    opportunityIds?: string[];
+    targetKind?: 'staging_item' | 'opportunity';
+    scope?: 'pending_review' | 'staging' | 'opportunities' | 'all';
+    verifyLive?: boolean;
+    authorizeLiveVerification?: boolean;
+    persist?: boolean;
+    mode?: 'dry_run' | 'apply';
+    maxRecords?: number;
+    maxHttpRequests?: number;
+    expectedContentHash?: string | null;
     verificationStatus?: OpportunityRecord['verificationStatus'];
     verificationMethod?: string;
     verificationNotes?: string;
@@ -426,6 +459,67 @@ export async function POST(req: NextRequest) {
       return jsonError(
         'INTERNAL_SERVER_ERROR',
         'Failed to resolve durable ingestion staging item.',
+        { requestId }
+      );
+    }
+  }
+
+  if (parsed.data.action === 'assess_evidence_verification') {
+    const permCheck = requireServerAdminPermission(
+      authResult,
+      'approve_reject_opportunity'
+    );
+    if (!permCheck.allowed) {
+      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+    }
+    if (
+      parsed.data.injectedPayload !== undefined ||
+      parsed.data.simulatedHops !== undefined
+    ) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'injectedPayload and simulatedHops are forbidden on evidence verification endpoints.',
+        { status: 400, requestId }
+      );
+    }
+
+    const stagingIds = Array.isArray(parsed.data.stagingIds)
+      ? parsed.data.stagingIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : parsed.data.stagingId
+        ? [String(parsed.data.stagingId).trim()]
+        : undefined;
+    const opportunityIds = Array.isArray(parsed.data.opportunityIds)
+      ? parsed.data.opportunityIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : parsed.data.opportunityId
+        ? [String(parsed.data.opportunityId).trim()]
+        : undefined;
+
+    try {
+      const summary = await runEvidenceAssessmentBatchServer(permCheck.identity, {
+        targetKind: parsed.data.targetKind,
+        stagingIds,
+        opportunityIds,
+        scope: parsed.data.scope,
+        sourceId: parsed.data.sourceId ? String(parsed.data.sourceId).trim() : undefined,
+        verifyLive: parsed.data.verifyLive === true,
+        authorizeLiveVerification: parsed.data.authorizeLiveVerification === true,
+        persist: parsed.data.persist === true || parsed.data.mode === 'apply',
+        mode: parsed.data.mode,
+        maxRecords: parsed.data.maxRecords,
+        maxHttpRequests: parsed.data.maxHttpRequests,
+        expectedUpdatedAt: parsed.data.expectedUpdatedAt,
+        expectedContentHash: parsed.data.expectedContentHash,
+        expectedMaterialChangeHash: parsed.data.expectedMaterialChangeHash,
+      });
+
+      return jsonSuccess(summary, { requestId, cacheStatus: 'BYPASS' });
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError || err instanceof CatalogueServiceError) {
+        return jsonError(err.code, err.message, { status: err.statusCode, requestId });
+      }
+      return jsonError(
+        'INTERNAL_SERVER_ERROR',
+        'Automated evidence verification assessment failed.',
         { requestId }
       );
     }

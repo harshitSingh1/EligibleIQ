@@ -459,40 +459,73 @@ function normalizeCandidateToStagedPayload(params: {
 
   const canonicalOrg = canonicalizeEmployerName(candidate.organization || source.name)
     .displayName.slice(0, 120);
-  const effectiveDeadline = cleanText(candidate.deadline || raw.rawDeadlineText || 'TBA').slice(0, 40);
+  const rawOrCandDeadline = cleanText(candidate.deadline || raw.rawDeadlineText);
+  const isUnspecifiedText =
+    !rawOrCandDeadline ||
+    /^(?:unspecified|deadline\s+unspecified|tba|tbd|not\s+(?:stated|specified|disclosed))$/i.test(
+      rawOrCandDeadline
+    );
+  const effectiveDeadline = (isUnspecifiedText ? 'Unspecified' : rawOrCandDeadline).slice(0, 40);
+  const effectiveDeadlineType: OpportunityRecord['deadlineType'] = ALLOWED_DEADLINE_TYPES.includes(
+    candidate.deadlineType
+  )
+    ? candidate.deadlineType
+    : isUnspecifiedText
+      ? 'Deadline unspecified'
+      : 'Unknown availability';
   const effectiveAvailabilityStatus: OpportunityRecord['availabilityStatus'] =
     candidate.availabilityStatus ??
-    (effectiveDeadline &&
-    /^\d{4}-\d{2}-\d{2}$/.test(effectiveDeadline)
+    (effectiveDeadline && /^\d{4}-\d{2}-\d{2}$/.test(effectiveDeadline)
       ? candidate.deadlineExactAt
         ? 'exact_official_closing_timestamp'
         : 'official_fixed_deadline'
-      : 'open_deadline_unspecified');
+      : effectiveDeadlineType === 'Rolling applications'
+        ? 'explicit_rolling'
+        : 'open_deadline_unspecified');
   const effectiveEnrichmentStatus =
     candidate.enrichmentStatus ?? raw.enrichmentStatus ?? 'complete';
+  const resolvedCategory = OPPORTUNITY_CATEGORIES.includes(candidate.category)
+    ? candidate.category
+    : source.opportunityCategoriesSupported[0] || 'Fellowships';
+  const resolvedCompText = cleanText(
+    candidate.compensation || raw.rawCompensationText || 'Not specified'
+  ).slice(0, 100);
+  const compLooksUndisclosed =
+    !resolvedCompText ||
+    /^(?:not\s+(?:stated|disclosed|specified|mentioned)|unspecified|undisclosed|tba|tbd)/i.test(
+      resolvedCompText
+    );
+  const defaultNonUnpaidCompType: OpportunityRecord['compensationType'] =
+    resolvedCategory === 'Scholarships' || resolvedCategory === 'Fellowships'
+      ? 'Grant / Scholarship'
+      : resolvedCategory === 'Hackathons' || resolvedCategory === 'Competitions'
+        ? 'Prize Pool'
+        : resolvedCategory === 'Internships' || resolvedCategory === 'Apprenticeships'
+          ? 'Stipend'
+          : 'Salary';
+  const resolvedCompType: OpportunityRecord['compensationType'] =
+    compLooksUndisclosed && candidate.compensationType === 'Unpaid / Academic'
+      ? defaultNonUnpaidCompType
+      : ALLOWED_COMPENSATION_TYPES.includes(candidate.compensationType)
+        ? candidate.compensationType
+        : defaultNonUnpaidCompType;
 
   return {
     title: cleanText(candidate.title).slice(0, 160),
     organization: canonicalOrg,
     canonicalOrganization: canonicalOrg,
-    category: OPPORTUNITY_CATEGORIES.includes(candidate.category)
-      ? candidate.category
-      : source.opportunityCategoriesSupported[0] || 'Fellowships',
+    category: resolvedCategory,
     classification: OPPORTUNITY_CATEGORIES.includes(candidate.category)
       ? candidate.category
       : 'Fellowship',
     summary: cleanText(candidate.summary || raw.rawDescription || raw.rawTitle).slice(0, 600),
     location: cleanText(candidate.location || source.countryOrRegionScope || 'India').slice(0, 80),
     workMode: ALLOWED_WORK_MODES.includes(candidate.workMode) ? candidate.workMode : 'Hybrid',
-    compensation: cleanText(candidate.compensation || raw.rawCompensationText || 'Not specified').slice(0, 100),
-    compensationType: ALLOWED_COMPENSATION_TYPES.includes(candidate.compensationType)
-      ? candidate.compensationType
-      : 'Stipend',
+    compensation: resolvedCompText,
+    compensationType: resolvedCompType,
     deadline: effectiveDeadline,
     ...(candidate.deadlineExactAt ? { deadlineExactAt: candidate.deadlineExactAt } : {}),
-    deadlineType: ALLOWED_DEADLINE_TYPES.includes(candidate.deadlineType)
-      ? candidate.deadlineType
-      : 'Officially announced',
+    deadlineType: effectiveDeadlineType,
     availabilityStatus: effectiveAvailabilityStatus,
     enrichmentStatus: effectiveEnrichmentStatus,
     eligibleStages: effectiveStages,

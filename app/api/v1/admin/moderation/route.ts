@@ -32,6 +32,8 @@ import {
 import {
   DurableIngestionStoreError,
   getRawRecordsByIdentitiesFromFirestore,
+  getSourceFromFirestore,
+  listSourcesFromFirestore,
   listStagingItemsFromFirestore,
   queryStagingItemsFromFirestore,
   type DurableIngestionStagingItem,
@@ -41,6 +43,17 @@ import {
   type StagingQueryResult,
 } from '@/lib/ingestion/durable-firestore-store';
 import { reviewAndPublishStagingItemServer } from '@/lib/ingestion/durable-ingestion-orchestrator';
+import {
+  assessStagingItemOnServer,
+  loadEvidenceAssessmentsByTargets,
+  runEvidenceAssessmentBatchServer,
+  summarizeEvidenceAssessments,
+} from '@/lib/ingestion/evidence-assessment-service';
+import type {
+  PersistedVerificationAssessment,
+  VerificationReadiness,
+} from '@/lib/ingestion/evidence-verification';
+import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
 import {
   generateRequestId,
   getFirebaseAdminFirestore,
@@ -181,6 +194,12 @@ export async function GET(req: NextRequest) {
   const sourceIdFilter = (url.searchParams.get('sourceId') || '').trim() || undefined;
   const stagingSearch = (url.searchParams.get('stagingSearch') || '').trim() || undefined;
   const stagingCursor = (url.searchParams.get('stagingCursor') || '').trim() || undefined;
+  const rawReadinessFilter = (url.searchParams.get('verificationReadiness') || 'all').trim();
+  const verificationReadinessFilter = (
+    ['ready_for_human_review', 'needs_evidence', 'blocked', 'all'].includes(rawReadinessFilter)
+      ? rawReadinessFilter
+      : 'all'
+  ) as VerificationReadiness | 'all';
 
   const [
     catRes,
@@ -312,6 +331,84 @@ export async function GET(req: NextRequest) {
         })
       : [];
 
+  const oppById = new Map(opportunities.map((o) => [o.id, o]));
+  const publishedOpportunities = opportunities.filter((o) => o.status === 'published');
+  const rawByIdentity = new Map(rawRecords.map((r) => [r.ingestionIdentityId, r]));
+
+  const evidenceAssessmentByStagingId: Record<string, PersistedVerificationAssessment> = {};
+  if (stagingItems.length > 0 || isExportRequest) {
+    try {
+      const targets = [
+        ...stagingItems.map((s) => ({ targetKind: 'staging_item' as const, targetId: s.id })),
+        ...opportunities
+          .filter((o) => o.status === 'pending_review')
+          .map((o) => ({ targetKind: 'opportunity' as const, targetId: o.id })),
+      ];
+      const persistedMap = await loadEvidenceAssessmentsByTargets(targets, { db });
+
+      const missingStaging = stagingItems.filter((s) => !persistedMap[s.id]);
+      let sourceMap = new Map<string, SourceRegistryRecord>();
+      if (missingStaging.length > 0) {
+        const distinctSourceIds = Array.from(new Set(missingStaging.map((s) => s.sourceId)));
+        if (distinctSourceIds.length <= 15) {
+          const loadedSources = await Promise.all(
+            distinctSourceIds.map((sid) => getSourceFromFirestore(sid, { db }).catch(() => null))
+          );
+          for (const src of loadedSources) {
+            if (src) sourceMap.set(src.id, src);
+          }
+        } else {
+          const allSources = await listSourcesFromFirestore({ db, limit: 350 }).catch(() => []);
+          sourceMap = new Map(allSources.map((src) => [src.id, src]));
+        }
+      }
+
+      const nowAssessmentIso = new Date().toISOString();
+      for (const s of stagingItems) {
+        if (persistedMap[s.id]) {
+          evidenceAssessmentByStagingId[s.id] = persistedMap[s.id];
+        } else {
+          evidenceAssessmentByStagingId[s.id] = assessStagingItemOnServer(
+            {
+              stagingItem: s,
+              rawRecord: rawByIdentity.get(s.ingestionIdentityId) || null,
+              canonicalOpportunity: s.targetOpportunityId
+                ? oppById.get(s.targetOpportunityId) || null
+                : null,
+              sourceRecord: sourceMap.get(s.sourceId) || null,
+              publishedOpportunities,
+              nowIso: nowAssessmentIso,
+            },
+            {
+              uid: permCheck.identity.uid,
+              email: permCheck.identity.email || permCheck.identity.uid,
+            }
+          );
+        }
+      }
+      for (const o of opportunities) {
+        if (o.status === 'pending_review' && persistedMap[o.id]) {
+          evidenceAssessmentByStagingId[o.id] = persistedMap[o.id];
+        }
+      }
+    } catch {
+      // Fail-open cleanly without blocking existing moderation inbox loading
+    }
+  }
+
+  const filteredStagingItems =
+    verificationReadinessFilter === 'all'
+      ? stagingItems
+      : stagingItems.filter(
+          (s) => evidenceAssessmentByStagingId[s.id]?.readiness === verificationReadinessFilter
+        );
+
+  const verificationSummary = summarizeEvidenceAssessments(
+    stagingItems
+      .map((s) => evidenceAssessmentByStagingId[s.id])
+      .filter((a): a is PersistedVerificationAssessment => Boolean(a))
+  );
+
   let reviewReport: BulkReviewReport | null = null;
   if (
     catRes.status === 'fulfilled' &&
@@ -321,8 +418,9 @@ export async function GET(req: NextRequest) {
       const nowIso = new Date().toISOString();
       reviewReport = buildBulkReviewReport({
         pendingOpportunities: opportunities.filter((o) => o.status === 'pending_review'),
-        pendingStagingItems: stagingItems.filter((s) => s.status === 'pending_review'),
-        publishedOpportunities: opportunities.filter((o) => o.status === 'published'),
+        pendingStagingItems: filteredStagingItems.filter((s) => s.status === 'pending_review'),
+        publishedOpportunities,
+        evidenceAssessmentsByTargetId: evidenceAssessmentByStagingId,
         referenceNowIso: nowIso,
       });
     } catch {
@@ -372,8 +470,10 @@ export async function GET(req: NextRequest) {
       },
       inbox: {
         opportunities,
-        stagingItems,
+        stagingItems: filteredStagingItems,
         rawRecords,
+        evidenceAssessmentByStagingId,
+        verificationSummary,
         organizations,
         submissions,
         campaigns,
@@ -427,6 +527,7 @@ export async function POST(req: NextRequest) {
       | 'invalidate_public_caches'
       | 'moderate_opportunity_review'
       | 'moderate_staging_item'
+      | 'assess_evidence_verification'
       | 'moderate_organization_verification'
       | 'moderate_campaign'
       | 'resolve_student_report';
@@ -438,8 +539,22 @@ export async function POST(req: NextRequest) {
     reason?: string;
     // Opportunity moderation
     opportunityId?: string;
-    // Staging moderation
+    // Staging moderation & evidence assessment
     stagingId?: string;
+    stagingIds?: string[];
+    opportunityIds?: string[];
+    targetKind?: 'staging_item' | 'opportunity';
+    scope?: 'pending_review' | 'staging' | 'opportunities' | 'all';
+    sourceId?: string;
+    verifyLive?: boolean;
+    authorizeLiveVerification?: boolean;
+    persist?: boolean;
+    mode?: 'dry_run' | 'apply';
+    maxRecords?: number;
+    maxHttpRequests?: number;
+    expectedContentHash?: string | null;
+    injectedPayload?: unknown;
+    simulatedHops?: unknown;
     verificationNotes?: string;
     expectedUpdatedAt?: string | null;
     expectedMaterialChangeHash?: string | null;
@@ -1083,6 +1198,67 @@ export async function POST(req: NextRequest) {
         status: 503,
         requestId,
       });
+    }
+  }
+
+  if (parsed.data.action === 'assess_evidence_verification') {
+    const permCheck = requireServerAdminPermission(
+      authResult,
+      'approve_reject_opportunity'
+    );
+    if (!permCheck.allowed) {
+      return jsonError(permCheck.errorCode, permCheck.message, { requestId });
+    }
+    if (
+      parsed.data.injectedPayload !== undefined ||
+      parsed.data.simulatedHops !== undefined
+    ) {
+      return jsonError(
+        'VALIDATION_ERROR',
+        'injectedPayload and simulatedHops are forbidden on evidence verification endpoints.',
+        { status: 400, requestId }
+      );
+    }
+
+    const stagingIds = Array.isArray(parsed.data.stagingIds)
+      ? parsed.data.stagingIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : parsed.data.stagingId
+        ? [String(parsed.data.stagingId).trim()]
+        : undefined;
+    const opportunityIds = Array.isArray(parsed.data.opportunityIds)
+      ? parsed.data.opportunityIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : parsed.data.opportunityId
+        ? [String(parsed.data.opportunityId).trim()]
+        : undefined;
+
+    try {
+      const summary = await runEvidenceAssessmentBatchServer(permCheck.identity, {
+        targetKind: parsed.data.targetKind,
+        stagingIds,
+        opportunityIds,
+        scope: parsed.data.scope,
+        sourceId: parsed.data.sourceId ? String(parsed.data.sourceId).trim() : undefined,
+        verifyLive: parsed.data.verifyLive === true,
+        authorizeLiveVerification: parsed.data.authorizeLiveVerification === true,
+        persist: parsed.data.persist === true || parsed.data.mode === 'apply',
+        mode: parsed.data.mode,
+        maxRecords: parsed.data.maxRecords,
+        maxHttpRequests: parsed.data.maxHttpRequests,
+        expectedUpdatedAt: parsed.data.expectedUpdatedAt,
+        expectedContentHash: parsed.data.expectedContentHash,
+        expectedMaterialChangeHash: parsed.data.expectedMaterialChangeHash,
+      });
+
+      return jsonSuccess(summary, { requestId, cacheStatus: 'BYPASS' });
+    } catch (err) {
+      if (err instanceof DurableIngestionStoreError || err instanceof CatalogueServiceError) {
+        return jsonError(err.code, err.message, { status: err.statusCode, requestId });
+      }
+      return jsonError(
+        'UPSTREAM_UNAVAILABLE',
+        'Automated evidence verification assessment failed.',
+        { status: 503, requestId }
+      );
     }
   }
 

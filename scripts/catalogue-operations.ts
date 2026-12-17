@@ -106,6 +106,10 @@ import {
   verifyDiscoveredEmployerSources,
   type DiscoveryVerifierOptions,
 } from '@/lib/ingestion/employer-discovery-verifier';
+import {
+  formatEvidenceAssessmentsAsCsv,
+  runEvidenceAssessmentBatchServer,
+} from '@/lib/ingestion/evidence-assessment-service';
 
 export const EXPECTED_PRODUCTION_PROJECT_ID = 'maukaloop';
 export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11';
@@ -138,6 +142,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'publish-approved',
   'verify-public-catalogue',
   'verify-discovered-sources',
+  'assess-evidence',
 ] as const;
 
 export type CatalogueCliOperation = (typeof SUPPORTED_CLI_OPERATIONS)[number];
@@ -554,6 +559,7 @@ Operations:
   publish-approved         Publish ONLY explicitly approved candidate IDs or reviewed manifest
   verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
   verify-discovered-sources Validate discovery manifest offline (default) or run bounded read-only ATS probes (--verify-live) with zero Firestore writes
+  assess-evidence          Run 10-point automated evidence verification (offline dry-run default; --verify-live, --apply, --out, --csv-out)
 
 Required Identity Argument:
   --email=<owner-email>    OR    --uid=<owner-uid>
@@ -2070,6 +2076,82 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
             reportSavedTo: args.out || null,
             csvSavedTo: args.csvOut || null,
             report,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    case 'assess-evidence': {
+      const effectiveScope =
+        args.ids.length > 0
+          ? 'staging'
+          : args.scope === 'published'
+            ? 'opportunities'
+            : args.scope === 'all'
+              ? 'all'
+              : 'pending_review';
+      const batchSummary = await runEvidenceAssessmentBatchServer(actor, {
+        db,
+        scope: effectiveScope,
+        stagingIds: args.ids.length > 0 ? args.ids : undefined,
+        sourceId: args.sourceIds.length > 0 ? args.sourceIds[0] : undefined,
+        verifyLive: args.verifyLive,
+        authorizeLiveVerification: args.verifyLive,
+        mode,
+        persist: mode === 'apply',
+        maxRecords: args.batchSize ?? args.maxRecords ?? 25,
+        maxHttpRequests: args.maxRequests ?? 30,
+        nowIso,
+      });
+
+      let reportSavedTo: string | null = null;
+      let csvSavedTo: string | null = null;
+
+      if (args.format === 'csv' && args.out && !args.csvOut) {
+        const csvPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+        fs.writeFileSync(
+          csvPath,
+          formatEvidenceAssessmentsAsCsv(batchSummary.assessments),
+          'utf8'
+        );
+        csvSavedTo = args.out;
+      } else if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(batchSummary, null, 2), 'utf8');
+        reportSavedTo = args.out;
+      }
+
+      if (args.csvOut) {
+        const csvPath = ensureSafeLocalPath(args.csvOut);
+        fs.mkdirSync(path.dirname(csvPath), { recursive: true });
+        fs.writeFileSync(
+          csvPath,
+          formatEvidenceAssessmentsAsCsv(batchSummary.assessments),
+          'utf8'
+        );
+        csvSavedTo = args.csvOut;
+      }
+
+      console.log(
+        JSON.stringify(
+          {
+            operation: 'assess-evidence',
+            mode: batchSummary.mode,
+            verifyLive: batchSummary.verifyLive,
+            assessedAt: batchSummary.assessedAt,
+            totalEvaluated: batchSummary.totalEvaluated,
+            persistedCount: batchSummary.persistedCount,
+            httpRequestsExecuted: batchSummary.httpRequestsExecuted,
+            httpRequestBudget: batchSummary.httpRequestBudget,
+            countsByReadiness: batchSummary.countsByReadiness,
+            reportSavedTo,
+            csvSavedTo,
+            assessments: batchSummary.assessments,
           },
           null,
           2

@@ -8,6 +8,11 @@ import type {
   DurableStagingStatus,
   StagingCountsSummary,
 } from '@/lib/ingestion/durable-firestore-store';
+import type {
+  AssessmentFreshnessStatus,
+  EvidenceResult,
+  VerificationReadiness,
+} from '@/lib/ingestion/evidence-verification';
 
 export type UnifiedModerationTabId =
   | 'all_pending'
@@ -32,6 +37,7 @@ export interface ModerationInboxAvailability {
 export interface UnifiedStagingFilterState {
   status: DurableStagingStatus | 'all';
   proposalKind: DurableStagingProposalKind | 'all';
+  verificationReadiness?: VerificationReadiness | 'all';
   sourceId: string;
   search: string;
   cursor?: string | null;
@@ -61,6 +67,9 @@ export function buildUnifiedStagingQueryParams(
   }
   if (filters.proposalKind) {
     params.set('proposalKind', filters.proposalKind);
+  }
+  if (filters.verificationReadiness && filters.verificationReadiness !== 'all') {
+    params.set('verificationReadiness', filters.verificationReadiness);
   }
   if (filters.sourceId && filters.sourceId.trim() && filters.sourceId !== 'all') {
     params.set('sourceId', filters.sourceId.trim());
@@ -245,3 +254,48 @@ export function formatProposalKindLabel(kind: DurableStagingProposalKind): strin
       return String(kind).replace(/_/g, ' ');
   }
 }
+
+export function formatVerificationReadinessLabel(readiness: VerificationReadiness): string {
+  switch (readiness) {
+    case 'ready_for_human_review':
+      return 'Ready for human review';
+    case 'blocked':
+      return 'Blocked';
+    case 'needs_evidence':
+    default:
+      return 'Needs evidence';
+  }
+}
+
+export function formatFreshnessStatusLabel(status: AssessmentFreshnessStatus): string {
+  switch (status) {
+    case 'fresh':
+      return 'Fresh live check';
+    case 'stale':
+      return 'Stale';
+    case 'captured_only':
+      return 'Captured only';
+    case 'not_verified':
+    default:
+      return 'Not verified';
+  }
+}
+
+export function formatEvidenceCriterionResultLabel(result: EvidenceResult): string {
+  switch (result) {
+    case 'passed':
+      return 'Passed';
+    case 'failed':
+      return 'Failed';
+    case 'conflict':
+      return 'Conflict';
+    case 'not_applicable':
+      return 'Optional (N/A)';
+    case 'unavailable':
+      return 'Unavailable';
+    case 'unknown':
+    default:
+      return 'Unknown';
+  }
+}
+

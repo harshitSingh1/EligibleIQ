@@ -18,8 +18,14 @@ import type {
   DurableStagingProposalKind,
   DurableStagingStatus,
 } from '@/lib/ingestion/durable-firestore-store';
+import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
-import { formatProposalKindLabel } from '@/lib/admin/moderation-staging-ui';
+import {
+  formatEvidenceCriterionResultLabel,
+  formatFreshnessStatusLabel,
+  formatProposalKindLabel,
+  formatVerificationReadinessLabel,
+} from '@/lib/admin/moderation-staging-ui';
 import {
   analyzeStagingMissingInformation,
   formatOperationalTimestamp,
@@ -51,6 +57,16 @@ interface AdminSourceStagingQueueProps {
   stagingItems: DurableIngestionStagingItem[];
   rawRecordsByIdentity: Record<string, DurableRawRecordDocument>;
   rawRecordsAvailable?: boolean;
+  assessmentsByStagingId?: Record<string, PersistedVerificationAssessment>;
+  assessingStagingId?: string | null;
+  onAssessEvidence?: (params: {
+    stagingId: string;
+    verifyLive: boolean;
+    persist: boolean;
+    expectedUpdatedAt?: string | null;
+    expectedContentHash?: string | null;
+    expectedMaterialChangeHash?: string | null;
+  }) => Promise<boolean | void>;
   hideInternalFilters?: boolean;
   canModerate: boolean;
   canPublish: boolean;
@@ -95,6 +111,9 @@ export default function AdminSourceStagingQueue({
   stagingItems,
   rawRecordsByIdentity,
   rawRecordsAvailable = true,
+  assessmentsByStagingId,
+  assessingStagingId,
+  onAssessEvidence,
   hideInternalFilters = false,
   canModerate,
   canPublish,
@@ -319,6 +338,8 @@ export default function AdminSourceStagingQueue({
         filteredItems.map((item) => {
           const raw = rawRecordsByIdentity[item.ingestionIdentityId];
           const analysis = analyzeStagingMissingInformation(item);
+          const assessment = assessmentsByStagingId?.[item.id] ?? null;
+          const isAssessing = assessingStagingId === item.id || assessingStagingId === '__batch__';
           const isReviewOpen = expandedReviewId === item.id;
           const draft = draftsById[item.id] || buildInitialDraft(item);
           const isBusy = busyStagingId === item.id;
@@ -366,6 +387,33 @@ export default function AdminSourceStagingQueue({
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Blocking issues
                       </span>
+                    )}
+                    {assessment && (
+                      <>
+                        <span
+                          className={`${styles.statusTag} ${
+                            assessment.readiness === 'ready_for_human_review'
+                              ? styles.statusActive
+                              : assessment.readiness === 'blocked'
+                                ? styles.statusError
+                                : styles.statusPending
+                          }`}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          {formatVerificationReadinessLabel(assessment.readiness)}
+                        </span>
+                        <span
+                          className={`${styles.statusTag} ${
+                            assessment.freshnessStatus === 'fresh'
+                              ? styles.statusActive
+                              : assessment.freshnessStatus === 'stale'
+                                ? styles.statusAttention
+                                : styles.statusMuted
+                          }`}
+                        >
+                          {formatFreshnessStatusLabel(assessment.freshnessStatus)}
+                        </span>
+                      </>
                     )}
                   </div>
                   <h3 className={styles.sourceName}>{item.proposedOpportunity.title}</h3>
@@ -503,6 +551,136 @@ export default function AdminSourceStagingQueue({
                   )}
                 </div>
               </div>
+
+              {assessment && (
+                <div className={styles.evidenceBox} data-testid={`evidence-assessment-${item.id}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className={styles.sectionHeading}>
+                        Automated Evidence Verification (10-Point Audit, Human Approval Required)
+                      </h4>
+                      <p className={styles.fieldHint}>
+                        Readiness is computed independently from Quality Score ({item.qualityReport.overallScore}/100).
+                        Capture time: {assessment.evidenceCapturedAt ? formatOperationalTimestamp(assessment.evidenceCapturedAt) : 'Not recorded'}
+                        {' · '}
+                        Live verified time: {assessment.verifiedAt ? formatOperationalTimestamp(assessment.verifiedAt) : 'Not live-verified'}
+                        {' · '}
+                        Version v{assessment.version}
+                      </p>
+                    </div>
+                    {canModerate && onAssessEvidence && (
+                      <div className={styles.actionRow}>
+                        <button
+                          type="button"
+                          disabled={isAssessing || isBusy}
+                          className={`${styles.btnSecondary} ${styles.btnSmall}`}
+                          onClick={() =>
+                            void onAssessEvidence({
+                              stagingId: item.id,
+                              verifyLive: false,
+                              persist: true,
+                              expectedUpdatedAt: item.updatedAt,
+                              expectedContentHash: item.contentHashSha256,
+                              expectedMaterialChangeHash: item.materialChangeHash || null,
+                            })
+                          }
+                        >
+                          {isAssessing ? 'Running...' : 'Assess offline'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isAssessing || isBusy}
+                          className={`${styles.btnPrimary} ${styles.btnSmall}`}
+                          onClick={() =>
+                            void onAssessEvidence({
+                              stagingId: item.id,
+                              verifyLive: true,
+                              persist: true,
+                              expectedUpdatedAt: item.updatedAt,
+                              expectedContentHash: item.contentHashSha256,
+                              expectedMaterialChangeHash: item.materialChangeHash || null,
+                            })
+                          }
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          {isAssessing ? 'Verifying...' : 'Verify live source'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={styles.formGridTwo}>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Verification readiness</span>
+                      <span className={styles.metaValue}>
+                        {formatVerificationReadinessLabel(assessment.readiness)}
+                      </span>
+                    </div>
+                    <div className={styles.metaCell}>
+                      <span className={styles.metaLabel}>Observation freshness</span>
+                      <span className={styles.metaValue}>
+                        {formatFreshnessStatusLabel(assessment.freshnessStatus)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {assessment.blockingConflicts.length > 0 && (
+                    <div className={styles.errorCallout}>
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        Blocking conflicts: {assessment.blockingConflicts.join(' | ')}
+                      </span>
+                    </div>
+                  )}
+
+                  {assessment.missingEvidence.length > 0 && (
+                    <div className={styles.backoffCallout}>
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        Missing evidence: {assessment.missingEvidence.join(' | ')}
+                      </span>
+                    </div>
+                  )}
+
+                  <ul className={styles.checklistList}>
+                    {assessment.checks.map((chk) => (
+                      <li key={chk.id} className={styles.checklistItem}>
+                        {chk.result === 'passed' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        ) : chk.result === 'failed' || chk.result === 'conflict' ? (
+                          <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div>
+                            <strong>{chk.label}</strong> ({chk.mandatory ? 'Mandatory' : 'Optional'}):{' '}
+                            <strong>{formatEvidenceCriterionResultLabel(chk.result)}</strong>
+                            {' - '}
+                            {chk.reason}
+                          </div>
+                          {chk.evidenceRefs.length > 0 && (
+                            <div className={styles.fieldHint}>
+                              Refs: {chk.evidenceRefs.slice(0, 2).join(', ')}
+                            </div>
+                          )}
+                          {chk.excerpts && chk.excerpts.length > 0 && (
+                            <div className={styles.fieldHint}>
+                              Excerpt: {chk.excerpts[0]}
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {assessment.categoryPolicyNotes.length > 0 && (
+                    <p className={styles.fieldHint}>
+                      Policy notes: {assessment.categoryPolicyNotes.join(' ')}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {item.materialChanges.length > 0 && (
                 <div className={styles.evidenceBox}>

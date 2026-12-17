@@ -124,6 +124,7 @@ export interface AtsPostingAnalysisResult {
     | 'excluded_experienced'
     | 'excluded_geography';
   eligibleDegrees: string[];
+  preferredQualifications: string[];
   academicDisciplines: string[];
   eligibleBatches: number[];
   eligibleStages: AcademicStage[];
@@ -714,35 +715,57 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     }
   }
 
-  // 4. Degrees, disciplines, graduation batches & academic stages (STRICTLY explicit)
+  // 4. Degrees, disciplines, graduation batches & academic stages (STRICTLY explicit & mandatory vs preferred)
+  const PREFERRED_QUAL_RE =
+    /\b(?:preferred|desirable|added\s+advantage|bonus|nice\s+to\s+have|good\s+to\s+have|preferable|plus)\b/i;
+  const preferredQualifications: string[] = [];
+  const mandatoryDescClauses: string[] = [];
+  for (const rawClause of description.split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)) {
+    const clause = cleanText(rawClause);
+    if (!clause) continue;
+    if (PREFERRED_QUAL_RE.test(clause)) {
+      if (
+        /\b(?:degree|b\.?\s*tech|b\.?\s*e\.?|m\.?\s*tech|mba|pgdm|bca|mca|experience|years?|skill|cgpa|knowledge)\b/i.test(
+          clause
+        ) &&
+        preferredQualifications.length < 8
+      ) {
+        preferredQualifications.push(clause.slice(0, 220));
+      }
+    } else {
+      mandatoryDescClauses.push(clause);
+    }
+  }
+  const mandatoryDegreeText = mandatoryDescClauses.join('. ');
+
   const degrees = new Set<string>();
-  const degreeMatchBtech = description.match(
-    /\b(?:b\.?\s*tech|b\.?\s*e\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering|science|arts|degree)|bs\/ba|b\.?s\.?\s+in)\b/i
+  const degreeMatchBtech = mandatoryDegreeText.match(
+    /\b(?:b\.?\s*tech|b\.?\s*e\.?(?=\s|\/|,|$)|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering))\b/i
   );
-  if (degreeMatchBtech) {
+  if (degreeMatchBtech && !/\b(?:any\s+(?:graduate|degree|discipline|stream)|all\s+streams)\b/i.test(mandatoryDegreeText)) {
     degrees.add('B.Tech / B.E.');
     addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchBtech[0]);
   }
-  const degreeMatchMtech = description.match(
-    /\b(?:m\.?\s*tech|m\.?\s*e\.?|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering|degree)|mca\b)\b/i
+  const degreeMatchMtech = mandatoryDegreeText.match(
+    /\b(?:m\.?\s*tech|m\.?\s*e\.?(?=\s|\/|,|$)|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering)|mca\b)\b/i
   );
   if (degreeMatchMtech) {
     degrees.add('M.Tech / M.E. / MCA');
     addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchMtech[0]);
   }
-  if (/\b(?:b\.?\s*sc\.?|bca\b|bachelor\s+of\s+science)\b/i.test(description)) {
+  if (/\b(?:b\.?\s*sc\.?|bca\b|bachelor\s+of\s+science)\b/i.test(mandatoryDegreeText)) {
     degrees.add('B.Sc / BCA');
   }
-  if (/\b(?:mba\b|pgdm\b|master\s+of\s+business)\b/i.test(description)) {
+  if (/\b(?:mba\b|pgdm\b|master\s+of\s+business)\b/i.test(mandatoryDegreeText)) {
     degrees.add('MBA / PGDM');
   }
-  if (/\b(?:b\.?\s*com\b|bba\b|chartered\s+accountant|\bca\s+inter|cfa\b)\b/i.test(description)) {
+  if (/\b(?:b\.?\s*com\b|bba\b|chartered\s+accountant|\bca\s+inter|cfa\b)\b/i.test(mandatoryDegreeText)) {
     degrees.add('B.Com / BBA / Finance');
   }
-  if (/\b(?:b\.?\s*des\b|m\.?\s*des\b|bachelor.*design|master.*design)\b/i.test(description)) {
+  if (/\b(?:b\.?\s*des\b|m\.?\s*des\b|bachelor.*design|master.*design)\b/i.test(mandatoryDegreeText)) {
     degrees.add('B.Des / M.Des');
   }
-  if (/\b(?:ph\.?\s*d\.?|doctoral|doctorate)\b/i.test(description)) {
+  if (/\b(?:ph\.?\s*d\.?|doctoral|doctorate)\b/i.test(mandatoryDegreeText)) {
     degrees.add('PhD / Doctoral');
   }
 
@@ -817,14 +840,20 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     }
   }
 
-  // 6. Disclosed compensation & explicit deadline (never fabricated)
+  // 6. Disclosed compensation & explicit deadline (never fabricated; missing compensation is NOT unpaid)
   const disclosedCompensation =
     (input.explicitCompensationText && cleanText(input.explicitCompensationText)) ||
     extractExplicitCompensationFromText(description);
+  const compLower = (disclosedCompensation || '').toLowerCase();
   const compensationType: OpportunityRecord['compensationType'] =
-    emp.employmentType === 'Internship' || emp.employmentType === 'Fellowship' || emp.employmentType === 'Apprenticeship'
-      ? 'Stipend'
-      : 'Salary';
+    disclosedCompensation &&
+    /\b(?:unpaid|no\s+stipend|zero\s+stipend|volunteer|academic\s+credit)\b/.test(compLower)
+      ? 'Unpaid / Academic'
+      : emp.employmentType === 'Fellowship' || /\b(?:scholarship|grant)\b/.test(compLower)
+        ? 'Grant / Scholarship'
+        : emp.employmentType === 'Internship' || emp.employmentType === 'Apprenticeship'
+          ? 'Stipend'
+          : 'Salary';
 
   const explicitDeadlineText =
     (input.explicitDeadlineText && cleanText(input.explicitDeadlineText)) ||
@@ -1015,6 +1044,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     availabilityVerificationStatus,
     eligibilityVerificationStatus,
     eligibleDegrees,
+    preferredQualifications,
     academicDisciplines,
     eligibleBatches,
     eligibleStages,

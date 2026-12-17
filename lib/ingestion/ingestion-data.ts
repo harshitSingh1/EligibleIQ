@@ -303,7 +303,7 @@ export const DEMO_FIXTURE_EXTRACTIONS: Record<string, RawExtractionPayload> = {
     rawOpeningDate: '2026-10-28',
     rawDeadlineText: '22 November 2026 (23:59 IST)',
     rawEligibilityText:
-      'Open to 3rd Year and Final Year B.Tech / B.E. and M.Tech / MCA students graduating in 2027 or 2028 batches.',
+      'Open to 3rd Year and Final Year B.Tech / B.E. and M.Tech / MCA students graduating in 2027 or 2028 batches with no prior experience required.',
     rawGeographicText: 'Pune / Bengaluru (Hybrid)',
     rawEducationText: 'B.Tech / B.E., M.Tech / MCA (2027, 2028 batches)',
     rawSkillsText: 'C++, Python, Linux, Parallel Computing, Machine Learning',

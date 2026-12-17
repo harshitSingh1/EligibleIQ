@@ -31,6 +31,7 @@ import {
   type OpportunityAvailabilityStatus,
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
+import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import {
   ALLOWED_APPLICATION_CYCLE_TYPES,
   ALLOWED_AVAILABILITY_STATUSES,
@@ -1385,7 +1386,7 @@ export function detectScholarshipDeadlineAndCycleAnomalies(rec: {
   };
 }
 
-function hasExplicitRollingEvidence(supportingEvidence?: string, verificationNotes?: string): boolean {
+export function hasExplicitRollingEvidence(supportingEvidence?: string, verificationNotes?: string): boolean {
   const combined = `${supportingEvidence || ''} ${verificationNotes || ''}`;
   // Must NOT be a boilerplate claim generated because no deadline was found!
   if (
@@ -1451,6 +1452,11 @@ export interface BulkReviewCandidateReportItem {
   proposedPublicationAction: BulkReviewProposedAction;
   recommendedVerificationStatus: 'officially_verified' | 'verified_third_party';
   recommendedVerificationMethod: string;
+  verificationReadiness?: string | null;
+  verificationFreshness?: string | null;
+  verifiedAt?: string | null;
+  evidenceMissingSummary?: string | null;
+  evidenceBlockingSummary?: string | null;
 }
 
 export interface BulkApprovalManifestEntry {
@@ -2061,6 +2067,7 @@ export function buildBulkReviewReport(params: {
   pendingOpportunities: OpportunityRecord[];
   pendingStagingItems: DurableIngestionStagingItem[];
   publishedOpportunities: OpportunityRecord[];
+  evidenceAssessmentsByTargetId?: Record<string, PersistedVerificationAssessment>;
   referenceNowIso?: string;
   manifestTtlHours?: number;
 }): BulkReviewReport {
@@ -2225,6 +2232,19 @@ export function buildBulkReviewReport(params: {
     metadataCorrectionRequired: [],
     closedOrInvalidCandidates: [],
   };
+
+  if (params.evidenceAssessmentsByTargetId) {
+    for (const item of items) {
+      const a = params.evidenceAssessmentsByTargetId[item.candidateId];
+      if (a) {
+        item.verificationReadiness = a.readiness;
+        item.verificationFreshness = a.freshnessStatus;
+        item.verifiedAt = a.verifiedAt;
+        item.evidenceMissingSummary = a.missingEvidence.join(' | ') || null;
+        item.evidenceBlockingSummary = a.blockingConflicts.join(' | ') || null;
+      }
+    }
+  }
 
   for (const item of items) {
     countsByStatus[item.reviewStatus] += 1;
@@ -3931,6 +3951,11 @@ export function formatBulkReviewReportAsCsv(report: BulkReviewReport): string {
     'materialChangeSummary',
     'blockingReasons',
     'evidenceFingerprint',
+    'verificationReadiness',
+    'verificationFreshness',
+    'verifiedAt',
+    'evidenceMissingSummary',
+    'evidenceBlockingSummary',
   ];
 
   const rows: string[] = [headers.join(',')];
@@ -3971,6 +3996,11 @@ export function formatBulkReviewReportAsCsv(report: BulkReviewReport): string {
         item.materialChangeSummary,
         item.blockingReasons,
         item.evidenceFingerprint,
+        item.verificationReadiness ?? null,
+        item.verificationFreshness ?? null,
+        item.verifiedAt ?? null,
+        item.evidenceMissingSummary ?? null,
+        item.evidenceBlockingSummary ?? null,
       ]
         .map(escapeCsvCell)
         .join(',')

@@ -25,6 +25,12 @@ import {
   type AdminAuditEvent,
 } from '@/lib/admin/admin-engine';
 import { evaluateOrganizationVerificationEvidence } from '@/lib/admin/moderation-hub';
+import {
+  formatEvidenceCriterionResultLabel,
+  formatFreshnessStatusLabel,
+  formatVerificationReadinessLabel,
+} from '@/lib/admin/moderation-staging-ui';
+import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import type {
   DurableIngestionStagingItem,
   DurableRawRecordDocument,
@@ -46,6 +52,7 @@ interface StagingInspectorProps {
   item: DurableIngestionStagingItem;
   rawRecord?: DurableRawRecordDocument | null;
   rawRecordsAvailable?: boolean;
+  evidenceAssessment?: PersistedVerificationAssessment | null;
   isSubmitting: boolean;
   onSubmitDecision: (params: {
     stagingId: string;
@@ -64,6 +71,7 @@ export function AdminModerationStagingInspector({
   item,
   rawRecord,
   rawRecordsAvailable = true,
+  evidenceAssessment = null,
   isSubmitting,
   onSubmitDecision,
 }: StagingInspectorProps) {
@@ -373,6 +381,58 @@ export function AdminModerationStagingInspector({
               </p>
             )}
           </section>
+
+          {evidenceAssessment && (
+            <section className={styles.panel} aria-label="Automated evidence verification audit">
+              <div className={styles.panelHeader}>
+                <div>
+                  <h3 className={styles.panelTitle}>
+                    Automated Evidence Verification (10-Point Audit)
+                  </h3>
+                  <p className={styles.panelSub}>
+                    Readiness: <strong>{formatVerificationReadinessLabel(evidenceAssessment.readiness)}</strong> ·{' '}
+                    Freshness: <strong>{formatFreshnessStatusLabel(evidenceAssessment.freshnessStatus)}</strong> ·{' '}
+                    Schema v{evidenceAssessment.version}
+                  </p>
+                </div>
+              </div>
+              <p className={styles.panelSub}>
+                Assessed separately from quality score ({item.qualityReport.overallScore}). Captured:{' '}
+                {evidenceAssessment.evidenceCapturedAt || 'Not recorded'} · Live verified:{' '}
+                {evidenceAssessment.verifiedAt || 'Not live verified yet'}.
+              </p>
+              {evidenceAssessment.blockingConflicts.length > 0 && (
+                <div className={styles.calloutWarn} role="status">
+                  <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Blocking conflicts:</strong>{' '}
+                    {evidenceAssessment.blockingConflicts.join(' · ')}
+                  </div>
+                </div>
+              )}
+              {evidenceAssessment.missingEvidence.length > 0 && (
+                <div className={styles.calloutInfo} role="status">
+                  <ShieldAlert size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Missing evidence:</strong>{' '}
+                    {evidenceAssessment.missingEvidence.join(' · ')}
+                  </div>
+                </div>
+              )}
+              <ul className={styles.factList}>
+                {evidenceAssessment.checks.map((check) => (
+                  <li key={check.id} className={styles.factRow}>
+                    <strong>{check.label}</strong> ({check.mandatory ? 'Mandatory' : 'Optional'}):{' '}
+                    {formatEvidenceCriterionResultLabel(check.result)}
+                    {check.reason ? ` (${check.reason})` : ''}
+                    {check.evidenceRefs.length > 0
+                      ? ` [Ref: ${check.evidenceRefs.slice(0, 2).join(', ')}]`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
 
         {/* Right: Sanitized Proposed Preview + Authorized Staging Decision */}

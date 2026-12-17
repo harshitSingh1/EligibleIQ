@@ -344,6 +344,7 @@ export function candidateToOpportunityRecord(
     eligibleDegrees: candidate.eligibleDegrees,
     eligibleBatches: candidate.eligibleBatches,
     maxExperienceMonths: candidate.maxExperienceMonths,
+    experienceRequirementStatus: candidate.experienceRequirementStatus,
     requiredSkills: candidate.requiredSkills,
     requiredExam: candidate.requiredExam,
     officialUrl: candidate.officialApplicationUrl || candidate.officialDetailUrl,

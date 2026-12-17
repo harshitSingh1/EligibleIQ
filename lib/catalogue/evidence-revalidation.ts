@@ -89,7 +89,13 @@ export interface OpportunityRevalidationItemReport {
   organization: string;
   currentStatus: OpportunityRecord['status'];
   checkedUrl: string;
-  checkStrategy: 'greenhouse_api' | 'lever_api' | 'nsp_portal' | 'pdf_range_get' | 'official_webpage';
+  checkStrategy:
+    | 'greenhouse_api'
+    | 'lever_api'
+    | 'ashby_api'
+    | 'nsp_portal'
+    | 'pdf_range_get'
+    | 'official_webpage';
   revalidationStatus: EvidenceRevalidationStatus;
   recommendedReviewStatus: BulkReviewDecisionStatus;
   httpStatus: number | null;
@@ -239,66 +245,128 @@ export function resolveAtsApiEndpoint(opp: {
   sourceName?: string;
   supportingEvidence?: string;
   verificationMethod?: string;
+  externalRecordId?: string | null;
 }):
-  | { kind: 'greenhouse_api'; apiUrl: string; boardToken: string; jobId: string }
-  | { kind: 'lever_api'; apiUrl: string; site: string; postingId: string }
+  | { kind: 'greenhouse_api'; apiUrl: string; boardUrl: string; boardToken: string; jobId: string }
+  | { kind: 'lever_api'; apiUrl: string; boardUrl: string; site: string; postingId: string }
+  | { kind: 'ashby_api'; apiUrl: string; boardUrl: string; boardName: string; postingId: string }
   | null {
   const urls = [opp.officialUrl, opp.applicationUrl].filter(Boolean) as string[];
-  const combinedText = `${urls.join(' ')} ${opp.sourceName || ''} ${opp.supportingEvidence || ''} ${opp.verificationMethod || ''}`;
+  const combinedText = `${urls.join(' ')} ${opp.sourceName || ''} ${opp.supportingEvidence || ''} ${opp.verificationMethod || ''} ${opp.externalRecordId || ''}`;
 
   // 1. Direct Greenhouse API URL anywhere in URLs or provenance
   const ghApiMatch = combinedText.match(
     /https?:\/\/boards-api\.greenhouse\.io\/v1\/boards\/([A-Za-z0-9_-]+)\/jobs\/(\d+)/i
   );
   if (ghApiMatch) {
+    const boardToken = ghApiMatch[1].toLowerCase();
     return {
       kind: 'greenhouse_api',
       apiUrl: `https://boards-api.greenhouse.io/v1/boards/${ghApiMatch[1]}/jobs/${ghApiMatch[2]}`,
-      boardToken: ghApiMatch[1].toLowerCase(),
+      boardUrl: `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`,
+      boardToken,
       jobId: ghApiMatch[2],
     };
   }
 
-  // 2. Greenhouse public hosted job board URL
+  // 2. Greenhouse public hosted job board URL (or ?gh_jid=)
   for (const u of urls) {
     const ghBoardMatch = u.match(
       /^https?:\/\/(?:job-boards|boards)\.greenhouse\.io\/([A-Za-z0-9_-]+)\/jobs\/(\d+)/i
     );
     if (ghBoardMatch) {
+      const boardToken = ghBoardMatch[1].toLowerCase();
       return {
         kind: 'greenhouse_api',
         apiUrl: `https://boards-api.greenhouse.io/v1/boards/${ghBoardMatch[1]}/jobs/${ghBoardMatch[2]}`,
-        boardToken: ghBoardMatch[1].toLowerCase(),
+        boardUrl: `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`,
+        boardToken,
         jobId: ghBoardMatch[2],
       };
     }
   }
+  const ghExtMatch = (opp.externalRecordId || '').match(/^greenhouse:([^:]+):(\d+)$/i);
+  if (ghExtMatch) {
+    const boardToken = ghExtMatch[1].toLowerCase();
+    return {
+      kind: 'greenhouse_api',
+      apiUrl: `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs/${ghExtMatch[2]}`,
+      boardUrl: `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`,
+      boardToken,
+      jobId: ghExtMatch[2],
+    };
+  }
 
   // 3. Lever posting URL or API URL
   const leverApiMatch = combinedText.match(
-    /https?:\/\/api\.lever\.co\/v0\/postings\/([A-Za-z0-9_-]+)\/([0-9a-f-]{36})/i
+    /https?:\/\/api\.lever\.co\/v0\/postings\/([A-Za-z0-9._-]+)\/([0-9a-f-]{36})/i
   );
   if (leverApiMatch) {
+    const site = leverApiMatch[1].toLowerCase();
     return {
       kind: 'lever_api',
       apiUrl: `https://api.lever.co/v0/postings/${leverApiMatch[1]}/${leverApiMatch[2]}`,
-      site: leverApiMatch[1].toLowerCase(),
+      boardUrl: `https://api.lever.co/v0/postings/${site}?mode=json`,
+      site,
       postingId: leverApiMatch[2],
     };
   }
 
   for (const u of urls) {
     const leverWebMatch = u.match(
-      /^https?:\/\/jobs\.lever\.co\/([A-Za-z0-9_-]+)\/([0-9a-f-]{36})(?:\/apply)?\/?(?:[?#].*)?$/i
+      /^https?:\/\/jobs\.lever\.co\/([A-Za-z0-9._-]+)\/([0-9a-f-]{36})(?:\/apply)?\/?(?:[?#].*)?$/i
     );
     if (leverWebMatch) {
+      const site = leverWebMatch[1].toLowerCase();
       return {
         kind: 'lever_api',
         apiUrl: `https://api.lever.co/v0/postings/${leverWebMatch[1]}/${leverWebMatch[2]}`,
-        site: leverWebMatch[1].toLowerCase(),
+        boardUrl: `https://api.lever.co/v0/postings/${site}?mode=json`,
+        site,
         postingId: leverWebMatch[2],
       };
     }
+  }
+  const leverExtMatch = (opp.externalRecordId || '').match(/^lever:([^:]+):([0-9a-f-]{36})$/i);
+  if (leverExtMatch) {
+    const site = leverExtMatch[1].toLowerCase();
+    return {
+      kind: 'lever_api',
+      apiUrl: `https://api.lever.co/v0/postings/${site}/${leverExtMatch[2]}`,
+      boardUrl: `https://api.lever.co/v0/postings/${site}?mode=json`,
+      site,
+      postingId: leverExtMatch[2],
+    };
+  }
+
+  // 4. Ashby public posting URL or API URL (jobs.ashbyhq.com/{board}/{postingId})
+  for (const u of urls) {
+    const ashbyWebMatch = u.match(
+      /^https?:\/\/jobs\.ashbyhq\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9_-]{8,64})(?:\/application)?\/?(?:[?#].*)?$/i
+    );
+    if (ashbyWebMatch) {
+      const boardName = ashbyWebMatch[1].toLowerCase();
+      const boardUrl = `https://api.ashbyhq.com/posting-api/job-board/${boardName}?includeCompensation=true`;
+      return {
+        kind: 'ashby_api',
+        apiUrl: boardUrl,
+        boardUrl,
+        boardName,
+        postingId: ashbyWebMatch[2],
+      };
+    }
+  }
+  const ashbyExtMatch = (opp.externalRecordId || '').match(/^ashby:([^:]+):([A-Za-z0-9_-]{8,64})$/i);
+  if (ashbyExtMatch) {
+    const boardName = ashbyExtMatch[1].toLowerCase();
+    const boardUrl = `https://api.ashbyhq.com/posting-api/job-board/${boardName}?includeCompensation=true`;
+    return {
+      kind: 'ashby_api',
+      apiUrl: boardUrl,
+      boardUrl,
+      boardName,
+      postingId: ashbyExtMatch[2],
+    };
   }
 
   return null;
@@ -425,6 +493,16 @@ const defaultSecureFetcher: RevalidationFetcherFn = async (url, opts) => {
   };
 };
 
+export interface AtsBoardCacheEntry {
+  ok: boolean;
+  statusCode: number;
+  finalUrl: string;
+  accessRestrictionDetected?: boolean;
+  accessRestrictionReason?: string | null;
+  jobsById: Map<string, Record<string, unknown>>;
+  errorMessage?: string;
+}
+
 export interface RevalidationExecutionContext {
   fetcher?: RevalidationFetcherFn;
   nowIso?: string;
@@ -434,6 +512,10 @@ export interface RevalidationExecutionContext {
   robotsCache?: Map<string, string | null>;
   /** Optional pre-fetched NSP All-Scholarships entries cache for the batch. */
   nspEntriesCache?: { loaded: boolean; entries: ParsedNspSchemeLiveEntry[]; homepageText: string };
+  /** When true, fetches Greenhouse/Lever/Ashby board listings once per board instead of per job. */
+  groupAtsByBoard?: boolean;
+  /** Shared board-level fetch cache keyed by `${kind}:${boardSlug}`. */
+  atsBoardCache?: Map<string, Promise<AtsBoardCacheEntry>>;
 }
 
 async function checkRobotsPermissionForUrl(
@@ -554,49 +636,178 @@ export async function revalidateSingleOpportunityEvidence(
     };
   }
 
-  // Strategy 1: Official Greenhouse / Lever public ATS JSON APIs
+  // Strategy 1: Official Greenhouse / Lever / Ashby public ATS JSON APIs
   const atsEndpoint = resolveAtsApiEndpoint({
     officialUrl: opp.officialUrl,
     applicationUrl: opp.applicationUrl,
     sourceName: opp.sourceName,
     supportingEvidence: opp.supportingEvidence,
     verificationMethod: opp.verificationMethod,
+    externalRecordId: (opp as { externalRecordId?: string | null }).externalRecordId ?? null,
   });
 
   if (atsEndpoint) {
     try {
-      const res = await fetcher(atsEndpoint.apiUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        timeoutMs: 10_000,
-        maxResponseBytes: 512 * 1024,
-        maxRedirects: 3,
-        requireHttps: true,
-      });
+      const useBoardGroupedFetch =
+        atsEndpoint.kind === 'ashby_api' || context.groupAtsByBoard === true;
 
-      if (res.statusCode === 404 || res.statusCode === 410) {
+      let res: RevalidationFetchResponse;
+      let payload: Record<string, unknown> | null = null;
+      let missingFromAliveBoard = false;
+
+      if (useBoardGroupedFetch) {
+        const boardSlug =
+          atsEndpoint.kind === 'greenhouse_api'
+            ? atsEndpoint.boardToken
+            : atsEndpoint.kind === 'lever_api'
+              ? atsEndpoint.site
+              : atsEndpoint.boardName;
+        const targetJobId =
+          atsEndpoint.kind === 'greenhouse_api' ? atsEndpoint.jobId : atsEndpoint.postingId;
+        const boardKey = `${atsEndpoint.kind}:${boardSlug}`;
+        const cache = context.atsBoardCache ?? new Map<string, Promise<AtsBoardCacheEntry>>();
+        context.atsBoardCache = cache;
+
+        let pending = cache.get(boardKey);
+        if (!pending) {
+          pending = (async (): Promise<AtsBoardCacheEntry> => {
+            try {
+              const boardRes = await fetcher(atsEndpoint.boardUrl, {
+                method: 'GET',
+                headers: { Accept: 'application/json' },
+                timeoutMs: 12_000,
+                maxResponseBytes: 4 * 1024 * 1024,
+                maxRedirects: 3,
+                requireHttps: true,
+              });
+              const jobsById = new Map<string, Record<string, unknown>>();
+              if (boardRes.statusCode >= 200 && boardRes.statusCode < 300 && !boardRes.accessRestrictionDetected) {
+                const parsedBoard = parseBoundedJsonSafely<unknown>(boardRes.bodyText, {
+                  maxDepth: 28,
+                  maxNodes: 150_000,
+                });
+                if (!parsedBoard.ok) {
+                  return {
+                    ok: false,
+                    statusCode: boardRes.statusCode,
+                    finalUrl: boardRes.finalUrl,
+                    jobsById,
+                    errorMessage: `ATS board JSON parse error: ${parsedBoard.error}`,
+                  };
+                }
+                const val = parsedBoard.value;
+                const rawList: unknown[] = Array.isArray(val)
+                  ? val
+                  : val && typeof val === 'object' && Array.isArray((val as { jobs?: unknown[] }).jobs)
+                    ? ((val as { jobs: unknown[] }).jobs)
+                    : [];
+                for (const entry of rawList) {
+                  if (entry && typeof entry === 'object') {
+                    const rec = entry as Record<string, unknown>;
+                    const rawId = rec.id !== undefined && rec.id !== null ? String(rec.id) : '';
+                    if (rawId) jobsById.set(rawId, rec);
+                  }
+                }
+                return {
+                  ok: true,
+                  statusCode: boardRes.statusCode,
+                  finalUrl: boardRes.finalUrl,
+                  jobsById,
+                };
+              }
+              return {
+                ok: false,
+                statusCode: boardRes.statusCode,
+                finalUrl: boardRes.finalUrl,
+                accessRestrictionDetected: boardRes.accessRestrictionDetected,
+                accessRestrictionReason: boardRes.accessRestrictionReason,
+                jobsById,
+              };
+            } catch (err) {
+              return {
+                ok: false,
+                statusCode: 0,
+                finalUrl: atsEndpoint.boardUrl,
+                jobsById: new Map(),
+                errorMessage: err instanceof Error ? err.message : 'Board fetch failure',
+              };
+            }
+          })();
+          cache.set(boardKey, pending);
+        }
+
+        const boardEntry = await pending;
+        if (!boardEntry.ok) {
+          if (boardEntry.errorMessage && boardEntry.statusCode === 0) {
+            throw new Error(boardEntry.errorMessage);
+          }
+          res = {
+            ok: false,
+            statusCode: boardEntry.statusCode,
+            initialUrl: atsEndpoint.boardUrl,
+            finalUrl: boardEntry.finalUrl,
+            headers: {},
+            bodyText: '',
+            accessRestrictionDetected: boardEntry.accessRestrictionDetected,
+            accessRestrictionReason:
+              boardEntry.accessRestrictionReason || boardEntry.errorMessage || null,
+          };
+        } else {
+          res = {
+            ok: true,
+            statusCode: boardEntry.statusCode,
+            initialUrl: atsEndpoint.boardUrl,
+            finalUrl: boardEntry.finalUrl,
+            headers: {},
+            bodyText: '',
+          };
+          const matchedJob = boardEntry.jobsById.get(targetJobId) ?? null;
+          if (!matchedJob) {
+            missingFromAliveBoard = true;
+          } else {
+            payload = matchedJob;
+          }
+        }
+      } else {
+        res = await fetcher(atsEndpoint.apiUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          timeoutMs: 10_000,
+          maxResponseBytes: 512 * 1024,
+          maxRedirects: 3,
+          requireHttps: true,
+        });
+      }
+
+      if (res.statusCode === 404 || res.statusCode === 410 || missingFromAliveBoard) {
         return {
           opportunityId: opp.id,
           title: opp.title,
           organization: opp.organization,
           currentStatus: opp.status,
-          checkedUrl: atsEndpoint.apiUrl,
+          checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
           checkStrategy: atsEndpoint.kind,
           revalidationStatus: 'closed_or_deleted',
           recommendedReviewStatus: 'closed_or_expired',
-          httpStatus: res.statusCode,
+          httpStatus: res.statusCode || 404,
           finalUrl: res.finalUrl,
           redirectedToGeneric: false,
           atsPostingAlive: false,
           softClosedDetected: false,
-          closedReason: `Official ${atsEndpoint.kind} returned HTTP ${res.statusCode} (posting closed or deleted).`,
+          closedReason: missingFromAliveBoard
+            ? `Posting ID is no longer present on live ${atsEndpoint.kind} board.`
+            : `Official ${atsEndpoint.kind} returned HTTP ${res.statusCode} (posting closed or deleted).`,
           extractedDeadline: 'Closed',
           extractedAvailabilityStatus: 'closed_window',
           extractedCycleType: null,
           employerNameMatched: null,
           titleMatched: null,
-          materialDifferences: ['ATS posting no longer exists (HTTP 404/410).'],
-          warnings: [`ATS posting closed or deleted (HTTP ${res.statusCode}).`],
+          materialDifferences: ['ATS posting no longer exists on live employer board.'],
+          warnings: [
+            missingFromAliveBoard
+              ? 'ATS posting absent from live board snapshot.'
+              : `ATS posting closed or deleted (HTTP ${res.statusCode}).`,
+          ],
           proposedPatch: {
             deadline: 'Closed',
             deadlineType: 'Closed',
@@ -615,7 +826,7 @@ export async function revalidateSingleOpportunityEvidence(
           title: opp.title,
           organization: opp.organization,
           currentStatus: opp.status,
-          checkedUrl: atsEndpoint.apiUrl,
+          checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
           checkStrategy: atsEndpoint.kind,
           revalidationStatus: 'unreachable_or_blocked',
           recommendedReviewStatus: 'needs_availability_verification',
@@ -641,38 +852,39 @@ export async function revalidateSingleOpportunityEvidence(
         };
       }
 
-      const parsed = parseBoundedJsonSafely<Record<string, unknown>>(res.bodyText);
-      if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') {
-        return {
-          opportunityId: opp.id,
-          title: opp.title,
-          organization: opp.organization,
-          currentStatus: opp.status,
-          checkedUrl: atsEndpoint.apiUrl,
-          checkStrategy: atsEndpoint.kind,
-          revalidationStatus: 'unreachable_or_blocked',
-          recommendedReviewStatus: 'needs_availability_verification',
-          httpStatus: res.statusCode,
-          finalUrl: res.finalUrl,
-          redirectedToGeneric: false,
-          atsPostingAlive: null,
-          softClosedDetected: false,
-          closedReason: null,
-          extractedDeadline: null,
-          extractedAvailabilityStatus: null,
-          extractedCycleType: null,
-          employerNameMatched: null,
-          titleMatched: null,
-          materialDifferences: [],
-          warnings: [`ATS JSON parse error: ${parsed.ok ? 'invalid payload' : parsed.error}`],
-          proposedPatch: null,
-          appliedUpdate: false,
-          auditEventId: null,
-          revalidatedAt: nowIso,
-        };
+      if (!payload) {
+        const parsed = parseBoundedJsonSafely<Record<string, unknown>>(res.bodyText);
+        if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') {
+          return {
+            opportunityId: opp.id,
+            title: opp.title,
+            organization: opp.organization,
+            currentStatus: opp.status,
+            checkedUrl: atsEndpoint.apiUrl,
+            checkStrategy: atsEndpoint.kind,
+            revalidationStatus: 'unreachable_or_blocked',
+            recommendedReviewStatus: 'needs_availability_verification',
+            httpStatus: res.statusCode,
+            finalUrl: res.finalUrl,
+            redirectedToGeneric: false,
+            atsPostingAlive: null,
+            softClosedDetected: false,
+            closedReason: null,
+            extractedDeadline: null,
+            extractedAvailabilityStatus: null,
+            extractedCycleType: null,
+            employerNameMatched: null,
+            titleMatched: null,
+            materialDifferences: [],
+            warnings: [`ATS JSON parse error: ${parsed.ok ? 'invalid payload' : parsed.error}`],
+            proposedPatch: null,
+            appliedUpdate: false,
+            auditEventId: null,
+            revalidatedAt: nowIso,
+          };
+        }
+        payload = parsed.value;
       }
-
-      const payload = parsed.value;
       const errField = typeof payload.error === 'string' ? payload.error : '';
       const statusField = typeof payload.status === 'number' ? payload.status : null;
       if (/not\s+found|closed|deleted/i.test(errField) || statusField === 404 || statusField === 410) {
@@ -710,6 +922,41 @@ export async function revalidateSingleOpportunityEvidence(
         };
       }
 
+      if (payload.isListed === false) {
+        return {
+          opportunityId: opp.id,
+          title: opp.title,
+          organization: opp.organization,
+          currentStatus: opp.status,
+          checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
+          checkStrategy: atsEndpoint.kind,
+          revalidationStatus: 'closed_or_deleted',
+          recommendedReviewStatus: 'closed_or_expired',
+          httpStatus: res.statusCode,
+          finalUrl: res.finalUrl,
+          redirectedToGeneric: false,
+          atsPostingAlive: false,
+          softClosedDetected: true,
+          closedReason: `Live ${atsEndpoint.kind} posting is marked unlisted (isListed=false).`,
+          extractedDeadline: 'Closed',
+          extractedAvailabilityStatus: 'closed_window',
+          extractedCycleType: null,
+          employerNameMatched: null,
+          titleMatched: null,
+          materialDifferences: ['ATS posting has isListed=false on public board.'],
+          warnings: ['ATS posting is unlisted / closed.'],
+          proposedPatch: {
+            deadline: 'Closed',
+            deadlineType: 'Closed',
+            availabilityStatus: 'closed_window',
+            lastRevalidatedAt: nowIso,
+          },
+          appliedUpdate: false,
+          auditEventId: null,
+          revalidatedAt: nowIso,
+        };
+      }
+
       const liveTitle =
         typeof payload.title === 'string'
           ? payload.title
@@ -718,6 +965,7 @@ export async function revalidateSingleOpportunityEvidence(
             : '';
       const rawContent = [
         typeof payload.content === 'string' ? payload.content : '',
+        typeof payload.descriptionHtml === 'string' ? payload.descriptionHtml : '',
         typeof payload.descriptionPlain === 'string' ? payload.descriptionPlain : '',
         typeof payload.description === 'string' ? payload.description : '',
         typeof payload.additionalPlain === 'string' ? payload.additionalPlain : '',

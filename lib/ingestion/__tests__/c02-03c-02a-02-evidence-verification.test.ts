@@ -1,0 +1,1075 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Firestore } from 'firebase-admin/firestore';
+import { NextRequest } from 'next/server';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
+import { setRequestAuthOverridesForTesting } from '@/lib/backend/auth/request-auth';
+import {
+  getPermissionsForAdminRole,
+  setAdminRoleRegistryOverrideForTesting,
+  type AdminRoleRegistryRepository,
+  type DurableAdminRoleRecord,
+} from '@/lib/backend/auth/admin-role-registry';
+import { setFirebaseAdminOverridesForTesting } from '@/lib/backend/firebase-admin';
+import type { AdminActorIdentity } from '@/lib/admin/admin-engine';
+import {
+  FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION,
+  FIRESTORE_INGESTION_STAGING_COLLECTION,
+  FIRESTORE_SOURCES_COLLECTION,
+  type DurableIngestionStagingItem,
+  type DurableRawRecordDocument,
+} from '@/lib/ingestion/durable-firestore-store';
+import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
+import type { OpportunityRecord } from '@/lib/opportunities-data';
+import {
+  assessEvidence,
+  auditMaterialEligibilityProposal,
+  evaluateAssessmentFreshness,
+  getCategoryMetadataPolicy,
+  VERIFICATION_CRITERIA_ORDER,
+} from '@/lib/ingestion/evidence-verification';
+import {
+  assessOpportunityOnServer,
+  assessStagingItemOnServer,
+  buildEvidenceAssessmentDocId,
+  FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION,
+  formatEvidenceAssessmentsAsCsv,
+  listRecentEvidenceAssessments,
+  loadEvidenceAssessmentsByTargets,
+  runEvidenceAssessmentBatchServer,
+  summarizeEvidenceAssessments,
+} from '@/lib/ingestion/evidence-assessment-service';
+import {
+  analyzeAtsPosting,
+} from '@/lib/ingestion/ats-eligibility-and-relevance';
+import {
+  normalizeCompensation,
+  normalizeDeadline,
+  normalizeEducationAndBatches,
+} from '@/lib/ingestion/normalization';
+import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
+import {
+  GET as getModerationRoute,
+  POST as postModerationRoute,
+} from '@/app/api/v1/admin/moderation/route';
+import {
+  GET as getIngestionRoute,
+  POST as postIngestionRoute,
+} from '@/app/api/v1/admin/ingestion/route';
+import { parseCatalogueCliArgs } from '@/scripts/catalogue-operations';
+import {
+  buildUnifiedStagingQueryParams,
+  formatEvidenceCriterionResultLabel,
+  formatFreshnessStatusLabel,
+  formatVerificationReadinessLabel,
+} from '@/lib/admin/moderation-staging-ui';
+import AdminSourceStagingQueue from '@/components/AdminSourceStagingQueue';
+import { AdminModerationStagingInspector } from '@/components/AdminModerationEntityInspectors';
+
+const ROOT = resolve(import.meta.dir, '../../..');
+
+function createMockFirestore(initialEntries: Array<[string, Record<string, unknown>]> = []) {
+  const store = new Map<string, Record<string, unknown>>(
+    initialEntries.map(([k, v]) => [k, structuredClone(v)])
+  );
+
+  const makeDocRef = (path: string) => ({
+    id: path.split('/').pop()!,
+    path,
+    collection: (subCol: string) => ({
+      doc: (subId: string) => makeDocRef(`${path}/${subCol}/${subId}`),
+    }),
+    get: async () => {
+      const val = store.get(path);
+      return {
+        id: path.split('/').pop()!,
+        exists: val !== undefined,
+        ref: { path },
+        data: () => (val !== undefined ? structuredClone(val) : undefined),
+      };
+    },
+    set: async (data: Record<string, unknown>, opts?: { merge?: boolean }) => {
+      if (opts?.merge && store.has(path)) {
+        store.set(path, { ...structuredClone(store.get(path)!), ...structuredClone(data) });
+      } else {
+        store.set(path, structuredClone(data));
+      }
+    },
+  });
+
+  interface QueryFilter {
+    field: string;
+    op: string;
+    value: unknown;
+  }
+  interface OrderClause {
+    field: string;
+    dir: 'asc' | 'desc';
+  }
+
+  const makeQuery = (
+    colName: string,
+    filters: QueryFilter[] = [],
+    orders: OrderClause[] = [],
+    limitCount?: number
+  ) => {
+    const evaluateRows = () => {
+      let rows = Array.from(store.entries())
+        .filter(([k]) => {
+          if (!k.startsWith(`${colName}/`)) return false;
+          const rest = k.slice(colName.length + 1);
+          return !rest.includes('/');
+        })
+        .map(([k, v]) => ({ id: k.slice(colName.length + 1), path: k, data: structuredClone(v) }));
+
+      for (const f of filters) {
+        rows = rows.filter((row) => {
+          const val = row.data[f.field];
+          if (f.op === '==') return val === f.value;
+          if (f.op === 'in' && Array.isArray(f.value)) return f.value.includes(val);
+          return true;
+        });
+      }
+
+      if (orders.length > 0) {
+        rows.sort((a, b) => {
+          for (const o of orders) {
+            const av = String(a.data[o.field] ?? '');
+            const bv = String(b.data[o.field] ?? '');
+            if (av === bv) continue;
+            const cmp = av < bv ? -1 : 1;
+            return o.dir === 'desc' ? -cmp : cmp;
+          }
+          return 0;
+        });
+      }
+
+      if (typeof limitCount === 'number') {
+        rows = rows.slice(0, limitCount);
+      }
+      return rows;
+    };
+
+    const qObj: Record<string, unknown> = {
+      where: (field: string, op: string, value: unknown) =>
+        makeQuery(colName, [...filters, { field, op, value }], orders, limitCount),
+      orderBy: (field: string, dir: 'asc' | 'desc' = 'asc') =>
+        makeQuery(colName, filters, [...orders, { field, dir }], limitCount),
+      limit: (n: number) => makeQuery(colName, filters, orders, n),
+      select: () => makeQuery(colName, filters, orders, limitCount),
+      count: () => ({
+        get: async () => ({
+          data: () => ({ count: evaluateRows().length }),
+        }),
+      }),
+      get: async () => {
+        const rows = evaluateRows();
+        return {
+          size: rows.length,
+          docs: rows.map((r) => ({
+            id: r.id,
+            exists: true,
+            ref: { path: r.path },
+            data: () => r.data,
+          })),
+        };
+      },
+    };
+    return qObj;
+  };
+
+  const db = {
+    collection: (colName: string) => ({
+      doc: (id: string) => makeDocRef(`${colName}/${id}`),
+      ...makeQuery(colName),
+    }),
+    getAll: async (...refs: Array<{ path: string; id: string }>) =>
+      refs.map((r) => {
+        const val = store.get(r.path);
+        return {
+          id: r.id,
+          exists: val !== undefined,
+          ref: { path: r.path },
+          data: () => (val !== undefined ? structuredClone(val) : undefined),
+        };
+      }),
+    batch: () => {
+      const ops: Array<() => void> = [];
+      return {
+        set: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) => {
+          ops.push(() => {
+            if (opts?.merge && store.has(ref.path)) {
+              store.set(ref.path, {
+                ...structuredClone(store.get(ref.path)!),
+                ...structuredClone(data),
+              });
+            } else {
+              store.set(ref.path, structuredClone(data));
+            }
+          });
+        },
+        commit: async () => {
+          for (const op of ops) op();
+        },
+      };
+    },
+    runTransaction: async <T>(fn: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
+      const staged: Array<{ path: string; val: Record<string, unknown> }> = [];
+      const tx = {
+        get: async (ref: { path: string }) => {
+          const val = store.get(ref.path);
+          return {
+            id: ref.path.split('/').pop()!,
+            exists: val !== undefined,
+            ref: { path: ref.path },
+            data: () => (val !== undefined ? structuredClone(val) : undefined),
+          };
+        },
+        set: (ref: { path: string }, data: Record<string, unknown>) => {
+          staged.push({ path: ref.path, val: structuredClone(data) });
+        },
+      };
+      const result = await fn(tx);
+      for (const s of staged) {
+        store.set(s.path, s.val);
+      }
+      return result;
+    },
+  };
+
+  return {
+    db: db as unknown as Firestore,
+    store,
+  };
+}
+
+function makeSource(id: string, overrides: Partial<SourceRegistryRecord> = {}): SourceRegistryRecord {
+  const base: SourceRegistryRecord = {
+    id,
+    name: 'Sarvam AI Greenhouse Careers',
+    category: 'private_company_official_careers',
+    connectorType: 'greenhouse_board_api',
+    officialDomain: 'job-boards.greenhouse.io',
+    allowedDomains: ['job-boards.greenhouse.io', 'boards-api.greenhouse.io', 'sarvam.ai'],
+    feedUrl: 'https://boards-api.greenhouse.io/v1/boards/sarvam/jobs',
+    officialPortalUrl: 'https://job-boards.greenhouse.io/sarvam',
+    countryScope: 'india_and_global_remote',
+    active: true,
+    lifecycleStatus: 'active',
+    permissionStatus: 'approved_public_feed',
+    permissionNotes: 'Public official Greenhouse board feed approved for read-only ingestion.',
+    permissionReviewedAt: '2026-12-01T00:00:00.000Z',
+    permissionReviewedBy: 'sharshitsingh007@gmail.com',
+    pollIntervalMinutes: 360,
+    rateLimitPerMinute: 12,
+    robotsCheckedAt: '2026-12-01T00:00:00.000Z',
+    robotsPolicy: 'allowed',
+    consecutiveFailures: 0,
+    lastRunAt: '2026-12-16T07:00:00.000Z',
+    lastSuccessAt: '2026-12-16T07:00:00.000Z',
+    lastError: null,
+    lastErrorCode: null,
+    backoffUntil: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-16T07:00:00.000Z',
+    createdBy: 'uid-super',
+    ...overrides,
+  };
+  return base;
+}
+
+function makeRawRecord(
+  id: string,
+  sourceId: string,
+  overrides: Partial<DurableRawRecordDocument> = {}
+): DurableRawRecordDocument {
+  return {
+    id,
+    ingestionIdentityId: `id_${id}`,
+    sourceId,
+    sourceName: 'Sarvam AI Greenhouse Careers',
+    connectorType: 'greenhouse_board_api',
+    runId: 'run_c02_test',
+    externalRecordId: '4051001',
+    canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+    sourceUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+    contentHashSha256: 'hash_abc_123',
+    rawTitle: 'Software Engineer Intern - Applied AI',
+    rawOrganization: 'Sarvam AI',
+    rawCategoryHint: 'Internships',
+    rawLocation: 'Bengaluru, India',
+    rawDeadlineText: '2027-03-31',
+    rawCompensationText: 'Rs 60,000 / month',
+    rawEligibilityText:
+      'Open to B.Tech / B.E. students graduating in 2027 with 0 to 12 months experience. Final year or third year undergraduates eligible.',
+    rawDescription:
+      'Join Sarvam AI in Bengaluru for a structured applied AI engineering internship building inference tooling, evaluation harnesses, and backend APIs in TypeScript and Python.',
+    minimalSnippetText:
+      'Software Engineer Intern at Sarvam AI, Bengaluru. B.Tech / B.E. 2027 batch, stipend Rs 60,000/month, apply before 2027-03-31.',
+    fetchedAt: '2026-12-16T06:00:00.000Z',
+    lastObservedAt: '2026-12-16T06:30:00.000Z',
+    observationCount: 2,
+    rawPayloadMeta: {},
+    ...overrides,
+  };
+}
+
+function makeStagingItem(
+  id: string,
+  overrides: Partial<DurableIngestionStagingItem> = {}
+): DurableIngestionStagingItem {
+  const updatedAt = overrides.updatedAt || '2026-12-16T08:00:00.000Z';
+  const sourceId = overrides.sourceId || 'src_greenhouse_sarvam';
+  return {
+    id,
+    ingestionIdentityId: `id_${id}`,
+    sourceId,
+    sourceName: 'Sarvam AI Greenhouse Careers',
+    connectorType: 'greenhouse_board_api',
+    runId: 'run_c02_test',
+    proposalKind: 'new_discovery',
+    targetOpportunityId: null,
+    status: 'pending_review',
+    canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+    externalRecordId: '4051001',
+    contentHashSha256: 'hash_abc_123',
+    materialChangeHash: 'mc_hash_001',
+    provenance: {
+      sourceId,
+      sourceName: 'Sarvam AI Greenhouse Careers',
+      sourceCategory: 'private_company_official_careers',
+      connectorType: 'greenhouse_board_api',
+      sourceUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+      canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+      externalRecordId: '4051001',
+      firstDiscoveredAt: '2026-12-16T06:00:00.000Z',
+      lastSeenAt: '2026-12-16T06:30:00.000Z',
+      contentHashSha256: 'hash_abc_123',
+      geminiAssisted: false,
+      extractionConfidence: 0.94,
+    },
+    proposedOpportunity: {
+      title: 'Software Engineer Intern - Applied AI',
+      organization: 'Sarvam AI',
+      category: 'Internships',
+      classification: 'Internship',
+      summary:
+        'Work with engineering mentors at Sarvam AI in Bengaluru building inference tooling, evaluation pipelines, and backend services with TypeScript and Python.',
+      location: 'Bengaluru, India',
+      workMode: 'On-site',
+      compensation: 'Rs 60,000 / month',
+      compensationType: 'Stipend',
+      deadline: '2027-03-31',
+      deadlineType: 'Officially announced',
+      deadlineExactAt: '2027-03-31T23:59:59+05:30',
+      eligibleStages: ['Third Year', 'Final Year'],
+      eligibleDegrees: ['B.Tech / B.E.'],
+      eligibleBatches: [2027],
+      maxExperienceMonths: 12,
+      minExperienceMonths: 0,
+      requiredSkills: ['TypeScript', 'Python'],
+      requiredExam: 'None',
+      officialUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+      applicationUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001#app',
+      sourceType: 'Official source',
+      sourceName: 'Sarvam AI Greenhouse Careers',
+      status: 'pending_review',
+      availabilityStatus: 'open_confirmed',
+      enrichmentStatus: 'complete',
+      applicationCycleType: 'rolling_requisition',
+      lastVerifiedAt: '2026-12-16T06:30:00.000Z',
+      eligibilitySummary:
+        'Open to B.Tech / B.E. students graduating in 2027 with 0-12 months experience.',
+    },
+    qualityReport: {
+      overallScore: 91,
+      qualityTier: 'high',
+      blockingIssues: [],
+      warningIssues: [],
+      checks: [],
+    } as DurableIngestionStagingItem['qualityReport'],
+    validation: {
+      schemaValid: true,
+      linkVerificationStatus: 'live_verified',
+      duplicateMatchType: 'none',
+      duplicateSimilarityScore: 0,
+      matchedOpportunityId: null,
+      issues: [],
+    } as DurableIngestionStagingItem['validation'],
+    materialChanges: [],
+    enrichmentStatus: 'complete',
+    audienceRelevance: {
+      category: 'confirmed_fresher_or_intern',
+      audienceRelevance: 'confirmed_fresher_or_intern',
+      relevanceConfidence: 0.92,
+      reasons: ['Explicit intern role'],
+    } as DurableIngestionStagingItem['audienceRelevance'],
+    createdAt: '2026-12-16T06:30:00.000Z',
+    updatedAt,
+    ...overrides,
+  };
+}
+
+function makeSuperAdminIdentity(): VerifiedServerIdentity {
+  return {
+    uid: 'uid-owner',
+    email: 'sharshitsingh007@gmail.com',
+    displayName: 'Owner Super Admin',
+    emailVerified: true,
+    adminRole: 'super_admin',
+    authSource: 'firebase_id_token',
+    tokenClaims: {},
+  };
+}
+
+function makeViewerIdentity(): VerifiedServerIdentity {
+  return {
+    uid: 'uid-viewer',
+    email: 'viewer@maukaloop.org',
+    displayName: 'Read Only Viewer',
+    emailVerified: true,
+    adminRole: 'viewer',
+    authSource: 'firebase_id_token',
+    tokenClaims: {},
+  };
+}
+
+function makeActor(): AdminActorIdentity {
+  return {
+    uid: 'uid-owner',
+    email: 'sharshitsingh007@gmail.com',
+    displayName: 'Owner Super Admin',
+    role: 'super_admin',
+  };
+}
+
+afterEach(() => {
+  setRequestAuthOverridesForTesting(null);
+  setAdminRoleRegistryOverrideForTesting(null);
+  setFirebaseAdminOverridesForTesting(null);
+});
+
+describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
+  it('1. Normalization & ATS fixes prevent fabricated Rolling deadlines, Unpaid labels, and unsubstantiated B.Tech/preferred leakage', () => {
+    const unspecified = normalizeDeadline('Unspecified', '2026-12-16T08:00:00.000Z');
+    expect(unspecified.deadline).toBe('Unspecified');
+    expect(unspecified.deadlineType).toBe('Deadline unspecified');
+    expect(unspecified.deadlineExactAt).toBeUndefined();
+
+    const omittedComp = normalizeCompensation('', '');
+    expect(omittedComp.compensation).toBe('Not disclosed');
+    expect(omittedComp.compensationType).toBe('Not disclosed');
+
+    const atsMeesho = analyzeAtsPosting({
+      title: 'Trainee Recruitment Coordinator',
+      organization: 'Meesho',
+      descriptionHtml:
+        '<p>Hiring a Trainee Recruitment Coordinator in Bengaluru to manage interview scheduling and candidate coordination. Bachelor&apos;s degree in any discipline required. B.Tech or MBA is preferred as a plus.</p>',
+      location: 'Bengaluru, India',
+      connectorType: 'lever_postings_api',
+      referenceDateIso: '2026-12-16T08:00:00.000Z',
+    });
+    expect(atsMeesho.eligibleDegrees).not.toContain('B.Tech / B.E.');
+    expect(atsMeesho.preferredQualifications.length).toBeGreaterThan(0);
+
+    const edu = normalizeEducationAndBatches(
+      'Any graduate may apply. B.Tech / B.E. preferred.'
+    );
+    expect(edu.degrees).not.toContain('B.Tech / B.E.');
+  });
+
+  it('2. Category policy & material change audit protect Virtual experiences, programs, and block unsupported material eligibility restrictions', () => {
+    const virtualPolicy = getCategoryMetadataPolicy('Virtual experiences', {
+      hasExplicitUnspecifiedOpenPolicy: true,
+      hasUndisclosedCompensation: true,
+    });
+    expect(virtualPolicy.isNonEmploymentTrack).toBe(true);
+    expect(virtualPolicy.optionalCriteria).toContain('compensation');
+    expect(virtualPolicy.optionalCriteria).toContain('deadline');
+
+    const meeshoMaterialAudit = auditMaterialEligibilityProposal({
+      proposalKind: 'material_change_proposal',
+      canonicalDegrees: [],
+      canonicalStages: [],
+      canonicalBatches: [],
+      canonicalMaxExperienceMonths: null,
+      proposedDegrees: ['B.Tech / B.E.'],
+      proposedStages: ['Final Year'],
+      proposedBatches: [2026],
+      proposedMaxExperienceMonths: 12,
+      rawEvidenceText:
+        'Trainee Recruitment Coordinator open to graduates with strong communication skills.',
+    });
+    expect(meeshoMaterialAudit.hasUnsupportedRestriction).toBe(true);
+    expect(meeshoMaterialAudit.addedDegrees).toContain('B.Tech / B.E.');
+    expect(meeshoMaterialAudit.conflictReasons.length).toBeGreaterThan(0);
+
+    const offlineCoreCheck = assessEvidence({
+      sourceId: 'src_1',
+      externalId: 'job_1',
+      revision: 'rev-1',
+      sourceApproved: true,
+      nowMs: Date.parse('2026-12-16T10:00:00.000Z'),
+      maxAgeMs: 24 * 60 * 60 * 1000,
+      optionalCriteria: ['compensation', 'deadline'],
+      findings: {
+        identity: { result: 'passed', reason: 'Exact job ID matches', evidenceRefs: ['https://example.com/1'] },
+        source: { result: 'passed', reason: 'Approved source', evidenceRefs: ['source:src_1'] },
+        application_url: { result: 'passed', reason: 'Direct job page', evidenceRefs: ['https://example.com/1'] },
+        deadline: { result: 'not_applicable', reason: 'Category optional deadline policy', evidenceRefs: ['policy'] },
+        eligibility: { result: 'passed', reason: 'Matches text', evidenceRefs: ['snippet'] },
+        summary: { result: 'passed', reason: 'Complete JD', evidenceRefs: ['snippet'] },
+        compensation: { result: 'not_applicable', reason: 'Undisclosed compensation policy', evidenceRefs: ['policy'] },
+        duplicate: { result: 'passed', reason: 'Unique posting', evidenceRefs: ['index'] },
+        metadata: { result: 'passed', reason: 'Valid metadata', evidenceRefs: ['hash'] },
+      },
+      observation: {
+        sourceId: 'src_1',
+        externalId: 'job_1',
+        observedAt: '2026-12-16T09:00:00.000Z',
+        evidenceRef: 'https://example.com/1',
+        state: 'open',
+      },
+    });
+    expect(offlineCoreCheck.readiness).toBe('ready_for_human_review');
+    expect(offlineCoreCheck.requiresHumanApproval).toBe(true);
+  });
+
+  it('3. Server adapter separates captured vs live timestamps, works 100% offline with 0 HTTP fetches, and blocks unapproved sources', () => {
+    const item = makeStagingItem('stg_offline_01');
+    const raw = makeRawRecord('stg_offline_01', item.sourceId);
+    const source = makeSource(item.sourceId);
+
+    const offline = assessStagingItemOnServer(
+      {
+        stagingItem: item,
+        rawRecord: raw,
+        canonicalOpportunity: null,
+        sourceRecord: source,
+        publishedOpportunities: [],
+        nowIso: '2026-12-16T10:00:00.000Z',
+      },
+      { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' }
+    );
+    expect(offline.checks).toHaveLength(VERIFICATION_CRITERIA_ORDER.length);
+    expect(offline.verificationMode).toBe('offline_cached');
+    expect(offline.evidenceCapturedAt).toBe('2026-12-16T06:30:00.000Z');
+    expect(offline.verifiedAt).toBeNull();
+    expect(offline.freshnessStatus).toBe('captured_only');
+    expect(offline.readiness).toBe('needs_evidence');
+    expect(offline.requiresHumanApproval).toBe(true);
+
+    const unapprovedSource = makeSource(item.sourceId, {
+      permissionStatus: 'pending_review',
+      active: false,
+    });
+    const blocked = assessStagingItemOnServer(
+      {
+        stagingItem: item,
+        rawRecord: raw,
+        canonicalOpportunity: null,
+        sourceRecord: unapprovedSource,
+        publishedOpportunities: [],
+        nowIso: '2026-12-16T10:00:00.000Z',
+      },
+      { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' }
+    );
+    expect(blocked.readiness).toBe('blocked');
+    expect(blocked.blockingConflicts.some((c) => /Source authority/i.test(c))).toBe(true);
+
+    const opp: OpportunityRecord = {
+      id: 'opp_pub_01',
+      slug: 'sarvam-intern-01',
+      title: 'Software Engineer Intern - Applied AI',
+      organization: 'Sarvam AI',
+      category: 'Internships',
+      classification: 'Internship',
+      summary: item.proposedOpportunity.summary,
+      location: 'Bengaluru, India',
+      workMode: 'On-site',
+      compensation: 'Rs 60,000 / month',
+      compensationType: 'Stipend',
+      deadline: '2027-03-31',
+      deadlineType: 'Officially announced',
+      deadlineExactAt: '2027-03-31T23:59:59+05:30',
+      eligibleStages: ['Final Year'],
+      eligibleDegrees: ['B.Tech / B.E.'],
+      eligibleBatches: [2027],
+      maxExperienceMonths: 12,
+      minExperienceMonths: 0,
+      requiredSkills: ['TypeScript'],
+      requiredExam: 'None',
+      officialUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+      sourceType: 'Official source',
+      sourceName: 'Sarvam AI Greenhouse Careers',
+      lastChecked: '2026-12-16',
+      lastVerifiedAt: '2026-12-16T09:00:00.000Z',
+      verificationStatus: 'officially_verified',
+      status: 'published',
+      createdBy: 'uid-owner',
+      lifecycleState: 'published',
+    };
+
+    const oppCheck = assessOpportunityOnServer(
+      {
+        opportunity: opp,
+        sourceRecord: source,
+        publishedOpportunities: [],
+        nowIso: '2026-12-16T10:00:00.000Z',
+      },
+      { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' }
+    );
+    expect(oppCheck.targetKind).toBe('opportunity');
+    expect(oppCheck.readiness).toBe('ready_for_human_review');
+    expect(oppCheck.observationFresh).toBe(true);
+  });
+
+  it('4. Live ATS batch groups Greenhouse/Lever/Ashby boards (<= 1 fetch per board), detects soft closures, handles 429/timeouts without closing, and updates /evidenceVerificationAssessments revisions cleanly without touching /opportunities', async () => {
+    const src = makeSource('src_gh_sarvam');
+    const stg1 = makeStagingItem('stg_gh_1', {
+      sourceId: src.id,
+      externalRecordId: '4051001',
+      canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+      proposedOpportunity: {
+        ...makeStagingItem('stg_gh_1').proposedOpportunity,
+        officialUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+        applicationUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+      },
+    });
+    const stg2 = makeStagingItem('stg_gh_2', {
+      sourceId: src.id,
+      externalRecordId: '4051002',
+      canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051002',
+      proposedOpportunity: {
+        ...makeStagingItem('stg_gh_2').proposedOpportunity,
+        title: 'Closed Legacy Intern Posting',
+        officialUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051002',
+        applicationUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051002',
+      },
+    });
+    const raw1 = makeRawRecord('stg_gh_1', src.id, {
+      externalRecordId: '4051001',
+      canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+    });
+    const raw2 = makeRawRecord('stg_gh_2', src.id, {
+      externalRecordId: '4051002',
+      canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051002',
+      rawTitle: 'Closed Legacy Intern Posting',
+    });
+
+    const { db, store } = createMockFirestore([
+      [`${FIRESTORE_SOURCES_COLLECTION}/${src.id}`, src as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${stg1.id}`, stg1 as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${stg2.id}`, stg2 as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION}/${raw1.ingestionIdentityId}`, raw1 as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION}/${raw2.ingestionIdentityId}`, raw2 as unknown as Record<string, unknown>],
+    ]);
+
+    let boardFetchCount = 0;
+    const mockFetcher = async (url: string) => {
+      if (url.includes('boards-api.greenhouse.io')) {
+        boardFetchCount += 1;
+        return {
+          ok: true,
+          status: 200,
+          finalUrl: url,
+          contentType: 'application/json',
+          text: JSON.stringify({
+            jobs: [
+              {
+                id: 4051001,
+                title: 'Software Engineer Intern - Applied AI',
+                absolute_url: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
+                content: '<p>Apply by 2027-03-31. Open to B.Tech / B.E. 2027 batch.</p>',
+                location: { name: 'Bengaluru, India' },
+                updated_at: '2026-12-16T09:00:00Z',
+              },
+              {
+                id: 4051002,
+                title: 'Closed Legacy Intern Posting',
+                absolute_url: 'https://job-boards.greenhouse.io/sarvam/jobs/4051002',
+                content: '<p>This role is no longer accepting applications.</p>',
+                location: { name: 'Bengaluru, India' },
+                updated_at: '2026-12-16T09:00:00Z',
+              },
+            ],
+          }),
+          headers: {},
+          redirected: false,
+          error: null,
+        };
+      }
+      return {
+        ok: false,
+        status: 429,
+        finalUrl: url,
+        contentType: 'text/plain',
+        text: '',
+        headers: {},
+        redirected: false,
+        error: 'Rate limited',
+      };
+    };
+
+    const identity = makeSuperAdminIdentity();
+    const firstBatch = await runEvidenceAssessmentBatchServer(identity, {
+      db,
+      stagingIds: [stg1.id, stg2.id],
+      verifyLive: true,
+      authorizeLiveVerification: true,
+      mode: 'apply',
+      persist: true,
+      nowIso: '2026-12-16T10:30:00.000Z',
+      fetcher: mockFetcher,
+    });
+
+    expect(boardFetchCount).toBe(1);
+    expect(firstBatch.persistedCount).toBe(2);
+
+    const a1 = firstBatch.assessments.find((a) => a.targetId === stg1.id)!;
+    const a2 = firstBatch.assessments.find((a) => a.targetId === stg2.id)!;
+    expect(a1.readiness).toBe('ready_for_human_review');
+    expect(a1.freshnessStatus).toBe('fresh');
+    expect(a1.version).toBe(1);
+    expect(a1.evidenceCapturedAt).toBe('2026-12-16T06:30:00.000Z');
+    expect(a1.verifiedAt).toBe('2026-12-16T10:30:00.000Z');
+
+    expect(a2.readiness).toBe('blocked');
+    const availCheck2 = a2.checks.find((c) => c.id === 'availability');
+    expect(availCheck2?.result).toBe('failed');
+
+    // Run v2 to confirm versioned revisions & zero mutation of /opportunities
+    const secondBatch = await runEvidenceAssessmentBatchServer(identity, {
+      db,
+      stagingIds: [stg1.id],
+      verifyLive: true,
+      authorizeLiveVerification: true,
+      mode: 'apply',
+      persist: true,
+      nowIso: '2026-12-16T11:00:00.000Z',
+      fetcher: mockFetcher,
+    });
+    expect(secondBatch.assessments[0].version).toBe(2);
+
+    const rev1Snap = store.get(
+      `${FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION}/${buildEvidenceAssessmentDocId('staging_item', stg1.id)}/revisions/v1`
+    );
+    expect(rev1Snap).toBeDefined();
+    expect(Array.from(store.keys()).some((k) => k.startsWith('opportunities/'))).toBe(false);
+
+    // Rate-limit / timeout resilience: must resolve to unavailable/unknown, never failed/closed
+    const resilientBatch = await runEvidenceAssessmentBatchServer(identity, {
+      db,
+      stagingIds: [stg1.id],
+      verifyLive: true,
+      authorizeLiveVerification: true,
+      mode: 'dry_run',
+      persist: false,
+      nowIso: '2026-12-16T11:05:00.000Z',
+      fetcher: async () => ({
+        ok: false,
+        status: 429,
+        finalUrl: stg1.canonicalUrl,
+        contentType: 'text/plain',
+        text: '',
+        headers: {},
+        redirected: false,
+        error: 'HTTP 429 Too Many Requests',
+      }),
+    });
+    const availResilient = resilientBatch.assessments[0].checks.find((c) => c.id === 'availability');
+    expect(['unavailable', 'unknown']).toContain(availResilient?.result);
+    expect(resilientBatch.assessments[0].readiness).toBe('needs_evidence');
+
+    const loaded = await loadEvidenceAssessmentsByTargets(
+      [{ targetKind: 'staging_item', targetId: stg1.id }],
+      { db }
+    );
+    expect(loaded[stg1.id]?.version).toBe(2);
+    const recent = await listRecentEvidenceAssessments({ db, limit: 10 });
+    expect(recent.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('5. Enforces RBAC, rejects client-injected payloads & unconfirmed live verify, handles optimistic concurrency 409, and powers Moderation/Ingestion GET+POST + CSV + CLI', async () => {
+    const src = makeSource('src_gh_sarvam');
+    const stg = makeStagingItem('stg_api_01', { sourceId: src.id });
+    const raw = makeRawRecord('stg_api_01', src.id);
+    const { db } = createMockFirestore([
+      [`${FIRESTORE_SOURCES_COLLECTION}/${src.id}`, src as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${stg.id}`, stg as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION}/${raw.ingestionIdentityId}`, raw as unknown as Record<string, unknown>],
+    ]);
+
+    setFirebaseAdminOverridesForTesting({ firestore: db });
+
+    const roleRepo: AdminRoleRegistryRepository = {
+      getRoleRecord: async (uid: string) =>
+        ({
+          uid,
+          email: uid === 'uid-viewer' ? 'viewer@maukaloop.org' : 'sharshitsingh007@gmail.com',
+          displayName: uid === 'uid-viewer' ? 'Viewer' : 'Owner',
+          role: uid === 'uid-viewer' ? 'viewer' : 'super_admin',
+          permissions: getPermissionsForAdminRole(uid === 'uid-viewer' ? 'viewer' : 'super_admin'),
+          source: 'durable_registry',
+        }) as DurableAdminRoleRecord,
+      setRoleRecord: async () => {},
+      listRoleRecords: async () => [],
+      writeAudit: async () => {},
+    };
+    setAdminRoleRegistryOverrideForTesting(roleRepo);
+
+    // Non-moderator viewer denied (403)
+    setRequestAuthOverridesForTesting({
+      verifyResult: async () => ({
+        authenticated: true,
+        identity: makeViewerIdentity(),
+      }),
+      firebaseAuth: {
+        verifyIdToken: async () => ({
+          uid: 'uid-viewer',
+          email: 'viewer@maukaloop.org',
+          email_verified: true,
+          iat: 1_760_000_000,
+          exp: 1_760_003_600,
+          firebase: { sign_in_provider: 'google.com' },
+        }),
+      } as never,
+    });
+    const viewerPostRes = await postModerationRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer viewer-token' },
+        body: JSON.stringify({
+          action: 'assess_evidence_verification',
+          stagingId: stg.id,
+          verifyLive: false,
+        }),
+      })
+    );
+    expect(viewerPostRes.status).toBe(403);
+
+    // Super Admin requests: reject injectedPayload (400), reject unconfirmed live verify (403), reject stale lock (409)
+    setRequestAuthOverridesForTesting({
+      verifyResult: async () => ({
+        authenticated: true,
+        identity: makeSuperAdminIdentity(),
+      }),
+      firebaseAuth: {
+        verifyIdToken: async () => ({
+          uid: 'uid-owner',
+          email: 'sharshitsingh007@gmail.com',
+          email_verified: true,
+          iat: 1_760_000_000,
+          exp: 1_760_003_600,
+          firebase: { sign_in_provider: 'google.com' },
+        }),
+      } as never,
+    });
+
+    const injectedRes = await postModerationRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        body: JSON.stringify({
+          action: 'assess_evidence_verification',
+          stagingId: stg.id,
+          injectedPayload: { readiness: 'ready_for_human_review' },
+        }),
+      })
+    );
+    expect(injectedRes.status).toBe(400);
+
+    const unconfirmedLiveRes = await postIngestionRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/ingestion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        body: JSON.stringify({
+          action: 'assess_evidence_verification',
+          stagingId: stg.id,
+          verifyLive: true,
+          authorizeLiveVerification: false,
+        }),
+      })
+    );
+    expect(unconfirmedLiveRes.status).toBe(403);
+
+    const conflictRes = await postModerationRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        body: JSON.stringify({
+          action: 'assess_evidence_verification',
+          stagingId: stg.id,
+          verifyLive: false,
+          persist: true,
+          expectedUpdatedAt: '1999-01-01T00:00:00.000Z',
+        }),
+      })
+    );
+    expect(conflictRes.status).toBe(409);
+
+    // Valid server-authoritative offline persist (ignores untrusted client readiness/findings)
+    const okPostRes = await postModerationRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        body: JSON.stringify({
+          action: 'assess_evidence_verification',
+          stagingId: stg.id,
+          verifyLive: false,
+          persist: true,
+          expectedUpdatedAt: stg.updatedAt,
+          readiness: 'ready_for_human_review',
+        }),
+      })
+    );
+    expect(okPostRes.status).toBe(200);
+    const okJson = await okPostRes.json();
+    expect(okJson.data.assessments[0].readiness).toBe('needs_evidence');
+    expect(okJson.data.persistedCount).toBe(1);
+
+    // GET moderation inbox hydrates evidenceAssessmentByStagingId + verificationSummary
+    const inboxRes = await getModerationRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/moderation?include=inbox', {
+        headers: { Authorization: 'Bearer admin-token' },
+      })
+    );
+    expect(inboxRes.status).toBe(200);
+    const inboxJson = await inboxRes.json();
+    expect(inboxJson.data.inbox.evidenceAssessmentByStagingId[stg.id].targetId).toBe(stg.id);
+    expect(inboxJson.data.inbox.verificationSummary.needsEvidence).toBeGreaterThanOrEqual(1);
+
+    // GET ingestion mode=durable also hydrates assessments
+    const durableRes = await getIngestionRoute(
+      new NextRequest('http://localhost:3000/api/v1/admin/ingestion?mode=durable', {
+        headers: { Authorization: 'Bearer admin-token' },
+      })
+    );
+    expect(durableRes.status).toBe(200);
+    const durableJson = await durableRes.json();
+    expect(durableJson.data.evidenceAssessmentByStagingId[stg.id]).toBeDefined();
+
+    // CSV export includes new evidence columns
+    const assessment = okJson.data.assessments[0];
+    const bulkReport = buildBulkReviewReport({
+      pendingOpportunities: [],
+      pendingStagingItems: [stg],
+      publishedOpportunities: [],
+      evidenceAssessmentsByTargetId: { [stg.id]: assessment },
+      referenceNowIso: '2026-12-16T10:00:00.000Z',
+    });
+    const csv = formatBulkReviewReportAsCsv(bulkReport);
+    expect(csv).toContain('verificationReadiness');
+    expect(csv).toContain('needs_evidence');
+
+    const assessmentCsv = formatEvidenceAssessmentsAsCsv([assessment]);
+    expect(assessmentCsv).toContain('evidenceCapturedAt');
+    expect(assessmentCsv).toContain(stg.id);
+
+    // CLI argument parsing for assess-evidence
+    const cliArgs = parseCatalogueCliArgs([
+      'assess-evidence',
+      '--scope=pending',
+      '--batch-size=10',
+      '--max-requests=20',
+      '--out=reports/ev.json',
+      '--csv-out=reports/ev.csv',
+    ]);
+    expect(cliArgs.operation).toBe('assess-evidence');
+    expect(cliArgs.batchSize).toBe(10);
+    expect(cliArgs.maxRequests).toBe(20);
+    expect(cliArgs.apply).toBe(false);
+    expect(cliArgs.verifyLive).toBe(false);
+
+    // Freshness check helper
+    const freshness = evaluateAssessmentFreshness({
+      assessedAt: assessment.assessedAt,
+      verifiedAt: '2026-12-15T00:00:00.000Z',
+      nowMs: Date.parse('2026-12-16T10:00:00.000Z'),
+    });
+    expect(freshness.status).toBe('stale');
+
+    const summary = summarizeEvidenceAssessments([assessment]);
+    expect(summary.needsEvidence).toBe(1);
+
+    const qp = buildUnifiedStagingQueryParams({
+      status: 'pending_review',
+      verificationReadiness: 'needs_evidence',
+    });
+    expect(qp.get('verificationReadiness')).toBe('needs_evidence');
+  });
+
+  it('6. UI renders 10-point automated evidence verification separately from quality score and never pre-fills manual verification inputs', () => {
+    const src = makeSource('src_gh_sarvam');
+    const stg = makeStagingItem('stg_ui_01', { sourceId: src.id });
+    const raw = makeRawRecord('stg_ui_01', src.id);
+    const assessment = assessStagingItemOnServer(
+      {
+        stagingItem: stg,
+        rawRecord: raw,
+        canonicalOpportunity: null,
+        sourceRecord: src,
+        publishedOpportunities: [],
+        nowIso: '2026-12-16T10:00:00.000Z',
+      },
+      { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' }
+    );
+
+    const queueHtml = renderToStaticMarkup(
+      React.createElement(AdminSourceStagingQueue, {
+        stagingItems: [stg],
+        rawRecordsByIdentity: { [raw.ingestionIdentityId]: raw },
+        rawRecordsAvailable: true,
+        assessmentsByStagingId: { [stg.id]: assessment },
+        canModerate: true,
+        canPublish: true,
+        busyStagingId: null,
+        onAssessEvidence: async () => true,
+        onResolveStagingItem: async () => true,
+      })
+    );
+
+    expect(queueHtml).toContain('Automated Evidence Verification (10-Point Audit, Human Approval Required)');
+    expect(queueHtml).toContain(formatVerificationReadinessLabel(assessment.readiness));
+    expect(queueHtml).toContain(formatFreshnessStatusLabel(assessment.freshnessStatus));
+    expect(queueHtml).toContain('91/100');
+    expect(queueHtml).toContain('Assess offline');
+    expect(queueHtml).toContain('Verify live source');
+
+    const inspectorHtml = renderToStaticMarkup(
+      React.createElement(AdminModerationStagingInspector, {
+        actor: makeActor(),
+        item: stg,
+        rawRecord: raw,
+        rawRecordsAvailable: true,
+        evidenceAssessment: assessment,
+        isSubmitting: false,
+        onSubmitDecision: async () => {},
+      })
+    );
+
+    expect(inspectorHtml).toContain('Automated Evidence Verification (10-Point Audit)');
+    expect(inspectorHtml).toContain('Assessed separately from quality score (91)');
+    expect(inspectorHtml).toContain(formatEvidenceCriterionResultLabel('unknown'));
+
+    // Ensure manual human verification inputs start blank inside source components
+    const queueSrc = readFileSync(resolve(ROOT, 'components/AdminSourceStagingQueue.tsx'), 'utf8');
+    expect(queueSrc).toContain("verificationStatus: ''");
+    expect(queueSrc).toContain("verificationMethod: ''");
+    expect(queueSrc).toContain("verificationNotes: ''");
+
+    // Verify no em dash / en dash in new UI strings of edited panels
+    const uiHelperSrc = readFileSync(resolve(ROOT, 'lib/admin/moderation-staging-ui.ts'), 'utf8');
+    const panelSrc = readFileSync(resolve(ROOT, 'components/AdminUnifiedStagingPanel.tsx'), 'utf8');
+    const inspSrc = readFileSync(
+      resolve(ROOT, 'components/AdminModerationEntityInspectors.tsx'),
+      'utf8'
+    );
+    expect(uiHelperSrc).not.toMatch(/[—–]/);
+    expect(panelSrc).not.toMatch(/[—–]/);
+    expect(inspSrc).not.toMatch(/[—–]/);
+  });
+});
