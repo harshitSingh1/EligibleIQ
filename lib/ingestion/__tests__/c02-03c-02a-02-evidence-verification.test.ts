@@ -250,32 +250,41 @@ function makeSource(id: string, overrides: Partial<SourceRegistryRecord> = {}): 
   const base: SourceRegistryRecord = {
     id,
     name: 'Sarvam AI Greenhouse Careers',
-    category: 'private_company_official_careers',
-    connectorType: 'greenhouse_board_api',
-    officialDomain: 'job-boards.greenhouse.io',
+    slug: id,
+    sourceType: 'official_corporate_foundation_csr',
+    sourceCategory: 'official_corporate_foundation_csr',
+    ingestionMethod: 'official_api',
+    ownerOrganizationId: null,
+    officialWebsiteUrl: 'https://job-boards.greenhouse.io/sarvam',
+    sourceEndpointUrl: 'https://boards-api.greenhouse.io/v1/boards/sarvam/jobs',
+    canonicalDomain: 'job-boards.greenhouse.io',
     allowedDomains: ['job-boards.greenhouse.io', 'boards-api.greenhouse.io', 'sarvam.ai'],
-    feedUrl: 'https://boards-api.greenhouse.io/v1/boards/sarvam/jobs',
-    officialPortalUrl: 'https://job-boards.greenhouse.io/sarvam',
-    countryScope: 'india_and_global_remote',
-    active: true,
-    lifecycleStatus: 'active',
-    permissionStatus: 'approved_public_feed',
-    permissionNotes: 'Public official Greenhouse board feed approved for read-only ingestion.',
-    permissionReviewedAt: '2026-12-01T00:00:00.000Z',
-    permissionReviewedBy: 'sharshitsingh007@gmail.com',
-    pollIntervalMinutes: 360,
+    countryOrRegionScope: 'Pan-India',
+    opportunityCategoriesSupported: ['Internships', 'Jobs'],
+    educationLevelsSupported: [],
+    permissionStatus: 'explicit_api_terms',
+    permissionBasis: 'Approved public API access for isolated test fixture.',
+    robotsTxtStatus: 'permitted',
+    termsNotes: 'Mocked source, no external network access.',
+    attributionRequirement: 'Link to source',
+    evidenceUrls: ['https://job-boards.greenhouse.io/sarvam'],
+    verificationStatus: 'verified',
+    lifecycleState: 'Active',
+    healthStatus: 'healthy',
+    freshnessStatus: 'fresh',
+    pollingIntervalMinutes: 360,
     rateLimitPerMinute: 12,
-    robotsCheckedAt: '2026-12-01T00:00:00.000Z',
-    robotsPolicy: 'allowed',
-    consecutiveFailures: 0,
-    lastRunAt: '2026-12-16T07:00:00.000Z',
+    timeoutMs: 10000,
+    maxRecordsPerRun: 25,
+    lastSyncAt: '2026-12-16T07:00:00.000Z',
     lastSuccessAt: '2026-12-16T07:00:00.000Z',
-    lastError: null,
-    lastErrorCode: null,
-    backoffUntil: null,
+    lastErrorAt: null,
+    lastErrorSummary: null,
+    consecutiveFailures: 0,
+    createdBy: 'uid-super',
+    verifiedBy: 'uid-super',
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-16T07:00:00.000Z',
-    createdBy: 'uid-super',
     ...overrides,
   };
   return base;
@@ -459,18 +468,17 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(unspecified.deadlineType).toBe('Deadline unspecified');
     expect(unspecified.deadlineExactAt).toBeUndefined();
 
-    const omittedComp = normalizeCompensation('', '');
+    const omittedComp = normalizeCompensation('');
     expect(omittedComp.compensation).toBe('Not disclosed');
-    expect(omittedComp.compensationType).toBe('Not disclosed');
+    expect(omittedComp.isDisclosed).toBe(false);
+    expect(omittedComp.compensationType).not.toBe('Unpaid / Academic');
 
     const atsMeesho = analyzeAtsPosting({
       title: 'Trainee Recruitment Coordinator',
-      organization: 'Meesho',
-      descriptionHtml:
-        '<p>Hiring a Trainee Recruitment Coordinator in Bengaluru to manage interview scheduling and candidate coordination. Bachelor&apos;s degree in any discipline required. B.Tech or MBA is preferred as a plus.</p>',
-      location: 'Bengaluru, India',
-      connectorType: 'lever_postings_api',
-      referenceDateIso: '2026-12-16T08:00:00.000Z',
+      provider: 'lever',
+      descriptionText:
+        'Hiring a Trainee Recruitment Coordinator in Bengaluru to manage interview scheduling and candidate coordination. Bachelor degree in any discipline required. B.Tech or MBA is preferred as a plus.',
+      primaryLocation: 'Bengaluru, India',
     });
     expect(atsMeesho.eligibleDegrees).not.toContain('B.Tech / B.E.');
     expect(atsMeesho.preferredQualifications.length).toBeGreaterThan(0);
@@ -478,7 +486,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const edu = normalizeEducationAndBatches(
       'Any graduate may apply. B.Tech / B.E. preferred.'
     );
-    expect(edu.degrees).not.toContain('B.Tech / B.E.');
+    expect(edu.eligibleDegrees).not.toContain('B.Tech / B.E.');
   });
 
   it('2. Category policy & material change audit protect Virtual experiences, programs, and block unsupported material eligibility restrictions', () => {
@@ -563,8 +571,9 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(offline.requiresHumanApproval).toBe(true);
 
     const unapprovedSource = makeSource(item.sourceId, {
-      permissionStatus: 'pending_review',
-      active: false,
+      permissionStatus: 'prohibited_or_unverified',
+      lifecycleState: 'Draft',
+      verificationStatus: 'pending_verification',
     });
     const blocked = assessStagingItemOnServer(
       {
@@ -821,19 +830,27 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     };
     setAdminRoleRegistryOverrideForTesting(roleRepo);
 
+    const makeProviderTestJwt = (uid: string) => {
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+      const payload = Buffer.from(JSON.stringify({
+        sub: uid, iss: 'https://securetoken.google.com/maukaloop',
+        iat: 1760000000, exp: 1890000000,
+      })).toString('base64url');
+      // The signature is intentionally not cryptographically valid. Authentication
+      // must come exclusively from the mock Firebase Admin SDK verifier below.
+      return `${header}.${payload}.isolated_test_provider_signature`;
+    };
+    const testViewerToken = makeProviderTestJwt('uid-viewer');
+    const testAdminToken = makeProviderTestJwt('uid-owner');
     // Non-moderator viewer denied (403)
     setRequestAuthOverridesForTesting({
-      verifyResult: async () => ({
-        authenticated: true,
-        identity: makeViewerIdentity(),
-      }),
       firebaseAuth: {
         verifyIdToken: async () => ({
           uid: 'uid-viewer',
           email: 'viewer@maukaloop.org',
           email_verified: true,
           iat: 1_760_000_000,
-          exp: 1_760_003_600,
+          exp: 1_890_000_000,
           firebase: { sign_in_provider: 'google.com' },
         }),
       } as never,
@@ -841,7 +858,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const viewerPostRes = await postModerationRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer viewer-token' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${testViewerToken}` },
         body: JSON.stringify({
           action: 'assess_evidence_verification',
           stagingId: stg.id,
@@ -853,17 +870,13 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
 
     // Super Admin requests: reject injectedPayload (400), reject unconfirmed live verify (403), reject stale lock (409)
     setRequestAuthOverridesForTesting({
-      verifyResult: async () => ({
-        authenticated: true,
-        identity: makeSuperAdminIdentity(),
-      }),
       firebaseAuth: {
         verifyIdToken: async () => ({
           uid: 'uid-owner',
           email: 'sharshitsingh007@gmail.com',
           email_verified: true,
           iat: 1_760_000_000,
-          exp: 1_760_003_600,
+          exp: 1_890_000_000,
           firebase: { sign_in_provider: 'google.com' },
         }),
       } as never,
@@ -872,7 +885,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const injectedRes = await postModerationRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${testAdminToken}` },
         body: JSON.stringify({
           action: 'assess_evidence_verification',
           stagingId: stg.id,
@@ -885,7 +898,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const unconfirmedLiveRes = await postIngestionRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/ingestion', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${testAdminToken}` },
         body: JSON.stringify({
           action: 'assess_evidence_verification',
           stagingId: stg.id,
@@ -899,7 +912,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const conflictRes = await postModerationRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${testAdminToken}` },
         body: JSON.stringify({
           action: 'assess_evidence_verification',
           stagingId: stg.id,
@@ -915,7 +928,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const okPostRes = await postModerationRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/moderation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${testAdminToken}` },
         body: JSON.stringify({
           action: 'assess_evidence_verification',
           stagingId: stg.id,
@@ -934,7 +947,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     // GET moderation inbox hydrates evidenceAssessmentByStagingId + verificationSummary
     const inboxRes = await getModerationRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/moderation?include=inbox', {
-        headers: { Authorization: 'Bearer admin-token' },
+        headers: { Authorization: `Bearer ${testAdminToken}` },
       })
     );
     expect(inboxRes.status).toBe(200);
@@ -945,7 +958,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     // GET ingestion mode=durable also hydrates assessments
     const durableRes = await getIngestionRoute(
       new NextRequest('http://localhost:3000/api/v1/admin/ingestion?mode=durable', {
-        headers: { Authorization: 'Bearer admin-token' },
+        headers: { Authorization: `Bearer ${testAdminToken}` },
       })
     );
     expect(durableRes.status).toBe(200);
