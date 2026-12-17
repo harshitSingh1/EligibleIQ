@@ -641,7 +641,8 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     // primary supporting text. The canonical record must fail closed.
     expect(oppCheck.readiness).toBe('needs_evidence');
     expect(oppCheck.checks.find((c) => c.id === 'eligibility')?.result).toBe('unknown');
-    expect(oppCheck.observationFresh).toBe(true);
+    // Cached canonical lastVerifiedAt is not an exact live observation.
+    expect(oppCheck.observationFresh).toBe(false);
   });
 
   it('4. Live ATS batch groups Greenhouse/Lever/Ashby boards (<= 1 fetch per board), detects soft closures, handles 429/timeouts without closing, and updates /evidenceVerificationAssessments revisions cleanly without touching /opportunities', async () => {
