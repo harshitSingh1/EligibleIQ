@@ -2173,6 +2173,10 @@ export function AdminDashboardWorkspace({
 
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
 
+  // The overview only provides the total pending staging count. It does not
+  // provide proposal-kind breakdowns. Never display fabricated zeroes until
+  // the authoritative paginated staging query returns its counts.
+  const stagingBreakdownAvailable = stagingCountsState !== null;
   const moderationTabCounts = computeUnifiedModerationTabCounts({
     stagingCounts: stagingCountsState ?? (overviewPayload?.domains.ingestion.status === 'available'
       ? {
@@ -2715,8 +2719,17 @@ export function AdminDashboardWorkspace({
                               ? 'bg-white/20 text-white'
                               : 'bg-[var(--sw-surface)] text-[var(--sw-ink)]'
                           }`}
+                          title={
+                            !stagingBreakdownAvailable &&
+                            (tab.id === 'new_discoveries' || tab.id === 'material_changes')
+                              ? 'Awaiting authoritative Firestore staging breakdown'
+                              : undefined
+                          }
                         >
-                          {tab.count}
+                          {!stagingBreakdownAvailable &&
+                          (tab.id === 'new_discoveries' || tab.id === 'material_changes')
+                            ? '—'
+                            : tab.count}
                         </span>
                       </button>
                     );
