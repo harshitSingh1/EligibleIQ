@@ -642,9 +642,16 @@ export function normalizeEducationAndBatches(
   requiresReview: boolean;
 } {
   const combined = `${cleanText(rawEducationText)} ${cleanText(rawEligibilityText)}`.trim();
-  const clauses = combined
+  // Protect academic abbreviations such as B.E. / M.Sc. before splitting
+  // sentence clauses. Otherwise "B.E. preferred" becomes a separate
+  // "preferred" token and incorrectly promotes B.Tech into a requirement.
+  const protectedText = combined.replace(
+    /\b[BM]\.(?:E|Sc|Tech|Com|A)\./gi,
+    (abbr) => abbr.replace(/\./g, '\u2024')
+  );
+  const clauses = protectedText
     .split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)
-    .map((c) => cleanText(c))
+    .map((clause) => cleanText(clause.replace(/\u2024/g, '.')))
     .filter(Boolean);
   const mandatoryClauses: string[] = [];
   const preferredQualifications: string[] = [];
