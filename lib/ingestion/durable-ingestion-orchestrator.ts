@@ -769,7 +769,7 @@ export function detectMaterialProposalChanges(
   if (
     existingExp.sig !== proposedExp.sig &&
     proposedExp.isKnown &&
-    (existingExp.isKnown || proposed.maxExperienceMonths !== null)
+    existingExp.isKnown
   ) {
     changes.push({
       field: 'experience',
