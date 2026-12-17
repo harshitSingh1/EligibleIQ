@@ -596,7 +596,7 @@ export function normalizeCompensation(
   const cleaned = cleanText(rawComp);
   if (!cleaned || UNDISCLOSED_COMPENSATION_RE.test(cleaned)) {
     return {
-      compensation: cleaned || 'Not stated in source (Verify on official portal)',
+      compensation: 'Not disclosed',
       compensationType: inferUndisclosedCompensationType(context),
       isDisclosed: false,
       requiresReview: true,
