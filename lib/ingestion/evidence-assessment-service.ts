@@ -712,8 +712,18 @@ export function assessStagingItemOnServer(
       .join(' ')
   );
 
-  const atsAnalysis: AtsPostingAnalysisResult | null = rawCombinedText
+  const atsEndpoint = resolveAtsApiEndpoint({
+    officialUrl: proposed.officialUrl,
+    applicationUrl: proposed.applicationUrl,
+    sourceName: proposed.sourceName,
+    externalRecordId: item.externalRecordId,
+  });
+  const atsProvider = atsEndpoint?.kind === 'greenhouse_api' ? 'greenhouse'
+    : atsEndpoint?.kind === 'lever_api' ? 'lever'
+    : atsEndpoint?.kind === 'ashby_api' ? 'ashby' : null;
+  const atsAnalysis: AtsPostingAnalysisResult | null = rawCombinedText && atsProvider
     ? analyzeAtsPosting({
+        provider: atsProvider,
         title: proposed.title,
         descriptionText: rawCombinedText,
         primaryLocation: proposed.location,
@@ -761,7 +771,7 @@ export function assessStagingItemOnServer(
     item.sourcePermissionStatus === 'prohibited_or_unverified';
   const sourceApproved = Boolean(
     sourceRecord &&
-      sourceRecord.approvalStatus === 'approved' &&
+      sourceRecord.verificationStatus === 'verified' &&
       sourceValidation.allowed &&
       domainCheck.ok &&
       !permissionDenied
@@ -771,8 +781,8 @@ export function assessStagingItemOnServer(
   if (!sourceRecord) {
     sourceReasons.push(`Source "${item.sourceId}" is missing from /sources.`);
   } else {
-    if (sourceRecord.approvalStatus !== 'approved') {
-      sourceReasons.push(`Source approvalStatus is "${sourceRecord.approvalStatus}" (must be approved).`);
+    if (sourceRecord.verificationStatus !== 'verified') {
+      sourceReasons.push(`Source verificationStatus is "${sourceRecord.verificationStatus}" (must be verified).`);
     }
     if (!sourceValidation.allowed) {
       sourceReasons.push(...sourceValidation.reasons);
@@ -1306,7 +1316,7 @@ export function assessOpportunityOnServer(
   const sourceId = opp.primarySourceId || opp.sourceName || 'catalogue';
   const canonicalUrl = cleanText(opp.canonicalUrl || opp.officialUrl);
   const applicationUrl = cleanText(opp.applicationUrl || opp.officialUrl);
-  const externalId = cleanText(opp.externalRecordId || canonicalUrl || opp.id);
+  const externalId = cleanText((opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId || canonicalUrl || opp.id);
   const revision = computeOpportunityInputRevision(opp, raw);
   const evidenceCapturedAt =
     cleanText(raw?.lastSeenAt || opp.firstDiscoveredAt || '') || null;
@@ -1354,7 +1364,7 @@ export function assessOpportunityOnServer(
         officialUrl: opp.officialUrl,
         applicationUrl: opp.applicationUrl,
         sourceName: opp.sourceName,
-        externalRecordId: opp.externalRecordId,
+        externalRecordId: (opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId,
       }) || opp.availabilityStatus === 'open_deadline_unspecified'
     );
 
@@ -1365,7 +1375,7 @@ export function assessOpportunityOnServer(
   });
 
   const sourceApproved = sourceRecord
-    ? sourceRecord.approvalStatus === 'approved' &&
+    ? sourceRecord.verificationStatus === 'verified' &&
       validateApprovedSourceForFetch(sourceRecord, canonicalUrl || undefined).allowed &&
       sourceRecord.permissionStatus !== 'prohibited_or_unverified'
     : opp.sourceType === 'Official source';
@@ -1772,7 +1782,7 @@ export async function runEvidenceAssessmentBatchServer(
   } else if (db && options.targetKind !== 'opportunity' && options.scope !== 'opportunities') {
     stagingItems = await listStagingItemsFromFirestore({
       db,
-      status: options.scope === 'pending_review' ? 'pending_review' : 'all',
+      status: options.scope === 'pending_review' ? 'pending_review' : undefined,
       sourceId: options.sourceId,
       limit: maxRecordsRequested,
     });
@@ -1901,7 +1911,7 @@ export async function runEvidenceAssessmentBatchServer(
           ? validateApprovedSourceForFetch(sourceRecord, item.canonicalUrl)
           : { allowed: false, reasons: ['Missing source record.'] };
 
-        if (!sourceRecord || sourceRecord.approvalStatus !== 'approved' || !sourceGate.allowed) {
+        if (!sourceRecord || sourceRecord.verificationStatus !== 'verified' || !sourceGate.allowed) {
           liveEvaluation = {
             observation: {
               sourceId: item.sourceId,
@@ -1926,7 +1936,7 @@ export async function runEvidenceAssessmentBatchServer(
             checkedUrl: item.proposedOpportunity.officialUrl || item.canonicalUrl,
           };
         } else {
-          const proxyOpp: OpportunityRecord = {
+          const proxyOpp: OpportunityRecord & { externalRecordId?: string } = {
             id: item.id,
             title: item.proposedOpportunity.title,
             organization: item.proposedOpportunity.organization,
@@ -1959,7 +1969,8 @@ export async function runEvidenceAssessmentBatchServer(
             primarySourceId: item.sourceId,
             lastChecked: nowIso,
             status: 'pending_review',
-            verificationStatus: 'pending_verification',
+            verificationStatus: 'needs_review',
+            createdBy: 'evidence-assessment',
           };
 
           const report = await revalidateSingleOpportunityEvidence(proxyOpp, {
@@ -2019,7 +2030,7 @@ export async function runEvidenceAssessmentBatchServer(
         liveEvaluation = mapRevalidationReportToLiveObservation({
           report,
           sourceId: opp.primarySourceId || opp.sourceName || 'catalogue',
-          externalId: cleanText(opp.externalRecordId || opp.canonicalUrl || opp.officialUrl || opp.id),
+          externalId: cleanText((opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId || opp.canonicalUrl || opp.officialUrl || opp.id),
           observedAt: nowIso,
         });
       }
