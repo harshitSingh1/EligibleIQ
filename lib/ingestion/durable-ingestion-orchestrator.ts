@@ -746,7 +746,9 @@ export function detectMaterialProposalChanges(
     });
   }
 
-  // 4. Experience range changes (when explicitly known; do not emit false diff on legacy maxExperienceMonths=0 vs zero_experience_explicit)
+  // 4. Experience range changes. Losing a previously recorded requirement also
+  // warrants human review; unknown must never be interpreted as zero experience.
+  // Normalize legacy maxExperienceMonths=0 to avoid superficial false changes.
   const buildExpSignature = (rec: {
     minExperienceMonths?: number;
     maxExperienceMonths?: number | null;
@@ -768,8 +770,7 @@ export function detectMaterialProposalChanges(
   const proposedExp = buildExpSignature(proposed);
   if (
     existingExp.sig !== proposedExp.sig &&
-    proposedExp.isKnown &&
-    existingExp.isKnown
+    (proposedExp.isKnown || existingExp.isKnown)
   ) {
     changes.push({
       field: 'experience',
