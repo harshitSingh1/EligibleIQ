@@ -9,8 +9,8 @@ import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { setRequestAuthOverridesForTesting } from '@/lib/backend/auth/request-auth';
 import {
   getPermissionsForAdminRole,
+  createInMemoryAdminRoleRepositoryForTesting,
   setAdminRoleRegistryOverrideForTesting,
-  type AdminRoleRegistryRepository,
   type DurableAdminRoleRecord,
 } from '@/lib/backend/auth/admin-role-registry';
 import { setFirebaseAdminOverridesForTesting } from '@/lib/backend/firebase-admin';
@@ -488,7 +488,10 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       'Any graduate may apply. B.Tech / B.E. preferred.',
       ''
     );
-    expect(edu.eligibleDegrees).not.toContain('B.Tech / B.E.');
+    // 'Any graduate' explicitly allows every degree, regardless of preferred B.Tech.
+    expect(edu.eligibleDegrees).toContain('B.Tech / B.E.');
+    expect(edu.eligibleDegrees).toContain('B.Com / BBA / MBA');
+    expect(edu.preferredQualifications.some((v) => /B\.Tech/i.test(v))).toBe(true);
   });
 
   it('2. Category policy & material change audit protect Virtual experiences, programs, and block unsupported material eligibility restrictions', () => {
@@ -634,7 +637,10 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' }
     );
     expect(oppCheck.targetKind).toBe('opportunity');
-    expect(oppCheck.readiness).toBe('ready_for_human_review');
+    // A past verification timestamp alone cannot prove current eligibility without
+    // primary supporting text. The canonical record must fail closed.
+    expect(oppCheck.readiness).toBe('needs_evidence');
+    expect(oppCheck.checks.find((c) => c.id === 'eligibility')?.result).toBe('unknown');
     expect(oppCheck.observationFresh).toBe(true);
   });
 
@@ -815,20 +821,24 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
 
     setFirebaseAdminOverridesForTesting({ firestore: db });
 
-    const roleRepo: AdminRoleRegistryRepository = {
-      getRoleRecord: async (uid: string) =>
-        ({
-          uid,
-          email: uid === 'uid-viewer' ? 'viewer@maukaloop.org' : 'sharshitsingh007@gmail.com',
-          displayName: uid === 'uid-viewer' ? 'Viewer' : 'Owner',
-          role: uid === 'uid-viewer' ? 'viewer' : 'super_admin',
-          permissions: getPermissionsForAdminRole(uid === 'uid-viewer' ? 'viewer' : 'super_admin'),
-          source: 'durable_registry',
-        }) as DurableAdminRoleRecord,
-      setRoleRecord: async () => {},
-      listRoleRecords: async () => [],
-      writeAudit: async () => {},
-    };
+    const roleRecord = (uid: string, role: 'viewer' | 'super_admin'): DurableAdminRoleRecord => ({
+      uid,
+      email: role === 'viewer' ? 'viewer@maukaloop.org' : 'sharshitsingh007@gmail.com',
+      displayName: role === 'viewer' ? 'Viewer' : 'Owner',
+      role,
+      status: 'active',
+      permissions: getPermissionsForAdminRole(role),
+      source: 'in_memory_test',
+      provisionedVia: 'legacy_migration',
+      assignedByUid: 'uid-owner',
+      assignedByEmail: 'sharshitsingh007@gmail.com',
+      assignedAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+    const roleRepo = createInMemoryAdminRoleRepositoryForTesting([
+      roleRecord('uid-viewer', 'viewer'),
+      roleRecord('uid-owner', 'super_admin'),
+    ]);
     setAdminRoleRegistryOverrideForTesting(roleRepo);
 
     const makeProviderTestJwt = (uid: string) => {
