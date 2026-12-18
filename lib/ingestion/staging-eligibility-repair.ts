@@ -159,8 +159,13 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
     return skip('Missing, stale or conflicting raw capture. No fields changed.');
   }
   if (raw.extractionValidationStatus !== 'valid' || !item.validation?.schemaValid) return skip('Raw or staged schema was not valid.');
-  if (item.enrichmentStatus !== 'complete' && p.enrichmentStatus !== 'complete') return skip('Detail enrichment is incomplete.');
+  // Older ingestion revisions did not persist enrichmentStatus. Missing
+  // markers alone do not prove that the captured official notice is incomplete.
+  // An explicit incomplete or unrecognized marker always takes precedence.
   if (item.enrichmentStatus === 'incomplete_title_summary_only' || p.enrichmentStatus === 'incomplete_title_summary_only') return skip('Title-only capture.');
+  const enrichmentMarkers = [item.enrichmentStatus, p.enrichmentStatus].filter((marker) => marker != null);
+  if (enrichmentMarkers.some((marker) => marker !== 'complete')) return skip('Unrecognized enrichment status; requires detail review.');
+  const legacyWithoutEnrichmentMarker = enrichmentMarkers.length === 0;
   const endpoint = resolveAtsApiEndpoint({
     officialUrl: p.officialUrl, applicationUrl: p.applicationUrl, sourceName: p.sourceName,
     externalRecordId: item.externalRecordId,
@@ -173,6 +178,16 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
       raw.rawDescription.length >= (provider === 'greenhouse' ? 6000 : 4000) ||
       (raw.rawEligibilityText || '').length >= 1500) {
     return skip('Raw notice missing or potentially truncated; requires detail review.');
+  }
+  if (legacyWithoutEnrichmentMarker) {
+    // A legacy record must carry substantive raw detail, not merely its title
+    // or the compact discovery snippet. The full server-side summary audit
+    // below remains mandatory, as do source, identity, URL and metadata checks.
+    const detail = cleanText(raw.rawDescription).toLowerCase();
+    if (detail.length < 120 || detail === cleanText(raw.rawTitle || '').toLowerCase() ||
+        detail === cleanText(raw.minimalSnippetText || '').toLowerCase()) {
+      return skip('Legacy capture has insufficient raw detail; requires enrichment.');
+    }
   }
   if (item.proposalKind === 'material_change_proposal' &&
       (!canonical || canonical.id !== item.targetOpportunityId)) return skip('Canonical target missing.');

@@ -662,6 +662,29 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(planStagingEligibilityRepair({ ...input, raw: { ...raw, contentHashSha256: 'different' } }).entry.action).toBe('skipped');
     expect(planStagingEligibilityRepair({ ...input, raw: { ...raw, rawDescription: 'a'.repeat(6000) } }).entry.reason).toContain('truncated');
     expect(planStagingEligibilityRepair({ ...input, source: null }).entry.action).toBe('skipped');
+
+    // Legacy durable records may predate the enrichment-status field entirely.
+    // Full, exact raw detail must be repairable without inventing a complete marker.
+    const legacy = { ...item, enrichmentStatus: undefined,
+      proposedOpportunity: { ...item.proposedOpportunity, enrichmentStatus: undefined } };
+    const legacyPlan = planStagingEligibilityRepair({ ...input, item: legacy, previous: null });
+    expect(legacyPlan.entry.action).toBe('repair');
+    expect(legacyPlan.next?.proposedOpportunity.eligibleDegrees).toEqual([]);
+    expect(legacyPlan.next?.enrichmentStatus).toBeUndefined();
+    expect(legacyPlan.next?.proposedOpportunity.enrichmentStatus).toBeUndefined();
+    expect(legacyPlan.assessment?.checks.find((c) => c.id === 'availability')?.result).toBe('unknown');
+    const explicitStub = { ...legacy, enrichmentStatus: 'incomplete_title_summary_only' as const,
+      proposedOpportunity: { ...legacy.proposedOpportunity, enrichmentStatus: 'complete' as const } };
+    expect(planStagingEligibilityRepair({ ...input, item: explicitStub }).entry.reason).toContain('Title-only');
+    const shortLegacy = planStagingEligibilityRepair({ ...input, item: legacy,
+      raw: { ...raw, rawDescription: 'Operations Analyst - 2 to 4 years.' } });
+    expect(shortLegacy.entry.reason).toContain('insufficient raw detail');
+    expect(planStagingEligibilityRepair({ ...input, item: legacy,
+      raw: { ...raw, minimalSnippetText: raw.rawDescription } }).entry.reason).toContain('insufficient raw detail');
+    expect(planStagingEligibilityRepair({ ...input, item: { ...legacy,
+      proposedOpportunity: { ...legacy.proposedOpportunity, summary: 'Description requires curator extraction. Please see the official page.' } } }).entry.reason).toContain('enrichment');
+    expect(planStagingEligibilityRepair({ ...input, item: legacy,
+      raw: { ...raw, rawDescription: 'a'.repeat(6000) } }).entry.reason).toContain('truncated');
     const closed = { ...previous, checks: previous.checks.map((c) => c.id === 'availability'
       ? { ...c, result: 'failed' as const, reason: 'Observed availability: closed' } : c) };
     expect(planStagingEligibilityRepair({ ...input, previous: closed }).entry.reason).toContain('Closed');
