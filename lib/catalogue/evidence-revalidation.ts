@@ -502,6 +502,8 @@ export interface AtsBoardCacheEntry {
   accessRestrictionReason?: string | null;
   jobsById: Map<string, Record<string, unknown>>;
   errorMessage?: string;
+  /** Only resource-size failures allow a bounded exact-posting fallback. */
+  capacityExceeded?: boolean;
 }
 
 export interface RevalidationExecutionContext {
@@ -513,7 +515,7 @@ export interface RevalidationExecutionContext {
   robotsCache?: Map<string, string | null>;
   /** Optional pre-fetched NSP All-Scholarships entries cache for the batch. */
   nspEntriesCache?: { loaded: boolean; entries: ParsedNspSchemeLiveEntry[]; homepageText: string };
-  /** When true, fetches Greenhouse/Lever/Ashby board listings once per board instead of per job. */
+  /** When true, shares one board fetch; oversized Greenhouse/Lever boards can fall back to exact job details. */
   groupAtsByBoard?: boolean;
   /** Shared board-level fetch cache keyed by `${kind}:${boardSlug}`. */
   atsBoardCache?: Map<string, Promise<AtsBoardCacheEntry>>;
@@ -648,10 +650,19 @@ export async function revalidateSingleOpportunityEvidence(
   });
 
   if (atsEndpoint) {
-    const useBoardGroupedFetch =
+    let useBoardGroupedFetch =
       atsEndpoint.kind === 'ashby_api' || context.groupAtsByBoard === true;
+    let lastResponse: RevalidationFetchResponse | undefined;
+    const targetJobId = atsEndpoint.kind === 'greenhouse_api' ? atsEndpoint.jobId : atsEndpoint.postingId;
+    const fetchExactPosting = () => fetcher(atsEndpoint.apiUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      timeoutMs: 10_000,
+      maxResponseBytes: 512 * 1024,
+      maxRedirects: 3,
+      requireHttps: true,
+    });
     try {
-
       let res: RevalidationFetchResponse;
       let payload: Record<string, unknown> | null = null;
       let missingFromAliveBoard = false;
@@ -663,8 +674,6 @@ export async function revalidateSingleOpportunityEvidence(
             : atsEndpoint.kind === 'lever_api'
               ? atsEndpoint.site
               : atsEndpoint.boardName;
-        const targetJobId =
-          atsEndpoint.kind === 'greenhouse_api' ? atsEndpoint.jobId : atsEndpoint.postingId;
         const boardKey = `${atsEndpoint.kind}:${boardSlug}`;
         const cache = context.atsBoardCache ?? new Map<string, Promise<AtsBoardCacheEntry>>();
         context.atsBoardCache = cache;
@@ -683,7 +692,10 @@ export async function revalidateSingleOpportunityEvidence(
               });
               const jobsById = new Map<string, Record<string, unknown>>();
               if (boardRes.ok && boardRes.statusCode >= 200 && boardRes.statusCode < 300 && !boardRes.accessRestrictionDetected) {
+                // Match the existing 4 MiB transport limit, without increasing any
+                // global decompression, depth, or node-count safety limits.
                 const parsedBoard = parseBoundedJsonSafely<unknown>(boardRes.bodyText, {
+                  maxBytes: 4 * 1024 * 1024,
                   maxDepth: 28,
                   maxNodes: 150_000,
                 });
@@ -694,6 +706,7 @@ export async function revalidateSingleOpportunityEvidence(
                     finalUrl: boardRes.finalUrl,
                     jobsById,
                     errorMessage: `ATS board JSON parse error: ${parsedBoard.error}`,
+                    capacityExceeded: /^JSON payload (?:size .* exceeds maximum allowed|exceeds maximum node limit)/.test(parsedBoard.error),
                   };
                 }
                 const val = parsedBoard.value;
@@ -748,6 +761,8 @@ export async function revalidateSingleOpportunityEvidence(
                 errorMessage: err instanceof SecureExternalFetchError
                   ? `${err.code}: ${err.message}`
                   : err instanceof Error ? err.message : 'Board fetch failure',
+                capacityExceeded: err instanceof SecureExternalFetchError &&
+                  (err.code === 'RESPONSE_TOO_LARGE' || err.code === 'DECOMPRESSION_LIMIT_EXCEEDED'),
               };
             }
           })();
@@ -756,20 +771,29 @@ export async function revalidateSingleOpportunityEvidence(
 
         const boardEntry = await pending;
         if (!boardEntry.ok) {
-          if (boardEntry.errorMessage && boardEntry.statusCode === 0) {
-            throw new Error(boardEntry.errorMessage);
+          // Do not retry access denials, rate limits, malformed JSON, or timeouts.
+          // The same source-scoped budgeted fetcher governs this exact posting
+          // request. Ashby's public API has no separate posting-detail endpoint.
+          if (boardEntry.capacityExceeded && atsEndpoint.kind !== 'ashby_api' && !boardEntry.accessRestrictionDetected) {
+            useBoardGroupedFetch = false;
+            warnings.push(`Oversized ATS board; switched to exact posting endpoint (${boardEntry.errorMessage || 'capacity limit'}).`);
+            res = await fetchExactPosting();
+          } else {
+            if (boardEntry.errorMessage && boardEntry.statusCode === 0) {
+              throw new Error(boardEntry.errorMessage);
+            }
+            res = {
+              ok: false,
+              statusCode: boardEntry.statusCode,
+              initialUrl: atsEndpoint.boardUrl,
+              finalUrl: boardEntry.finalUrl,
+              headers: {},
+              bodyText: '',
+              accessRestrictionDetected: boardEntry.accessRestrictionDetected,
+              accessRestrictionReason:
+                boardEntry.accessRestrictionReason || boardEntry.errorMessage || null,
+            };
           }
-          res = {
-            ok: false,
-            statusCode: boardEntry.statusCode,
-            initialUrl: atsEndpoint.boardUrl,
-            finalUrl: boardEntry.finalUrl,
-            headers: {},
-            bodyText: '',
-            accessRestrictionDetected: boardEntry.accessRestrictionDetected,
-            accessRestrictionReason:
-              boardEntry.accessRestrictionReason || boardEntry.errorMessage || null,
-          };
         } else {
           res = {
             ok: true,
@@ -787,14 +811,19 @@ export async function revalidateSingleOpportunityEvidence(
           }
         }
       } else {
-        res = await fetcher(atsEndpoint.apiUrl, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-          timeoutMs: 10_000,
-          maxResponseBytes: 512 * 1024,
-          maxRedirects: 3,
-          requireHttps: true,
-        });
+        res = await fetchExactPosting();
+      }
+      lastResponse = res;
+
+      // An exact-vacancy 404 or success is only authoritative at the exact
+      // endpoint, not after a redirect to another posting or generic API route.
+      if (!useBoardGroupedFetch && !res.accessRestrictionDetected &&
+          ((res.ok && res.statusCode >= 200 && res.statusCode < 300) || res.statusCode === 404 || res.statusCode === 410)) {
+        const final = new URL(res.finalUrl);
+        const expected = new URL(atsEndpoint.apiUrl);
+        if (final.origin !== expected.origin || final.pathname.replace(/\/$/, '') !== expected.pathname.replace(/\/$/, '')) {
+          throw new Error('Exact ATS detail request redirected to a different endpoint; availability is unconfirmed.');
+        }
       }
 
       if (missingFromAliveBoard || (!useBoardGroupedFetch && !res.accessRestrictionDetected && (res.statusCode === 404 || res.statusCode === 410))) {
@@ -862,6 +891,7 @@ export async function revalidateSingleOpportunityEvidence(
           materialDifferences: [],
           warnings: [
             res.accessRestrictionReason || `ATS endpoint returned HTTP ${res.statusCode}.`,
+            ...warnings,
           ],
           proposedPatch: null,
           appliedUpdate: false,
@@ -878,7 +908,7 @@ export async function revalidateSingleOpportunityEvidence(
             title: opp.title,
             organization: opp.organization,
             currentStatus: opp.status,
-            checkedUrl: atsEndpoint.apiUrl,
+            checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
             checkStrategy: atsEndpoint.kind,
             revalidationStatus: 'unreachable_or_blocked',
             recommendedReviewStatus: 'needs_availability_verification',
@@ -911,7 +941,7 @@ export async function revalidateSingleOpportunityEvidence(
           title: opp.title,
           organization: opp.organization,
           currentStatus: opp.status,
-          checkedUrl: atsEndpoint.apiUrl,
+          checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
           checkStrategy: atsEndpoint.kind,
           revalidationStatus: 'closed_or_deleted',
           recommendedReviewStatus: 'closed_or_expired',
@@ -938,6 +968,14 @@ export async function revalidateSingleOpportunityEvidence(
           auditEventId: null,
           revalidatedAt: nowIso,
         };
+      }
+
+      // HTTP 200 alone cannot prove that the exact vacancy exists. Grouped
+      // boards already select by ID; detail endpoints must return that ID too.
+      if (!useBoardGroupedFetch && (String(payload.id ?? '') !== targetJobId ||
+          (!(typeof payload.title === 'string' && payload.title.trim()) &&
+           !(typeof payload.text === 'string' && payload.text.trim())))) {
+        throw new Error('Exact ATS detail response is missing the requested posting identity or title.');
       }
 
       if (payload.isListed === false) {
@@ -988,6 +1026,9 @@ export async function revalidateSingleOpportunityEvidence(
         typeof payload.description === 'string' ? payload.description : '',
         typeof payload.additionalPlain === 'string' ? payload.additionalPlain : '',
       ].join(' ');
+      if (!useBoardGroupedFetch && !rawContent.trim()) {
+        throw new Error('Exact ATS detail response contains no posting description; availability is unconfirmed.');
+      }
       const sanitizedContent = sanitizeUntrustedHtmlToText(rawContent);
       const plainBody = `${liveTitle} ${sanitizedContent.ok ? sanitizedContent.text : rawContent}`;
 
@@ -998,7 +1039,7 @@ export async function revalidateSingleOpportunityEvidence(
           title: opp.title,
           organization: opp.organization,
           currentStatus: opp.status,
-          checkedUrl: atsEndpoint.apiUrl,
+          checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
           checkStrategy: atsEndpoint.kind,
           revalidationStatus: 'soft_closed_http_200',
           recommendedReviewStatus: 'closed_or_expired',
@@ -1066,7 +1107,7 @@ export async function revalidateSingleOpportunityEvidence(
         title: opp.title,
         organization: opp.organization,
         currentStatus: opp.status,
-        checkedUrl: atsEndpoint.apiUrl,
+        checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
         checkStrategy: atsEndpoint.kind,
         revalidationStatus,
         recommendedReviewStatus: mapRevalidationStatusToReviewStatus(revalidationStatus),
@@ -1104,8 +1145,8 @@ export async function revalidateSingleOpportunityEvidence(
         checkStrategy: atsEndpoint.kind,
         revalidationStatus: 'unreachable_or_blocked',
         recommendedReviewStatus: 'needs_availability_verification',
-        httpStatus: null,
-        finalUrl: null,
+        httpStatus: lastResponse?.statusCode ?? null,
+        finalUrl: lastResponse?.finalUrl ?? null,
         redirectedToGeneric: false,
         atsPostingAlive: null,
         softClosedDetected: false,
@@ -1116,7 +1157,7 @@ export async function revalidateSingleOpportunityEvidence(
         employerNameMatched: null,
         titleMatched: null,
         materialDifferences: [],
-        warnings: [msg],
+        warnings: [msg, ...warnings],
         proposedPatch: null,
         appliedUpdate: false,
         auditEventId: null,

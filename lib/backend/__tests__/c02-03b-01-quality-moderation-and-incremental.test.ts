@@ -596,8 +596,21 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
       maxDetailFetchesPerRun: 1,
     };
 
-    // Round 1: only 1 detail fetch allowed
+    // A successful HTTP response for a different job must not be merged or
+    // advance its checkpoint; the exact vacancy remains queued for retry.
     const connector = new GreenhouseJobBoardConnector();
+    const wrongDetailBatch = await connector.fetchBatch({
+      source: paytmSource, config: paytmSource.connectorConfig!, checkpoint: null,
+      secureFetcher: async (url) => url.endsWith('/jobs/3001')
+        ? { statusCode: 200, headers: {}, finalUrl: url,
+            bodyText: JSON.stringify({ id: 9999, content: '<p>Unrelated description</p>' }) }
+        : detailFetcher(url),
+    });
+    expect(wrongDetailBatch.deferredEnrichmentExternalIds).toContain('greenhouse:paytm:3001');
+    expect(wrongDetailBatch.snapshotComplete).toBe(false);
+    expect(wrongDetailBatch.nextCheckpoint?.seenExternalPostingMarkers?.['greenhouse:paytm:3001']).toBeUndefined();
+
+    // Round 1: only 1 detail fetch allowed
     const batch1 = await connector.fetchBatch({
       source: paytmSource,
       config: paytmSource.connectorConfig!,

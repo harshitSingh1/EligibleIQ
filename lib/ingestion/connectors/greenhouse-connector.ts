@@ -1012,8 +1012,13 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
                   maxDepth: 15,
                   maxNodes: 10_000,
                 });
-                if (parsedDetail.ok && parsedDetail.value && typeof parsedDetail.value === 'object') {
-                  const detailObj = parsedDetail.value as GreenhouseJobPayload;
+                const detailObj = parsedDetail.ok && parsedDetail.value && typeof parsedDetail.value === 'object'
+                  ? parsedDetail.value as GreenhouseJobPayload : null;
+                // A 200 response with an error envelope, missing description or
+                // different posting ID is not complete enrichment. Retry on a
+                // later governed run instead of marking the checkpoint complete.
+                if (detailObj && String(detailObj.id ?? '') === numericJobId &&
+                    typeof detailObj.content === 'string' && detailObj.content.trim()) {
                   workingJob = {
                     ...job,
                     content: typeof detailObj.content === 'string' ? detailObj.content : job.content,
@@ -1023,6 +1028,8 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
                     departments: detailObj.departments || job.departments || null,
                     offices: detailObj.offices || job.offices || null,
                   };
+                } else {
+                  detailFetchSkippedOrFailedDueToCap = true;
                 }
               } else if (fullExternalKey) {
                 detailFetchSkippedOrFailedDueToCap = true;
@@ -1031,6 +1038,8 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
               recordHttpOutcome(0);
               detailFetchSkippedOrFailedDueToCap = true;
             }
+          } else {
+            detailFetchSkippedOrFailedDueToCap = true;
           }
         } else if (secureFetcher) {
           detailFetchSkippedOrFailedDueToCap = true;

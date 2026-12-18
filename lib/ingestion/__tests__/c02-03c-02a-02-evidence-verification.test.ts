@@ -23,6 +23,7 @@ import {
   type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
 import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
+import { SecureExternalFetchError } from '@/lib/ingestion/secure-external-fetch';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import {
   assessEvidence,
@@ -806,6 +807,55 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(['unavailable', 'unknown']).toContain(availResilient?.result);
     expect(availResilient?.reason).toContain('HTTP 429 Too Many Requests');
     expect(resilientBatch.assessments[0].readiness).toBe('needs_evidence');
+
+    // Boards between 2 and 4 MiB fit the existing secure transport cap and
+    // should be parsed once, not retried or treated as empty/closed.
+    let largeBoardFetchCount = 0;
+    const largeBoardBatch = await runEvidenceAssessmentBatchServer(identity, {
+      db, stagingIds: [stg1.id, stg2.id], verifyLive: true, authorizeLiveVerification: true,
+      mode: 'dry_run', persist: false, nowIso: '2026-12-16T11:05:00.000Z',
+      fetcher: async (url) => {
+        largeBoardFetchCount += 1;
+        const response = await mockFetcher(url);
+        const board = JSON.parse(response.bodyText);
+        return { ...response, bodyText: JSON.stringify({ ...board, extra: 'x'.repeat(3 * 1024 * 1024) }) };
+      },
+    });
+    expect(largeBoardFetchCount).toBe(1);
+    expect(largeBoardBatch.assessments.find((a) => a.targetId === stg1.id)?.checks.find((c) => c.id === 'availability')?.result).toBe('passed');
+    expect(largeBoardBatch.assessments.find((a) => a.targetId === stg2.id)?.checks.find((c) => c.id === 'availability')?.result).toBe('failed');
+
+    // A decompression-capped shared board falls back once per exact ID, using
+    // the same approved source and global request budget. Wrong IDs cannot
+    // produce fresh observations merely because the response is HTTP 200.
+    const fallbackUrls: string[] = [];
+    const overflowBatch = await runEvidenceAssessmentBatchServer(identity, {
+      db, stagingIds: [stg1.id, stg2.id], verifyLive: true, authorizeLiveVerification: true,
+      mode: 'dry_run', persist: false, nowIso: '2026-12-16T11:05:00.000Z', maxHttpRequests: 3,
+      fetcher: async (url, opts) => {
+        fallbackUrls.push(url);
+        expect(opts?.approvedSource?.id).toBe(src.id);
+        if (url.includes('?content=true')) {
+          throw new SecureExternalFetchError('DECOMPRESSION_LIMIT_EXCEEDED', 'Board exceeded cap', url);
+        }
+        expect(opts?.maxResponseBytes).toBe(512 * 1024);
+        return {
+          ok: true, statusCode: 200, initialUrl: url, finalUrl: url, headers: {},
+          bodyText: JSON.stringify({ id: url.endsWith('/4051001') ? 4051001 : 9999999,
+            title: 'Software Engineer Intern - Applied AI', content: '<p>We are accepting applications.</p>' }),
+        };
+      },
+    });
+    expect(fallbackUrls.filter((url) => url.includes('?content=true'))).toHaveLength(1);
+    expect(fallbackUrls).toHaveLength(3);
+    const recovered = overflowBatch.assessments.find((a) => a.targetId === stg1.id)!;
+    expect(recovered.checks.find((c) => c.id === 'availability')?.result).toBe('passed');
+    expect(recovered.checks.find((c) => c.id === 'availability')?.evidenceRefs[0]).toContain('/jobs/4051001');
+    expect(recovered.observationFresh).toBe(true);
+    const wrong = overflowBatch.assessments.find((a) => a.targetId === stg2.id)!;
+    expect(wrong.checks.find((c) => c.id === 'availability')?.result).toBe('unavailable');
+    expect(wrong.checks.find((c) => c.id === 'availability')?.reason).toContain('missing the requested posting identity');
+    expect(wrong.observationFresh).toBe(false);
 
     const loaded = await loadEvidenceAssessmentsByTargets(
       [{ targetKind: 'staging_item', targetId: stg1.id }],
