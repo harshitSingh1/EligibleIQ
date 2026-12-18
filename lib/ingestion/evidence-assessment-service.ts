@@ -797,7 +797,7 @@ export function assessStagingItemOnServer(
         provider: atsProvider,
         title: raw?.rawTitle || proposed.title,
         descriptionText: capturedEligibilityText,
-        primaryLocation: raw?.rawLocation || proposed.location,
+        primaryLocation: raw?.rawLocationText || proposed.location,
         fallbackCategory: proposed.category,
       })
     : null;
