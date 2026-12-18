@@ -34,21 +34,26 @@ export function assessEvidence(input: VerificationInput) {
   const observedMs = o ? Date.parse(o.observedAt) : NaN;
   const matching = Boolean(o && input.sourceId && input.externalId && o.sourceId === input.sourceId && o.externalId === input.externalId && o.evidenceRef.trim());
   const fresh = matching && Number.isFinite(input.nowMs) && Number.isFinite(input.maxAgeMs) && input.maxAgeMs > 0 && Number.isFinite(observedMs) && observedMs <= input.nowMs && input.nowMs - observedMs <= input.maxAgeMs;
-  let availability = unknown('No fresh exact-vacancy observation');
+  let availability = unknown(!input.sourceApproved ? 'Source governance blocks live availability verification' : 'No fresh exact-vacancy observation');
   if (o && matching && fresh && input.sourceApproved) {
     availability = {result: o.state === 'open' ? 'passed' : o.state === 'closed' || o.state === 'upcoming' ? 'failed' : o.state === 'unavailable' ? 'unavailable' : 'unknown', reason: 'Observed availability: ' + o.state, evidenceRefs:[o.evidenceRef]};
   }
   const checks = criteria.map(id => {
     const mandatory = !(id === 'deadline' || id === 'compensation') || !input.optionalCriteria?.includes(id);
     let finding = id === 'availability' ? availability : input.findings[id] ?? unknown('No supporting assessment');
-    if (id === 'source' && !input.sourceApproved) finding = {result:'failed',reason:'Source not approved',evidenceRefs:[]};
+    // Fail closed, but preserve the trusted server's actionable governance reasons.
+    if (id === 'source' && !input.sourceApproved) {
+      const denied = input.findings.source;
+      finding = { result: 'failed', reason: denied && denied.result !== 'passed' && denied.reason.trim()
+        ? denied.reason : 'Source not approved', evidenceRefs: denied?.evidenceRefs ?? [] };
+    }
     if (finding.result === 'passed' && !finding.evidenceRefs.some(ref => ref.trim())) finding = unknown('Pass requires evidence reference');
     if (finding.result === 'not_applicable' && (mandatory || !finding.reason.trim())) finding = unknown('Criterion cannot be waived');
     return {id, mandatory, ...finding};
   });
   const blocked = checks.some(c => c.result === 'failed' || c.result === 'conflict');
   const ready = Boolean(input.revision.trim()) && !blocked && checks.every(c => c.result === 'passed' || (!c.mandatory && c.result === 'not_applicable'));
-  return {schemaVersion:1 as const, revision:input.revision, checks, readiness: blocked ? 'blocked' as const : ready ? 'ready_for_human_review' as const : 'needs_evidence' as const, observationFresh:fresh, requiresHumanApproval:true as const};
+  return {schemaVersion:1 as const, revision:input.revision, checks, readiness: blocked ? 'blocked' as const : ready ? 'ready_for_human_review' as const : 'needs_evidence' as const, observationFresh:Boolean(fresh && input.sourceApproved && o && (o.state === 'open' || o.state === 'closed' || o.state === 'upcoming')), requiresHumanApproval:true as const};
 }
 
 export const EVIDENCE_VERIFICATION_SCHEMA_VERSION = 1 as const;

@@ -79,7 +79,7 @@ export type RevalidationFetcherFn = (
   url: string,
   options?: Pick<
     SecureExternalFetchOptions,
-    'method' | 'headers' | 'timeoutMs' | 'maxResponseBytes' | 'maxRedirects' | 'requireHttps'
+    'method' | 'headers' | 'timeoutMs' | 'maxResponseBytes' | 'maxRedirects' | 'requireHttps' | 'approvedSource'
   >
 ) => Promise<RevalidationFetchResponse>;
 
@@ -480,6 +480,7 @@ const defaultSecureFetcher: RevalidationFetcherFn = async (url, opts) => {
     maxResponseBytes: opts?.maxResponseBytes ?? 512 * 1024,
     maxRedirects: opts?.maxRedirects ?? 5,
     requireHttps: opts?.requireHttps ?? false,
+    approvedSource: opts?.approvedSource,
   });
   return {
     ok: res.ok,
@@ -681,7 +682,7 @@ export async function revalidateSingleOpportunityEvidence(
                 requireHttps: true,
               });
               const jobsById = new Map<string, Record<string, unknown>>();
-              if (boardRes.statusCode >= 200 && boardRes.statusCode < 300 && !boardRes.accessRestrictionDetected) {
+              if (boardRes.ok && boardRes.statusCode >= 200 && boardRes.statusCode < 300 && !boardRes.accessRestrictionDetected) {
                 const parsedBoard = parseBoundedJsonSafely<unknown>(boardRes.bodyText, {
                   maxDepth: 28,
                   maxNodes: 150_000,
@@ -696,17 +697,32 @@ export async function revalidateSingleOpportunityEvidence(
                   };
                 }
                 const val = parsedBoard.value;
-                const rawList: unknown[] = Array.isArray(val)
-                  ? val
+                const rawList: unknown[] | null = atsEndpoint.kind === 'lever_api'
+                  ? (Array.isArray(val) ? val : null)
                   : val && typeof val === 'object' && Array.isArray((val as { jobs?: unknown[] }).jobs)
-                    ? ((val as { jobs: unknown[] }).jobs)
-                    : [];
+                    ? (val as { jobs: unknown[] }).jobs
+                    : null;
+                // A 200 error envelope, truncated/partial board, or malformed
+                // item must not be interpreted as an authoritative empty board.
+                const boardObject = val && typeof val === 'object' && !Array.isArray(val)
+                  ? val as Record<string, unknown> : null;
+                const meta = boardObject?.meta && typeof boardObject.meta === 'object'
+                  ? boardObject.meta as Record<string, unknown> : null;
+                const total = meta?.total ?? boardObject?.total;
+                if (!rawList || (typeof total === 'number' && total > rawList.length) ||
+                    boardObject?.next || boardObject?.nextPage || boardObject?.hasMore ||
+                    rawList.some((entry) => !entry || typeof entry !== 'object' || !String((entry as Record<string, unknown>).id ?? '').trim())) {
+                  return {
+                    ok: false,
+                    statusCode: boardRes.statusCode,
+                    finalUrl: boardRes.finalUrl,
+                    jobsById,
+                    errorMessage: 'ATS board response is malformed or incomplete; absence cannot establish closure.',
+                  };
+                }
                 for (const entry of rawList) {
-                  if (entry && typeof entry === 'object') {
-                    const rec = entry as Record<string, unknown>;
-                    const rawId = rec.id !== undefined && rec.id !== null ? String(rec.id) : '';
-                    if (rawId) jobsById.set(rawId, rec);
-                  }
+                  const rec = entry as Record<string, unknown>;
+                  jobsById.set(String(rec.id), rec);
                 }
                 return {
                   ok: true,
@@ -779,7 +795,7 @@ export async function revalidateSingleOpportunityEvidence(
         });
       }
 
-      if (res.statusCode === 404 || res.statusCode === 410 || missingFromAliveBoard) {
+      if (missingFromAliveBoard || (!useBoardGroupedFetch && !res.accessRestrictionDetected && (res.statusCode === 404 || res.statusCode === 410))) {
         return {
           opportunityId: opp.id,
           title: opp.title,
@@ -820,7 +836,7 @@ export async function revalidateSingleOpportunityEvidence(
         };
       }
 
-      if (res.statusCode < 200 || res.statusCode >= 300 || res.accessRestrictionDetected) {
+      if (!res.ok || res.statusCode < 200 || res.statusCode >= 300 || res.accessRestrictionDetected) {
         return {
           opportunityId: opp.id,
           title: opp.title,

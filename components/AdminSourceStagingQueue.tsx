@@ -339,6 +339,12 @@ export default function AdminSourceStagingQueue({
           const raw = rawRecordsByIdentity[item.ingestionIdentityId];
           const analysis = analyzeStagingMissingInformation(item);
           const assessment = assessmentsByStagingId?.[item.id] ?? null;
+          const deadlineOptional = /^(unspecified|deadline unspecified)$/i.test(item.proposedOpportunity.deadline || '') &&
+            assessment?.checks.some((check) => check.id === 'deadline' && check.result === 'not_applicable');
+          // Older captures retain legacy parser warnings. Suppress only the
+          // known Unspecified false positive when the evidence audit confirms N/A.
+          const warnings = [...new Set([...item.validation.issues, ...item.qualityReport.warningIssues])]
+            .filter((message) => !(deadlineOptional && /could not parse an unambiguous calendar date from "(?:unspecified|deadline unspecified)"/i.test(message)));
           const isAssessing = assessingStagingId === item.id || assessingStagingId === '__batch__';
           const isReviewOpen = expandedReviewId === item.id;
           const draft = draftsById[item.id] || buildInitialDraft(item);
@@ -536,11 +542,9 @@ export default function AdminSourceStagingQueue({
                       <span>Blocking: {item.qualityReport.blockingIssues.join(' ')}</span>
                     </div>
                   )}
-                  {(item.validation.issues.length > 0 ||
-                    item.qualityReport.warningIssues.length > 0) && (
+                  {warnings.length > 0 && (
                     <ul className={styles.checklistList}>
-                      {[...item.validation.issues, ...item.qualityReport.warningIssues]
-                        .slice(0, 5)
+                      {warnings.slice(0, 5)
                         .map((msg, idx) => (
                           <li key={idx} className={styles.checklistItem}>
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />

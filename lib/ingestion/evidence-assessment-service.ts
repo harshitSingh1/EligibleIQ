@@ -56,7 +56,6 @@ import {
   getRawRecordsByIdentitiesFromFirestore,
   getSourceFromFirestore,
   getStagingItemFromFirestore,
-  listSourcesFromFirestore,
   listStagingItemsFromFirestore,
   type DurableIngestionStagingItem,
   type DurableRawRecordDocument,
@@ -309,59 +308,117 @@ function assertAuthorizedVerificationActor(
   return actor;
 }
 
-function isPermittedHostForSource(
-  candidateUrl: string,
-  sourceRecord: SourceRegistryRecord | null
-): { ok: boolean; reason?: string } {
-  if (!sourceRecord) return { ok: false, reason: 'Source registry record is missing.' };
-  let host = '';
-  try {
-    host = new URL(candidateUrl).hostname.toLowerCase();
-  } catch {
-    return { ok: false, reason: 'Invalid URL hostname for source ownership check.' };
+/**
+ * For public ATS adapters the fetch target is the API board, not the outbound
+ * employer application page. Keep the API path restriction intact, and check
+ * that the resolved board belongs to this exact approved source.
+ */
+function assessRegisteredSourceGovernance(
+  sourceRecord: SourceRegistryRecord | null,
+  sourceId: string,
+  target: Parameters<typeof resolveAtsApiEndpoint>[0] & { canonicalUrl: string },
+  capturedPermissionStatus?: string
+): { allowed: boolean; reasons: string[]; atsBoard: boolean } {
+  if (!sourceRecord) {
+    return { allowed: false, reasons: [`Source "${sourceId}" is missing from /sources.`], atsBoard: false };
   }
-  if (!host) return { ok: false, reason: 'Empty hostname in URL.' };
-
-  const allowed = (sourceRecord.allowedDomains || []).map((d) => d.trim().toLowerCase()).filter(Boolean);
-  if (allowed.some((d) => host === d || host.endsWith(`.${d}`))) {
-    return { ok: true };
+  const ats = resolveAtsApiEndpoint(target);
+  const reasons: string[] = [];
+  if (sourceRecord.id !== sourceId) {
+    reasons.push(`Source registry identity mismatch: expected "${sourceId}", found "${sourceRecord.id}".`);
   }
-
-  // Permit official ATS endpoints matching explicit connector host
-  const connectorType = (sourceRecord as SourceRegistryRecord & { connectorConfig?: { connectorType?: string } })
-    .connectorConfig?.connectorType;
-  if (
-    connectorType === 'greenhouse_job_board' &&
-    (host.endsWith('greenhouse.io') || host === 'boards-api.greenhouse.io')
-  ) {
-    return { ok: true };
+  if (!['explicit_api_terms', 'partner_agreement', 'public_rss_feed', 'robots_txt_permitted', 'organization_self_submitted'].includes(sourceRecord.permissionStatus)) {
+    reasons.push(`Source permissionStatus "${sourceRecord.permissionStatus}" does not explicitly authorize ingestion.`);
   }
-  if (
-    connectorType === 'lever_job_board' &&
-    (host.endsWith('lever.co') || host === 'api.lever.co')
-  ) {
-    return { ok: true };
-  }
-  if (
-    connectorType === 'ashby_job_board' &&
-    (host.endsWith('ashbyhq.com') || host === 'api.ashbyhq.com')
-  ) {
-    return { ok: true };
+  if (capturedPermissionStatus === 'prohibited_or_unverified') {
+    reasons.push('The original capture was not authorized; recapture from the approved source before review.');
   }
 
-  // Also check officialWebsiteUrl hostname when allowedDomains only lists career subdomain or parent
-  try {
-    const officialHost = new URL(sourceRecord.officialWebsiteUrl).hostname.toLowerCase();
-    if (host === officialHost || host.endsWith(`.${officialHost}`)) {
-      return { ok: true };
+  if (ats && sourceRecord.ingestionMethod === 'official_api') {
+    // Query parameters (e.g. content=true) may vary, but the exact API board
+    // origin and path must match the registered endpoint.
+    const endpointKey = (url: string) => {
+      try {
+        const parsed = new URL(url);
+        return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+      } catch {
+        return '';
+      }
+    };
+    const boardKey = endpointKey(ats.boardUrl);
+    if (!boardKey || endpointKey(sourceRecord.sourceEndpointUrl) !== boardKey) {
+      reasons.push(`Resolved ATS board "${ats.boardUrl}" does not match registered source endpoint "${sourceRecord.sourceEndpointUrl}".`);
     }
-  } catch {
-    // ignore malformed officialWebsiteUrl
+    reasons.push(...validateApprovedSourceForFetch(sourceRecord, ats.boardUrl, { requireHttps: true }).reasons);
+
+    // The public listing/application URLs are attribution links, not API fetch
+    // targets. Validate their domains without broadening the API path allowlist.
+    for (const url of new Set([target.canonicalUrl, target.officialUrl, target.applicationUrl].filter((value): value is string => Boolean(value)))) {
+      const safety = validateSafeIngestionUrl(url, { allowedDomains: sourceRecord.allowedDomains });
+      if (!safety.safe) reasons.push(`Posting link "${url}" failed source domain validation: ${safety.blockedReason}`);
+      const linkAts = resolveAtsApiEndpoint({ officialUrl: url });
+      if (linkAts && (endpointKey(linkAts.boardUrl) !== boardKey || linkAts.apiUrl !== ats.apiUrl ||
+        (linkAts.kind === 'ashby_api' && ats.kind === 'ashby_api' && linkAts.postingId !== ats.postingId))) {
+        reasons.push('Posting link does not identify the same ATS vacancy as the live verification target.');
+      }
+    }
+    const idAts = resolveAtsApiEndpoint({ officialUrl: '', externalRecordId: target.externalRecordId });
+    if (idAts && (idAts.apiUrl !== ats.apiUrl ||
+      (idAts.kind === 'ashby_api' && ats.kind === 'ashby_api' && idAts.postingId !== ats.postingId))) {
+      reasons.push('Captured ATS external identity does not match the live verification target.');
+    }
+    return { allowed: reasons.length === 0, reasons, atsBoard: true };
   }
 
+  // Do not let ATS resolution bypass registry governance for non-API sources.
+  if (ats) reasons.push('This source is not approved for official ATS API ingestion.');
+  for (const url of new Set([target.canonicalUrl, target.officialUrl, target.applicationUrl].filter((value): value is string => Boolean(value)))) {
+    reasons.push(...validateApprovedSourceForFetch(sourceRecord, url).reasons);
+  }
+  if (!target.canonicalUrl && !target.officialUrl && !target.applicationUrl) {
+    reasons.push('No source URL is available for governance validation.');
+  }
+  return { allowed: reasons.length === 0, reasons: [...new Set(reasons)], atsBoard: false };
+}
+
+function stagingSourceTarget(item: DurableIngestionStagingItem) {
+  const proposed = item.proposedOpportunity;
   return {
-    ok: false,
-    reason: `URL host "${host}" does not match allowed domains for approved source "${sourceRecord.name}".`,
+    officialUrl: proposed.applicationUrl || proposed.officialUrl || item.canonicalUrl,
+    applicationUrl: proposed.applicationUrl,
+    canonicalUrl: cleanText(item.canonicalUrl || proposed.canonicalUrl || proposed.officialUrl || ''),
+    sourceName: proposed.sourceName,
+    externalRecordId: item.externalRecordId,
+  };
+}
+
+function opportunitySourceTarget(opp: OpportunityRecord) {
+  return {
+    officialUrl: opp.officialUrl,
+    applicationUrl: opp.applicationUrl,
+    canonicalUrl: cleanText(opp.canonicalUrl || opp.officialUrl),
+    sourceName: opp.sourceName,
+    supportingEvidence: opp.supportingEvidence,
+    verificationMethod: opp.verificationMethod,
+    externalRecordId: (opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId,
+  };
+}
+
+function blockedSourceObservation(sourceId: string, externalId: string, checkedUrl: string, observedAt: string, reasons: string[]): LiveAvailabilityEvaluationResult {
+  return {
+    observation: { sourceId, externalId, observedAt, evidenceRef: `source-blocked:${sourceId}`, state: 'unavailable' },
+    httpStatus: null,
+    finalUrl: null,
+    redirectedToGeneric: false,
+    atsPostingAlive: null,
+    softClosedDetected: false,
+    closedReason: null,
+    employerNameMatched: null,
+    titleMatched: null,
+    extractedDeadline: null,
+    warnings: reasons,
+    materialDifferences: [],
+    checkedUrl,
   };
 }
 
@@ -439,6 +496,7 @@ function createBudgetedFetcher(
         maxResponseBytes: opts?.maxResponseBytes ?? 512 * 1024,
         maxRedirects: opts?.maxRedirects ?? 5,
         requireHttps: opts?.requireHttps ?? false,
+        approvedSource: opts?.approvedSource,
       });
       return {
         ok: res.ok,
@@ -548,9 +606,10 @@ function finalizeAssessmentRecord(params: {
     }
   }
 
+  const verifiedAt = params.input.sourceApproved ? params.verifiedAt : null;
   const freshness = evaluateAssessmentFreshness({
     assessedAt: params.assessedAt,
-    verifiedAt: params.verifiedAt,
+    verifiedAt,
     evidenceCapturedAt: params.evidenceCapturedAt,
     currentRevision: params.input.revision,
     assessedRevision: params.input.revision,
@@ -592,7 +651,7 @@ function finalizeAssessmentRecord(params: {
     inputRevision: params.input.revision,
     contentHashSha256: params.contentHashSha256,
     evidenceCapturedAt: params.evidenceCapturedAt,
-    verifiedAt: params.verifiedAt,
+    verifiedAt,
     assessedAt: params.assessedAt,
     verificationMode: params.verificationMode,
     observationFresh: core.observationFresh,
@@ -756,54 +815,20 @@ export function assessStagingItemOnServer(
   });
 
   // 1. Source authority & permission validation
-  const sourceValidation = sourceRecord
-    ? validateApprovedSourceForFetch(sourceRecord, canonicalUrl || undefined)
-    : {
-        allowed: false,
-        reasons: [`Source "${item.sourceId}" was not found in authoritative source registry.`],
-      };
-  const domainCheck = sourceRecord
-    ? isPermittedHostForSource(canonicalUrl || proposed.officialUrl, sourceRecord)
-    : { ok: false, reason: 'Source registry record missing.' };
-  const permissionDenied =
-    !sourceRecord ||
-    sourceRecord.permissionStatus === 'prohibited_or_unverified' ||
-    item.sourcePermissionStatus === 'prohibited_or_unverified';
-  const sourceApproved = Boolean(
-    sourceRecord &&
-      sourceRecord.verificationStatus === 'verified' &&
-      sourceValidation.allowed &&
-      domainCheck.ok &&
-      !permissionDenied
+  const sourceGate = assessRegisteredSourceGovernance(
+    sourceRecord, item.sourceId, stagingSourceTarget(item), item.sourcePermissionStatus
   );
-
-  const sourceReasons: string[] = [];
-  if (!sourceRecord) {
-    sourceReasons.push(`Source "${item.sourceId}" is missing from /sources.`);
-  } else {
-    if (sourceRecord.verificationStatus !== 'verified') {
-      sourceReasons.push(`Source verificationStatus is "${sourceRecord.verificationStatus}" (must be verified).`);
-    }
-    if (!sourceValidation.allowed) {
-      sourceReasons.push(...sourceValidation.reasons);
-    }
-    if (!domainCheck.ok && domainCheck.reason) {
-      sourceReasons.push(domainCheck.reason);
-    }
-    if (permissionDenied) {
-      sourceReasons.push('Source permissionStatus prohibits automated or unverified ingestion.');
-    }
-  }
+  const sourceApproved = sourceGate.allowed;
   const sourceFinding: EvidenceFinding = sourceApproved
     ? {
         result: 'passed',
-        reason: `Approved ${sourceRecord?.sourceCategory || 'source'} (${sourceRecord?.permissionStatus || 'verified'}) owns ${canonicalUrl}.`,
-        evidenceRefs: [`source:${item.sourceId}`, sourceRecord!.officialWebsiteUrl],
+        reason: `Approved ${sourceRecord?.sourceCategory || 'source'} (${sourceRecord?.permissionStatus || 'verified'}) owns the ${sourceGate.atsBoard ? 'exact ATS API board for ' : 'posting '}${canonicalUrl}.`,
+        evidenceRefs: [`source:${item.sourceId}`, sourceRecord!.officialWebsiteUrl, sourceRecord!.sourceEndpointUrl].filter(Boolean),
       }
     : {
         result: 'failed',
-        reason: sourceReasons[0] || 'Source failed governance validation.',
-        evidenceRefs: sourceRecord ? [`source:${item.sourceId}`] : [],
+        reason: sourceGate.reasons.join(' ') || 'Source failed governance validation.',
+        evidenceRefs: [`source:${item.sourceId}`],
       };
 
   // 2. Identity
@@ -875,8 +900,8 @@ export function assessStagingItemOnServer(
   } else {
     appUrlFinding = {
       result: 'passed',
-      reason: `Specific public application URL verified (${applicationUrl}).`,
-      evidenceRefs: [applicationUrl, ...(liveEval ? [liveEval.observation.evidenceRef] : [])],
+      reason: `Specific public application URL passed safety and specificity checks (${applicationUrl}); availability is assessed separately.`,
+      evidenceRefs: [applicationUrl, ...(liveEval && liveEval.observation.state !== 'unavailable' && liveEval.observation.state !== 'unknown' ? [liveEval.observation.evidenceRef] : [])],
     };
   }
 
@@ -1074,7 +1099,9 @@ export function assessStagingItemOnServer(
     item.enrichmentStatus === 'incomplete_title_summary_only' ||
     proposed.enrichmentStatus === 'incomplete_title_summary_only' ||
     summaryText.length < 30 ||
-    /^description requires curator extraction/i.test(summaryText);
+    /^description requires curator extraction/i.test(summaryText) ||
+    /official greenhouse job board listing; review full role requirements on the employer application page/i.test(summaryText) ||
+    (Boolean(atsProvider) && (!raw || !cleanText(raw.rawDescription)));
   if (isStubSummary) {
     summaryFinding = {
       result: 'failed',
@@ -1375,12 +1402,12 @@ export function assessOpportunityOnServer(
     title: opp.title,
   });
 
-  const sourceApproved = sourceRecord
-    ? sourceRecord.verificationStatus === 'verified' &&
-      validateApprovedSourceForFetch(sourceRecord, canonicalUrl || undefined).allowed &&
-      sourceRecord.permissionStatus !== 'prohibited_or_unverified'
-    : opp.sourceType === 'Official source';
-
+  const sourceGate = sourceRecord || opp.primarySourceId
+    ? assessRegisteredSourceGovernance(sourceRecord, opp.primarySourceId || sourceRecord!.id, opportunitySourceTarget(opp))
+    : null;
+  // Preserve the manual canonical review workflow for records with no registry ID.
+  // A record claiming a registry source must never fall back to that manual path.
+  const sourceApproved = sourceGate ? sourceGate.allowed : opp.sourceType === 'Official source';
   const sourceFinding: EvidenceFinding = sourceApproved
     ? {
         result: 'passed',
@@ -1388,11 +1415,9 @@ export function assessOpportunityOnServer(
         evidenceRefs: [sourceRecord ? `source:${sourceRecord.id}` : oppRef],
       }
     : {
-        result: sourceRecord ? 'failed' : 'unknown',
-        reason: sourceRecord
-          ? `Source "${sourceRecord.name}" did not pass active governance approval.`
-          : `Source registry entry "${sourceId}" missing; cannot verify external permissions.`,
-        evidenceRefs: [oppRef],
+        result: 'failed',
+        reason: sourceGate?.reasons.join(' ') || 'Manual canonical record has no approved official source.',
+        evidenceRefs: [opp.primarySourceId ? `source:${opp.primarySourceId}` : oppRef],
       };
 
   const identityFinding: EvidenceFinding =
@@ -1837,20 +1862,6 @@ export async function runEvidenceAssessmentBatchServer(
   }
   const rawMap = new Map(rawRecords.map((r) => [r.ingestionIdentityId, r]));
 
-  let sources: SourceRegistryRecord[] = options.preloadedSources || [];
-  if (!options.preloadedSources && db) {
-    const neededSourceIds = Array.from(new Set(stagingItems.map((s) => s.sourceId)));
-    if (neededSourceIds.length <= 15) {
-      const fetched = await Promise.all(
-        neededSourceIds.map((sid) => getSourceFromFirestore(sid, { db }))
-      );
-      sources = fetched.filter((s): s is SourceRegistryRecord => Boolean(s));
-    } else {
-      sources = await listSourcesFromFirestore({ db, limit: 350 });
-    }
-  }
-  const sourceMap = new Map(sources.map((s) => [s.id, s]));
-
   let opportunities: OpportunityRecord[] = options.preloadedOpportunities || [];
   if (!options.preloadedOpportunities && db) {
     const snap = await db.collection('opportunities').limit(400).get();
@@ -1870,6 +1881,19 @@ export async function runEvidenceAssessmentBatchServer(
       .filter((o) => o.status === 'pending_review')
       .slice(0, maxRecordsRequested);
   }
+
+  // Fetch exact source IDs only, including canonical targets. No capped
+  // registry scan: a large registry must not falsely block a valid source.
+  let sources: SourceRegistryRecord[] = options.preloadedSources || [];
+  if (!options.preloadedSources && db) {
+    const neededSourceIds = Array.from(new Set([
+      ...stagingItems.map((item) => item.sourceId),
+      ...targetOpportunities.map((opp) => opp.primarySourceId).filter((id): id is string => Boolean(id)),
+    ]));
+    const fetched = await Promise.all(neededSourceIds.map((sid) => getSourceFromFirestore(sid, { db })));
+    sources = fetched.filter((source): source is NonNullable<typeof source> => Boolean(source));
+  }
+  const sourceMap = new Map(sources.map((source) => [source.id, source]));
 
   // Load previous assessments for versioning & fresh-observation continuity
   const prevMap: Record<string, PersistedVerificationAssessment> = {};
@@ -1909,34 +1933,14 @@ export async function runEvidenceAssessmentBatchServer(
 
       let liveEvaluation: LiveAvailabilityEvaluationResult | null = null;
       if (verifyLive && budgetedFetcher) {
-        const sourceGate = sourceRecord
-          ? validateApprovedSourceForFetch(sourceRecord, item.canonicalUrl)
-          : { allowed: false, reasons: ['Missing source record.'] };
+        const sourceGate = assessRegisteredSourceGovernance(
+          sourceRecord, item.sourceId, stagingSourceTarget(item), item.sourcePermissionStatus
+        );
 
-        if (!sourceRecord || sourceRecord.verificationStatus !== 'verified' || !sourceGate.allowed) {
-          liveEvaluation = {
-            observation: {
-              sourceId: item.sourceId,
-              externalId: cleanText(
-                item.externalRecordId || item.canonicalUrl || item.ingestionIdentityId
-              ),
-              observedAt: nowIso,
-              evidenceRef: `source-blocked:${item.sourceId}`,
-              state: 'unavailable',
-            },
-            httpStatus: null,
-            finalUrl: null,
-            redirectedToGeneric: false,
-            atsPostingAlive: null,
-            softClosedDetected: false,
-            closedReason: null,
-            employerNameMatched: null,
-            titleMatched: null,
-            extractedDeadline: null,
-            warnings: sourceGate.reasons,
-            materialDifferences: [],
-            checkedUrl: item.proposedOpportunity.officialUrl || item.canonicalUrl,
-          };
+        if (!sourceGate.allowed) {
+          liveEvaluation = blockedSourceObservation(item.sourceId,
+            cleanText(item.externalRecordId || item.canonicalUrl || item.ingestionIdentityId),
+            item.proposedOpportunity.officialUrl || item.canonicalUrl, nowIso, sourceGate.reasons);
         } else {
           const proxyOpp: OpportunityRecord & { externalRecordId?: string } = {
             id: item.id,
@@ -1976,7 +1980,9 @@ export async function runEvidenceAssessmentBatchServer(
           };
 
           const report = await revalidateSingleOpportunityEvidence(proxyOpp, {
-            fetcher: budgetedFetcher,
+            fetcher: sourceGate.atsBoard && sourceRecord
+              ? (url, opts) => budgetedFetcher(url, { ...opts, approvedSource: sourceRecord })
+              : budgetedFetcher,
             nowIso,
             respectRobotsTxt: true,
             robotsCache,
@@ -2021,20 +2027,33 @@ export async function runEvidenceAssessmentBatchServer(
       const sourceRecord = opp.primarySourceId ? sourceMap.get(opp.primarySourceId) || null : null;
       let liveEvaluation: LiveAvailabilityEvaluationResult | null = null;
       if (verifyLive && budgetedFetcher) {
-        const report = await revalidateSingleOpportunityEvidence(opp, {
-          fetcher: budgetedFetcher,
-          nowIso,
-          respectRobotsTxt: true,
-          robotsCache,
-          groupAtsByBoard: true,
-          atsBoardCache,
-        });
-        liveEvaluation = mapRevalidationReportToLiveObservation({
-          report,
-          sourceId: opp.primarySourceId || opp.sourceName || 'catalogue',
-          externalId: cleanText((opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId || opp.canonicalUrl || opp.officialUrl || opp.id),
-          observedAt: nowIso,
-        });
+        const sourceGate = sourceRecord || opp.primarySourceId
+          ? assessRegisteredSourceGovernance(sourceRecord, opp.primarySourceId || sourceRecord!.id, opportunitySourceTarget(opp))
+          : null;
+        if (sourceGate && !sourceGate.allowed) {
+          liveEvaluation = blockedSourceObservation(
+            opp.primarySourceId || opp.sourceName || 'catalogue',
+            cleanText((opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId || opp.canonicalUrl || opp.officialUrl || opp.id),
+            opp.officialUrl, nowIso, sourceGate.reasons
+          );
+        } else if (sourceGate || opp.sourceType === 'Official source') {
+          const report = await revalidateSingleOpportunityEvidence(opp, {
+            fetcher: sourceGate?.atsBoard && sourceRecord
+              ? (url, opts) => budgetedFetcher(url, { ...opts, approvedSource: sourceRecord })
+              : budgetedFetcher,
+            nowIso,
+            respectRobotsTxt: true,
+            robotsCache,
+            groupAtsByBoard: true,
+            atsBoardCache,
+          });
+          liveEvaluation = mapRevalidationReportToLiveObservation({
+            report,
+            sourceId: opp.primarySourceId || opp.sourceName || 'catalogue',
+            externalId: cleanText((opp as OpportunityRecord & { externalRecordId?: string }).externalRecordId || opp.canonicalUrl || opp.officialUrl || opp.id),
+            observedAt: nowIso,
+          });
+        }
       }
       return assessOpportunityOnServer(
         {

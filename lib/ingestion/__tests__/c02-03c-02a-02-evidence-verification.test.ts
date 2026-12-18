@@ -593,6 +593,11 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     );
     expect(blocked.readiness).toBe('blocked');
     expect(blocked.blockingConflicts.some((c) => /Source authority/i.test(c))).toBe(true);
+    const sourceCheck = blocked.checks.find((c) => c.id === 'source');
+    expect(sourceCheck?.reason).toContain('pending_verification');
+    expect(sourceCheck?.reason).toContain('Draft');
+    expect(sourceCheck?.reason).toContain('prohibited_or_unverified');
+    expect(sourceCheck?.evidenceRefs).toContain(`source:${item.sourceId}`);
 
     const opp: OpportunityRecord = {
       id: 'opp_pub_01',
@@ -646,7 +651,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
   });
 
   it('4. Live ATS batch groups Greenhouse/Lever/Ashby boards (<= 1 fetch per board), detects soft closures, handles 429/timeouts without closing, and updates /evidenceVerificationAssessments revisions cleanly without touching /opportunities', async () => {
-    const src = makeSource('src_gh_sarvam');
+    const src = makeSource('src_gh_sarvam', { allowedPaths: ['/v1/boards/sarvam/jobs'] });
     const stg1 = makeStagingItem('stg_gh_1', {
       sourceId: src.id,
       externalRecordId: '4051001',
@@ -808,6 +813,109 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(loaded[stg1.id]?.version).toBe(2);
     const recent = await listRecentEvidenceAssessments({ db, limit: 10 });
     expect(recent.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('ATS governance validates the exact approved API board, not the outbound listing path', async () => {
+    const id = '8b4517b2-b038-4f57-b7ef-d2cc8ee588f7';
+    const listing = `https://jobs.lever.co/fampay/${id}`;
+    const src = makeSource('src-ats-lever-fampay', {
+      name: 'FamPay Official Careers',
+      officialWebsiteUrl: 'https://fampay.in/careers',
+      sourceEndpointUrl: 'https://api.lever.co/v0/postings/fampay?mode=json',
+      canonicalDomain: 'api.lever.co',
+      allowedDomains: ['fampay.in', 'api.lever.co', 'jobs.lever.co'],
+      allowedPaths: ['/v0/postings/fampay'],
+    });
+    const original = makeStagingItem('fam-qa', { sourceId: src.id });
+    const item = {
+      ...original,
+      canonicalUrl: listing,
+      externalRecordId: `lever:fampay:${id}`,
+      proposedOpportunity: {
+        ...original.proposedOpportunity,
+        officialUrl: listing,
+        applicationUrl: `${listing}/apply`,
+        sourceName: src.name,
+      },
+    };
+    const raw = makeRawRecord(item.id, src.id);
+    const build = (sourceRecord: SourceRegistryRecord | null, stagingItem = item, rawRecord = raw) =>
+      assessStagingItemOnServer({
+        stagingItem, rawRecord, sourceRecord, canonicalOpportunity: null, publishedOpportunities: [],
+        nowIso: '2026-12-16T10:00:00.000Z',
+      }, { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' });
+    expect(build(src).checks.find((check) => check.id === 'source')?.result).toBe('passed');
+    expect(build(null).checks.find((check) => check.id === 'source')?.reason).toContain('missing from /sources');
+    expect(build({ ...src, allowedDomains: ['fampay.in', 'api.lever.co'] }).checks.find((check) => check.id === 'source')?.result).toBe('failed');
+    const wrongBoard = {
+      ...item,
+      canonicalUrl: listing.replace('/fampay/', '/another-company/'),
+      proposedOpportunity: {
+        ...item.proposedOpportunity,
+        officialUrl: listing.replace('/fampay/', '/another-company/'),
+        applicationUrl: listing.replace('/fampay/', '/another-company/'),
+      },
+    };
+    expect(build(src, wrongBoard).checks.find((check) => check.id === 'source')?.reason).toContain('does not match registered source endpoint');
+    expect(build(src, { ...item, sourcePermissionStatus: 'prohibited_or_unverified' }).checks.find((check) => check.id === 'source')?.reason).toContain('recapture');
+    const { db } = createMockFirestore([]);
+    let fetchCount = 0;
+    const run = (source: SourceRegistryRecord) => runEvidenceAssessmentBatchServer(makeSuperAdminIdentity(), {
+      db,
+      preloadedStagingItems: [item],
+      preloadedRawRecords: [raw],
+      preloadedSources: [source],
+      preloadedOpportunities: [],
+      verifyLive: true,
+      authorizeLiveVerification: true,
+      mode: 'dry_run',
+      persist: false,
+      nowIso: '2026-12-16T10:30:00.000Z',
+      fetcher: async (url, opts) => {
+        fetchCount += 1;
+        expect(url).toBe('https://api.lever.co/v0/postings/fampay?mode=json');
+        expect(opts?.approvedSource?.id).toBe(src.id);
+        return { ok: true, statusCode: 200, initialUrl: url, finalUrl: url, bodyText: '{"error":"partial response"}', headers: {} };
+      },
+    });
+    const denied = await run({ ...src, lifecycleState: 'Draft', verificationStatus: 'pending_verification' });
+    expect(fetchCount).toBe(0);
+    expect(denied.assessments[0].readiness).toBe('blocked');
+    expect(denied.assessments[0].verifiedAt).toBeNull();
+    expect(denied.assessments[0].observationFresh).toBe(false);
+    const allowed = await run(src);
+    expect(fetchCount).toBe(1);
+    expect(allowed.assessments[0].checks.find((check) => check.id === 'source')?.result).toBe('passed');
+    expect(['unavailable', 'unknown']).toContain(allowed.assessments[0].checks.find((check) => check.id === 'availability')?.result);
+    expect(allowed.assessments[0].verifiedAt).toBeNull();
+    expect(allowed.assessments[0].observationFresh).toBe(false);
+  });
+
+  it('looks up all requested sources by exact ID even when the registry is larger than a list page', async () => {
+    const sources = Array.from({ length: 16 }, (_, index) => makeSource(`src_exact_${index}`));
+    const items = sources.map((source, index) => makeStagingItem(`stg_exact_${index}`, { sourceId: source.id }));
+    const rawRecords = items.map((item) => makeRawRecord(item.id, item.sourceId));
+    const unrelated = Array.from({ length: 351 }, (_, index) => makeSource(`unused_${index}`));
+    const { db } = createMockFirestore([...unrelated, ...sources].map((source): [string, Record<string, unknown>] =>
+      [`${FIRESTORE_SOURCES_COLLECTION}/${source.id}`, source as unknown as Record<string, unknown>]));
+    const batch = await runEvidenceAssessmentBatchServer(makeSuperAdminIdentity(), {
+      db, preloadedStagingItems: items, preloadedRawRecords: rawRecords, preloadedOpportunities: [],
+      verifyLive: false, mode: 'dry_run', persist: false, maxRecords: 16, nowIso: '2026-12-16T10:00:00.000Z',
+    });
+    expect(batch.assessments).toHaveLength(16);
+    expect(batch.assessments.every((assessment) => assessment.checks.find((check) => check.id === 'source')?.result === 'passed')).toBe(true);
+  });
+
+  it('does not treat a legacy Greenhouse placeholder as full employer notice evidence', () => {
+    const item = makeStagingItem('stub');
+    item.proposedOpportunity.summary = 'Software Engineer at Sarvam AI. Official Greenhouse job board listing; review full role requirements on the employer application page.';
+    const raw = makeRawRecord(item.id, item.sourceId, { rawDescription: '' });
+    const assessed = assessStagingItemOnServer({
+      stagingItem: item, rawRecord: raw, sourceRecord: makeSource(item.sourceId),
+      canonicalOpportunity: null, publishedOpportunities: [], nowIso: '2026-12-16T10:00:00.000Z',
+    }, { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' });
+    expect(assessed.checks.find((check) => check.id === 'summary')?.result).toBe('failed');
+    expect(assessed.readiness).toBe('blocked');
   });
 
   it('5. Enforces RBAC, rejects client-injected payloads & unconfirmed live verify, handles optimistic concurrency 409, and powers Moderation/Ingestion GET+POST + CSV + CLI', async () => {
