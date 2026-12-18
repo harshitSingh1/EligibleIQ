@@ -114,6 +114,11 @@ import {
   runEvidenceAssessmentBatchServer,
 } from '@/lib/ingestion/evidence-assessment-service';
 
+import {
+  parseStagingEligibilityRepairPreview,
+  runStagingEligibilityRepairServer,
+} from '@/lib/ingestion/staging-eligibility-repair';
+
 export const EXPECTED_PRODUCTION_PROJECT_ID = 'maukaloop';
 export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11';
 
@@ -146,6 +151,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'verify-public-catalogue',
   'verify-discovered-sources',
   'assess-evidence',
+  'repair-staging-eligibility',
 ] as const;
 
 export type CatalogueCliOperation = (typeof SUPPORTED_CLI_OPERATIONS)[number];
@@ -563,6 +569,7 @@ Operations:
   verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
   verify-discovered-sources Validate discovery manifest offline (default) or run bounded read-only ATS probes (--verify-live) with zero Firestore writes
   assess-evidence          Run 10-point automated evidence verification (offline dry-run default; --verify-live, --apply, --out, --csv-out)
+  repair-staging-eligibility  Rebuild conflicted ATS eligibility offline (preview --ids + --out; apply --file=<preview> --out + --apply; no publication)
 
 Required Identity Argument:
   --email=<owner-email>    OR    --uid=<owner-uid>
@@ -2152,6 +2159,46 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           2
         )
       );
+      return;
+    }
+
+    case 'repair-staging-eligibility': {
+      if (args.verifyLive || args.approvePublish) throw new Error('Eligibility repair is strictly offline and cannot publish.');
+      if (!args.out) throw new Error('repair-staging-eligibility requires --out=<report.json>.');
+      const outputPath = ensureSafeLocalPath(args.out);
+      let ids = args.ids;
+      let expectedPlans: Map<string, string> | undefined;
+      if (mode === 'apply') {
+        if (!args.file || args.ids.length) throw new Error('Apply requires --file=<dry-run-preview.json>, not --ids.');
+        const previewPath = ensureSafeLocalPath(args.file);
+        if (previewPath === outputPath) throw new Error('Apply report must not overwrite the dry-run preview.');
+        expectedPlans = parseStagingEligibilityRepairPreview(JSON.parse(readTextFileUtf8NoBom(previewPath)));
+        ids = [...expectedPlans.keys()];
+        if (!ids.length) throw new Error('No safe repair plans in preview; nothing to apply.');
+      } else if (!ids.length || args.file) {
+        throw new Error('Dry run requires --ids=<comma-separated staging IDs>, not --file.');
+      }
+      const repaired = await runStagingEligibilityRepairServer(actor, {
+        db, ids, mode, nowIso, expectedPlans,
+      });
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+      fs.writeFileSync(outputPath, JSON.stringify(repaired, null, 2), 'utf8');
+      const countBy = (values: string[]) => values.reduce<Record<string, number>>((counts, key) => {
+        counts[key] = (counts[key] || 0) + 1;
+        return counts;
+      }, {});
+      console.log(JSON.stringify({
+        operation: 'repair-staging-eligibility', mode, reportSavedTo: outputPath,
+        total: repaired.entries.length,
+        actions: countBy(repaired.entries.map((entry) => entry.action)),
+        applied: repaired.entries.filter((entry) => entry.applied).length,
+        predictedReadiness: countBy(repaired.entries.filter((entry) => entry.nextReadiness).map((entry) => entry.nextReadiness!)),
+        skippedReasons: countBy(repaired.entries.filter((entry) => entry.action === 'skipped').map((entry) => entry.reason)),
+        freshReady: repaired.entries.filter((entry) => entry.nextReadiness === 'ready_for_human_review' && entry.observationFresh)
+          .map((entry) => ({ id: entry.nextStagingId, title: entry.title, organization: entry.organization })),
+        autoPublishedCount: repaired.autoPublishedCount,
+        externalHttpRequests: repaired.externalHttpRequests,
+      }, null, 2));
       return;
     }
 

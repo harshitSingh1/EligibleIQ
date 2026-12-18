@@ -51,6 +51,11 @@ import {
   normalizeDeadline,
   normalizeEducationAndBatches,
 } from '@/lib/ingestion/normalization';
+import {
+  parseStagingEligibilityRepairPreview,
+  planStagingEligibilityRepair,
+  runStagingEligibilityRepairServer,
+} from '@/lib/ingestion/staging-eligibility-repair';
 import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
 import {
   GET as getModerationRoute,
@@ -593,6 +598,134 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       referenceNowIso: '2026-12-16T10:00:00.000Z',
     });
     expect(report.items[0].reviewStatus).toBe('ready_for_approval');
+  });
+
+  it('repairs unsupported ATS degrees offline, preserves only matching fresh observations, and skips unsafe captures', () => {
+    const base = makeStagingItem('stg_repair_scope');
+    const item = makeStagingItem(base.id, {
+      proposedOpportunity: {
+        ...base.proposedOpportunity,
+        title: 'Operations Analyst',
+        category: 'Jobs',
+        classification: 'Job',
+        eligibleDegrees: ['B.Tech / B.E.'],
+        eligibleStages: [],
+        eligibleBatches: [],
+        minExperienceMonths: 24,
+        maxExperienceMonths: 48,
+        experienceRequirementStatus: 'explicit_range',
+        summary: 'You will be responsible for business operations and reporting, coordinating workflows and improving service. EXPERIENCE - 2 to 4 years.',
+      },
+    });
+    const raw = makeRawRecord(item.id, item.sourceId, {
+      rawTitle: item.proposedOpportunity.title,
+      rawDescription: item.proposedOpportunity.summary,
+      rawEligibilityText: '',
+      rawCategoryHint: 'Jobs',
+      rawLocationText: 'Bengaluru, India',
+      extractionValidationStatus: 'valid',
+      lastSeenAt: '2026-12-16T06:30:00.000Z',
+    });
+    const source = makeSource(item.sourceId);
+    const actor = { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' };
+    const observedAt = '2026-12-16T09:00:00.000Z';
+    const previous = assessStagingItemOnServer({
+      stagingItem: item, rawRecord: raw, sourceRecord: source, canonicalOpportunity: null,
+      publishedOpportunities: [], nowIso: '2026-12-16T10:00:00.000Z',
+      liveEvaluation: {
+        observation: { sourceId: item.sourceId, externalId: item.externalRecordId!, observedAt,
+          evidenceRef: 'live:https://boards-api.greenhouse.io/v1/boards/sarvam/jobs', state: 'open' },
+        httpStatus: 200, finalUrl: item.canonicalUrl, redirectedToGeneric: false,
+        atsPostingAlive: true, softClosedDetected: false, closedReason: null,
+        employerNameMatched: true, titleMatched: true, extractedDeadline: null,
+        warnings: [], materialDifferences: [], checkedUrl: item.canonicalUrl,
+      },
+    }, actor);
+    expect(previous.readiness).toBe('blocked');
+    const input = {
+      item, raw, source, canonical: null, published: [], previous, actor,
+      nowIso: '2026-12-16T11:00:00.000Z',
+    };
+    const plan = planStagingEligibilityRepair(input);
+    expect(plan.entry.action).toBe('repair');
+    expect(plan.next?.proposedOpportunity.eligibleDegrees).toEqual([]);
+    expect(plan.next?.proposedOpportunity.minExperienceMonths).toBe(24);
+    expect(plan.next?.proposedOpportunity.maxExperienceMonths).toBe(48);
+    expect(plan.next?.proposedOpportunity.unknownEligibilityFields).toContain('degrees');
+    expect(plan.next?.audienceRelevance?.explicitlyAcceptsFreshers).toBe(false);
+    expect(plan.assessment?.verifiedAt).toBe(observedAt);
+    expect(plan.assessment?.version).toBe(previous.version + 1);
+    expect(plan.assessment?.observationFresh).toBe(true);
+    expect(plan.assessment?.checks.find((c) => c.id === 'eligibility')?.result).toBe('passed');
+    expect(plan.assessment?.requiresHumanApproval).toBe(true);
+    expect(planStagingEligibilityRepair({ ...input, nowIso: '2026-12-18T11:00:00.000Z' }).assessment?.observationFresh).toBe(false);
+    expect(planStagingEligibilityRepair({ ...input, raw: { ...raw, contentHashSha256: 'different' } }).entry.action).toBe('skipped');
+    expect(planStagingEligibilityRepair({ ...input, raw: { ...raw, rawDescription: 'a'.repeat(6000) } }).entry.reason).toContain('truncated');
+    expect(planStagingEligibilityRepair({ ...input, source: null }).entry.action).toBe('skipped');
+    const closed = { ...previous, checks: previous.checks.map((c) => c.id === 'availability'
+      ? { ...c, result: 'failed' as const, reason: 'Observed availability: closed' } : c) };
+    expect(planStagingEligibilityRepair({ ...input, previous: closed }).entry.reason).toContain('Closed');
+
+    const material = { ...item, proposalKind: 'material_change_proposal' as const, targetOpportunityId: 'opp_existing' };
+    const canonical = { ...item.proposedOpportunity, id: 'opp_existing', status: 'published',
+      eligibleDegrees: [], minExperienceMonths: 12 } as OpportunityRecord;
+    const materialPlan = planStagingEligibilityRepair({ ...input, item: material, canonical, previous: null });
+    expect(materialPlan.entry.action).toBe('replace_material_proposal');
+    expect(materialPlan.next?.id).not.toBe(material.id);
+    expect(materialPlan.next?.materialChanges.some((change) => change.field === 'experience')).toBe(true);
+    const unchanged = planStagingEligibilityRepair({ ...input, item: material,
+      canonical: { ...canonical, minExperienceMonths: 24 }, previous: null });
+    expect(unchanged.entry.action).toBe('supersede_no_changes');
+    expect(unchanged.next).toBeNull();
+  });
+
+  it('repair preview and apply use the authoritative raw record and an optimistic fingerprint, with no public or canonical writes', async () => {
+    const base = makeStagingItem('stg_repair_transaction');
+    const item = makeStagingItem(base.id, {
+      proposedOpportunity: {
+        ...base.proposedOpportunity, title: 'Operations Analyst', category: 'Jobs',
+        classification: 'Job', eligibleDegrees: ['B.Tech / B.E.'], eligibleStages: [], eligibleBatches: [],
+        minExperienceMonths: 24, maxExperienceMonths: 48,
+        experienceRequirementStatus: 'explicit_range',
+        summary: 'You will be responsible for business operations and reporting, coordinating workflows and improving service. EXPERIENCE - 2 to 4 years.',
+      },
+    });
+    const raw = makeRawRecord(item.id, item.sourceId, {
+      rawTitle: item.proposedOpportunity.title, rawCategoryHint: 'Jobs',
+      rawDescription: item.proposedOpportunity.summary, rawEligibilityText: '',
+      rawLocationText: 'Bengaluru, India', extractionValidationStatus: 'valid',
+      lastSeenAt: '2026-12-16T06:30:00.000Z',
+    });
+    const source = makeSource(item.sourceId);
+    const stPath = FIRESTORE_INGESTION_STAGING_COLLECTION + '/' + item.id;
+    const rawPath = FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION + '/' + raw.ingestionIdentityId;
+    const { db, store } = createMockFirestore([
+      [stPath, item as unknown as Record<string, unknown>],
+      [rawPath, raw as unknown as Record<string, unknown>],
+      [FIRESTORE_SOURCES_COLLECTION + '/' + source.id, source as unknown as Record<string, unknown>],
+    ]);
+    const opts = { db, ids: [item.id], nowIso: '2026-12-16T11:00:00.000Z' };
+    const snapshot = structuredClone(store);
+    const preview = await runStagingEligibilityRepairServer(makeSuperAdminIdentity(), { ...opts, mode: 'dry_run' });
+    expect(preview.entries[0].action).toBe('repair');
+    expect(store).toEqual(snapshot);
+    const expectedPlans = parseStagingEligibilityRepairPreview(preview);
+    const bad = await runStagingEligibilityRepairServer(makeSuperAdminIdentity(), { ...opts, mode: 'apply',
+      expectedPlans: new Map([[item.id, 'invalid']]) });
+    expect(bad.entries[0].action).toBe('skipped');
+    expect(store).toEqual(snapshot);
+    const result = await runStagingEligibilityRepairServer(makeSuperAdminIdentity(), { ...opts, mode: 'apply', expectedPlans });
+    expect(result.entries[0].applied).toBe(true);
+    expect(result.externalHttpRequests).toBe(0);
+    expect(result.autoPublishedCount).toBe(0);
+    const next = store.get(stPath) as unknown as DurableIngestionStagingItem;
+    expect(next.status).toBe('pending_review');
+    expect(next.proposedOpportunity.eligibleDegrees).toEqual([]);
+    expect(store.get(rawPath)).toEqual(snapshot.get(rawPath));
+    expect([...store.keys()].filter((k) => k.startsWith('adminAuditLogs/'))).toHaveLength(1);
+    expect([...store.keys()].filter((k) => k.startsWith('opportunities/') || k.startsWith('publicOpportunities/'))).toHaveLength(0);
+    expect([...store.keys()].filter((k) => k.includes('/revisions/v'))).toHaveLength(1);
+    expect(parseCatalogueCliArgs(['repair-staging-eligibility', '--ids=' + item.id]).operation).toBe('repair-staging-eligibility');
   });
 
   it('2. Category policy & material change audit protect Virtual experiences, programs, and block unsupported material eligibility restrictions', () => {
