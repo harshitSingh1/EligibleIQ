@@ -648,9 +648,9 @@ export async function revalidateSingleOpportunityEvidence(
   });
 
   if (atsEndpoint) {
+    const useBoardGroupedFetch =
+      atsEndpoint.kind === 'ashby_api' || context.groupAtsByBoard === true;
     try {
-      const useBoardGroupedFetch =
-        atsEndpoint.kind === 'ashby_api' || context.groupAtsByBoard === true;
 
       let res: RevalidationFetchResponse;
       let payload: Record<string, unknown> | null = null;
@@ -745,7 +745,9 @@ export async function revalidateSingleOpportunityEvidence(
                 statusCode: 0,
                 finalUrl: atsEndpoint.boardUrl,
                 jobsById: new Map(),
-                errorMessage: err instanceof Error ? err.message : 'Board fetch failure',
+                errorMessage: err instanceof SecureExternalFetchError
+                  ? `${err.code}: ${err.message}`
+                  : err instanceof Error ? err.message : 'Board fetch failure',
               };
             }
           })();
@@ -1098,7 +1100,7 @@ export async function revalidateSingleOpportunityEvidence(
         title: opp.title,
         organization: opp.organization,
         currentStatus: opp.status,
-        checkedUrl: atsEndpoint.apiUrl,
+        checkedUrl: useBoardGroupedFetch ? atsEndpoint.boardUrl : atsEndpoint.apiUrl,
         checkStrategy: atsEndpoint.kind,
         revalidationStatus: 'unreachable_or_blocked',
         recommendedReviewStatus: 'needs_availability_verification',

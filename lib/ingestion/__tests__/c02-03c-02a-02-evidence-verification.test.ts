@@ -804,6 +804,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     });
     const availResilient = resilientBatch.assessments[0].checks.find((c) => c.id === 'availability');
     expect(['unavailable', 'unknown']).toContain(availResilient?.result);
+    expect(availResilient?.reason).toContain('HTTP 429 Too Many Requests');
     expect(resilientBatch.assessments[0].readiness).toBe('needs_evidence');
 
     const loaded = await loadEvidenceAssessmentsByTargets(
@@ -886,7 +887,9 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const allowed = await run(src);
     expect(fetchCount).toBe(1);
     expect(allowed.assessments[0].checks.find((check) => check.id === 'source')?.result).toBe('passed');
-    expect(['unavailable', 'unknown']).toContain(allowed.assessments[0].checks.find((check) => check.id === 'availability')?.result);
+    const unavailable = allowed.assessments[0].checks.find((check) => check.id === 'availability');
+    expect(['unavailable', 'unknown']).toContain(unavailable?.result);
+    expect(unavailable?.reason).toContain('malformed or incomplete');
     expect(allowed.assessments[0].verifiedAt).toBeNull();
     expect(allowed.assessments[0].observationFresh).toBe(false);
   });

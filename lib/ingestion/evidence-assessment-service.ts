@@ -456,6 +456,11 @@ function mapRevalidationReportToLiveObservation(params: {
 
   const httpTag = report.httpStatus !== null ? `http:${report.httpStatus}` : 'http:none';
   const evidenceRef = `live:${report.checkStrategy}:${httpTag}:${report.checkedUrl}`;
+  // A failed request is not a verification, but its bounded diagnostic is useful
+  // in the private moderation queue and CLI report (e.g. 429 vs payload limit).
+  const diagnostic = state === 'unavailable' || state === 'unknown'
+    ? buildBoundedExcerpt(report.warnings.join('; '), 320)
+    : '';
 
   return {
     observation: {
@@ -464,6 +469,7 @@ function mapRevalidationReportToLiveObservation(params: {
       observedAt,
       evidenceRef,
       state,
+      ...(diagnostic ? { diagnostic } : {}),
     },
     httpStatus: report.httpStatus,
     finalUrl: report.finalUrl,

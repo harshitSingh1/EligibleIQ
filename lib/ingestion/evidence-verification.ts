@@ -14,6 +14,8 @@ export interface AvailabilityObservation {
   observedAt: string;
   evidenceRef: string;
   state: 'open' | 'closed' | 'upcoming' | 'unknown' | 'unavailable';
+  /** Bounded server-generated explanation for an inconclusive live attempt. */
+  diagnostic?: string;
 }
 export interface VerificationInput {
   sourceId: string;
@@ -36,7 +38,9 @@ export function assessEvidence(input: VerificationInput) {
   const fresh = matching && Number.isFinite(input.nowMs) && Number.isFinite(input.maxAgeMs) && input.maxAgeMs > 0 && Number.isFinite(observedMs) && observedMs <= input.nowMs && input.nowMs - observedMs <= input.maxAgeMs;
   let availability = unknown(!input.sourceApproved ? 'Source governance blocks live availability verification' : 'No fresh exact-vacancy observation');
   if (o && matching && fresh && input.sourceApproved) {
-    availability = {result: o.state === 'open' ? 'passed' : o.state === 'closed' || o.state === 'upcoming' ? 'failed' : o.state === 'unavailable' ? 'unavailable' : 'unknown', reason: 'Observed availability: ' + o.state, evidenceRefs:[o.evidenceRef]};
+    const diagnostic = o.state === 'unavailable' || o.state === 'unknown'
+      ? buildBoundedExcerpt(o.diagnostic, 320) : '';
+    availability = {result: o.state === 'open' ? 'passed' : o.state === 'closed' || o.state === 'upcoming' ? 'failed' : o.state === 'unavailable' ? 'unavailable' : 'unknown', reason: 'Observed availability: ' + o.state + (diagnostic ? ` (${diagnostic})` : ''), evidenceRefs:[o.evidenceRef]};
   }
   const checks = criteria.map(id => {
     const mandatory = !(id === 'deadline' || id === 'compensation') || !input.optionalCriteria?.includes(id);
