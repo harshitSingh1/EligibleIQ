@@ -339,7 +339,7 @@ describe('C02.03C.01 Large-Scale Official Employer Source Discovery & Intelligen
     ).toBe('not_india_relevant');
   });
 
-  it('9. excludes experienced Associate, Junior, and Graduate titles requiring prior years of experience', () => {
+  it('9. excludes roles above the 24-month experience limit while allowing explicitly early-career Graduate titles', () => {
     const fresherGrad = analyzeAtsPosting({
       title: 'Graduate Software Engineer - University Grad',
       primaryLocation: 'Bengaluru, India',
@@ -361,7 +361,12 @@ describe('C02.03C.01 Large-Scale Official Employer Source Discovery & Intelligen
       primaryLocation: 'Hyderabad, India',
       descriptionText: 'Minimum 2 years of industry experience required in supply chain.',
     });
-    expect(experiencedGraduate.eligibleForStudentStaging).toBe(false);
+    // Owner-approved early-career scope permits a verified minimum of 24 months.
+    expect(experiencedGraduate.eligibleForStudentStaging).toBe(true);
+    expect(experiencedGraduate.minExperienceMonths).toBe(24);
+    expect(experiencedGraduate.maxExperienceMonths).toBeNull();
+    expect(experiencedGraduate.audienceRelevance).toBe('early_career_experience_required');
+    expect(experiencedGraduate.explicitlyAcceptsFreshers).toBe(false);
 
     const experiencedJunior = analyzeAtsPosting({
       title: 'Junior Data Engineer',
