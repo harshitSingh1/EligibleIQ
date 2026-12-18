@@ -40,6 +40,7 @@ import {
 import {
   EXPECTED_PRODUCTION_DATABASE_ID,
   EXPECTED_PRODUCTION_PROJECT_ID,
+  classifyStagingRawRevision,
   parseCatalogueCliArgs,
   validateProductionTargetEnvironment,
   verifyOwnerSuperAdminIdentity,
@@ -1042,5 +1043,38 @@ describe('C02.03A — 7. Prepared live-verified Indian opportunity dataset integ
     expect(staged.persistedPendingReviewIds.length).toBe(29);
     expect(staged.autoPublishedCount).toBe(0);
     expect(store.get('publicOpportunities')?.size ?? 0).toBe(0);
+  });
+});
+
+
+describe('C02 staging inventory raw-revision classification', () => {
+  const staged = {
+    ingestionIdentityId: 'ing-test',
+    sourceId: 'src-test',
+    externalRecordId: 'ats:board:1',
+    contentHashSha256: 'a'.repeat(64),
+  };
+
+  test('only the exact same raw identity and content hash match', () => {
+    expect(classifyStagingRawRevision(staged, { ...staged })).toBe('matches_current_raw');
+    expect(classifyStagingRawRevision(staged, {
+      ...staged, contentHashSha256: 'b'.repeat(64),
+    })).toBe('stale_raw_revision');
+    expect(classifyStagingRawRevision(staged, {
+      ...staged, sourceId: 'another-source',
+    })).toBe('identity_conflict');
+    expect(classifyStagingRawRevision(staged, {
+      ...staged, externalRecordId: 'ats:board:2',
+    })).toBe('identity_conflict');
+    expect(classifyStagingRawRevision(staged, {
+      ...staged, ingestionIdentityId: 'ing-other',
+    })).toBe('identity_conflict');
+  });
+
+  test('missing capture or hash never looks current', () => {
+    expect(classifyStagingRawRevision(staged, null)).toBe('raw_missing');
+    expect(classifyStagingRawRevision(staged, {
+      ...staged, contentHashSha256: '',
+    })).toBe('hash_missing');
   });
 });

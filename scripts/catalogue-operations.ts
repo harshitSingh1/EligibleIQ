@@ -70,8 +70,11 @@ import {
   type SourceActivationManifestV1,
 } from '@/lib/ingestion/durable-source-governance';
 import {
+  getRawRecordsByIdentitiesFromFirestore,
   listSourcesFromFirestore,
   listStagingItemsFromFirestore,
+  type DurableIngestionStagingItem,
+  type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
 import { planTargetedGreenhouseEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
@@ -549,7 +552,7 @@ Operations:
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
   run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse vacancies (max 3/source)
-  inspect-staging          Inspect durable /ingestionStagingItems and pending_review opportunities
+  inspect-staging          Inspect pending staging/raw revisions and pending_review opportunities; --out saves JSON
   audit-staging-quality    Read-only audit of pending /ingestionStagingItems quality, aliases, enrichment, and normalized diffs
   reconcile-staging        Non-destructively normalize pending /ingestionStagingItems metadata (dry-run default; --apply required; never auto-publishes/deletes)
   import-candidates        Validate or import portable JSON/JSONL dataset into pending_review
@@ -645,6 +648,23 @@ function ensureSafeLocalPath(rawFilePath: string): string {
 
 function readTextFileUtf8NoBom(filePath: string): string {
   return stripUtf8Bom(fs.readFileSync(filePath, 'utf8'));
+}
+
+// Inventory only: a hash match is not a verification or publication decision.
+export function classifyStagingRawRevision(
+  staging: Pick<DurableIngestionStagingItem, 'ingestionIdentityId' | 'sourceId' | 'externalRecordId' | 'contentHashSha256'>,
+  raw: Pick<DurableRawRecordDocument, 'ingestionIdentityId' | 'sourceId' | 'externalRecordId' | 'contentHashSha256'> | null
+): 'matches_current_raw' | 'stale_raw_revision' | 'raw_missing' | 'identity_conflict' | 'hash_missing' {
+  if (!raw) return 'raw_missing';
+  if (
+    raw.ingestionIdentityId !== staging.ingestionIdentityId ||
+    raw.sourceId !== staging.sourceId ||
+    (raw.externalRecordId ?? null) !== (staging.externalRecordId ?? null)
+  ) return 'identity_conflict';
+  if (!raw.contentHashSha256 || !staging.contentHashSha256) return 'hash_missing';
+  return raw.contentHashSha256 === staging.contentHashSha256
+    ? 'matches_current_raw'
+    : 'stale_raw_revision';
 }
 
 async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
@@ -1456,65 +1476,88 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
 
     case 'inspect-staging': {
       const stagingItems = await listStagingItemsFromFirestore({ db, limit: 250 });
+      // Query pending records independently: historical rows must not crowd out the queue.
+      const pendingStaging = await listStagingItemsFromFirestore({
+        db,
+        status: 'pending_review',
+        limit: 500,
+      });
+      const rawRecords = await getRawRecordsByIdentitiesFromFirestore(
+        pendingStaging.map((item) => item.ingestionIdentityId),
+        { db }
+      );
+      const rawByIdentity = new Map(rawRecords.map((raw) => [raw.ingestionIdentityId, raw]));
       const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
       const pendingOpps = adminCat.opportunities.filter((o) => o.status === 'pending_review');
 
-      console.log(
-        JSON.stringify(
-          {
-            operation: 'inspect-staging',
-            ingestionStagingSummary: {
-              total: stagingItems.length,
-              pending_review: stagingItems.filter((i) => i.status === 'pending_review').length,
-              approved_published: stagingItems.filter((i) => i.status === 'approved_published')
-                .length,
-              rejected: stagingItems.filter((i) => i.status === 'rejected').length,
-              superseded: stagingItems.filter((i) => i.status === 'superseded').length,
-            },
-            pendingStagingItems: stagingItems
-              .filter((i) => i.status === 'pending_review')
-              .map((i) => ({
-                id: i.id,
-                sourceId: i.sourceId,
-                sourceName: i.sourceName,
-                proposalKind: i.proposalKind,
-                targetOpportunityId: i.targetOpportunityId ?? null,
-                title: i.proposedOpportunity.title,
-                organization: i.proposedOpportunity.organization,
-                canonicalOrganization:
-                  i.proposedOpportunity.canonicalOrganization ?? i.proposedOpportunity.organization,
-                deadline: i.proposedOpportunity.deadline,
-                deadlineExactAt: i.proposedOpportunity.deadlineExactAt ?? null,
-                availabilityStatus: i.proposedOpportunity.availabilityStatus ?? null,
-                enrichmentStatus:
-                  i.enrichmentStatus ?? i.proposedOpportunity.enrichmentStatus ?? 'complete',
-                audienceRelevance:
-                  i.audienceRelevance?.audienceRelevance ?? i.audienceRelevance?.category ?? null,
-                relevanceConfidence: i.audienceRelevance?.relevanceConfidence ?? null,
-                materialChangesCount: i.materialChanges.length,
-                materialChanges: i.materialChanges,
-                officialUrl: i.proposedOpportunity.officialUrl,
-                experienceRequirementStatus:
-                  i.proposedOpportunity.experienceRequirementStatus ?? 'unknown',
-                unknownEligibilityFields: i.proposedOpportunity.unknownEligibilityFields ?? [],
-              })),
-            pendingReviewOpportunitiesCount: pendingOpps.length,
-            pendingReviewOpportunities: pendingOpps.map((o) => ({
-              id: o.id,
-              title: o.title,
-              organization: o.organization,
-              category: o.category,
-              deadline: o.deadline,
-              deadlineExactAt: o.deadlineExactAt ?? null,
-              officialUrl: o.officialUrl,
-              experienceRequirementStatus: o.experienceRequirementStatus ?? null,
-              unknownEligibilityFields: o.unknownEligibilityFields ?? [],
-            })),
-          },
-          null,
-          2
-        )
-      );
+      const report = {
+        operation: 'inspect-staging',
+        capturedAt: nowIso,
+        stagingSummarySampleLimitReached: stagingItems.length >= 250,
+        pendingInventoryLimitReached: pendingStaging.length >= 500,
+        pendingStagingInventoryCount: pendingStaging.length,
+        ingestionStagingSummary: {
+          total: stagingItems.length,
+          pending_review: stagingItems.filter((i) => i.status === 'pending_review').length,
+          approved_published: stagingItems.filter((i) => i.status === 'approved_published')
+            .length,
+          rejected: stagingItems.filter((i) => i.status === 'rejected').length,
+          superseded: stagingItems.filter((i) => i.status === 'superseded').length,
+        },
+        pendingStagingItems: pendingStaging.map((i) => {
+          const raw = rawByIdentity.get(i.ingestionIdentityId) ?? null;
+          return {
+            ingestionIdentityId: i.ingestionIdentityId,
+            externalRecordId: i.externalRecordId ?? null,
+            contentHashSha256: i.contentHashSha256,
+            currentRawContentHashSha256: raw?.contentHashSha256 ?? null,
+            currentRawLastSeenAt: raw?.lastSeenAt ?? null,
+            rawRevisionStatus: classifyStagingRawRevision(i, raw),
+            updatedAt: i.updatedAt,
+            id: i.id,
+            sourceId: i.sourceId,
+            sourceName: i.sourceName,
+            proposalKind: i.proposalKind,
+            targetOpportunityId: i.targetOpportunityId ?? null,
+            title: i.proposedOpportunity.title,
+            organization: i.proposedOpportunity.organization,
+            canonicalOrganization:
+              i.proposedOpportunity.canonicalOrganization ?? i.proposedOpportunity.organization,
+            deadline: i.proposedOpportunity.deadline,
+            deadlineExactAt: i.proposedOpportunity.deadlineExactAt ?? null,
+            availabilityStatus: i.proposedOpportunity.availabilityStatus ?? null,
+            enrichmentStatus:
+              i.enrichmentStatus ?? i.proposedOpportunity.enrichmentStatus ?? 'complete',
+            audienceRelevance:
+              i.audienceRelevance?.audienceRelevance ?? i.audienceRelevance?.category ?? null,
+            relevanceConfidence: i.audienceRelevance?.relevanceConfidence ?? null,
+            materialChangesCount: i.materialChanges.length,
+            materialChanges: i.materialChanges,
+            officialUrl: i.proposedOpportunity.officialUrl,
+            experienceRequirementStatus:
+              i.proposedOpportunity.experienceRequirementStatus ?? 'unknown',
+            unknownEligibilityFields: i.proposedOpportunity.unknownEligibilityFields ?? [],
+          };
+        }),
+        pendingReviewOpportunitiesCount: pendingOpps.length,
+        pendingReviewOpportunities: pendingOpps.map((o) => ({
+          id: o.id,
+          title: o.title,
+          organization: o.organization,
+          category: o.category,
+          deadline: o.deadline,
+          deadlineExactAt: o.deadlineExactAt ?? null,
+          officialUrl: o.officialUrl,
+          experienceRequirementStatus: o.experienceRequirementStatus ?? null,
+          unknownEligibilityFields: o.unknownEligibilityFields ?? [],
+        })),
+      };
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      }
+      console.log(JSON.stringify(report, null, 2));
       return;
     }
 
