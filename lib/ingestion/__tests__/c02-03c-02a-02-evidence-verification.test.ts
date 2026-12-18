@@ -56,6 +56,11 @@ import {
   planStagingEligibilityRepair,
   runStagingEligibilityRepairServer,
 } from '@/lib/ingestion/staging-eligibility-repair';
+import {
+  parseStaleProposalPreview,
+  planStaleProposalSupersession,
+  runStaleProposalSupersessionServer,
+} from '@/lib/ingestion/stale-staging-supersession';
 import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
 import {
   GET as getModerationRoute,
@@ -225,7 +230,8 @@ function createMockFirestore(initialEntries: Array<[string, Record<string, unkno
     runTransaction: async <T>(fn: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
       const staged: Array<{ path: string; val: Record<string, unknown> }> = [];
       const tx = {
-        get: async (ref: { path: string }) => {
+        get: async (ref: { path: string; get?: () => Promise<unknown> }) => {
+          if (typeof ref.get === 'function') return ref.get();
           const val = store.get(ref.path);
           return {
             id: ref.path.split('/').pop()!,
@@ -234,8 +240,8 @@ function createMockFirestore(initialEntries: Array<[string, Record<string, unkno
             data: () => (val !== undefined ? structuredClone(val) : undefined),
           };
         },
-        set: (ref: { path: string }, data: Record<string, unknown>) => {
-          staged.push({ path: ref.path, val: structuredClone(data) });
+        set: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) => {
+          staged.push({ path: ref.path, val: opts?.merge ? { ...structuredClone(store.get(ref.path) || {}), ...structuredClone(data) } : structuredClone(data) });
         },
       };
       const result = await fn(tx);
@@ -1523,5 +1529,83 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(uiHelperSrc).not.toMatch(/[—–]/);
     expect(panelSrc).not.toMatch(/[—–]/);
     expect(inspSrc).not.toMatch(/[—–]/);
+  });
+});
+
+describe('Offline stale material proposal supersession', () => {
+  const fixtures = () => {
+    const old = makeStagingItem('chg_old', {
+      proposalKind: 'material_change_proposal', targetOpportunityId: 'opp_canonical',
+      contentHashSha256: 'a'.repeat(64),
+    });
+    const raw = makeRawRecord(old.id, old.sourceId, {
+      extractionValidationStatus: 'valid', contentHashSha256: 'b'.repeat(64),
+    });
+    const replacement = { ...old, id: 'chg_current', contentHashSha256: raw.contentHashSha256 };
+    return { old, raw, replacement };
+  };
+
+  it('only plans a unique exact pending material replacement with valid current raw', () => {
+    const { old, raw, replacement } = fixtures();
+    const plan = (siblings: DurableIngestionStagingItem[]) => planStaleProposalSupersession(old, raw, siblings);
+    expect(plan([old, replacement]).replacementId).toBe(replacement.id);
+    expect(plan([old]).action).toBe('skipped');
+    expect(plan([replacement, { ...replacement, id: 'chg_second' }]).action).toBe('skipped');
+    for (const changed of [
+      { ...replacement, status: 'superseded' as const },
+      { ...replacement, sourceId: 'other' },
+      { ...replacement, externalRecordId: 'other' },
+      { ...replacement, targetOpportunityId: 'other' },
+      { ...replacement, ingestionIdentityId: 'other' },
+      { ...replacement, proposalKind: 'closure_detected_proposal' as const },
+      { ...replacement, contentHashSha256: 'c'.repeat(64) },
+      { ...replacement, validation: { ...replacement.validation, schemaValid: false } },
+    ]) expect(plan([changed]).action).toBe('skipped');
+    expect(planStaleProposalSupersession(old, null, [replacement]).action).toBe('skipped');
+    expect(planStaleProposalSupersession(old, { ...raw, sourceId: 'other' }, [replacement]).action).toBe('skipped');
+    expect(planStaleProposalSupersession(replacement, raw, [replacement]).action).toBe('skipped');
+    expect(planStaleProposalSupersession({ ...old, proposalKind: 'new_discovery' }, raw, [replacement]).action).toBe('skipped');
+    expect(planStaleProposalSupersession({ ...old, proposalKind: 'closure_detected_proposal' }, raw, [replacement]).action).toBe('skipped');
+  });
+
+  it('dry-runs, rejects a stale lease, and writes only superseded status and audit with exact preview', async () => {
+    const { old, raw, replacement } = fixtures();
+    const oldPath = FIRESTORE_INGESTION_STAGING_COLLECTION + '/' + old.id;
+    const nextPath = FIRESTORE_INGESTION_STAGING_COLLECTION + '/' + replacement.id;
+    const rawPath = FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION + '/' + raw.ingestionIdentityId;
+    const evidencePath = FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION + '/test-stale-evidence';
+    const { db, store } = createMockFirestore([
+      [oldPath, old as unknown as Record<string, unknown>],
+      [nextPath, replacement as unknown as Record<string, unknown>],
+      [rawPath, raw as unknown as Record<string, unknown>],
+      [evidencePath, { version: 4 }],
+      ['opportunities/opp_canonical', { status: 'published' }],
+      ['publicOpportunities/opp_canonical', { status: 'published' }],
+    ]);
+    const before = structuredClone(store);
+    const opts = { db, ids: [old.id], nowIso: '2026-12-18T18:00:00.000Z' };
+    const actor = makeSuperAdminIdentity();
+    const preview = await runStaleProposalSupersessionServer(actor, { ...opts, mode: 'dry_run' });
+    expect(preview.entries[0].action).toBe('supersede');
+    expect(store).toEqual(before);
+    const expectedPlans = parseStaleProposalPreview(preview);
+    store.set(nextPath, { ...before.get(nextPath)!, updatedAt: '2026-12-18T18:01:00.000Z' });
+    const changed = structuredClone(store);
+    const rejected = await runStaleProposalSupersessionServer(actor, { ...opts, mode: 'apply', expectedPlans });
+    expect(rejected.entries[0].applied).toBe(false);
+    expect(store).toEqual(changed);
+    store.set(nextPath, before.get(nextPath)!);
+    const result = await runStaleProposalSupersessionServer(actor, { ...opts, mode: 'apply', expectedPlans });
+    expect(result.entries[0].applied).toBe(true);
+    expect(store.get(oldPath)?.status).toBe('superseded');
+    expect(store.get(oldPath)?.contentHashSha256).toBe(old.contentHashSha256);
+    expect(store.get(oldPath)?.proposedOpportunity).toEqual(old.proposedOpportunity);
+    for (const [key, value] of before) if (key !== oldPath) expect(store.get(key)).toEqual(value);
+    expect([...store.keys()].filter((key) => key.startsWith('adminAuditLogs/'))).toHaveLength(1);
+    expect(result.autoPublishedCount).toBe(0);
+    expect(result.externalHttpRequests).toBe(0);
+    const repeated = await runStaleProposalSupersessionServer(actor, { ...opts, mode: 'apply', expectedPlans });
+    expect(repeated.entries[0].applied).toBe(false);
+    expect(parseCatalogueCliArgs(['supersede-stale-proposals', '--ids=' + old.id]).operation).toBe('supersede-stale-proposals');
   });
 });

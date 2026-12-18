@@ -119,6 +119,8 @@ import {
   runStagingEligibilityRepairServer,
 } from '@/lib/ingestion/staging-eligibility-repair';
 
+import { parseStaleProposalPreview, runStaleProposalSupersessionServer } from '@/lib/ingestion/stale-staging-supersession';
+
 export const EXPECTED_PRODUCTION_PROJECT_ID = 'maukaloop';
 export const EXPECTED_PRODUCTION_DATABASE_ID = 'ai-studio-a0907ed4-b1cc-472e-9c9b-add3e7731d11';
 
@@ -152,6 +154,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'verify-discovered-sources',
   'assess-evidence',
   'repair-staging-eligibility',
+  'supersede-stale-proposals',
 ] as const;
 
 export type CatalogueCliOperation = (typeof SUPPORTED_CLI_OPERATIONS)[number];
@@ -569,6 +572,7 @@ Operations:
   verify-public-catalogue  Verify live publicOpportunities projection & student-facing discovery
   verify-discovered-sources Validate discovery manifest offline (default) or run bounded read-only ATS probes (--verify-live) with zero Firestore writes
   assess-evidence          Run 10-point automated evidence verification (offline dry-run default; --verify-live, --apply, --out, --csv-out)
+  supersede-stale-proposals  Retire only stale material proposals with a unique current pending replacement (offline preview --ids + --out; apply --file + --out + --apply)
   repair-staging-eligibility  Rebuild conflicted ATS eligibility offline (preview --ids + --out; apply --file=<preview> --out + --apply; no publication)
 
 Required Identity Argument:
@@ -2159,6 +2163,38 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           2
         )
       );
+      return;
+    }
+
+    case 'supersede-stale-proposals': {
+      if (args.verifyLive || args.approvePublish) throw new Error('Stale proposal supersession is offline and cannot publish.');
+      if (!args.out) throw new Error('supersede-stale-proposals requires --out=<report.json>.');
+      const outputPath = ensureSafeLocalPath(args.out);
+      let ids = args.ids;
+      let expectedPlans: Map<string, string> | undefined;
+      if (mode === 'apply') {
+        if (!args.file || args.ids.length) throw new Error('Apply requires --file=<dry-run-preview.json>, not --ids.');
+        const previewPath = ensureSafeLocalPath(args.file);
+        if (previewPath === outputPath) throw new Error('Apply report must not overwrite the preview.');
+        expectedPlans = parseStaleProposalPreview(JSON.parse(readTextFileUtf8NoBom(previewPath)));
+        ids = [...expectedPlans.keys()];
+        if (!ids.length) throw new Error('No safe supersession plans in preview.');
+      } else if (!ids.length || args.file) {
+        throw new Error('Dry run requires --ids=<comma-separated staging IDs>, not --file.');
+      }
+      const report = await runStaleProposalSupersessionServer(actor, { db, ids, mode, nowIso, expectedPlans });
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+      fs.writeFileSync(outputPath, JSON.stringify(report, null, 2), 'utf8');
+      console.log(JSON.stringify({
+        operation: 'supersede-stale-proposals', mode, reportSavedTo: outputPath,
+        total: report.entries.length,
+        planned: report.entries.filter((entry) => entry.action === 'supersede').length,
+        skipped: report.entries.filter((entry) => entry.action === 'skipped').length,
+        applied: report.entries.filter((entry) => entry.applied).length,
+        entries: report.entries.map(({ stagingId, title, organization, replacementId, action, reason, applied }) =>
+          ({ stagingId, title, organization, replacementId, action, reason, applied })),
+        autoPublishedCount: report.autoPublishedCount, externalHttpRequests: report.externalHttpRequests,
+      }, null, 2));
       return;
     }
 
