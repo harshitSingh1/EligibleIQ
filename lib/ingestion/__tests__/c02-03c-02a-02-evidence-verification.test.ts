@@ -61,6 +61,7 @@ import {
   planStaleProposalSupersession,
   runStaleProposalSupersessionServer,
 } from '@/lib/ingestion/stale-staging-supersession';
+import { evaluateAtsPublicationGate } from '@/lib/ingestion/ats-publication-gate';
 import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
 import {
   GET as getModerationRoute,
@@ -926,6 +927,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
   it('4. Live ATS batch groups Greenhouse/Lever/Ashby boards (<= 1 fetch per board), detects soft closures, handles 429/timeouts without closing, and updates /evidenceVerificationAssessments revisions cleanly without touching /opportunities', async () => {
     const src = makeSource('src_gh_sarvam', { allowedPaths: ['/v1/boards/sarvam/jobs'] });
     const stg1 = makeStagingItem('stg_gh_1', {
+      connectorType: 'greenhouse_job_board',
       sourceId: src.id,
       externalRecordId: '4051001',
       canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
@@ -947,6 +949,7 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       },
     });
     const raw1 = makeRawRecord('stg_gh_1', src.id, {
+      extractionValidationStatus: 'valid',
       externalRecordId: '4051001',
       canonicalUrl: 'https://job-boards.greenhouse.io/sarvam/jobs/4051001',
     });
@@ -1031,6 +1034,34 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(a1.version).toBe(1);
     expect(a1.evidenceCapturedAt).toBe('2026-12-16T06:30:00.000Z');
     expect(a1.verifiedAt).toBe('2026-12-16T10:30:00.000Z');
+
+    const gateActor = { uid: identity.uid, email: identity.email! };
+    const gateInput = {
+      stagingItem: stg1, rawRecord: raw1, sourceRecord: src, canonicalOpportunity: null,
+      publishedOpportunities: [], previousAssessment: a1, nowIso: '2026-12-16T10:31:00.000Z',
+    };
+    const gate = evaluateAtsPublicationGate(gateInput, gateActor);
+    expect(gate.allowed).toBe(true);
+    expect(gate.token).toMatch(/^[a-f0-9]{64}$/);
+    expect(evaluateAtsPublicationGate({ ...gateInput, nowIso: '2026-12-17T10:31:00.000Z' }, gateActor).allowed).toBe(false);
+    expect(evaluateAtsPublicationGate({ ...gateInput, previousAssessment: null }, gateActor).allowed).toBe(false);
+    expect(evaluateAtsPublicationGate({ ...gateInput, previousAssessment: a2 }, gateActor).allowed).toBe(false);
+    expect(evaluateAtsPublicationGate({ ...gateInput, rawRecord: { ...raw1, contentHashSha256: 'changed' } }, gateActor).allowed).toBe(false);
+    expect(evaluateAtsPublicationGate({ ...gateInput, stagingItem: { ...stg1, updatedAt: '2026-12-16T10:31:00.000Z' } }, gateActor).allowed).toBe(false);
+    expect(evaluateAtsPublicationGate({ ...gateInput, sourceRecord: { ...src, permissionStatus: 'prohibited_or_unverified' } }, gateActor).allowed).toBe(false);
+    const reportArgs = {
+      pendingOpportunities: [], pendingStagingItems: [stg1], publishedOpportunities: [],
+      referenceNowIso: gateInput.nowIso,
+    };
+    const readyReport = buildBulkReviewReport({ ...reportArgs, atsPublicationGatesById: { [stg1.id]: gate } });
+    expect(readyReport.items[0].atsPublicationGate).toBe('passed');
+    expect(readyReport.approvalManifestTemplate.entries[0].atsEvidenceToken).toBe(gate.token);
+    expect(readyReport.approvalManifestTemplate.entries[0].approved).toBe(false);
+    expect(readyReport.approvalManifestTemplate.entries[0].verificationNotes).toBe('');
+    const heldReport = buildBulkReviewReport({ ...reportArgs, atsPublicationGatesById: {} });
+    expect(heldReport.items[0].atsPublicationGate).toBe('held');
+    expect(heldReport.items[0].reviewStatus).not.toBe('ready_for_approval');
+
 
     expect(a2.readiness).toBe('blocked');
     const availCheck2 = a2.checks.find((c) => c.id === 'availability');

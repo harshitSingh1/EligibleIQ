@@ -1892,10 +1892,15 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         limit: 250,
       });
       const pendingOpps = adminCat.opportunities.filter((o) => o.status === 'pending_review');
+      const published = adminCat.opportunities.filter((o) => o.status === 'published');
+      const atsPublicationGatesById = await (await import('@/lib/ingestion/ats-publication-gate')).loadAtsPublicationGates(
+        pendingStaging, published, { uid: actor.uid, email: actor.email! }, { db, nowIso },
+      );
       const report = buildBulkReviewReport({
         pendingOpportunities: pendingOpps,
         pendingStagingItems: pendingStaging,
-        publishedOpportunities: adminCat.opportunities.filter((o) => o.status === 'published'),
+        publishedOpportunities: published,
+        atsPublicationGatesById,
         referenceNowIso: nowIso,
       });
 
@@ -1990,6 +1995,11 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         verificationWarnings: it.verificationWarnings,
         proposedCorrections: it.proposedCorrections,
         evidenceFingerprint: it.evidenceFingerprint,
+        verificationReadiness: it.verificationReadiness,
+        verificationFreshness: it.verificationFreshness,
+        verifiedAt: it.verifiedAt,
+        atsPublicationGate: it.atsPublicationGate,
+        atsPublicationGateReason: it.atsPublicationGateReason,
       });
 
       console.log(

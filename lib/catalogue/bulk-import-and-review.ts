@@ -31,7 +31,8 @@ import {
   type OpportunityAvailabilityStatus,
   type OpportunityRecord,
 } from '@/lib/opportunities-data';
-import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
+import { requiresAtsPublicationEvidence, type PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
+import type { AtsPublicationGate } from '@/lib/ingestion/ats-publication-gate';
 import {
   ALLOWED_APPLICATION_CYCLE_TYPES,
   ALLOWED_AVAILABILITY_STATUSES,
@@ -1458,6 +1459,9 @@ export interface BulkReviewCandidateReportItem {
   verifiedAt?: string | null;
   evidenceMissingSummary?: string | null;
   evidenceBlockingSummary?: string | null;
+  atsPublicationGate?: 'passed' | 'held';
+  atsPublicationGateReason?: string;
+  atsEvidenceToken?: string | null;
 }
 
 export interface BulkApprovalManifestEntry {
@@ -1482,6 +1486,7 @@ export interface BulkApprovalManifestEntry {
   reviewStatusAtGeneration: BulkReviewDecisionStatus;
   evidenceFingerprint: string;
   proposedActionAtReview: BulkReviewProposedAction;
+  atsEvidenceToken?: string | null;
 }
 
 export interface BulkPublishApprovalManifestV1 {
@@ -2075,6 +2080,7 @@ export function buildBulkReviewReport(params: {
   pendingStagingItems: DurableIngestionStagingItem[];
   publishedOpportunities: OpportunityRecord[];
   evidenceAssessmentsByTargetId?: Record<string, PersistedVerificationAssessment>;
+  atsPublicationGatesById?: Record<string, AtsPublicationGate>;
   referenceNowIso?: string;
   manifestTtlHours?: number;
 }): BulkReviewReport {
@@ -2253,6 +2259,34 @@ export function buildBulkReviewReport(params: {
     }
   }
 
+  // Server-generated gate data, when supplied, may only add a hold; it
+  // cannot override an independent legacy expiry/duplicate/metadata safeguard.
+  if (params.atsPublicationGatesById) {
+    const atsIds = new Set(params.pendingStagingItems.filter(requiresAtsPublicationEvidence).map((st) => st.id));
+    for (const item of items) {
+      if (item.sourceKind !== 'ingestion_staging' || !atsIds.has(item.candidateId)) continue;
+      const gate = params.atsPublicationGatesById[item.candidateId];
+      const a = gate?.assessment;
+      item.verificationReadiness = a?.readiness || 'needs_evidence';
+      item.verificationFreshness = a?.freshnessStatus || 'not_verified';
+      item.verifiedAt = a?.verifiedAt || null;
+      item.evidenceMissingSummary = a?.missingEvidence.join(' | ') || null;
+      item.evidenceBlockingSummary = a?.blockingConflicts.join(' | ') || null;
+      item.atsPublicationGate = gate?.allowed ? 'passed' : 'held';
+      item.atsPublicationGateReason = gate?.reason || 'Current ATS evidence gate unavailable.';
+      item.atsEvidenceToken = gate?.token || null;
+      if (!gate?.allowed) {
+        item.reviewReasons.push(item.atsPublicationGateReason);
+        item.blockingReasons.push(item.atsPublicationGateReason);
+        if (item.reviewStatus === 'ready_for_approval' || item.reviewStatus === 'material_change_requires_review') {
+          item.reviewStatus = 'needs_availability_verification';
+          item.reviewGroup = mapReviewStatusToGroup(item.reviewStatus, Boolean(item.proposedCorrections));
+          item.recommendedAction = item.proposedPublicationAction = mapReviewStatusToCoarseAction(item.reviewStatus);
+        }
+      }
+    }
+  }
+
   for (const item of items) {
     countsByStatus[item.reviewStatus] += 1;
     if (item.reviewGroup === 'evidence_backed_candidates') {
@@ -2301,6 +2335,7 @@ export function buildBulkReviewReport(params: {
       reviewStatusAtGeneration: item.reviewStatus,
       evidenceFingerprint: item.evidenceFingerprint,
       proposedActionAtReview: item.proposedPublicationAction,
+      ...(item.atsPublicationGate ? { atsEvidenceToken: item.atsEvidenceToken || null } : {}),
     })),
   };
 
@@ -2384,6 +2419,8 @@ export async function publishApprovedCandidatesServer(
     verificationMethod: string;
     verificationNotes: string;
     expectedEvidenceFingerprint: string | null;
+    expectedAtsEvidenceToken: string | null;
+    explicitManifestNotes: boolean;
   }
 
   const selectedTargets = new Map<string, SelectedApprovalTarget>();
@@ -2435,6 +2472,8 @@ export async function publishApprovedCandidatesServer(
           cleanText(input.reason || '') ||
           `Owner approved manifest entry on ${nowIso}.`,
         expectedEvidenceFingerprint: cleanText(entry.evidenceFingerprint) || null,
+        expectedAtsEvidenceToken: cleanText(entry.atsEvidenceToken || '') || null,
+        explicitManifestNotes: cleanText(entry.verificationNotes || '').length >= 10,
       });
     }
   }
@@ -2456,6 +2495,8 @@ export async function publishApprovedCandidatesServer(
         cleanText(input.reason || '') ||
         `Owner approved explicit candidate ID on ${nowIso}.`,
       expectedEvidenceFingerprint: null,
+      expectedAtsEvidenceToken: null,
+      explicitManifestNotes: false,
     });
   }
 
@@ -2498,6 +2539,14 @@ export async function publishApprovedCandidatesServer(
   for (const st of stagingItems) {
     stagingById.set(st.id, st);
   }
+
+  const selectedAts = stagingItems.filter((st) => selectedTargets.has(st.id) && requiresAtsPublicationEvidence(st));
+  if (selectedAts.length && (!actor?.uid || !actor.email)) {
+    throw new CatalogueServiceError('UNAUTHENTICATED', 'Verified actor required for ATS evidence checks.', 401);
+  }
+  const atsGates = selectedAts.length ? await (await import('@/lib/ingestion/ats-publication-gate')).loadAtsPublicationGates(
+    selectedAts, publishedOpps, { uid: actor!.uid, email: actor!.email! }, { db: options.db, nowIso },
+  ) : {};
 
   const outcomes: PublishApprovedCandidateOutcome[] = [];
   let publishedCount = 0;
@@ -2685,6 +2734,21 @@ export async function publishApprovedCandidatesServer(
 
     if (staging) {
       const p = staging.proposedOpportunity;
+      if (requiresAtsPublicationEvidence(staging)) {
+        const gate = atsGates[staging.id];
+        const validApproval = target.explicitManifestNotes && !!target.expectedEvidenceFingerprint &&
+          !!target.expectedAtsEvidenceToken && gate?.allowed && gate.token === target.expectedAtsEvidenceToken;
+        if (!validApproval) {
+          blockedCount += 1;
+          outcomes.push({
+            candidateId: staging.id, sourceKind: 'ingestion_staging', outcome: 'blocked_validation',
+            publishedOpportunityId: null, publicProjectionSynced: false, auditEventId: null,
+            message: !gate?.allowed ? gate?.reason || 'Current ATS evidence unavailable.'
+              : 'ATS publication requires an explicitly approved current manifest, matching evidence token, and owner-written verification notes (10+ characters). Regenerate review-candidates if evidence changed.',
+          });
+          continue;
+        }
+      }
       const effectiveAvailabilityStatus: OpportunityAvailabilityStatus =
         staging.proposalKind === 'closure_detected_proposal'
           ? 'closed_window'
@@ -2824,6 +2888,9 @@ export async function publishApprovedCandidatesServer(
             verificationStatus: target.verificationStatus,
             verificationMethod: target.verificationMethod,
             verificationNotes: target.verificationNotes,
+            expectedUpdatedAt: staging.updatedAt,
+            expectedMaterialChangeHash: staging.materialChangeHash,
+            expectedAtsEvidenceToken: target.expectedAtsEvidenceToken || undefined,
             reason:
               cleanText(input.reason || '') ||
               `Owner-approved bulk staging publication for ${staging.id}`,
@@ -3963,6 +4030,8 @@ export function formatBulkReviewReportAsCsv(report: BulkReviewReport): string {
     'verifiedAt',
     'evidenceMissingSummary',
     'evidenceBlockingSummary',
+    'atsPublicationGate',
+    'atsPublicationGateReason',
   ];
 
   const rows: string[] = [headers.join(',')];
@@ -4008,6 +4077,8 @@ export function formatBulkReviewReportAsCsv(report: BulkReviewReport): string {
         item.verifiedAt ?? null,
         item.evidenceMissingSummary ?? null,
         item.evidenceBlockingSummary ?? null,
+        item.atsPublicationGate ?? null,
+        item.atsPublicationGateReason ?? null,
       ]
         .map(escapeCsvCell)
         .join(',')

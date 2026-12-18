@@ -102,6 +102,7 @@ import {
   DurableStagedOpportunityPayload,
   FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION,
   FIRESTORE_INGESTION_STAGING_COLLECTION,
+  FIRESTORE_SOURCES_COLLECTION,
   computeDeterministicIngestionIdentity,
   computeDeterministicStagingId,
   computeMaterialChangeHash,
@@ -114,6 +115,7 @@ import {
   saveIngestionRunInFirestore,
   upsertSourceInFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
+import { requiresAtsPublicationEvidence, type PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
 
 async function syncDurableSourceOutcomeInFirestore(params: {
@@ -2580,6 +2582,7 @@ export interface ReviewStagingItemInput {
   verificationNotes?: string;
   expectedUpdatedAt?: string | null;
   expectedMaterialChangeHash?: string | null;
+  expectedAtsEvidenceToken?: string;
   fieldOverrides?: Partial<{
     title: string;
     organization: string;
@@ -2824,6 +2827,16 @@ export async function reviewAndPublishStagingItemServer(
       : {}),
   };
 
+  const needsAtsEvidence = requiresAtsPublicationEvidence(stagingItem);
+  if (needsAtsEvidence && (Object.keys(mergedProposal) as Array<keyof typeof mergedProposal>).some(
+    (key) => mergedProposal[key] !== stagingItem.proposedOpportunity[key],
+  )) {
+    throw new CatalogueServiceError('CONFLICT', 'ATS field overrides must be staged and reassessed before publication.', 409);
+  }
+  const publishedForAts = needsAtsEvidence
+    ? (await loadExistingOpportunitiesBounded(db)).filter((opp) => opp.status === 'published')
+    : [];
+
   const targetOppId =
     stagingItem.targetOpportunityId ||
     deriveCanonicalOppIdForNewDiscovery(stagingItem.ingestionIdentityId);
@@ -2907,6 +2920,30 @@ export async function reviewAndPublishStagingItemServer(
                 'The staging proposal no longer matches the current valid raw capture. Review the latest ingestion record instead.',
                 409
               );
+            }
+          }
+
+          if (requiresAtsPublicationEvidence(fresh)) {
+            const { evaluateAtsPublicationGate } = await import('@/lib/ingestion/ats-publication-gate');
+            const { FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, buildEvidenceAssessmentDocId } =
+              await import('@/lib/ingestion/evidence-assessment-service');
+            const [sourceSnap, assessmentSnap] = await Promise.all([
+              tx.get(db.collection(FIRESTORE_SOURCES_COLLECTION).doc(fresh.sourceId)),
+              tx.get(db.collection(FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION).doc(buildEvidenceAssessmentDocId('staging_item', fresh.id))),
+            ]);
+            const canonical = fresh.targetOpportunityId && existingData
+              ? readCatalogueRecord(targetOppId, existingData, { allowDraftStatus: true }) : null;
+            const gate = evaluateAtsPublicationGate({
+              stagingItem: fresh,
+              rawRecord: rawSnap.exists ? rawSnap.data() as DurableRawRecordDocument : null,
+              sourceRecord: sourceSnap.exists ? sourceSnap.data() as DurableSourceDocument : null,
+              canonicalOpportunity: canonical,
+              publishedOpportunities: publishedForAts,
+              previousAssessment: assessmentSnap.exists ? assessmentSnap.data() as PersistedVerificationAssessment : null,
+              nowIso,
+            }, { uid: actor.uid, email: actor.email! });
+            if (!gate.allowed || (input.expectedAtsEvidenceToken && input.expectedAtsEvidenceToken !== gate.token)) {
+              throw new CatalogueServiceError('CONFLICT', gate.allowed ? 'ATS evidence changed after owner review. Refresh the manifest.' : gate.reason, 409);
             }
           }
 

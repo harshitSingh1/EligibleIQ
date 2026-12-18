@@ -490,3 +490,11 @@ export function evaluateAssessmentFreshness(params: {
   };
 }
 
+
+/** Scope the mandatory publication gate to governed ATS job-board staging.
+ * Recognize exact provider IDs as well as the current connector enum.
+ */
+export function requiresAtsPublicationEvidence(item: { connectorType: string; externalRecordId?: string | null }): boolean {
+  return ['greenhouse_job_board', 'lever_job_board', 'ashby_job_board'].includes(item.connectorType) ||
+    /^(greenhouse|lever|ashby):[^:]+:.+$/i.test(item.externalRecordId || '');
+}
