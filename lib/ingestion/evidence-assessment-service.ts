@@ -1127,6 +1127,7 @@ export function assessStagingItemOnServer(
   let summaryFinding: EvidenceFinding;
   const summaryText = cleanText(proposed.summary || '');
   const isStubSummary =
+    raw?.noticeCaptureComplete === false ||
     item.enrichmentStatus === 'incomplete_title_summary_only' ||
     proposed.enrichmentStatus === 'incomplete_title_summary_only' ||
     summaryText.length < 30 ||
@@ -1137,7 +1138,9 @@ export function assessStagingItemOnServer(
     summaryFinding = {
       result: 'failed',
       reason:
-        'Summary or detail enrichment is incomplete (title/summary stub only); complete detail extraction before review.',
+        raw?.noticeCaptureComplete === false
+          ? 'Official ATS notice capture is incomplete or truncated; obtain complete source detail before approval.'
+          : 'Summary or detail enrichment is incomplete (title/summary stub only); complete detail extraction before review.',
       evidenceRefs: [stagingRef],
     };
   } else {

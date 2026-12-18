@@ -19,7 +19,7 @@ import {
   type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
 import { detectMaterialProposalChanges } from '@/lib/ingestion/durable-ingestion-orchestrator';
-import { analyzeAtsPosting, mapAtsRelevanceConfidenceToScore } from '@/lib/ingestion/ats-eligibility-and-relevance';
+import { analyzeAtsPosting, ATS_NOTICE_CAPTURE_MAX_CHARS, mapAtsRelevanceConfidenceToScore } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import { cleanText } from '@/lib/ingestion/normalization';
 import { resolveAtsApiEndpoint } from '@/lib/catalogue/evidence-revalidation';
 import {
@@ -175,7 +175,10 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
   if (!provider) return skip('No supported exact ATS endpoint.');
   // Capture writer limits: absence beyond a truncated notice is not evidence of absence.
   if (!raw.rawDescription || !cleanText(raw.rawDescription) ||
-      raw.rawDescription.length >= (provider === 'greenhouse' ? 6000 : 4000) ||
+      raw.noticeCaptureComplete === false ||
+      (raw.noticeCaptureComplete === true
+        ? raw.rawDescription.length > ATS_NOTICE_CAPTURE_MAX_CHARS
+        : raw.rawDescription.length >= (provider === 'greenhouse' ? 6000 : 4000)) ||
       (raw.rawEligibilityText || '').length >= 1500) {
     return skip('Raw notice missing or potentially truncated; requires detail review.');
   }

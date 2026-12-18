@@ -158,6 +158,8 @@ export interface DurableRawRecordDocument {
   rawOrganization: string;
   rawDeadlineText: string;
   rawDescription: string;
+  /** Legacy records may lack this marker; false is an explicit review hold. */
+  noticeCaptureComplete?: boolean;
   rawApplicationUrl: string;
   rawEligibilityText: string;
   rawCompensationText: string;

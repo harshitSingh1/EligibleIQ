@@ -53,6 +53,8 @@ import type {
 import type { OpportunityCategory } from '@/lib/opportunities-data';
 import {
   analyzeAtsPosting,
+  ATS_NOTICE_CAPTURE_MAX_CHARS,
+  type AtsNoticeCapture,
   evaluateLightweightAtsListingPromising,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 
@@ -387,14 +389,20 @@ function decodeGreenhouseHtmlEntities(encodedHtml: string): string {
     .replace(/&amp;/gi, '&');
 }
 
-function sanitizeGreenhouseJobContent(rawContent: string | null | undefined): string {
-  if (!rawContent || typeof rawContent !== 'string') return '';
+function captureGreenhouseJobContent(rawContent: string | null | undefined): AtsNoticeCapture {
+  if (!rawContent || typeof rawContent !== 'string') return { text: '', complete: false };
   const decoded = decodeGreenhouseHtmlEntities(rawContent);
   const sanitized = sanitizeUntrustedHtmlToText(decoded, {
     maxBytes: 512 * 1024,
-    maxTextChars: 6000,
+    maxTextChars: ATS_NOTICE_CAPTURE_MAX_CHARS,
   });
-  return sanitized.ok ? cleanText(sanitized.text) : '';
+  return sanitized.ok
+    ? { text: cleanText(sanitized.text), complete: !sanitized.truncated && Boolean(sanitized.text) }
+    : { text: '', complete: false };
+}
+
+function sanitizeGreenhouseJobContent(rawContent: string | null | undefined): string {
+  return captureGreenhouseJobContent(rawContent).text;
 }
 
 function inferAtsCategoryHint(
@@ -1260,7 +1268,8 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       const rawLocationText = cleanText(
         job.location && typeof job.location.name === 'string' ? job.location.name : ''
       );
-      const rawDescription = sanitizeGreenhouseJobContent(job.content);
+      const notice = captureGreenhouseJobContent(job.content);
+      const rawDescription = notice.text;
       const enrichmentStatus: 'complete' | 'incomplete_title_summary_only' =
         rawDescription.length > 0 ? 'complete' : 'incomplete_title_summary_only';
 
@@ -1330,6 +1339,7 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
         rawOrganization,
         rawDeadlineText,
         rawDescription,
+        noticeCaptureComplete: notice.complete,
         rawApplicationUrl: safeAppUrl,
         // Never fabricate eligibility, graduation batches, experience, or compensation
         rawEligibilityText: '',

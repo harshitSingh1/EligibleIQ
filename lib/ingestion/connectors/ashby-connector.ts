@@ -36,7 +36,8 @@ import {
 import { isSafePublicHttpUrl } from '@/lib/catalogue/records';
 import {
   analyzeAtsPosting,
-  sanitizeAtsHtmlToPlainText,
+  captureAtsNoticePlain,
+  captureAtsNoticeHtml,
   type AtsPostingAnalysisResult,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import type {
@@ -435,6 +436,21 @@ export class AshbyJobBoardConnector implements SourceConnector {
       };
     }
 
+    const targeted = context.targetExternalRecordIds !== undefined;
+    const targetKeys = Array.from(new Set(context.targetExternalRecordIds || []));
+    const targetBoard = parseAshbyBoardFromUrl(config.endpointUrl).boardName;
+    const targetPrefix = `ashby:${targetBoard}:`;
+    const targetCap = Math.min(3, source.maxRecordsPerRun, config.maxRecordsPerRun ?? source.maxRecordsPerRun, ASHBY_MAX_RECORDS_HARD_CAP);
+    if (targeted && (!targetBoard || targetKeys.length < 1 || targetKeys.length > targetCap ||
+        targetKeys.some((key) => !key.startsWith(targetPrefix) || !/^[a-zA-Z0-9_-]{1,128}$/.test(key.slice(targetPrefix.length))))) {
+      return {
+        notModified: false, statusCode: 400, rawBodyOrItems: null, nextCheckpoint: {},
+        rateLimitRemaining: null, errorClassification: 'validation_error',
+        errorMessage: 'Targeted enrichment requires 1-3 exact posting IDs from this approved Ashby board.',
+        fetchAttempts: 0, snapshotComplete: false,
+      };
+    }
+
     let effectivePayload = injectedPayload;
     let fetchAttempts = 0;
     const httpOutcomes: Record<string, number> = {};
@@ -446,10 +462,10 @@ export class AshbyJobBoardConnector implements SourceConnector {
         const hasPendingContinuation = Boolean(
           checkpoint?.pendingBatchExternalIds && checkpoint.pendingBatchExternalIds.length > 0
         );
-        if (!hasPendingContinuation && checkpoint?.lastEtag) {
+        if (!targeted && !hasPendingContinuation && checkpoint?.lastEtag) {
           reqHeaders['if-none-match'] = checkpoint.lastEtag;
         }
-        if (!hasPendingContinuation && checkpoint?.lastModifiedHeader) {
+        if (!targeted && !hasPendingContinuation && checkpoint?.lastModifiedHeader) {
           reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
         }
 
@@ -461,6 +477,16 @@ export class AshbyJobBoardConnector implements SourceConnector {
           timeoutMs: source.timeoutMs,
           maxResponseBytes: config.crawlPolicy?.maxResponseBytes ?? ASHBY_DEFAULT_MAX_RESPONSE_BYTES,
         });
+        if (targeted && (liveRes.accessRestrictionDetected ||
+            (liveRes.finalUrl && (new URL(liveRes.finalUrl).origin !== new URL(config.endpointUrl).origin ||
+              new URL(liveRes.finalUrl).pathname !== new URL(config.endpointUrl).pathname)))) {
+          return {
+            notModified: false, statusCode: liveRes.statusCode, rawBodyOrItems: null, nextCheckpoint: {},
+            rateLimitRemaining: null, errorClassification: 'protected_or_paywalled',
+            errorMessage: 'Targeted board response was restricted or redirected outside the exact board.',
+            fetchAttempts, snapshotComplete: false, deferredEnrichmentExternalIds: targetKeys,
+          };
+        }
         httpOutcomes[String(liveRes.statusCode)] = (httpOutcomes[String(liveRes.statusCode)] || 0) + 1;
         effectivePayload = {
           statusCode: liveRes.statusCode,
@@ -507,6 +533,12 @@ export class AshbyJobBoardConnector implements SourceConnector {
     const rateRemHeader = effectivePayload.headers?.['x-ratelimit-remaining'];
     const rateRem = rateRemHeader !== undefined ? Number(rateRemHeader) : null;
     const retryAfterSeconds = parseRetryAfterSeconds(effectivePayload.headers?.['retry-after']);
+
+    if (status === 304 && targeted) {
+      return { notModified: false, statusCode: 304, rawBodyOrItems: [], nextCheckpoint: {},
+        rateLimitRemaining: null, errorClassification: null, errorMessage: null,
+        fetchAttempts, httpOutcomes, snapshotComplete: false, deferredEnrichmentExternalIds: targetKeys };
+    }
 
     if (status === 304) {
       return {
@@ -625,6 +657,29 @@ export class AshbyJobBoardConnector implements SourceConnector {
         Boolean(item && typeof item === 'object' && (item as AshbyJobPayload).isListed !== false)
     );
 
+    // These providers expose their public notices through the approved board
+    // API. Fetch the board once, retain only explicitly selected exact IDs.
+    // Missing/unlisted/ambiguous notices are deferred, not closure signals.
+    if (targeted) {
+      const selected = targetKeys.flatMap((key) => {
+        const id = key.slice(targetPrefix.length);
+        const matches = allJobs.filter((posting) => posting.id === id);
+        return matches.length === 1 && typeof matches[0].title === 'string' &&
+          cleanText(matches[0].title || '') &&
+          typeof matches[0].jobUrl === 'string' &&
+          validateSafeIngestionUrl(matches[0].jobUrl!, { allowedDomains: source.allowedDomains }).safe
+          ? [matches[0]] : [];
+      });
+      const selectedIds = new Set(selected.map((posting) => `${targetPrefix}${posting.id}`));
+      return {
+        notModified: false, statusCode: 200, rawBodyOrItems: selected, nextCheckpoint: {},
+        rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null, errorClassification: null, errorMessage: null,
+        fetchAttempts, httpOutcomes, totalDiscoveredInFeed: targetKeys.length,
+        deferredEnrichmentExternalIds: targetKeys.filter((key) => !selectedIds.has(key)),
+        deferredBatchExternalIds: [], snapshotComplete: false,
+      };
+    }
+
     const snapshotExternalIds: string[] = [];
     const fingerprintParts: string[] = [];
     const seenPostingMarkers: Record<string, string> = {};
@@ -669,9 +724,10 @@ export class AshbyJobBoardConnector implements SourceConnector {
         continue;
       }
 
-      const description =
-        cleanText(job.descriptionPlain || '') ||
-        sanitizeAtsHtmlToPlainText(job.descriptionHtml, 8000);
+      const notice = cleanText(job.descriptionPlain || '')
+        ? captureAtsNoticePlain(job.descriptionPlain)
+        : captureAtsNoticeHtml(job.descriptionHtml);
+      const description = notice.text;
       const { primaryLocation, secondaryLocations } = formatAshbyPrimaryAndSecondaryLocations(job);
       const compText = formatAshbyDisclosedCompensation(job);
 
@@ -811,9 +867,10 @@ export class AshbyJobBoardConnector implements SourceConnector {
       if (!jid || !rawTitle || seenIds.has(jid)) continue;
       seenIds.add(jid);
 
-      const description =
-        cleanText(job.descriptionPlain || '') ||
-        sanitizeAtsHtmlToPlainText(job.descriptionHtml, 8000);
+      const notice = cleanText(job.descriptionPlain || '')
+        ? captureAtsNoticePlain(job.descriptionPlain)
+        : captureAtsNoticeHtml(job.descriptionHtml);
+      const description = notice.text;
       const { primaryLocation, secondaryLocations } = formatAshbyPrimaryAndSecondaryLocations(job);
       const compText = formatAshbyDisclosedCompensation(job);
 
@@ -872,6 +929,7 @@ export class AshbyJobBoardConnector implements SourceConnector {
         rawOrganization: employerName,
         rawDeadlineText,
         rawDescription: description,
+        noticeCaptureComplete: notice.complete && Boolean(description),
         rawApplicationUrl: safeApplyUrl || sourceUrl,
         rawEligibilityText: analysis.graduationRequirementsSummary || '',
         rawCompensationText,

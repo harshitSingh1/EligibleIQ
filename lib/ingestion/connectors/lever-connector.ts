@@ -36,6 +36,10 @@ import {
 import { isSafePublicHttpUrl } from '@/lib/catalogue/records';
 import {
   analyzeAtsPosting,
+  ATS_NOTICE_CAPTURE_MAX_CHARS,
+  captureAtsNoticePlain,
+  captureAtsNoticeHtml,
+  type AtsNoticeCapture,
   sanitizeAtsHtmlToPlainText,
   type AtsPostingAnalysisResult,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
@@ -180,36 +184,39 @@ function extractLeverEmployerName(source: SourceRegistryRecord): string {
   return canonicalizeEmployerName(source.name).displayName || source.name;
 }
 
-export function composeLeverDescriptionText(posting: LeverPostingPayload): string {
+function captureLeverDescription(posting: LeverPostingPayload): AtsNoticeCapture {
   const sections: string[] = [];
-
-  const opening =
-    cleanText(posting.openingPlain || '') ||
-    sanitizeAtsHtmlToPlainText(posting.opening, 2000);
-  if (opening) sections.push(opening);
-
-  const body =
-    cleanText(posting.descriptionBodyPlain || '') ||
-    cleanText(posting.descriptionPlain || '') ||
-    sanitizeAtsHtmlToPlainText(posting.descriptionBody || posting.description, 4500);
-  if (body && body !== opening) sections.push(body);
+  let complete = true;
+  const add = (part: AtsNoticeCapture) => {
+    complete = complete && part.complete;
+    if (part.text) sections.push(part.text);
+  };
+  const preferPlain = (plain: string | null | undefined, html: string | null | undefined) =>
+    cleanText(plain || '') ? captureAtsNoticePlain(plain) : captureAtsNoticeHtml(html);
+  const opening = preferPlain(posting.openingPlain, posting.opening);
+  add(opening);
+  const body = preferPlain(cleanText(posting.descriptionBodyPlain || '') || posting.descriptionPlain,
+    posting.descriptionBody || posting.description);
+  if (body.text !== opening.text) add(body);
+  else complete = complete && body.complete;
 
   if (Array.isArray(posting.lists)) {
-    for (const section of posting.lists.slice(0, 12)) {
-      const heading = cleanText(section?.text || '');
-      const content = sanitizeAtsHtmlToPlainText(section?.content, 2000);
-      if (heading || content) {
-        sections.push([heading, content].filter(Boolean).join(': '));
-      }
+    if (posting.lists.length > 100) complete = false;
+    for (const section of posting.lists.slice(0, 100)) {
+      const heading = captureAtsNoticePlain(section?.text);
+      const content = captureAtsNoticeHtml(section?.content);
+      add({ text: [heading.text, content.text].filter(Boolean).join(': '),
+        complete: heading.complete && content.complete });
     }
   }
+  add(preferPlain(posting.additionalPlain, posting.additional));
+  const text = cleanText(sections.join(' '));
+  return { text: text.slice(0, ATS_NOTICE_CAPTURE_MAX_CHARS),
+    complete: complete && Boolean(text) && text.length <= ATS_NOTICE_CAPTURE_MAX_CHARS };
+}
 
-  const additional =
-    cleanText(posting.additionalPlain || '') ||
-    sanitizeAtsHtmlToPlainText(posting.additional, 2000);
-  if (additional) sections.push(additional);
-
-  return cleanText(sections.join(' ')).slice(0, 8000);
+export function composeLeverDescriptionText(posting: LeverPostingPayload): string {
+  return captureLeverDescription(posting).text;
 }
 
 export function formatLeverDisclosedSalary(posting: LeverPostingPayload): string | null {
@@ -409,6 +416,21 @@ export class LeverJobBoardConnector implements SourceConnector {
       };
     }
 
+    const targeted = context.targetExternalRecordIds !== undefined;
+    const targetKeys = Array.from(new Set(context.targetExternalRecordIds || []));
+    const targetBoard = parseLeverSiteFromUrl(config.endpointUrl).siteId;
+    const targetPrefix = `lever:${targetBoard}:`;
+    const targetCap = Math.min(3, source.maxRecordsPerRun, config.maxRecordsPerRun ?? source.maxRecordsPerRun, LEVER_MAX_RECORDS_HARD_CAP);
+    if (targeted && (!targetBoard || targetKeys.length < 1 || targetKeys.length > targetCap ||
+        targetKeys.some((key) => !key.startsWith(targetPrefix) || !/^[a-zA-Z0-9_-]{1,128}$/.test(key.slice(targetPrefix.length))))) {
+      return {
+        notModified: false, statusCode: 400, rawBodyOrItems: null, nextCheckpoint: {},
+        rateLimitRemaining: null, errorClassification: 'validation_error',
+        errorMessage: 'Targeted enrichment requires 1-3 exact posting IDs from this approved Lever board.',
+        fetchAttempts: 0, snapshotComplete: false,
+      };
+    }
+
     let effectivePayload = injectedPayload;
     let fetchAttempts = 0;
     const httpOutcomes: Record<string, number> = {};
@@ -420,10 +442,10 @@ export class LeverJobBoardConnector implements SourceConnector {
         const hasPendingContinuation = Boolean(
           checkpoint?.pendingBatchExternalIds && checkpoint.pendingBatchExternalIds.length > 0
         );
-        if (!hasPendingContinuation && checkpoint?.lastEtag) {
+        if (!targeted && !hasPendingContinuation && checkpoint?.lastEtag) {
           reqHeaders['if-none-match'] = checkpoint.lastEtag;
         }
-        if (!hasPendingContinuation && checkpoint?.lastModifiedHeader) {
+        if (!targeted && !hasPendingContinuation && checkpoint?.lastModifiedHeader) {
           reqHeaders['if-modified-since'] = checkpoint.lastModifiedHeader;
         }
 
@@ -435,6 +457,16 @@ export class LeverJobBoardConnector implements SourceConnector {
           timeoutMs: source.timeoutMs,
           maxResponseBytes: config.crawlPolicy?.maxResponseBytes ?? LEVER_DEFAULT_MAX_RESPONSE_BYTES,
         });
+        if (targeted && (liveRes.accessRestrictionDetected ||
+            (liveRes.finalUrl && (new URL(liveRes.finalUrl).origin !== new URL(config.endpointUrl).origin ||
+              new URL(liveRes.finalUrl).pathname !== new URL(config.endpointUrl).pathname)))) {
+          return {
+            notModified: false, statusCode: liveRes.statusCode, rawBodyOrItems: null, nextCheckpoint: {},
+            rateLimitRemaining: null, errorClassification: 'protected_or_paywalled',
+            errorMessage: 'Targeted board response was restricted or redirected outside the exact board.',
+            fetchAttempts, snapshotComplete: false, deferredEnrichmentExternalIds: targetKeys,
+          };
+        }
         httpOutcomes[String(liveRes.statusCode)] = (httpOutcomes[String(liveRes.statusCode)] || 0) + 1;
         effectivePayload = {
           statusCode: liveRes.statusCode,
@@ -481,6 +513,12 @@ export class LeverJobBoardConnector implements SourceConnector {
     const rateRemHeader = effectivePayload.headers?.['x-ratelimit-remaining'];
     const rateRem = rateRemHeader !== undefined ? Number(rateRemHeader) : null;
     const retryAfterSeconds = parseRetryAfterSeconds(effectivePayload.headers?.['retry-after']);
+
+    if (status === 304 && targeted) {
+      return { notModified: false, statusCode: 304, rawBodyOrItems: [], nextCheckpoint: {},
+        rateLimitRemaining: null, errorClassification: null, errorMessage: null,
+        fetchAttempts, httpOutcomes, snapshotComplete: false, deferredEnrichmentExternalIds: targetKeys };
+    }
 
     if (status === 304) {
       return {
@@ -593,6 +631,29 @@ export class LeverJobBoardConnector implements SourceConnector {
     const allPostings = payloadObj.filter(
       (item): item is LeverPostingPayload => Boolean(item && typeof item === 'object')
     );
+
+    // These providers expose their public notices through the approved board
+    // API. Fetch the board once, retain only explicitly selected exact IDs.
+    // Missing/unlisted/ambiguous notices are deferred, not closure signals.
+    if (targeted) {
+      const selected = targetKeys.flatMap((key) => {
+        const id = key.slice(targetPrefix.length);
+        const matches = allPostings.filter((posting) => posting.id === id);
+        return matches.length === 1 && typeof matches[0].text === 'string' &&
+          cleanText(matches[0].text || '') &&
+          typeof matches[0].hostedUrl === 'string' &&
+          validateSafeIngestionUrl(matches[0].hostedUrl!, { allowedDomains: source.allowedDomains }).safe
+          ? [matches[0]] : [];
+      });
+      const selectedIds = new Set(selected.map((posting) => `${targetPrefix}${posting.id}`));
+      return {
+        notModified: false, statusCode: 200, rawBodyOrItems: selected, nextCheckpoint: {},
+        rateLimitRemaining: Number.isFinite(rateRem) ? rateRem : null, errorClassification: null, errorMessage: null,
+        fetchAttempts, httpOutcomes, totalDiscoveredInFeed: targetKeys.length,
+        deferredEnrichmentExternalIds: targetKeys.filter((key) => !selectedIds.has(key)),
+        deferredBatchExternalIds: [], snapshotComplete: false,
+      };
+    }
 
     // Build complete board snapshot IDs & fingerprint BEFORE audience filtering for safe closure detection
     const snapshotExternalIds: string[] = [];
@@ -784,7 +845,8 @@ export class LeverJobBoardConnector implements SourceConnector {
       if (!pid || !rawTitle || seenIds.has(pid)) continue;
       seenIds.add(pid);
 
-      const fullDesc = composeLeverDescriptionText(posting);
+      const notice = captureLeverDescription(posting);
+      const fullDesc = notice.text;
       const salaryText = formatLeverDisclosedSalary(posting);
       const primaryLocation = cleanText(posting.categories?.location || posting.country || '');
       const secondaryLocations = Array.isArray(posting.categories?.allLocations)
@@ -847,6 +909,7 @@ export class LeverJobBoardConnector implements SourceConnector {
         rawOrganization: employerName,
         rawDeadlineText,
         rawDescription: fullDesc,
+        noticeCaptureComplete: notice.complete,
         rawApplicationUrl: safeApplyUrl || sourceUrl,
         rawEligibilityText: analysis.graduationRequirementsSummary || '',
         rawCompensationText,

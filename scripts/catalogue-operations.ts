@@ -76,7 +76,7 @@ import {
   type DurableIngestionStagingItem,
   type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
-import { planTargetedGreenhouseEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
+import { planTargetedAtsEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
   EXAM_DEFINITIONS_COLLECTION,
   RECURRING_PROGRAMS_COLLECTION,
@@ -557,7 +557,7 @@ Operations:
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
-  run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse vacancies (max 3/source)
+  run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse, Lever or Ashby vacancies (max 3/source)
   inspect-staging          Inspect pending staging/raw revisions and pending_review opportunities; --out saves JSON
   audit-staging-quality    Read-only audit of pending /ingestionStagingItems quality, aliases, enrichment, and normalized diffs
   reconcile-staging        Non-destructively normalize pending /ingestionStagingItems metadata (dry-run default; --apply required; never auto-publishes/deletes)
@@ -1410,7 +1410,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     case 'run-ingestion': {
       if (args.ids.length > 0) {
         if (args.sourceIds.length > 0) throw new Error('Use either --ids for targeted enrichment or --source-ids for board ingestion, not both.');
-        const targets = await planTargetedGreenhouseEnrichment(args.ids, db);
+        const targets = await planTargetedAtsEnrichment(args.ids, db);
         const run = mode === 'apply' ? await runDurableIngestionBatch({
           db, triggeredBy: actor.email || actor.uid, triggerType: 'manual_admin',
           targetStagingIds: args.ids,
@@ -1420,7 +1420,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         }) : null;
         const report = {
           operation: 'run-ingestion', mode, targetedEnrichment: true, targets, run,
-          note: 'Exact pending Greenhouse detail captures only; no full board snapshot, closure inference or automatic publication.',
+          note: 'Exact pending ATS captures only; Greenhouse detail or filtered Lever/Ashby public board responses. No full board staging, closure inference or automatic publication.',
         };
         if (args.out) {
           const outPath = ensureSafeLocalPath(args.out);

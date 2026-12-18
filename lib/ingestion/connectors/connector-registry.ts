@@ -119,6 +119,8 @@ export interface RawDiscoveredRecord {
   rawOrganization: string;
   rawDeadlineText: string;
   rawDescription: string;
+  /** True only if this ATS notice was captured without known truncation. */
+  noticeCaptureComplete?: boolean;
   rawApplicationUrl: string;
   rawEligibilityText: string;
   rawCompensationText: string;

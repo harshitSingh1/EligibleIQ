@@ -175,6 +175,30 @@ export function sanitizeAtsHtmlToPlainText(
   return sanitized.ok ? cleanText(sanitized.text) : cleanText(decoded).slice(0, maxTextChars);
 }
 
+/** Full official notice budget, separate from the short catalogue summary.
+ * 32k UTF-16 code units remain comfortably below Firestore's document limit.
+ * Preserve the fact of any truncation or failed sanitization; never equate
+ * a prefix with a complete notice.
+ */
+export const ATS_NOTICE_CAPTURE_MAX_CHARS = 32000;
+export type AtsNoticeCapture = { text: string; complete: boolean };
+
+export function captureAtsNoticePlain(input: string | null | undefined): AtsNoticeCapture {
+  const text = cleanText(input || '');
+  return { text: text.slice(0, ATS_NOTICE_CAPTURE_MAX_CHARS), complete: text.length <= ATS_NOTICE_CAPTURE_MAX_CHARS };
+}
+
+export function captureAtsNoticeHtml(input: string | null | undefined): AtsNoticeCapture {
+  if (!input) return { text: '', complete: true };
+  if (typeof input !== 'string') return { text: '', complete: false };
+  const sanitized = sanitizeUntrustedHtmlToText(decodeHtmlEntities(input), {
+    maxBytes: 1024 * 1024, maxTextChars: ATS_NOTICE_CAPTURE_MAX_CHARS,
+  });
+  return sanitized.ok
+    ? { text: cleanText(sanitized.text), complete: !sanitized.truncated }
+    : { text: '', complete: false };
+}
+
 // =============================================================================
 // Geographic & Remote Eligibility Evaluation
 // =============================================================================

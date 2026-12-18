@@ -23,7 +23,7 @@
  * - Human publication delegates strictly to `upsertAdminOpportunityServer` (01B.06A).
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
@@ -84,6 +84,7 @@ import {
 } from '@/lib/ingestion/ingestion-pipeline';
 import {
   mapAtsRelevanceConfidenceToScore,
+  ATS_NOTICE_CAPTURE_MAX_CHARS,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import {
   evaluateOpportunityDataQualityScore,
@@ -1162,7 +1163,7 @@ async function loadExistingOpportunitiesBounded(db: Firestore): Promise<Opportun
  * - Advances each source's checkpoint ONLY after durable persistence succeeds.
  */
 /** Resolve explicit staging IDs from Firestore before any external request. */
-export async function planTargetedGreenhouseEnrichment(
+export async function planTargetedAtsEnrichment(
   ids: readonly string[], db: Firestore
 ): Promise<Array<{ id: string; sourceId: string; externalRecordId: string; title: string }>> {
   const uniqueIds = Array.from(new Set(ids));
@@ -1173,10 +1174,17 @@ export async function planTargetedGreenhouseEnrichment(
   const counts = new Map<string, number>();
   for (const id of uniqueIds) {
     const item = await getStagingItemFromFirestore(id, { db });
-    if (!item || item.status !== 'pending_review' || item.connectorType !== 'greenhouse_job_board' ||
+    const provider = item?.connectorType === 'greenhouse_job_board' ? 'greenhouse'
+      : item?.connectorType === 'lever_job_board' ? 'lever'
+      : item?.connectorType === 'ashby_job_board' ? 'ashby' : null;
+    const externalKey = item?.externalRecordId || '';
+    const parts = externalKey.split(':');
+    const validPostingId = provider === 'greenhouse' ? /^[0-9]{1,20}$/.test(parts[2] || '')
+      : /^[a-zA-Z0-9_-]{1,128}$/.test(parts[2] || '');
+    if (!item || item.status !== 'pending_review' || !provider ||
         item.proposalKind === 'closure_detected_proposal' || !item.externalRecordId ||
-        !/^greenhouse:[a-z0-9][a-z0-9._-]{0,80}:[0-9]{1,20}$/.test(item.externalRecordId)) {
-      throw new Error(`Cannot enrich ${id}: expected an exact pending Greenhouse staging record (not a closure proposal).`);
+        parts.length !== 3 || parts[0] !== provider || !/^[a-z0-9][a-z0-9._-]{0,80}$/.test(parts[1] || '') || !validPostingId) {
+      throw new Error(`Cannot enrich ${id}: expected an exact pending ATS staging record (not a closure proposal).`);
     }
     const count = (counts.get(item.sourceId) || 0) + 1;
     if (count > 3) throw new Error('Targeted enrichment is limited to 3 staging records per source per run.');
@@ -1185,6 +1193,9 @@ export async function planTargetedGreenhouseEnrichment(
   }
   return targets;
 }
+
+/** Compatibility alias for earlier owner scripts. */
+export const planTargetedGreenhouseEnrichment = planTargetedAtsEnrichment;
 
 export async function runDurableIngestionBatch(
   options: RunDurableIngestionBatchOptions = {}
@@ -1220,7 +1231,7 @@ export async function runDurableIngestionBatch(
     if (options.triggerType !== 'manual_admin' || options.sourceIds?.length) {
       throw new Error('Targeted enrichment requires an explicit manual-admin staging selection, not source IDs.');
     }
-    for (const target of await planTargetedGreenhouseEnrichment(options.targetStagingIds!, db)) {
+    for (const target of await planTargetedAtsEnrichment(options.targetStagingIds!, db)) {
       const group = targetedBySource.get(target.sourceId) || [];
       if (!group.includes(target.externalRecordId)) group.push(target.externalRecordId);
       targetedBySource.set(target.sourceId, group);
@@ -1233,8 +1244,11 @@ export async function runDurableIngestionBatch(
   if (targetedMode) {
     for (const sid of targetedBySource.keys()) {
       const found = await getSourceFromFirestore(sid, { db });
-      if (!found || resolveConnectorTypeForSource(found) !== 'greenhouse_job_board') {
-        throw new Error(`Targeted enrichment source ${sid} is absent or is not Greenhouse.`);
+      const foundType = found ? resolveConnectorTypeForSource(found) : null;
+      const expectedProvider = foundType === 'greenhouse_job_board' ? 'greenhouse'
+        : foundType === 'lever_job_board' ? 'lever' : foundType === 'ashby_job_board' ? 'ashby' : null;
+      if (!found || !expectedProvider || targetedBySource.get(sid)!.some((key) => !key.startsWith(expectedProvider + ':'))) {
+        throw new Error(`Targeted enrichment source ${sid} is absent or has a conflicting ATS provider.`);
       }
       candidateSources.push(found);
     }
@@ -1525,7 +1539,7 @@ export async function runDurableIngestionBatch(
           },
           { db }
         );
-        await syncDurableSourceOutcomeInFirestore({
+        if (!targetedMode) await syncDurableSourceOutcomeInFirestore({
           db,
           source,
           succeeded: false,
@@ -1610,7 +1624,7 @@ export async function runDurableIngestionBatch(
           },
           { db }
         );
-        await syncDurableSourceOutcomeInFirestore({
+        if (!targetedMode) await syncDurableSourceOutcomeInFirestore({
           db,
           source,
           succeeded: true,
@@ -1678,6 +1692,25 @@ export async function runDurableIngestionBatch(
       let incompleteEnrichmentCount = 0;
 
       for (const raw of rawRecords) {
+        // Defence in depth: targeted recovery can never persist a vacancy
+        // that was not explicitly selected, even if a connector returns it.
+        if (targetedMode && (!raw.externalRecordId || !availableTargets.includes(raw.externalRecordId))) continue;
+        if (raw.noticeCaptureComplete !== undefined) {
+          // Bind the persisted ATS revision to the entire bounded official
+          // notice, not the connector's historical short prefix fingerprint.
+          if (raw.rawDescription.length > ATS_NOTICE_CAPTURE_MAX_CHARS) {
+            raw.rawDescription = raw.rawDescription.slice(0, ATS_NOTICE_CAPTURE_MAX_CHARS);
+            raw.noticeCaptureComplete = false;
+          }
+          raw.contentHashSha256 = createHash('sha256').update(JSON.stringify({
+            version: 'ats-notice-v2', providerFingerprint: raw.contentHashSha256,
+            externalRecordId: raw.externalRecordId, description: raw.rawDescription,
+            noticeCaptureComplete: raw.noticeCaptureComplete, eligibility: raw.rawEligibilityText,
+            title: raw.rawTitle, organization: raw.rawOrganization, location: raw.rawLocationText,
+            applicationUrl: raw.rawApplicationUrl, canonicalUrl: raw.canonicalUrl,
+            deadline: raw.rawDeadlineText, compensation: raw.rawCompensationText,
+          })).digest('hex');
+        }
         const identity = computeDeterministicIngestionIdentity({
           sourceId: source.id,
           externalRecordId: raw.externalRecordId,
@@ -1810,7 +1843,8 @@ export async function runDurableIngestionBatch(
           rawTitle: raw.rawTitle.slice(0, 240),
           rawOrganization: raw.rawOrganization.slice(0, 180),
           rawDeadlineText: raw.rawDeadlineText.slice(0, 160),
-          rawDescription: raw.rawDescription.slice(0, connectorType === 'greenhouse_job_board' ? 6000 : 4000),
+          rawDescription: raw.rawDescription.slice(0, isStrictAtsConnector ? ATS_NOTICE_CAPTURE_MAX_CHARS : 4000),
+          ...(raw.noticeCaptureComplete !== undefined ? { noticeCaptureComplete: raw.noticeCaptureComplete } : {}),
           rawApplicationUrl: raw.rawApplicationUrl.slice(0, 300),
           rawEligibilityText: raw.rawEligibilityText.slice(0, 1500),
           rawCompensationText: raw.rawCompensationText.slice(0, 240),
@@ -1904,7 +1938,7 @@ export async function runDurableIngestionBatch(
           };
         };
 
-        if (proposedPayload.enrichmentStatus === 'incomplete_title_summary_only') {
+        if (proposedPayload.enrichmentStatus === 'incomplete_title_summary_only' || raw.noticeCaptureComplete === false) {
           incompleteEnrichmentCount += 1;
         }
 
@@ -2132,7 +2166,7 @@ export async function runDurableIngestionBatch(
       );
       const deferredEnrichmentIds = Array.from(new Set([
         ...(batch.deferredEnrichmentExternalIds || []),
-        ...(targetedMode ? requestedTargets.filter((key) => !availableTargets.includes(key)) : []),
+        ...(targetedMode ? requestedTargets.filter((key) => !rawRecords.some((raw) => raw.externalRecordId === key && raw.noticeCaptureComplete !== false)) : []),
       ]));
       const hasDeferredWork =
         combinedDeferredBatchIds.length > 0 || deferredEnrichmentIds.length > 0;
@@ -2338,7 +2372,7 @@ export async function runDurableIngestionBatch(
       // Advance resumable checkpoint ONLY after all records in the source batch persisted durably
       const nextCheckpoint: DurableIngestionCheckpoint = {
         sourceId: source.id,
-        lastRunId: runId,
+        lastRunId: targetedMode ? existingCheckpoint?.lastRunId ?? null : runId,
         lastCursor: batch.nextCheckpoint.lastCursor ?? existingCheckpoint?.lastCursor ?? null,
         lastEtag: batch.nextCheckpoint.lastEtag ?? existingCheckpoint?.lastEtag ?? null,
         lastModifiedHeader:
@@ -2366,12 +2400,12 @@ export async function runDurableIngestionBatch(
           : deferredEnrichmentIds,
         dailyRequestDateUtc: todayUtc,
         dailyRequestCount: updatedDailyCount,
-        circuitBreakerOpenUntilIso: null,
-        consecutiveFailures: 0,
-        retryAfterIso: null,
-        lastErrorCode: null,
-        lastErrorSummary: null,
-        lastSuccessAt: startedAt,
+        circuitBreakerOpenUntilIso: targetedMode ? existingCheckpoint?.circuitBreakerOpenUntilIso ?? null : null,
+        consecutiveFailures: targetedMode ? existingCheckpoint?.consecutiveFailures ?? 0 : 0,
+        retryAfterIso: targetedMode ? existingCheckpoint?.retryAfterIso ?? null : null,
+        lastErrorCode: targetedMode ? existingCheckpoint?.lastErrorCode ?? null : null,
+        lastErrorSummary: targetedMode ? existingCheckpoint?.lastErrorSummary ?? null : null,
+        lastSuccessAt: targetedMode ? existingCheckpoint?.lastSuccessAt ?? null : startedAt,
         updatedAt: startedAt,
       };
       await saveIngestionCheckpointInFirestore(nextCheckpoint, { db });
@@ -2465,7 +2499,7 @@ export async function runDurableIngestionBatch(
       } catch {
         // Best-effort failure checkpoint update; do not mask original error or abort sibling sources
       }
-      await syncDurableSourceOutcomeInFirestore({
+      if (!targetedMode) await syncDurableSourceOutcomeInFirestore({
         db,
         source,
         succeeded: false,

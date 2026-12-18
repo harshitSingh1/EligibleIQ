@@ -685,6 +685,16 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       proposedOpportunity: { ...legacy.proposedOpportunity, summary: 'Description requires curator extraction. Please see the official page.' } } }).entry.reason).toContain('enrichment');
     expect(planStagingEligibilityRepair({ ...input, item: legacy,
       raw: { ...raw, rawDescription: 'a'.repeat(6000) } }).entry.reason).toContain('truncated');
+    const longComplete = { ...raw, rawDescription: 'Responsibilities include processing operational reports. '.repeat(140) +
+      raw.rawDescription, noticeCaptureComplete: true };
+    expect(planStagingEligibilityRepair({ ...input, item: legacy, raw: longComplete, previous: null }).entry.action).toBe('repair');
+    const truncated = { ...longComplete, noticeCaptureComplete: false };
+    expect(planStagingEligibilityRepair({ ...input, item: legacy, raw: truncated, previous: null }).entry.reason).toContain('truncated');
+    const incompleteAssessment = assessStagingItemOnServer({
+      stagingItem: legacy, rawRecord: truncated, sourceRecord: source,
+      canonicalOpportunity: null, publishedOpportunities: [], nowIso: input.nowIso,
+    }, actor);
+    expect(incompleteAssessment.checks.find((c) => c.id === 'summary')?.result).toBe('failed');
     const closed = { ...previous, checks: previous.checks.map((c) => c.id === 'availability'
       ? { ...c, result: 'failed' as const, reason: 'Observed availability: closed' } : c) };
     expect(planStagingEligibilityRepair({ ...input, previous: closed }).entry.reason).toContain('Closed');

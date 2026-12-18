@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
   analyzeAtsPosting,
+  ATS_NOTICE_CAPTURE_MAX_CHARS,
   evaluateAtsGeographicEligibility,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import {
@@ -331,7 +332,8 @@ describe('C02.03B — ATS Connectors (Greenhouse, Lever, Ashby) & Security Bound
           location: { name: 'Bengaluru, India' },
           absolute_url: 'https://stripe.com/jobs/listing/software-engineer-new-grad/7644300',
           updated_at: '2026-12-10T10:00:00-05:00',
-          content: '&lt;p&gt;Open to B.Tech Computer Science 2027 graduates. Python and SQL preferred.&lt;/p&gt;',
+          content: '&lt;p&gt;' + 'Responsibilities include building and maintaining robust systems. '.repeat(110) +
+            'Open to B.Tech Computer Science 2027 graduates. Python and SQL preferred.&lt;/p&gt;',
         }),
       };
     };
@@ -355,6 +357,8 @@ describe('C02.03B — ATS Connectors (Greenhouse, Lever, Ashby) & Security Bound
     ]);
     expect(records).toHaveLength(1);
     expect(records[0].externalRecordId).toBe('greenhouse:stripe:7644300');
+    expect(records[0].rawDescription.length).toBeGreaterThan(6000);
+    expect(records[0].noticeCaptureComplete).toBe(true);
     const normalized = connector.normalizeRecord(records[0], source);
     expect(normalized.category).toBe('Jobs');
     expect(normalized.eligibleBatches).toContain(2027);
@@ -419,6 +423,37 @@ describe('C02.03B — ATS Connectors (Greenhouse, Lever, Ashby) & Security Bound
     expect(normalized.deadline).toBe('Unspecified');
     expect(normalized.compensation).toContain('50,000');
     expect(normalized.eligibleBatches).toContain(2027);
+
+    const exact = 'lever:hevodata:11111111-2222-3333-4444-555555555555';
+    const missing = 'lever:hevodata:not-currently-listed';
+    const selectedBatch = await connector.fetchBatch({ ...ctx, targetExternalRecordIds: [exact, missing] });
+    expect(selectedBatch.snapshotComplete).toBe(false);
+    expect(selectedBatch.nextCheckpoint).toEqual({});
+    expect(selectedBatch.deferredEnrichmentExternalIds).toEqual([missing]);
+    expect(connector.extractRawRecords(selectedBatch, ctx).map((r) => r.externalRecordId)).toEqual([exact]);
+    const wrongBoard = await connector.fetchBatch({ ...ctx, targetExternalRecordIds: ['lever:other:wrong'] });
+    expect(wrongBoard.errorClassification).toBe('validation_error');
+    expect(wrongBoard.fetchAttempts).toBe(0);
+
+    const longNotice = {
+      id: 'long-posting', text: 'Operations Analyst',
+      hostedUrl: 'https://jobs.lever.co/hevodata/long-posting',
+      categories: { location: 'Bengaluru, India' },
+      descriptionPlain: 'Responsibilities include documenting operational workflows. '.repeat(180),
+      lists: Array.from({ length: 13 }, (_, i) => ({
+        text: 'Section ' + i, content: i === 12 ? '<p>Minimum 3 years of experience required.</p>' : '<p>Responsibilities.</p>',
+      })),
+    };
+    const longRecord = connector.extractRawRecords({ ...batch, rawBodyOrItems: [longNotice] }, ctx)[0];
+    expect(longRecord.rawDescription.length).toBeGreaterThan(8000);
+    expect(longRecord.rawDescription).toContain('Minimum 3 years of experience required.');
+    expect(longRecord.noticeCaptureComplete).toBe(true);
+    expect(longRecord.atsAnalysis?.minExperienceMonths).toBe(36);
+    const oversized = connector.extractRawRecords({ ...batch, rawBodyOrItems: [{
+      ...longNotice, descriptionPlain: 'Detailed notice. '.repeat(2500),
+    }] }, ctx)[0];
+    expect(oversized.rawDescription.length).toBe(ATS_NOTICE_CAPTURE_MAX_CHARS);
+    expect(oversized.noticeCaptureComplete).toBe(false);
   });
 
   it('3. Ashby connector ingests and normalizes public job board postings without calling admin APIs', async () => {
@@ -478,6 +513,23 @@ describe('C02.03B — ATS Connectors (Greenhouse, Lever, Ashby) & Security Bound
     const normalized = connector.normalizeRecord(records[0], source);
     expect(normalized.category).toBe('Internships');
     expect(normalized.deadline).toBe('Unspecified');
+    const exact = 'ashby:sarvam:aaaa1111-bbbb-2222-cccc-333344445555';
+    const unlisted = 'ashby:sarvam:bbbb1111-bbbb-2222-cccc-333344445555';
+    const selectedBatch = await connector.fetchBatch({ ...ctx, targetExternalRecordIds: [exact, unlisted] });
+    expect(selectedBatch.snapshotComplete).toBe(false);
+    expect(selectedBatch.nextCheckpoint).toEqual({});
+    expect(selectedBatch.deferredEnrichmentExternalIds).toEqual([unlisted]);
+    expect(connector.extractRawRecords(selectedBatch, ctx).map((r) => r.externalRecordId)).toEqual([exact]);
+    const longRecord = connector.extractRawRecords({ ...batch, rawBodyOrItems: [{
+      id: 'long-posting', title: 'Operations Analyst', location: 'Bengaluru, India',
+      jobUrl: 'https://jobs.ashbyhq.com/sarvam/long-posting',
+      descriptionHtml: '<p>' + 'Responsibilities include documenting operational workflows. '.repeat(180) +
+        'Minimum 3 years of experience required.</p>',
+    }] }, ctx)[0];
+    expect(longRecord.rawDescription.length).toBeGreaterThan(8000);
+    expect(longRecord.rawDescription).toContain('Minimum 3 years of experience required.');
+    expect(longRecord.noticeCaptureComplete).toBe(true);
+    expect(longRecord.atsAnalysis?.minExperienceMonths).toBe(36);
   });
 
   it('4. Enforces secureExternalFetch, rejects non-ATS hosts/admin APIs, and blocks unapproved sources', async () => {
@@ -922,6 +974,31 @@ describe('C02.03B — Durable Orchestrator, Closure Detection, Conditional HTTP 
     expect(staged).toHaveLength(1);
     expect(staged[0].status).toBe('pending_review');
     expect(staged[0].proposalKind).toBe('new_discovery');
+
+    // A long description that changes only near its end must refresh the exact
+    // private record (not a new unrelated board listing or canonical entry).
+    const rawPath = `${FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION}/${staged[0].ingestionIdentityId}`;
+    const firstHash = store.get(rawPath)?.contentHashSha256;
+    const longText = 'Product operations internship. '.repeat(250);
+    const updateRun = await runDurableIngestionBatch({
+      db, targetStagingIds: [staged[0].id], triggerType: 'manual_admin', maxRecordsPerSource: 3,
+      secureFetcher: async (url) => ({ statusCode: 200, headers: {}, finalUrl: url,
+        bodyText: JSON.stringify({ jobs: [
+          { id: 'comp-job-001', title: 'Product Ops Intern', location: 'Bengaluru, India',
+            isListed: true, jobUrl: 'https://jobs.ashbyhq.com/composio/comp-job-001',
+            applyUrl: 'https://jobs.ashbyhq.com/composio/comp-job-001/application',
+            descriptionPlain: longText + 'Open to students graduating in 2027.' },
+          { id: 'other-posting', title: 'Other Intern', location: 'Bengaluru, India',
+            jobUrl: 'https://jobs.ashbyhq.com/composio/other-posting', descriptionPlain: 'Internship.' },
+        ] }) }),
+    });
+    expect(updateRun.sourceOutcomes[0].fetchedCount).toBe(1);
+    expect(updateRun.sourceOutcomes[0].snapshotComplete).toBe(false);
+    expect(updateRun.totalFlaggedClosed).toBe(0);
+    expect(store.get(rawPath)?.noticeCaptureComplete).toBe(true);
+    expect(String(store.get(rawPath)?.rawDescription).length).toBeGreaterThan(4000);
+    expect(store.get(rawPath)?.contentHashSha256).not.toBe(firstHash);
+    expect((await listStagingItemsFromFirestore({ db, sourceId: source.id, limit: 20 }))).toHaveLength(1);
 
     // Zero writes to canonical `opportunities` or `publicOpportunities`!
     const publishedCount = Array.from(store.keys()).filter(
