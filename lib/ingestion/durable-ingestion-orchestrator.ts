@@ -99,6 +99,7 @@ import {
   DurableRawRecordDocument,
   DurableSourceDocument,
   DurableStagedOpportunityPayload,
+  FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION,
   FIRESTORE_INGESTION_STAGING_COLLECTION,
   computeDeterministicIngestionIdentity,
   computeDeterministicStagingId,
@@ -2832,6 +2833,49 @@ export async function reviewAndPublishStagingItemServer(
           }
           const fresh = freshSnap.data() as DurableIngestionStagingItem;
           assertStagingPreconditions(fresh, input);
+
+          // The payload was assembled outside this transaction. Even if the client
+          // did not send optional revision preconditions, never publish an older
+          // payload after ingestion has changed the staged record.
+          if (
+            fresh.updatedAt !== stagingItem.updatedAt ||
+            fresh.contentHashSha256 !== stagingItem.contentHashSha256 ||
+            fresh.materialChangeHash !== stagingItem.materialChangeHash
+          ) {
+            throw new CatalogueServiceError(
+              'CONFLICT',
+              'The staging revision changed during publication. Reload and review the current proposal.',
+              409
+            );
+          }
+
+          // A newer raw capture can invalidate a material-change proposal without
+          // changing that proposal's deterministic ID. Read the raw record in the
+          // same transaction so concurrent ingestion cannot bypass this check.
+          // Retain the existing explicit-evidence review path for legacy records
+          // that have no raw document; automated evidence assessment flags these.
+          const rawRef = db.collection(FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION)
+            .doc(fresh.ingestionIdentityId);
+          const rawSnap = await tx.get(rawRef);
+          if (rawSnap.exists) {
+            const raw = rawSnap.data() as DurableRawRecordDocument;
+            if (
+              !raw.contentHashSha256 ||
+              !fresh.contentHashSha256 ||
+              raw.contentHashSha256 !== fresh.contentHashSha256 ||
+              raw.ingestionIdentityId !== fresh.ingestionIdentityId ||
+              raw.sourceId !== fresh.sourceId ||
+              (raw.externalRecordId ?? null) !== (fresh.externalRecordId ?? null) ||
+              raw.extractionValidationStatus === 'rejected_malformed'
+            ) {
+              throw new CatalogueServiceError(
+                'CONFLICT',
+                'The staging proposal no longer matches the current valid raw capture. Review the latest ingestion record instead.',
+                409
+              );
+            }
+          }
+
           latestStagingInTx = fresh;
 
           if (

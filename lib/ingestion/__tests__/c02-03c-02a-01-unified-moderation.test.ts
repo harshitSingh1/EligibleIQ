@@ -1024,6 +1024,45 @@ describe('C02.03C.02A.01 — Unified Staged Ingestion & Moderation Integration',
     expect((store.get(`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${item.id}`) as DurableIngestionStagingItem).status).toBe('pending_review');
   });
 
+  it('blocks publication atomically when the current raw capture has changed', async () => {
+    const item = makeStagingItem('stg_stale_raw');
+    const raw = {
+      ...makeRawRecord(item),
+      contentHashSha256: 'newer-content-hash',
+    };
+    const stagingPath = `${FIRESTORE_INGESTION_STAGING_COLLECTION}/${item.id}`;
+    const { db, store } = createTransactionalMockFirestore([
+      [stagingPath, item as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION}/${item.ingestionIdentityId}`, raw as unknown as Record<string, unknown>],
+    ]);
+
+    await expect(
+      reviewAndPublishStagingItemServer(
+        makeIdentity('super_admin'),
+        {
+          stagingId: item.id,
+          decision: 'approve_and_publish',
+          verificationStatus: 'officially_verified',
+          verificationMethod: 'Direct official board review',
+          verificationNotes: 'Inspected official listing and eligibility evidence.',
+        },
+        { db }
+      )
+    ).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT' });
+
+    expect(store.get(stagingPath)?.status).toBe('pending_review');
+    expect([...store.keys()].some((k) => k.startsWith('opportunities/'))).toBe(false);
+    expect([...store.keys()].some((k) => k.startsWith('publicOpportunities/'))).toBe(false);
+    expect([...store.keys()].some((k) => k.startsWith('adminAuditLogs/'))).toBe(false);
+
+    const rejected = await reviewAndPublishStagingItemServer(
+      makeIdentity('super_admin'),
+      { stagingId: item.id, decision: 'reject', reason: 'Obsolete raw capture revision.' },
+      { db }
+    );
+    expect(rejected.stagingItem.status).toBe('rejected');
+  });
+
   it('19. GET /api/v1/admin/moderation?include=inbox supports cursor pagination, source/proposal filters, targeted raw records, and rejects invalid stagingPageSize', async () => {
     const stgA = makeStagingItem('route_a', {
       sourceId: 'src_a',
