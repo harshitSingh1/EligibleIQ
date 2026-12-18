@@ -41,6 +41,8 @@ import {
   FIRESTORE_INGESTION_STAGING_COLLECTION,
   FIRESTORE_SOURCES_COLLECTION,
   listStagingItemsFromFirestore,
+  computeDeterministicIngestionIdentity,
+  computeDeterministicStagingId,
   type DurableIngestionCheckpoint,
   type DurableIngestionStagingItem,
   type DurableSourceDocument,
@@ -743,6 +745,53 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
     expect(completed3002.enrichmentStatus).toBe('complete');
     expect(completed3002.summary).toContain('25000 stipend');
     expect(batch2.deferredEnrichmentExternalIds).toEqual([]);
+
+    // Exact pending repair must not fetch the board, infer disappearances,
+    // or replace previously committed board checkpoint/snapshot queues.
+    const selectedRaw = rawBatch1.find((r) => r.externalRecordId?.endsWith(':3002'))!;
+    const identity = computeDeterministicIngestionIdentity({ sourceId: paytmSource.id,
+      externalRecordId: selectedRaw.externalRecordId, canonicalUrl: selectedRaw.canonicalUrl,
+      rawTitle: selectedRaw.rawTitle, rawOrganization: selectedRaw.rawOrganization });
+    const stubId = computeDeterministicStagingId({ proposalKind: 'new_discovery', ingestionIdentityId: identity.ingestionIdentityId });
+    const selectedStub = { ...fakeStagedIncomplete, id: stubId, ingestionIdentityId: identity.ingestionIdentityId,
+      externalRecordId: selectedRaw.externalRecordId, contentHashSha256: selectedRaw.contentHashSha256 };
+    const { db, store } = createMockFirestore([
+      [`${FIRESTORE_SOURCES_COLLECTION}/${paytmSource.id}`, paytmSource as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${stubId}`, selectedStub as unknown as Record<string, unknown>],
+      [`${FIRESTORE_INGESTION_CHECKPOINTS_COLLECTION}/${paytmSource.id}`, { sourceId: paytmSource.id,
+        lastRecordHash: 'full-board-hash', pendingBatchExternalIds: ['greenhouse:paytm:3999'],
+        pendingEnrichmentExternalIds: ['greenhouse:paytm:3002'], lastSnapshotExternalIds: ['greenhouse:paytm:3999'],
+        updatedAt: '2026-12-15T06:00:00.000Z' }],
+    ]);
+    const exactUrls: string[] = [];
+    const targetedRun = await runDurableIngestionBatch({ db, targetStagingIds: [stubId], triggerType: 'manual_admin',
+      triggeredBy: OWNER_ACTOR.email!, nowMs: Date.parse('2026-12-15T06:07:00.000Z'), maxRecordsPerSource: 3,
+      secureFetcher: async (url) => {
+        exactUrls.push(url);
+        return { ...await detailFetcher(url, {} as Parameters<ConnectorSecureFetcherFn>[1]), finalUrl: url };
+      } });
+    expect(exactUrls).toEqual(['https://boards-api.greenhouse.io/v1/boards/paytm/jobs/3002']);
+    expect(targetedRun.sourceOutcomes[0].fetchedCount).toBe(1);
+    expect(targetedRun.sourceOutcomes[0].snapshotComplete).toBe(false);
+    expect(targetedRun.sourceOutcomes[0].checkpointAdvanced).toBe(false);
+    expect(targetedRun.totalFlaggedClosed).toBe(0);
+    const enrichedStage = store.get(`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${stubId}`) as unknown as DurableIngestionStagingItem;
+    expect(enrichedStage.enrichmentStatus).toBe('complete');
+    expect(enrichedStage.status).toBe('pending_review');
+    const preserved = store.get(`${FIRESTORE_INGESTION_CHECKPOINTS_COLLECTION}/${paytmSource.id}`) as unknown as DurableIngestionCheckpoint;
+    expect(preserved.lastRecordHash).toBe('full-board-hash');
+    expect(preserved.pendingBatchExternalIds).toEqual(['greenhouse:paytm:3999']);
+    expect(preserved.lastSnapshotExternalIds).toEqual(['greenhouse:paytm:3999']);
+    expect(Array.from(store.keys()).some((key) => key.startsWith('opportunities/') || key.startsWith('publicOpportunities/'))).toBe(false);
+
+    const invalidDetail = await connector.fetchBatch({ source: paytmSource, config: paytmSource.connectorConfig!, checkpoint: null,
+      targetExternalRecordIds: ['greenhouse:paytm:3002'],
+      secureFetcher: async (url) => ({ statusCode: 200, headers: {}, finalUrl: url,
+        bodyText: JSON.stringify({ ...job2Summary, id: 9999, content: '<p>Unrelated vacancy</p>' }) }),
+    });
+    expect(invalidDetail.rawBodyOrItems).toEqual([]);
+    expect(invalidDetail.deferredEnrichmentExternalIds).toEqual(['greenhouse:paytm:3002']);
+    expect(invalidDetail.snapshotComplete).toBe(false);
   });
 
   it('7. classifies chg_* material_change_proposal as material_change_requires_review (NEVER duplicate)', () => {

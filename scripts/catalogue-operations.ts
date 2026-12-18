@@ -73,7 +73,7 @@ import {
   listSourcesFromFirestore,
   listStagingItemsFromFirestore,
 } from '@/lib/ingestion/durable-firestore-store';
-import { runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
+import { planTargetedGreenhouseEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
   EXAM_DEFINITIONS_COLLECTION,
   RECURRING_PROGRAMS_COLLECTION,
@@ -548,7 +548,7 @@ Operations:
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
-  run-ingestion            Preview or apply durable ingestion batch for approved active sources
+  run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse vacancies (max 3/source)
   inspect-staging          Inspect durable /ingestionStagingItems and pending_review opportunities
   audit-staging-quality    Read-only audit of pending /ingestionStagingItems quality, aliases, enrichment, and normalized diffs
   reconcile-staging        Non-destructively normalize pending /ingestionStagingItems metadata (dry-run default; --apply required; never auto-publishes/deletes)
@@ -1381,6 +1381,28 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     }
 
     case 'run-ingestion': {
+      if (args.ids.length > 0) {
+        if (args.sourceIds.length > 0) throw new Error('Use either --ids for targeted enrichment or --source-ids for board ingestion, not both.');
+        const targets = await planTargetedGreenhouseEnrichment(args.ids, db);
+        const run = mode === 'apply' ? await runDurableIngestionBatch({
+          db, triggeredBy: actor.email || actor.uid, triggerType: 'manual_admin',
+          targetStagingIds: args.ids,
+          maxSourcesPerBatch: args.maxSources ?? new Set(targets.map((target) => target.sourceId)).size,
+          maxRecordsPerSource: args.maxRecords ?? 3,
+          enableGeminiAssist: false,
+        }) : null;
+        const report = {
+          operation: 'run-ingestion', mode, targetedEnrichment: true, targets, run,
+          note: 'Exact pending Greenhouse detail captures only; no full board snapshot, closure inference or automatic publication.',
+        };
+        if (args.out) {
+          const outPath = ensureSafeLocalPath(args.out);
+          fs.mkdirSync(path.dirname(outPath), { recursive: true });
+          fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+        }
+        console.log(JSON.stringify(report, null, 2));
+        return;
+      }
       const allSources = await listSourcesFromFirestore({ db, limit: 500 });
       const eligibleSources = allSources.filter((s) => {
         if (args.sourceIds.length > 0 && !args.sourceIds.includes(s.id)) return false;
@@ -1422,7 +1444,13 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
         ...(args.maxSources ? { maxSourcesPerBatch: args.maxSources } : {}),
         ...(args.maxRecords ? { maxRecordsPerSource: args.maxRecords } : {}),
       });
-      console.log(JSON.stringify({ operation: 'run-ingestion', mode: 'apply', run: runResult }, null, 2));
+      const report = { operation: 'run-ingestion', mode: 'apply', run: runResult };
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      }
+      console.log(JSON.stringify(report, null, 2));
       return;
     }
 

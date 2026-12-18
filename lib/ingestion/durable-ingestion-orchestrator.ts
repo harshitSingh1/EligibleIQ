@@ -183,6 +183,8 @@ export const INGESTION_AUTO_PUBLISH_POLICY_ENABLED = false as const;
 export interface RunDurableIngestionBatchOptions {
   db?: Firestore | null;
   sourceIds?: string[];
+  /** Explicit private Greenhouse pending staging IDs, at most 3 per source. */
+  targetStagingIds?: string[];
   triggeredBy?: string;
   triggerType?: 'scheduled_worker' | 'manual_admin';
   maxSourcesPerBatch?: number;
@@ -1158,6 +1160,31 @@ async function loadExistingOpportunitiesBounded(db: Firestore): Promise<Opportun
  * - Persists raw records to `/ingestionRawRecords` and new/changed proposals to `/ingestionStagingItems`.
  * - Advances each source's checkpoint ONLY after durable persistence succeeds.
  */
+/** Resolve explicit staging IDs from Firestore before any external request. */
+export async function planTargetedGreenhouseEnrichment(
+  ids: readonly string[], db: Firestore
+): Promise<Array<{ id: string; sourceId: string; externalRecordId: string; title: string }>> {
+  const uniqueIds = Array.from(new Set(ids));
+  if (uniqueIds.length < 1 || uniqueIds.length > 25) {
+    throw new Error('Targeted enrichment requires 1-25 explicit staging IDs.');
+  }
+  const targets: Array<{ id: string; sourceId: string; externalRecordId: string; title: string }> = [];
+  const counts = new Map<string, number>();
+  for (const id of uniqueIds) {
+    const item = await getStagingItemFromFirestore(id, { db });
+    if (!item || item.status !== 'pending_review' || item.connectorType !== 'greenhouse_job_board' ||
+        item.proposalKind === 'closure_detected_proposal' || !item.externalRecordId ||
+        !/^greenhouse:[a-z0-9][a-z0-9._-]{0,80}:[0-9]{1,20}$/.test(item.externalRecordId)) {
+      throw new Error(`Cannot enrich ${id}: expected an exact pending Greenhouse staging record (not a closure proposal).`);
+    }
+    const count = (counts.get(item.sourceId) || 0) + 1;
+    if (count > 3) throw new Error('Targeted enrichment is limited to 3 staging records per source per run.');
+    counts.set(item.sourceId, count);
+    targets.push({ id: item.id, sourceId: item.sourceId, externalRecordId: item.externalRecordId, title: item.proposedOpportunity.title });
+  }
+  return targets;
+}
+
 export async function runDurableIngestionBatch(
   options: RunDurableIngestionBatchOptions = {}
 ): Promise<DurableIngestionRunRecord> {
@@ -1186,8 +1213,31 @@ export async function runDurableIngestionBatch(
     options.enableGeminiAssist ?? platformSettings.features.aiExtractionAssistEnabled;
 
   // 1. Load candidate sources from authoritative Firestore `/sources`
+  const targetedMode = options.targetStagingIds !== undefined;
+  const targetedBySource = new Map<string, string[]>();
+  if (targetedMode) {
+    if (options.triggerType !== 'manual_admin' || options.sourceIds?.length) {
+      throw new Error('Targeted enrichment requires an explicit manual-admin staging selection, not source IDs.');
+    }
+    for (const target of await planTargetedGreenhouseEnrichment(options.targetStagingIds!, db)) {
+      const group = targetedBySource.get(target.sourceId) || [];
+      if (!group.includes(target.externalRecordId)) group.push(target.externalRecordId);
+      targetedBySource.set(target.sourceId, group);
+    }
+    if (targetedBySource.size > maxSourcesPerBatch || Array.from(targetedBySource.values()).some((keys) => keys.length > maxRecordsPerSource)) {
+      throw new Error('Targeted enrichment selection exceeds configured batch limits.');
+    }
+  }
   let candidateSources: DurableSourceDocument[] = [];
-  if (options.sourceIds && options.sourceIds.length > 0) {
+  if (targetedMode) {
+    for (const sid of targetedBySource.keys()) {
+      const found = await getSourceFromFirestore(sid, { db });
+      if (!found || resolveConnectorTypeForSource(found) !== 'greenhouse_job_board') {
+        throw new Error(`Targeted enrichment source ${sid} is absent or is not Greenhouse.`);
+      }
+      candidateSources.push(found);
+    }
+  } else if (options.sourceIds && options.sourceIds.length > 0) {
     for (const sid of options.sourceIds.slice(0, maxSourcesPerBatch)) {
       const found = await getSourceFromFirestore(sid, { db });
       if (found) candidateSources.push(found);
@@ -1390,11 +1440,16 @@ export async function runDurableIngestionBatch(
         : null;
 
       // Stage 2: Secure fetch via 01B.07A transport with bounded exponential-backoff retry for transient errors
+      const requestedTargets = targetedBySource.get(source.id) || [];
+      // Honor the normal per-source record and persisted daily request budgets.
+      const availableTargets = requestedTargets.slice(0, Math.max(0, Math.min(source.maxRecordsPerRun, maxRecordsPerSource, DEFAULT_MAX_DAILY_REQUESTS_PER_SOURCE - priorDailyCount)));
+      const targetContext = targetedMode ? { targetExternalRecordIds: availableTargets } : {};
       let batch = await connector.fetchBatch({
         source,
         config: connectorConfig,
         checkpoint: syncCheckpoint,
         secureFetcher: effectiveSecureFetcher,
+        ...targetContext,
       });
 
       let retriesUsed = 0;
@@ -1418,6 +1473,7 @@ export async function runDurableIngestionBatch(
           config: connectorConfig,
           checkpoint: syncCheckpoint,
           secureFetcher: effectiveSecureFetcher,
+          ...targetContext,
         });
         cumulativeAttempts += batch.fetchAttempts ?? 1;
         for (const [k, v] of Object.entries(batch.httpOutcomes || {})) {
@@ -1753,7 +1809,7 @@ export async function runDurableIngestionBatch(
           rawTitle: raw.rawTitle.slice(0, 240),
           rawOrganization: raw.rawOrganization.slice(0, 180),
           rawDeadlineText: raw.rawDeadlineText.slice(0, 160),
-          rawDescription: raw.rawDescription.slice(0, 4000),
+          rawDescription: raw.rawDescription.slice(0, connectorType === 'greenhouse_job_board' ? 6000 : 4000),
           rawApplicationUrl: raw.rawApplicationUrl.slice(0, 300),
           rawEligibilityText: raw.rawEligibilityText.slice(0, 1500),
           rawCompensationText: raw.rawCompensationText.slice(0, 240),
@@ -2073,11 +2129,15 @@ export async function runDurableIngestionBatch(
       const combinedDeferredBatchIds = Array.from(
         new Set([...(batch.deferredBatchExternalIds || []), ...overflowFromOrchestrator])
       );
-      const deferredEnrichmentIds = batch.deferredEnrichmentExternalIds || [];
+      const deferredEnrichmentIds = Array.from(new Set([
+        ...(batch.deferredEnrichmentExternalIds || []),
+        ...(targetedMode ? requestedTargets.filter((key) => !availableTargets.includes(key)) : []),
+      ]));
       const hasDeferredWork =
         combinedDeferredBatchIds.length > 0 || deferredEnrichmentIds.length > 0;
 
       if (
+        !targetedMode &&
         batch.snapshotComplete === true &&
         !hasDeferredWork &&
         Array.isArray(batch.snapshotExternalIds) &&
@@ -2297,8 +2357,12 @@ export async function runDurableIngestionBatch(
           batch.snapshotComplete && !hasDeferredWork && batch.snapshotExternalIds
             ? batch.snapshotExternalIds.slice(0, 500)
             : existingCheckpoint?.lastSnapshotExternalIds,
-        pendingBatchExternalIds: combinedDeferredBatchIds,
-        pendingEnrichmentExternalIds: deferredEnrichmentIds,
+        // Detail-only work must preserve the existing board continuation queues.
+        // Inconclusive selected jobs remain deferred, never inferred closed.
+        pendingBatchExternalIds: targetedMode ? existingCheckpoint?.pendingBatchExternalIds ?? [] : combinedDeferredBatchIds,
+        pendingEnrichmentExternalIds: targetedMode
+          ? Array.from(new Set([...(existingCheckpoint?.pendingEnrichmentExternalIds || []), ...deferredEnrichmentIds]))
+          : deferredEnrichmentIds,
         dailyRequestDateUtc: todayUtc,
         dailyRequestCount: updatedDailyCount,
         circuitBreakerOpenUntilIso: null,
@@ -2310,7 +2374,8 @@ export async function runDurableIngestionBatch(
         updatedAt: startedAt,
       };
       await saveIngestionCheckpointInFirestore(nextCheckpoint, { db });
-      await syncDurableSourceOutcomeInFirestore({
+      // A targeted detail repair is not an authoritative board-health check.
+      if (!targetedMode) await syncDurableSourceOutcomeInFirestore({
         db,
         source,
         succeeded: true,
@@ -2359,9 +2424,9 @@ export async function runDurableIngestionBatch(
         httpOutcomes: cumulativeHttpOutcomes,
         snapshotComplete: Boolean(batch.snapshotComplete && !hasDeferredWork),
         snapshotFingerprint: batch.snapshotFingerprint ?? null,
-        checkpointAdvanced: true,
-        errorCode: null,
-        errorMessage: null,
+        checkpointAdvanced: !targetedMode,
+        errorCode: targetedMode && deferredEnrichmentIds.length ? 'TARGETED_ENRICHMENT_DEFERRED' : null,
+        errorMessage: targetedMode && deferredEnrichmentIds.length ? `Exact postings still deferred: ${deferredEnrichmentIds.join(', ')}` : null,
         retryAfterIso: null,
         durationMs: Math.max(0, Date.now() - sourceStartMs),
       });

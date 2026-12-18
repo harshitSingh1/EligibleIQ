@@ -556,6 +556,74 @@ export class GreenhouseJobBoardConnector implements SourceConnector {
       };
     }
 
+    // Explicit curator-selected pending records bypass lightweight title gates,
+    // not source governance. A detail-only batch is NEVER a board snapshot.
+    if (context.targetExternalRecordIds !== undefined) {
+      const boardToken = parseGreenhouseBoardTokenFromUrl(config.endpointUrl).boardToken;
+      const keys = Array.from(new Set(context.targetExternalRecordIds));
+      const prefix = `greenhouse:${boardToken}:`;
+      if (!secureFetcher || !boardToken || keys.length < 1 || keys.length > 3 ||
+          keys.some((key) => !key.startsWith(prefix) || !/^[0-9]{1,20}$/.test(key.slice(prefix.length)))) {
+        return {
+          notModified: false, statusCode: 400, rawBodyOrItems: null, nextCheckpoint: {},
+          rateLimitRemaining: null, errorClassification: 'validation_error',
+          errorMessage: 'Targeted enrichment requires 1-3 exact posting IDs from this approved Greenhouse board.',
+          fetchAttempts: 0, snapshotComplete: false,
+        };
+      }
+      const jobs: GreenhouseJobPayload[] = [];
+      const deferred: string[] = [];
+      const outcomes: Record<string, number> = {};
+      let attempts = 0;
+      const configuredCap = Number(config.maxDetailFetchesPerRun ?? config.fieldMapping?.maxDetailFetchesPerRun);
+      const detailCap = Math.min(3, Number.isFinite(configuredCap) && configuredCap >= 0
+        ? Math.floor(configuredCap) : GREENHOUSE_DEFAULT_MAX_DETAIL_FETCHES_PER_RUN);
+      let stopped = false;
+      const recordOutcome = (key: string) => { outcomes[key] = (outcomes[key] || 0) + 1; };
+      for (const key of keys) {
+        if (stopped || attempts >= detailCap) { deferred.push(key); continue; }
+        const id = key.slice(prefix.length);
+        const url = buildGreenhouseJobDetailEndpointUrl(boardToken, id);
+        const allowed = validateSafeIngestionUrl(url, { allowedDomains: source.allowedDomains, allowedPaths: source.allowedPaths });
+        if (!allowed.safe || !validateGreenhouseJobDetailUrl(url, boardToken).valid) {
+          deferred.push(key); stopped = true; recordOutcome('blocked'); continue;
+        }
+        attempts += 1;
+        try {
+          const response = await secureFetcher(url, {
+            method: 'GET', approvedSource: source, expectedConnectorType: 'greenhouse_job_board',
+            headers: { accept: 'application/json' }, timeoutMs: source.timeoutMs,
+            maxResponseBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES,
+          });
+          recordOutcome(String(response.statusCode));
+          if (response.accessRestrictionDetected || response.statusCode === 401 || response.statusCode === 403 || response.statusCode === 429 || response.statusCode >= 500) {
+            deferred.push(key); stopped = true; continue;
+          }
+          if (response.statusCode !== 200 || !response.finalUrl || new URL(response.finalUrl).origin !== new URL(url).origin || new URL(response.finalUrl).pathname !== new URL(url).pathname) {
+            deferred.push(key); continue;
+          }
+          const parsed = parseBoundedJsonSafely<GreenhouseJobPayload & { isListed?: boolean }>(response.bodyText, {
+            maxBytes: GREENHOUSE_DETAIL_MAX_RESPONSE_BYTES, maxDepth: 15, maxNodes: 10_000,
+          });
+          const detail = parsed.ok ? parsed.value : null;
+          if (!detail || String(detail.id ?? '') !== id || !cleanText(detail.title || '') ||
+              detail.isListed === false || !sanitizeGreenhouseJobContent(detail.content) ||
+              !detail.absolute_url || !validateSafeIngestionUrl(detail.absolute_url, { allowedDomains: source.allowedDomains }).safe) {
+            deferred.push(key); continue;
+          }
+          jobs.push(detail);
+        } catch {
+          recordOutcome('network_error'); deferred.push(key); stopped = true;
+        }
+      }
+      return {
+        notModified: false, statusCode: 200, rawBodyOrItems: jobs, nextCheckpoint: {},
+        rateLimitRemaining: null, errorClassification: null, errorMessage: null,
+        fetchAttempts: attempts, httpOutcomes: outcomes, totalDiscoveredInFeed: keys.length,
+        deferredEnrichmentExternalIds: deferred, deferredBatchExternalIds: [], snapshotComplete: false,
+      };
+    }
+
     let effectivePayload = injectedPayload;
     let fetchAttempts = 0;
     const httpOutcomes: Record<string, number> = {};

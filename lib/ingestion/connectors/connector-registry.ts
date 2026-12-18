@@ -135,6 +135,7 @@ export interface RawDiscoveredRecord {
 
 export interface ConnectorSecureFetchResponse {
   statusCode: number;
+  finalUrl?: string;
   headers: Record<string, string>;
   bodyText: string;
   accessRestrictionDetected?: boolean;
@@ -187,6 +188,8 @@ export interface ConnectorFetchContext {
   source: SourceRegistryRecord;
   config: SourceConnectorConfig;
   checkpoint: SyncCheckpoint | null;
+  /** Server-selected exact pending vacancy IDs for bounded private enrichment. */
+  targetExternalRecordIds?: readonly string[];
   /**
    * Optional server-only secure external HTTP transport (e.g. `secureExternalFetch`).
    * Kept injectable so shared modules stay free of Node built-ins and tests stay deterministic.
