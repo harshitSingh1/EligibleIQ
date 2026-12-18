@@ -64,6 +64,7 @@ import {
 } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import {
   analyzeAtsOpportunityRelevance,
+  MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS,
   mapAtsRelevanceConfidenceToScore,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import {
@@ -1700,25 +1701,30 @@ export function evaluateCandidateForBulkReview(
 
   // Automated staging experience/audience hold checks (keeps C02.03A manual candidates compatible)
   const relCat = rec.audienceRelevanceCategory || null;
+  const explicitMinimum = typeof rec.minExperienceMonths === 'number' &&
+    Number.isFinite(rec.minExperienceMonths) && rec.minExperienceMonths >= 0 &&
+    exp.kind !== 'unknown' ? rec.minExperienceMonths : null;
   const isExperiencedOnlyRelevance =
     relCat === 'experienced_only' ||
     relCat === 'experienced_excluded' ||
     (rec.sourceKind === 'ingestion_staging' &&
-      exp.kind === 'explicit_range' &&
-      (rec.minExperienceMonths ?? 0) >= 36);
+      explicitMinimum !== null &&
+      explicitMinimum > MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS);
   const isUncertainGeographyRelevance =
     relCat === 'geographic_eligibility_uncertain' ||
     relCat === 'non_india_excluded';
+  // The early-career catalogue includes explicit minimums up to 24 months.
+  // Unknown requirements remain held; positive minimums are never fresher claims.
   const isEarlyCareerExperienceRequired =
-    relCat === 'early_career_experience_required';
+    relCat === 'early_career_experience_required' && explicitMinimum === null;
   const isUnknownExperienceStaging =
     rec.sourceKind === 'ingestion_staging' &&
     effectiveProposalKind === 'new_discovery' &&
-    (exp.kind === 'unknown' || relCat === 'experience_unknown');
+    (exp.kind === 'unknown' || (relCat === 'experience_unknown' && explicitMinimum === null));
 
   if (isExperiencedOnlyRelevance) {
     const msg =
-      'Posting targets experienced professionals (3+ years or senior track) outside student/fresher eligibility.';
+      'Posting targets experienced professionals (minimum above 24 months or senior track) outside the early-career catalogue.';
     verificationWarnings.push(msg);
     reviewReasons.push(msg);
   } else if (isUncertainGeographyRelevance) {
@@ -1728,7 +1734,7 @@ export function evaluateCandidateForBulkReview(
     reviewReasons.push(msg);
   } else if (isEarlyCareerExperienceRequired) {
     const msg =
-      'Early-career role requires explicit prior industry experience; confirm whether freshers/students qualify.';
+      'Early-career role requires prior industry experience but the explicit minimum is unconfirmed.';
     verificationWarnings.push(msg);
     reviewReasons.push(msg);
   } else if (isUnknownExperienceStaging) {
@@ -1966,10 +1972,11 @@ export function evaluateCandidateForBulkReview(
     reviewStatus = 'upcoming_not_yet_open';
   } else if (!urlSpec.isSpecific) {
     reviewStatus = 'generic_source_url';
+  } else if (isExperiencedOnlyRelevance) {
+    reviewStatus = 'unsupported_classification';
   } else if (hasMaterialChange) {
     reviewStatus = 'material_change_requires_review';
   } else if (
-    isExperiencedOnlyRelevance ||
     rec.sourceType === 'Community submission' ||
     (scholarshipCheck.isRenewalOnly && !/\brenewal\b/i.test(rec.title))
   ) {

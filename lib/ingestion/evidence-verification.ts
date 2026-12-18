@@ -326,13 +326,13 @@ export function auditMaterialEligibilityProposal(params: {
     if (mandatoryDegSet.has(key)) return true;
     if (!rawLower) return false;
     if (key.includes('b.tech') || key.includes('b.e')) {
-      return /\b(?:b\.?\s*tech|b\.?\s*e\.?(?=\s|\/|,|$)|bachelor\s+of\s+(?:technology|engineering))\b/i.test(rawLower) &&
-        !/\b(?:b\.?\s*tech|b\.?\s*e\.?).{0,40}\b(?:preferred|desirable|advantage|plus)\b/i.test(rawLower) &&
+      return /\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor\s+of\s+(?:technology|engineering)\b)/i.test(rawLower) &&
+        !/\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?).{0,40}\b(?:preferred|desirable|advantage|plus)\b/i.test(rawLower) &&
         !preferredJoined.includes('b.tech') &&
         !preferredJoined.includes('b.e');
     }
     if (key.includes('m.tech') || key.includes('mca')) {
-      return /\b(?:m\.?\s*tech|m\.?\s*e\.?(?=\s|\/|,|$)|mca|master\s+of\s+(?:technology|computer\s+applications))\b/i.test(rawLower);
+      return /\b(?:m\.?\s*tech\b|m\s*\.\s*e\b\.?|mca\b|master\s+of\s+(?:technology|computer\s+applications)\b)/i.test(rawLower);
     }
     if (key.includes('mba')) {
       return /\b(?:mba|pgdm|master\s+of\s+business)\b/i.test(rawLower);

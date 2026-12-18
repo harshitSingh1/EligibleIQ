@@ -28,6 +28,9 @@ import type {
 
 export type AtsProviderSlug = 'greenhouse' | 'lever' | 'ashby';
 
+/** Owner-approved scope: explicit prior experience above this minimum is outside the catalogue. */
+export const MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS = 24;
+
 export type AtsAudienceRelevanceCategory =
   | 'explicitly_accepts_freshers'
   | 'explicit_internship_or_student'
@@ -358,7 +361,7 @@ const SENIOR_OR_EXPERIENCED_TITLE_RE =
 
 // Exceptions where "manager" or "associate" is explicitly entry-level/student
 const ENTRY_MANAGER_EXCEPTION_RE =
-  /\b(?:associate\s+product\s+manager|apm\s+(?:intern|program|rotational)|management\s+trainee|graduate\s+management|intern\b|internship\b|new\s+grad|campus)\b/i;
+  /\b(?:associate\s+product\s+manager|associate\s+account\s+executive|apm\s+(?:intern|program|rotational)|management\s+trainee|graduate\s+management|intern\b|internship\b|new\s+grad|campus)\b/i;
 
 const WRITTEN_NUMBER_MAP: Record<string, number> = {
   zero: 0,
@@ -593,6 +596,33 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
 
   const WORD_OR_NUM = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|\\d{1,2}(?:\\.\\d+)?)';
 
+  // Employer ATS headings often precede rather than follow the numeric range
+  // (e.g. "EXPERIENCE - 3 to 12 years"). Require a real heading separator.
+  const labelledDescriptionYears = description.match(
+    /\b(?:work\s+)?experience\s*[:–—-]\s*(\d{1,2}(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d{1,2}(?:\.\d+)?)\s*)?(\+)?\s*years?\b/i
+  );
+  const labelledYears = labelledDescriptionYears || title.match(
+    /\bexperience\s*[:–—-]?\s*(\d{1,2}(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d{1,2}(?:\.\d+)?)\s*years?\b/i
+  );
+  if (labelledYears) {
+    const minY = Number(labelledYears[1]);
+    const maxY = labelledYears[2] ? Number(labelledYears[2]) : null;
+    if (minY >= 0 && minY <= 20 &&
+        (maxY === null || (maxY >= minY && maxY <= 20))) {
+      minExperienceMonths = Math.round(minY * 12);
+      maxExperienceMonths = maxY === null ? null : Math.round(maxY * 12);
+      experienceRequirementStatus = minY === 0 && maxY === 0
+        ? 'zero_experience_explicit' : 'explicit_range';
+      const evidenceContext = labelledDescriptionYears?.index !== undefined
+        ? description.slice(Math.max(0, labelledDescriptionYears.index - 35), labelledDescriptionYears.index + labelledYears[0].length + 25)
+        : labelledYears[0];
+      experienceRequirementLevel = /\b(?:preferred|desired|desirable|nice\s+to\s+have|bonus)\b/i.test(evidenceContext)
+        ? 'preferred' : 'required';
+      explicitlyAcceptsFreshers = minY === 0 && experienceRequirementLevel === 'required';
+      addEvidenceExcerpt(eligibilityEvidenceExcerpts, labelledYears[0]);
+    }
+  }
+
   // 3a. Numeric month range (e.g. "0-18 months", "no more than 18 months", "up to 24 months")
   const maxMonthsMatch = description.match(
     new RegExp(
@@ -600,7 +630,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       'i'
     )
   );
-  if (maxMonthsMatch) {
+  if (experienceRequirementStatus === 'unknown' && maxMonthsMatch) {
     const m = parseNumericOrWordToken(maxMonthsMatch[1]);
     if (m !== null && m >= 0 && m <= 36) {
       minExperienceMonths = 0;
@@ -700,11 +730,20 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     }
   }
 
+  // Preferred experience is not a mandatory eligibility boundary. Keep its
+  // evidence for a curator but do not publish it as a required range.
+  if (experienceRequirementLevel === 'preferred') {
+    minExperienceMonths = undefined;
+    maxExperienceMonths = null;
+    experienceRequirementStatus = 'unknown';
+    explicitlyAcceptsFreshers = false;
+  }
+
   // 3e. Explicit zero-experience / fresher wording in JD
   const fresherPhraseMatch = description.match(
-    /\b(?:no\s+prior\s+(?:work\s+|industry\s+|professional\s+)?experience\s+(?:required|needed|necessary)|freshers?\s+(?:are\s+)?(?:welcome|eligible|encouraged|may\s+apply|can\s+apply)|0\s*years?\s+(?:of\s+)?experience|fresher\s+or\s+previous|entry[\s-]level\s+role\s+(?:for|open\s+to)\s+(?:fresh\s+)?graduates?)\b/i
+    /\b(?:no\s+(?:prior\s+)?(?:work\s+|industry\s+|professional\s+)?experience\s+(?:required|needed|necessary)|freshers?\s+(?:are\s+)?(?:welcome|eligible|encouraged|may\s+apply|can\s+apply)|0\s*years?\s+(?:of\s+)?experience|fresher\s+or\s+previous|entry[\s-]level\s+role\s+(?:for|open\s+to)\s+(?:fresh\s+)?graduates?)\b/i
   );
-  if (fresherPhraseMatch) {
+  if (fresherPhraseMatch && (minExperienceMonths === undefined || minExperienceMonths === 0)) {
     explicitlyAcceptsFreshers = true;
     addEvidenceExcerpt(eligibilityEvidenceExcerpts, fresherPhraseMatch[0]);
     if (experienceRequirementStatus === 'unknown' || minExperienceMonths === 0) {
@@ -720,8 +759,10 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     /\b(?:preferred|desirable|added\s+advantage|bonus|nice\s+to\s+have|good\s+to\s+have|preferable|plus)\b/i;
   const preferredQualifications: string[] = [];
   const mandatoryDescClauses: string[] = [];
-  for (const rawClause of description.split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)) {
-    const clause = cleanText(rawClause);
+  const protectedDegreeText = description.replace(/\b[BM]\.(?:E|Sc|Tech|Com|A)\./gi,
+    (abbr) => abbr.replace(/\./g, '\u2024'));
+  for (const rawClause of protectedDegreeText.split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)) {
+    const clause = cleanText(rawClause.replace(/\u2024/g, '.'));
     if (!clause) continue;
     if (PREFERRED_QUAL_RE.test(clause)) {
       if (
@@ -740,14 +781,14 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
 
   const degrees = new Set<string>();
   const degreeMatchBtech = mandatoryDegreeText.match(
-    /\b(?:b\.?\s*tech|b\.?\s*e\.?(?=\s|\/|,|$)|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering))\b/i
+    /\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering)\b)/i
   );
   if (degreeMatchBtech && !/\b(?:any\s+(?:graduate|degree|discipline|stream)|all\s+streams)\b/i.test(mandatoryDegreeText)) {
     degrees.add('B.Tech / B.E.');
     addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchBtech[0]);
   }
   const degreeMatchMtech = mandatoryDegreeText.match(
-    /\b(?:m\.?\s*tech|m\.?\s*e\.?(?=\s|\/|,|$)|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering)|mca\b)\b/i
+    /\b(?:m\.?\s*tech|m\s*\.\s*e\b\.?|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering)|mca\b)\b/i
   );
   if (degreeMatchMtech) {
     degrees.add('M.Tech / M.E. / MCA');
@@ -804,22 +845,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   ) {
     stages.add('Recent Graduate');
   }
-  if (
-    /\b(?:currently\s+enrolled|currently\s+pursuing)\b/i.test(lowerDesc) &&
-    stages.size === 0 &&
-    /\b(?:bachelor|undergraduate|b\.?\s*tech)\b/i.test(lowerDesc)
-  ) {
-    stages.add('Third Year');
-    stages.add('Final Year');
-  }
-  if (
-    experienceRequirementStatus === 'explicit_range' &&
-    minExperienceMonths !== undefined &&
-    minExperienceMonths <= 24 &&
-    (maxExperienceMonths === null || maxExperienceMonths <= 36)
-  ) {
-    stages.add('Early Career (0-3 Yrs)');
-  }
+  // Generic enrollment and a work-experience range do not establish a specific academic year.
 
   // Graduation requirements excerpt if explicitly stated
   const gradReqMatch = description.match(
@@ -877,6 +903,8 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     emp.employmentType === 'Fellowship';
 
   const requires3PlusYears = minExperienceMonths !== undefined && minExperienceMonths >= 36;
+  const exceedsEarlyCareerLimit = minExperienceMonths !== undefined &&
+    minExperienceMonths > MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS;
   const is0To2Years =
     (minExperienceMonths === 0 && maxExperienceMonths !== null && maxExperienceMonths > 0 && maxExperienceMonths <= 24) ||
     (minExperienceMonths !== undefined &&
@@ -887,8 +915,8 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       !explicitlyAcceptsFreshers);
   const requiresEarlyCareerExperience =
     minExperienceMonths !== undefined &&
-    minExperienceMonths >= 12 &&
-    minExperienceMonths < 36 &&
+    minExperienceMonths > 0 &&
+    minExperienceMonths <= MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS &&
     !is0To2Years;
 
   let audienceCategory: AtsAudienceRelevanceCategory;
@@ -907,7 +935,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     eligibilityVerificationStatus = 'excluded_geography';
     recommendedModerationAction = 'exclude_non_india_or_uncertain_geo';
     audienceReasons.push(...geo.reasons);
-  } else if (isSeniorTitle || requires3PlusYears) {
+  } else if (isSeniorTitle || exceedsEarlyCareerLimit) {
     audienceCategory = 'experienced_excluded';
     audienceRelevance = 'experienced_only';
     relevanceConfidence = 'high';
@@ -921,6 +949,8 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       audienceReasons.push(
         `Job description explicitly requires at least ${Math.round((minExperienceMonths ?? 36) / 12)}+ years of experience (excluded even if title uses Associate/Junior).`
       );
+    } else if (exceedsEarlyCareerLimit) {
+      audienceReasons.push(`Required minimum experience (${minExperienceMonths} months) exceeds the ${MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS}-month early-career limit.`);
     }
   } else if (isInternshipOrStudent) {
     audienceCategory = 'explicit_internship_or_student';
@@ -933,17 +963,17 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
         : 'needs_eligibility_verification';
     recommendedModerationAction = 'stage_for_review';
     audienceReasons.push('Explicit internship / student enrollment role in India-eligible location.');
-  } else if (requiresEarlyCareerExperience && minExperienceMonths !== undefined && minExperienceMonths >= 18) {
+  } else if (requiresEarlyCareerExperience && minExperienceMonths !== undefined) {
     audienceCategory = 'early_career';
     audienceRelevance = 'early_career_experience_required';
     relevanceConfidence = 'high';
-    eligibleForStudentStaging = false;
+    eligibleForStudentStaging = true;
     eligibilityVerificationStatus = 'needs_eligibility_verification';
-    recommendedModerationAction = 'exclude_experienced';
+    recommendedModerationAction = 'stage_with_unknown_fields_review';
     audienceReasons.push(
-      `Job description requires ${Math.round(minExperienceMonths / 12)}+ years prior experience; excluded from fresher/new-grad student track.`
+      `Prior experience explicitly required: ${minExperienceMonths} months minimum${maxExperienceMonths !== null ? `, ${maxExperienceMonths} months maximum` : ', no maximum disclosed'}. Early-career only, not fresher-eligible.`
     );
-  } else if (isNewGrad) {
+  } else if (isNewGrad && (minExperienceMonths === undefined || minExperienceMonths === 0)) {
     audienceCategory = 'explicit_new_grad';
     audienceRelevance = 'new_grad';
     relevanceConfidence = 'high';
@@ -954,7 +984,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
         : 'needs_eligibility_verification';
     recommendedModerationAction = 'stage_for_review';
     audienceReasons.push('Explicit new graduate / campus / university grad role in India-eligible location.');
-  } else if (explicitlyAcceptsFreshers || experienceRequirementStatus === 'zero_experience_explicit') {
+  } else if ((explicitlyAcceptsFreshers || experienceRequirementStatus === 'zero_experience_explicit') && (minExperienceMonths === undefined || minExperienceMonths === 0)) {
     audienceCategory = 'explicitly_accepts_freshers';
     audienceRelevance = 'explicit_fresher';
     relevanceConfidence = 'high';
@@ -971,19 +1001,6 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     recommendedModerationAction = 'stage_with_unknown_fields_review';
     audienceReasons.push(
       `Early-career 0–2 years experience range explicitly stated (${Math.round((minExperienceMonths ?? 0) / 12)}–${Math.round((maxExperienceMonths ?? 24) / 12)} years).`
-    );
-  } else if (requiresEarlyCareerExperience) {
-    audienceCategory = 'early_career';
-    audienceRelevance = 'early_career_experience_required';
-    relevanceConfidence = 'medium';
-    // 2+ years minimum or 1-3+ years experience is NOT fresher-eligible for student track
-    eligibleForStudentStaging = false;
-    eligibilityVerificationStatus = 'needs_eligibility_verification';
-    recommendedModerationAction = 'exclude_experienced';
-    audienceReasons.push(
-      `Requires prior industry experience (${Math.round((minExperienceMonths ?? 12) / 12)}${
-        maxExperienceMonths !== null ? `–${Math.round(maxExperienceMonths / 12)}` : '+'
-      } years); held out of fresher/student track.`
     );
   } else {
     audienceCategory = 'experience_unknown';

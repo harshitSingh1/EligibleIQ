@@ -687,7 +687,7 @@ export function normalizeEducationAndBatches(
 
   const degrees = new Set<string>();
   const mentionsAnyStream = /\b(all streams|any degree|any graduate|any discipline|any bachelor)\b/.test(mandatoryLower);
-  if (/\b(b\.?tech|b\.?e\.?|engineering)\b/.test(mandatoryLower)) degrees.add('B.Tech / B.E.');
+  if (/\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor(?:'s)?\s+of\s+(?:technology|engineering)\b)/i.test(mandatoryText)) degrees.add('B.Tech / B.E.');
   if (/\b(m\.?tech|mca|master of technology|master of computer applications)\b/.test(mandatoryLower)) degrees.add('M.Tech / MCA');
   if (/\b(b\.?sc|bca|bachelor of science)\b/.test(mandatoryLower)) degrees.add('B.Sc / BCA');
   if (/\b(m\.?sc|dual degree|integrated)\b/.test(mandatoryLower)) degrees.add('M.Sc / Integrated Dual Degree');
@@ -1043,7 +1043,7 @@ export function normalizeIndianAcademicTerminology(params: {
   const degrees = new Set<ControlledIndianDegree>();
   const levels = new Set<ControlledEducationLevel>();
 
-  if (/\b(b\.?\s*tech|b\.?\s*e\.?|bachelor of technology|bachelor of engineering)\b/i.test(combined)) {
+  if (/\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor of technology\b|bachelor of engineering\b)/i.test(combined)) {
     degrees.add('B.Tech / B.E.');
     levels.add('Undergraduate');
   }
@@ -1099,7 +1099,7 @@ export function normalizeIndianAcademicTerminology(params: {
     degrees.add('Bachelor (General)');
     levels.add('Undergraduate');
   }
-  if (/\b(postgraduate|pg degree|master'?s|m\.?\s*tech|m\.?\s*e\.?)\b/i.test(combined)) {
+  if (/\b(?:postgraduate\b|pg degree\b|master'?s\b|m\.?\s*tech\b|m\s*\.\s*e\b\.?)/i.test(combined)) {
     levels.add('Postgraduate');
   }
   if (/\b(recent graduate|already graduated|fresher|passout)\b/i.test(combined)) {

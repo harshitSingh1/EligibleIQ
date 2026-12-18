@@ -495,6 +495,106 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(edu.preferredQualifications.some((v) => /B\.Tech/i.test(v))).toBe(true);
   });
 
+  it('recognizes heading-style early-career requirements without inventing degree or fresher restrictions', () => {
+    for (const provider of ['greenhouse', 'lever', 'ashby'] as const) {
+      const analyze = (text: string) => analyzeAtsPosting({
+        provider,
+        title: 'Operations Analyst',
+        descriptionText: text,
+        primaryLocation: 'Bengaluru, India',
+      });
+      const eligible = analyze('EXPERIENCE - 2 to 4 years. You will be responsible for coordinating operations.');
+      expect(eligible.minExperienceMonths).toBe(24);
+      expect(eligible.maxExperienceMonths).toBe(48);
+      expect(eligible.audienceRelevance).toBe('early_career_experience_required');
+      expect(eligible.eligibleForStudentStaging).toBe(true);
+      expect(eligible.explicitlyAcceptsFreshers).toBe(false);
+      expect(eligible.eligibleDegrees).not.toContain('B.Tech / B.E.');
+
+      const experienced = analyze('EXPERIENCE - 3 to 12 years. Coordinate operations.');
+      expect(experienced.minExperienceMonths).toBe(36);
+      expect(experienced.maxExperienceMonths).toBe(144);
+      expect(experienced.eligibleForStudentStaging).toBe(false);
+      expect(analyze('EXPERIENCE - 2.5 to 4 years.').eligibleForStudentStaging).toBe(false);
+      expect(analyze('Preferred experience: 2 years.').experienceRequirementStatus).toBe('unknown');
+      expect(analyze('B.E. required.').eligibleDegrees).toContain('B.Tech / B.E.');
+      expect(analyze('B.E. preferred.').eligibleDegrees).not.toContain('B.Tech / B.E.');
+    }
+
+    expect(normalizeEducationAndBatches('', 'You will be responsible for operations.').eligibleDegrees)
+      .not.toContain('B.Tech / B.E.');
+    expect(normalizeEducationAndBatches('', 'B.E. required.').eligibleDegrees)
+      .toContain('B.Tech / B.E.');
+    const audit = auditMaterialEligibilityProposal({
+      proposalKind: 'new_discovery',
+      proposedDegrees: ['B.Tech / B.E.'],
+      proposedStages: [],
+      proposedBatches: [],
+      proposedMaxExperienceMonths: null,
+      rawEvidenceText: 'You will be responsible for operations.',
+    });
+    expect(audit.hasUnsupportedRestriction).toBe(true);
+  });
+
+  it('checks the captured experience range and permits a verified 24-month minimum through bulk review', () => {
+    const base = makeStagingItem('stg_early_career_scope');
+    const item = makeStagingItem(base.id, {
+      proposedOpportunity: {
+        ...base.proposedOpportunity,
+        title: 'Operations Analyst',
+        category: 'Jobs',
+        classification: 'Job',
+        eligibleDegrees: [],
+        eligibleStages: [],
+        eligibleBatches: [],
+        minExperienceMonths: 24,
+        maxExperienceMonths: 48,
+        experienceRequirementStatus: 'explicit_range',
+        unknownEligibilityFields: [],
+        summary: 'Coordinate business operations and reporting, collaborate across teams and improve workflows. EXPERIENCE - 2 to 4 years.',
+        eligibilitySummary: 'EXPERIENCE - 2 to 4 years.',
+      },
+      audienceRelevance: {
+        ...base.audienceRelevance!,
+        audienceRelevance: 'early_career_experience_required',
+        category: 'early_career_experience_required',
+        reasons: ['Requires two to four years of experience.'],
+      } as DurableIngestionStagingItem['audienceRelevance'],
+    });
+    const raw = makeRawRecord(item.id, item.sourceId, {
+      rawTitle: item.proposedOpportunity.title,
+      rawCategoryHint: 'Jobs',
+      rawDescription: item.proposedOpportunity.summary,
+      rawEligibilityText: '',
+      minimalSnippetText: 'Operations Analyst, Bengaluru',
+    });
+    const assess = (candidate: DurableIngestionStagingItem, captured: DurableRawRecordDocument) =>
+      assessStagingItemOnServer({
+        stagingItem: candidate,
+        rawRecord: captured,
+        canonicalOpportunity: null,
+        sourceRecord: makeSource(item.sourceId),
+        publishedOpportunities: [],
+        nowIso: '2026-12-16T10:00:00.000Z',
+      }, { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' })
+        .checks.find((check) => check.id === 'eligibility');
+    expect(assess(item, raw)?.result).toBe('passed');
+    expect(assess(item, raw)?.reason).toContain('not fresher-eligible');
+    expect(assess(item, { ...raw, rawDescription: 'EXPERIENCE - 3 to 12 years.' })?.result).toBe('failed');
+    const misclassified = {
+      ...item,
+      proposedOpportunity: { ...item.proposedOpportunity, minExperienceMonths: 0 },
+    };
+    expect(assess(misclassified, raw)?.result).toBe('conflict');
+    const report = buildBulkReviewReport({
+      pendingOpportunities: [],
+      pendingStagingItems: [item],
+      publishedOpportunities: [],
+      referenceNowIso: '2026-12-16T10:00:00.000Z',
+    });
+    expect(report.items[0].reviewStatus).toBe('ready_for_approval');
+  });
+
   it('2. Category policy & material change audit protect Virtual experiences, programs, and block unsupported material eligibility restrictions', () => {
     const virtualPolicy = getCategoryMetadataPolicy('Virtual experiences', {
       hasExplicitUnspecifiedOpenPolicy: true,

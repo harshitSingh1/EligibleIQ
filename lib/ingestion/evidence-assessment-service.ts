@@ -32,6 +32,7 @@ import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { hasAdminPermission, PRIMARY_SUPER_ADMIN_EMAIL } from '@/lib/admin/admin-engine';
 import {
   analyzeAtsPosting,
+  MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS,
   type AtsPostingAnalysisResult,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import { computeTokenJaccardSimilarity } from '@/lib/ingestion/deduplication';
@@ -786,12 +787,17 @@ export function assessStagingItemOnServer(
   const atsProvider = atsEndpoint?.kind === 'greenhouse_api' ? 'greenhouse'
     : atsEndpoint?.kind === 'lever_api' ? 'lever'
     : atsEndpoint?.kind === 'ashby_api' ? 'ashby' : null;
-  const atsAnalysis: AtsPostingAnalysisResult | null = rawCombinedText && atsProvider
+  // Do not use generated staging metadata as proof of its own eligibility claims.
+  const capturedEligibilityText = cleanText([raw?.rawDescription, raw?.rawEligibilityText]
+    .filter(Boolean).join(' '));
+  const capturedEligibilityWithTitle = cleanText([raw?.rawTitle, capturedEligibilityText]
+    .filter(Boolean).join(' '));
+  const atsAnalysis: AtsPostingAnalysisResult | null = capturedEligibilityText && atsProvider
     ? analyzeAtsPosting({
         provider: atsProvider,
-        title: proposed.title,
-        descriptionText: rawCombinedText,
-        primaryLocation: proposed.location,
+        title: raw?.rawTitle || proposed.title,
+        descriptionText: capturedEligibilityText,
+        primaryLocation: raw?.rawLocation || proposed.location,
         fallbackCategory: proposed.category,
       })
     : null;
@@ -1031,71 +1037,90 @@ export function assessStagingItemOnServer(
     proposedStages: proposed.eligibleStages || [],
     proposedBatches: proposed.eligibleBatches || [],
     proposedMaxExperienceMonths: proposed.maxExperienceMonths ?? null,
-    rawEvidenceText: rawCombinedText,
+    rawEvidenceText: capturedEligibilityWithTitle,
     extractedMandatoryDegrees: atsAnalysis?.eligibleDegrees || [],
     extractedPreferredQualifications: atsAnalysis?.preferredQualifications || [],
   });
+
+  const sourceMinimum = atsAnalysis?.minExperienceMonths;
+  const sourceMaximum = atsAnalysis?.maxExperienceMonths ?? null;
+  const sourceHasExplicitExperience = atsAnalysis !== null &&
+    atsAnalysis.experienceRequirementStatus !== 'unknown' &&
+    atsAnalysis.experienceRequirementLevel !== 'preferred' &&
+    sourceMinimum !== undefined;
+  const proposedHasExplicitExperience =
+    (proposed.experienceRequirementStatus === 'explicit_range' ||
+      proposed.experienceRequirementStatus === 'zero_experience_explicit') &&
+    !(proposed.unknownEligibilityFields || []).includes('experience');
+  const eligibilityRef = rawRef || stagingRef;
+  // Prefer exact requirement snippets over a generic opening/company introduction.
+  const exactEligibilityExcerpts = atsAnalysis?.eligibilityEvidenceExcerpts || [];
+  for (const excerpt of exactEligibilityExcerpts.slice(0, 3)) {
+    addExcerpt('eligibility', eligibilityRef, excerpt);
+  }
+  if (exactEligibilityExcerpts.length === 0 && capturedEligibilityText) {
+    const heading = capturedEligibilityText.match(/\b(?:minimum requirements|minimum qualifications|qualifications|requirements|what you bring|what you'll need|what we are looking for|who you are|eligibility)\b/i);
+    const requirementText = heading?.index !== undefined
+      ? capturedEligibilityText.slice(heading.index)
+      : raw?.rawEligibilityText || capturedEligibilityText;
+    addExcerpt('eligibility', eligibilityRef, requirementText);
+  }
 
   if (eligibilityAudit.hasUnsupportedRestriction) {
     eligibilityFinding = {
       result: 'conflict',
       reason: eligibilityAudit.conflictReasons.join(' '),
-      evidenceRefs: [rawRef || stagingRef, ...(canonicalTarget ? [`opp:${canonicalTarget.id}`] : [])],
+      evidenceRefs: [eligibilityRef, ...(canonicalTarget ? [`opp:${canonicalTarget.id}`] : [])],
     };
-    if (rawCombinedText) {
-      addExcerpt('eligibility', rawRef || stagingRef, rawCombinedText);
-    }
   } else if (
     item.audienceRelevance?.audienceRelevance === 'experienced_excluded' ||
     item.audienceRelevance?.audienceRelevance === 'non_india_excluded' ||
-    item.audienceRelevance?.audienceRelevance === 'experienced_only'
+    item.audienceRelevance?.audienceRelevance === 'experienced_only' ||
+    (sourceHasExplicitExperience && sourceMinimum! > MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS) ||
+    (typeof proposed.minExperienceMonths === 'number' &&
+      proposed.minExperienceMonths > MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS)
   ) {
     eligibilityFinding = {
       result: 'failed',
       reason:
-        item.audienceRelevance.reasons?.[0] ||
-        `Posting classification (${item.audienceRelevance.audienceRelevance}) falls outside student/fresher eligibility.`,
+        sourceHasExplicitExperience && sourceMinimum! > MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS
+          ? `Official posting requires a minimum of ${sourceMinimum} months of prior experience, above the ${MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS}-month early-career limit.`
+          : item.audienceRelevance?.reasons?.[0] ||
+            'Posting classification or required minimum experience falls outside the early-career catalogue.',
       evidenceRefs: [stagingRef, rawRef].filter(Boolean),
     };
-  } else if (
-    rawCombinedText.length > 0 &&
-    (proposed.experienceRequirementStatus === 'explicit_range' ||
-      proposed.experienceRequirementStatus === 'zero_experience_explicit') &&
-    !(proposed.unknownEligibilityFields || []).includes('experience')
-  ) {
-    const ref = rawRef || stagingRef;
+  } else if (atsProvider && sourceHasExplicitExperience &&
+    (proposed.minExperienceMonths !== sourceMinimum ||
+      (proposed.maxExperienceMonths ?? null) !== sourceMaximum ||
+      !proposedHasExplicitExperience)) {
+    eligibilityFinding = {
+      result: 'conflict',
+      reason: `Captured official experience requirement is minimum ${sourceMinimum} months, maximum ${sourceMaximum === null ? 'not disclosed' : sourceMaximum + ' months'}. Update the staged requirement from this evidence before review.`,
+      evidenceRefs: [eligibilityRef],
+    };
+  } else if (capturedEligibilityText.length > 0 && proposedHasExplicitExperience &&
+    (!atsProvider || sourceHasExplicitExperience)) {
     eligibilityFinding = {
       result: 'passed',
-      reason: 'Proposed degrees, academic stages, batches, and experience constraints align with raw source evidence.',
-      evidenceRefs: [ref],
+      reason: atsProvider && sourceMinimum! > 0
+        ? `Official experience requirement: minimum ${sourceMinimum} months${sourceMaximum === null ? ', maximum not disclosed' : `, maximum ${sourceMaximum} months`}. Early-career, not fresher-eligible; proposed eligibility aligns with captured evidence.`
+        : 'Proposed degrees, academic stages, batches, and experience constraints align with raw source evidence.',
+      evidenceRefs: [eligibilityRef],
     };
-    addExcerpt(
-      'eligibility',
-      ref,
-      (item.evidenceSummary?.eligibilityEvidenceExcerpts || [])[0] ||
-        raw?.rawEligibilityText ||
-        rawCombinedText
-    );
-  } else if (
-    categoryPolicy.isNonEmploymentTrack &&
-    rawCombinedText.length > 0
-  ) {
+  } else if (categoryPolicy.isNonEmploymentTrack && capturedEligibilityText.length > 0) {
     eligibilityFinding = {
       result: 'passed',
       reason: 'Skill simulation track aligns with non-employment learning audience.',
-      evidenceRefs: [rawRef || stagingRef],
+      evidenceRefs: [eligibilityRef],
     };
   } else {
     eligibilityFinding = {
       result: 'unknown',
-      reason: rawCombinedText
-        ? 'Experience or core academic eligibility fields remain unstated in official text; confirm before publication.'
+      reason: capturedEligibilityText
+        ? 'Experience or core academic eligibility fields remain unstated or cannot be substantiated in captured official text; confirm before publication.'
         : 'Raw eligibility text is unavailable to verify structured degree/batch/experience fields.',
-      evidenceRefs: [rawRef || stagingRef].filter(Boolean),
+      evidenceRefs: [eligibilityRef].filter(Boolean),
     };
-    if (rawCombinedText) {
-      addExcerpt('eligibility', rawRef || stagingRef, rawCombinedText);
-    }
   }
 
   // 6. Summary & enrichment completeness
