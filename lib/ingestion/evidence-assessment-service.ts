@@ -1089,6 +1089,13 @@ export function assessStagingItemOnServer(
             'Posting classification or required minimum experience falls outside the early-career catalogue.',
       evidenceRefs: [stagingRef, rawRef].filter(Boolean),
     };
+  } else if (atsProvider && atsAnalysis?.experienceRequirementLevel === 'preferred' &&
+    !sourceHasExplicitExperience && proposedHasExplicitExperience) {
+    eligibilityFinding = {
+      result: 'conflict',
+      reason: 'Staged mandatory experience is only preferred in the official notice; no required experience range is substantiated.',
+      evidenceRefs: [eligibilityRef],
+    };
   } else if (atsProvider && sourceHasExplicitExperience &&
     (proposed.minExperienceMonths !== sourceMinimum ||
       (proposed.maxExperienceMonths ?? null) !== sourceMaximum ||

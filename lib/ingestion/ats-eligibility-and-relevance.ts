@@ -582,13 +582,43 @@ function extractExplicitDeadlineFromText(text: string): string | null {
   return null;
 }
 
+
+/** Flattened ATS notices often retain section headings but lose paragraph boundaries.
+ * Keep explicitly preferred blocks out of mandatory filters; resume at a recognized
+ * required or non-qualification heading. Preserve the original notice for evidence.
+ */
+function separatePreferredAtsSections(description: string): { mandatory: string; preferred: string[] } {
+  const heading = /\b(?:good\s+to\s+have(?=\s*[:–—\-•●])|nice\s+to\s+have(?=\s*[:–—\-•●])|preferred\s+(?:skills\s*(?:&amp;|&|and)\s*experience|qualifications|skills)(?=\s*[:–—\-•●]))/gi;
+  const endHeading = /\b(?:minimum\s+(?:requirements|qualifications)|required\s+qualifications|what\s+you\s+will\s+need|what\s+we\s+are\s+looking\s+for|why\s+(?:join\s+us|work\s+with\s+us)|about\s+us|equal\s+opportunity|additional\s+information|benefits)\b/i;
+  const preferred: string[] = [];
+  const mandatoryParts: string[] = [];
+  let remaining = description;
+  for (;;) {
+    heading.lastIndex = 0;
+    const start = heading.exec(remaining);
+    if (!start) {
+      mandatoryParts.push(remaining);
+      break;
+    }
+    mandatoryParts.push(remaining.slice(0, start.index));
+    const tail = remaining.slice(start.index + start[0].length);
+    const end = endHeading.exec(tail);
+    preferred.push(tail.slice(0, end?.index ?? tail.length).trim());
+    if (!end) break;
+    remaining = tail.slice(end.index);
+  }
+  return { mandatory: mandatoryParts.join(' '), preferred };
+}
+
 /**
  * Full ATS posting analysis evaluating title + description + structured fields.
  */
 export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAnalysisResult {
   const title = cleanText(input.title || '');
   const description = cleanText(input.descriptionText || '');
-  const lowerDesc = description.toLowerCase();
+  const qualificationSections = separatePreferredAtsSections(description);
+  const mandatoryDescription = qualificationSections.mandatory;
+  const lowerDesc = mandatoryDescription.toLowerCase();
   const lowerTitle = title.toLowerCase();
 
   // 1. Geographic & remote analysis
@@ -622,7 +652,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
 
   // Employer ATS headings often precede rather than follow the numeric range
   // (e.g. "EXPERIENCE - 3 to 12 years"). Require a real heading separator.
-  const labelledDescriptionYears = description.match(
+  const labelledDescriptionYears = mandatoryDescription.match(
     /\b(?:work\s+)?experience\s*[:–—-]\s*(\d{1,2}(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d{1,2}(?:\.\d+)?)\s*)?(\+)?\s*years?\b/i
   );
   const labelledYears = labelledDescriptionYears || title.match(
@@ -638,7 +668,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       experienceRequirementStatus = minY === 0 && maxY === 0
         ? 'zero_experience_explicit' : 'explicit_range';
       const evidenceContext = labelledDescriptionYears?.index !== undefined
-        ? description.slice(Math.max(0, labelledDescriptionYears.index - 35), labelledDescriptionYears.index + labelledYears[0].length + 25)
+        ? mandatoryDescription.slice(Math.max(0, labelledDescriptionYears.index - 35), labelledDescriptionYears.index + labelledYears[0].length + 25)
         : labelledYears[0];
       experienceRequirementLevel = /\b(?:preferred|desired|desirable|nice\s+to\s+have|bonus)\b/i.test(evidenceContext)
         ? 'preferred' : 'required';
@@ -648,7 +678,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   }
 
   // 3a. Numeric month range (e.g. "0-18 months", "no more than 18 months", "up to 24 months")
-  const maxMonthsMatch = description.match(
+  const maxMonthsMatch = mandatoryDescription.match(
     new RegExp(
       `\\b(?:no\\s+more\\s+than|up\\s+to|maximum(?:\\s+of)?|max\\.?|less\\s+than|0\\s*(?:-|–|—|to))\\s*(${WORD_OR_NUM})\\s*months?\\s+(?:of\\s+)?(?:relevant\\s+|full[\\s-]*time\\s+|professional\\s+|industry\\s+|work\\s+)?experience\\b`,
       'i'
@@ -664,7 +694,9 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       experienceRequirementLevel = /\b(?:preferred|desired|good\s+to\s+have)\b/i.test(maxMonthsMatch[0])
         ? 'preferred'
         : 'required';
-      addEvidenceExcerpt(eligibilityEvidenceExcerpts, maxMonthsMatch[0]);
+      const excludedInternships = mandatoryDescription.slice((maxMonthsMatch.index ?? 0) + maxMonthsMatch[0].length)
+        .match(/^\s*\(excluding\s+internships?(?:\s+experience)?\)/i);
+      addEvidenceExcerpt(eligibilityEvidenceExcerpts, maxMonthsMatch[0] + (excludedInternships?.[0] || ''));
     }
   }
 
@@ -674,7 +706,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       `([^.;]{0,35})\\b(${WORD_OR_NUM})\\s*(?:-|–|—|to)\\s*(${WORD_OR_NUM})\\s*\\+?\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,6}experience(?:[^.;]{0,35})`,
       'i'
     );
-    const yearRangeMatch = description.match(yearRangeRe);
+    const yearRangeMatch = mandatoryDescription.match(yearRangeRe);
     if (yearRangeMatch) {
       const minY = parseNumericOrWordToken(yearRangeMatch[2]);
       const maxY = parseNumericOrWordToken(yearRangeMatch[3]);
@@ -710,7 +742,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
       `([^.;]{0,30})\\b(${WORD_OR_NUM})\\+\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,6}experience(?:[^.;]{0,30})`,
       'i'
     );
-    const minYearMatch = description.match(minYearRe1) || description.match(minYearRe2);
+    const minYearMatch = mandatoryDescription.match(minYearRe1) || mandatoryDescription.match(minYearRe2);
     if (minYearMatch) {
       const minY = parseNumericOrWordToken(minYearMatch[2]);
       if (minY !== null && minY > 0 && minY <= 20) {
@@ -724,7 +756,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
         addEvidenceExcerpt(eligibilityEvidenceExcerpts, minYearMatch[0]);
       } else if (minY === 0) {
         minExperienceMonths = 0;
-        maxExperienceMonths = 0;
+        maxExperienceMonths = null;
         experienceRequirementStatus = 'zero_experience_explicit';
         experienceRequirementLevel = 'required';
         explicitlyAcceptsFreshers = true;
@@ -735,7 +767,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
 
   // 3d. Explicit maximum years (e.g. "up to 2 years of experience", "less than 1 year of experience")
   if (experienceRequirementStatus === 'unknown') {
-    const maxYearMatch = description.match(
+    const maxYearMatch = mandatoryDescription.match(
       new RegExp(
         `\\b(?:up\\s+to|maximum(?:\\s+of)?|max\\.?|less\\s+than|under)\\s*(${WORD_OR_NUM})\\s*years?\\s+(?:of\\s+)?(?:[a-z0-9/+&-]+\\s+){0,5}experience\\b`,
         'i'
@@ -763,8 +795,13 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     explicitlyAcceptsFreshers = false;
   }
 
+  if (experienceRequirementStatus === 'unknown' &&
+      qualificationSections.preferred.some((section) => /\b(?:years?|months?)\s+(?:of\s+)?(?:[a-z0-9/+&-]+\s+){0,6}experience\b/i.test(section))) {
+    experienceRequirementLevel = 'preferred';
+  }
+
   // 3e. Explicit zero-experience / fresher wording in JD
-  const fresherPhraseMatch = description.match(
+  const fresherPhraseMatch = mandatoryDescription.match(
     /\b(?:no\s+(?:prior\s+)?(?:work\s+|industry\s+|professional\s+)?experience\s+(?:required|needed|necessary)|freshers?\s+(?:are\s+)?(?:welcome|eligible|encouraged|may\s+apply|can\s+apply)|0\s*years?\s+(?:of\s+)?experience|fresher\s+or\s+previous|entry[\s-]level\s+role\s+(?:for|open\s+to)\s+(?:fresh\s+)?graduates?)\b/i
   );
   if (fresherPhraseMatch && (minExperienceMonths === undefined || minExperienceMonths === 0)) {
@@ -772,7 +809,6 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     addEvidenceExcerpt(eligibilityEvidenceExcerpts, fresherPhraseMatch[0]);
     if (experienceRequirementStatus === 'unknown' || minExperienceMonths === 0) {
       if (minExperienceMonths === undefined) minExperienceMonths = 0;
-      if (maxExperienceMonths === null) maxExperienceMonths = 0;
       experienceRequirementStatus = 'zero_experience_explicit';
       experienceRequirementLevel = 'required';
     }
@@ -781,9 +817,11 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   // 4. Degrees, disciplines, graduation batches & academic stages (STRICTLY explicit & mandatory vs preferred)
   const PREFERRED_QUAL_RE =
     /\b(?:preferred|desirable|added\s+advantage|bonus|nice\s+to\s+have|good\s+to\s+have|preferable|plus)\b/i;
-  const preferredQualifications: string[] = [];
+  const preferredQualifications: string[] = qualificationSections.preferred.flatMap((section) =>
+    section.split(/(?:\.\s+|[;•●]|\s+-\s+)/).map((clause) => cleanText(clause).slice(0, 220)).filter(Boolean)
+  ).slice(0, 8);
   const mandatoryDescClauses: string[] = [];
-  const protectedDegreeText = description.replace(/\b[BM]\.(?:E|Sc|Tech|Com|A)\./gi,
+  const protectedDegreeText = mandatoryDescription.replace(/\b[BM]\.(?:E|Sc|Tech|Com|A)\./gi,
     (abbr) => abbr.replace(/\./g, '\u2024'));
   for (const rawClause of protectedDegreeText.split(/(?:\.\s+|\.(?=$)|[;|\n]+)/)) {
     const clause = cleanText(rawClause.replace(/\u2024/g, '.'));
@@ -845,11 +883,11 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
 
   const batches = new Set<number>();
   const batchPatterns = [
-    /\b(?:class\s+of|batch\s+of|graduating\s+(?:in\s+)?|graduation\s+(?:in|year)?\s*|obtained\s+by\s+(?:summer|winter|spring|fall)?\s*)(202[5-9]|203[0-2])\b/gi,
+    /\b(?:class\s+of|batch\s+of|graduating(?:\s+in)?|graduation(?:\s+(?:in|year))?)\s+(202[5-9]|203[0-2])\b/gi,
     /\b(202[5-9]|203[0-2])\s*(?:graduates?|batch|passouts?|pass[\s-]*outs?)\b/gi,
   ];
   for (const bp of batchPatterns) {
-    for (const m of description.matchAll(bp)) {
+    for (const m of mandatoryDescription.matchAll(bp)) {
       batches.add(Number(m[1]));
       addEvidenceExcerpt(eligibilityEvidenceExcerpts, m[0]);
     }
@@ -863,6 +901,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     stages.add('Final Year');
   }
   if (
+    !/\bobtained\s+by\s+(?:(?:summer|winter|spring|fall|autumn)\s+)?20\d{2}\b/i.test(mandatoryDescription) &&
     /\b(?:recent\s+graduate|new\s+grad|university\s+graduate|fresh\s+graduate)\b/i.test(
       `${lowerDesc} ${lowerTitle}`
     )
@@ -872,8 +911,10 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   // Generic enrollment and a work-experience range do not establish a specific academic year.
 
   // Graduation requirements excerpt if explicitly stated
-  const gradReqMatch = description.match(
-    /(?:currently\s+(?:enrolled|pursuing)[^.]{10,180}\.|cgpa[^.]{3,100}\.|bachelor'?s[^.]{10,180}\.|graduating\s+in[^.]{5,120}\.)/i
+  const gradReqMatch = mandatoryDescription.match(
+    /(?:graduate\s*\/\s*post[\s-]*graduation\s+required|bachelor['’]?s\s+or\s+master['’]?s\s+degree[^.;]{5,180}(?:[.;]|$))/i
+  ) || mandatoryDescription.match(
+    /(?:currently\s+(?:enrolled|pursuing)[^.]{10,180}\.|cgpa[^.]{3,100}\.|bachelor['’]?s[^.]{10,180}\.|graduating\s+in[^.]{5,120}\.)/i
   );
   const graduationRequirementsSummary = gradReqMatch ? cleanText(gradReqMatch[0]).slice(0, 240) : null;
   if (graduationRequirementsSummary) {

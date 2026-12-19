@@ -1329,12 +1329,14 @@ export function resolveExperienceRequirement(
     return {
       kind: 'zero_experience_explicit',
       minMonths: 0,
-      maxMonths: maxVal ?? 0,
+      maxMonths: maxVal,
       acceptsZeroExperience: true,
       displayLabel:
-        maxVal && maxVal > 0
-          ? `0–${maxVal} months (Freshers explicitly eligible)`
-          : '0 months (Freshers explicitly eligible)',
+        maxVal === null
+          ? 'No prior experience required (Freshers explicitly eligible; maximum not disclosed)'
+          : maxVal > 0
+            ? `0–${maxVal} months (Freshers explicitly eligible)`
+            : '0 months (Freshers explicitly eligible)',
     };
   }
 

@@ -321,10 +321,17 @@ export function auditMaterialEligibilityProposal(params: {
   const conflictReasons: string[] = [];
   let addedExperienceRestriction = false;
 
+  const isPreferredOnlyDegree = (degLabel: string): boolean => {
+    const key = degLabel.trim().toLowerCase();
+    if (mandatoryDegSet.has(key)) return false;
+    if (key.includes('mba') || key.includes('pgdm')) return /\b(?:mba|pgdm|master\s+of\s+business)\b/i.test(preferredJoined);
+    if (key.includes('b.tech') || key.includes('b.e')) return /\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor\s+of\s+(?:technology|engineering))\b/i.test(preferredJoined);
+    return false;
+  };
   const hasDegreeTextEvidence = (degLabel: string): boolean => {
     const key = degLabel.trim().toLowerCase();
     if (mandatoryDegSet.has(key)) return true;
-    if (!rawLower) return false;
+    if (!rawLower || isPreferredOnlyDegree(degLabel)) return false;
     if (key.includes('b.tech') || key.includes('b.e')) {
       return /\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor\s+of\s+(?:technology|engineering)\b)/i.test(rawLower) &&
         !/\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?).{0,40}\b(?:preferred|desirable|advantage|plus)\b/i.test(rawLower) &&
@@ -350,7 +357,10 @@ export function auditMaterialEligibilityProposal(params: {
     const norm = deg.trim().toLowerCase();
     const isNewRelToCanonical = isMaterialOrClosure && !canonicalDegSet.has(norm);
     const hasMandatorySupport = hasDegreeTextEvidence(deg);
-    if ((isNewRelToCanonical && !hasMandatorySupport) || (!isMaterialOrClosure && !hasMandatorySupport && norm === 'b.tech / b.e.' && rawLower.length > 0)) {
+    const unsupportedDegreeAlternative = !hasMandatorySupport &&
+      /\bor\s+equivalent\s+work\s+experience\b/i.test(rawLower);
+    if (isPreferredOnlyDegree(deg) || unsupportedDegreeAlternative ||
+      (isNewRelToCanonical && !hasMandatorySupport) || (!isMaterialOrClosure && !hasMandatorySupport && norm === 'b.tech / b.e.' && rawLower.length > 0)) {
       addedDegrees.push(deg);
       conflictReasons.push(
         isNewRelToCanonical
@@ -363,7 +373,13 @@ export function auditMaterialEligibilityProposal(params: {
   for (const stage of params.proposedStages) {
     const norm = stage.trim().toLowerCase();
     const isNewRelToCanonical = isMaterialOrClosure && !canonicalStageSet.has(norm);
-    if (isNewRelToCanonical && rawLower.length > 0) {
+    if (norm === 'recent graduate' &&
+      /\bobtained\s+by\s+(?:(?:summer|winter|spring|fall|autumn)\s+)?20\d{2}\b/i.test(rawLower) &&
+      /\bor\s+equivalent\s+work\s+experience\b/i.test(rawLower) &&
+      !/\brecent\s+graduates?\s+(?:only|required)\b/i.test(rawLower)) {
+      addedStages.push(stage);
+      conflictReasons.push('Proposed academic stage "Recent Graduate" excludes candidates who can complete their degree by the stated cutoff or qualify with equivalent work experience.');
+    } else if (isNewRelToCanonical && rawLower.length > 0) {
       const stageEvidenceRe =
         norm === 'first year'
           ? /\b(1st\s*year|first\s*year|freshman)\b/i
@@ -387,7 +403,12 @@ export function auditMaterialEligibilityProposal(params: {
 
   for (const batch of params.proposedBatches) {
     const isNewRelToCanonical = isMaterialOrClosure && !canonicalBatchSet.has(batch);
-    if (isNewRelToCanonical && rawLower.length > 0 && !new RegExp(`\\b${batch}\\b`).test(rawLower)) {
+    const deadlineOnly = new RegExp(`\\b(?:obtained|completed|awarded)\\s+by\\s+(?:(?:summer|winter|spring|fall|autumn)\\s+)?${batch}\\b`, 'i').test(rawLower) &&
+      !new RegExp(`\\b(?:class\\s+of|batch\\s+of|graduating(?:\\s+in)?)\\s+${batch}\\b|\\b${batch}\\s*(?:graduates?|batch|passouts?)\\b`, 'i').test(rawLower);
+    if (deadlineOnly) {
+      addedBatches.push(batch);
+      conflictReasons.push(`Proposed graduation batch "${batch}" treats a degree completion deadline as an exclusive graduation cohort.`);
+    } else if (isNewRelToCanonical && rawLower.length > 0 && !new RegExp(`\\b${batch}\\b`).test(rawLower)) {
       addedBatches.push(batch);
       conflictReasons.push(
         `Proposed graduation batch "${batch}" is absent from both the canonical listing and raw source text.`

@@ -24,7 +24,7 @@ import {
 } from '@/lib/ingestion/durable-firestore-store';
 import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
 import { SecureExternalFetchError } from '@/lib/ingestion/secure-external-fetch';
-import type { OpportunityRecord } from '@/lib/opportunities-data';
+import { resolveExperienceRequirement, type OpportunityRecord } from '@/lib/opportunities-data';
 import {
   assessEvidence,
   auditMaterialEligibilityProposal,
@@ -546,6 +546,44 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       rawEvidenceText: 'You will be responsible for operations.',
     });
     expect(audit.hasUnsupportedRestriction).toBe(true);
+  });
+
+
+  it('keeps flattened preferred blocks, fresher permission and graduation cutoffs distinct from hard requirements', () => {
+    const analyze = (descriptionText: string) => analyzeAtsPosting({
+      provider: 'lever', title: 'Operations Associate', primaryLocation: 'Bengaluru, India', descriptionText,
+    });
+    const preferredDegree = analyze('What we are looking for - 2–4 years of experience in operations. Good to Have - Engineering undergraduate degree. - MBA or postgraduate qualification. Why join us: collaborative culture.');
+    expect(preferredDegree.minExperienceMonths).toBe(24);
+    expect(preferredDegree.maxExperienceMonths).toBe(48);
+    expect(preferredDegree.eligibleDegrees).not.toContain('MBA / PGDM');
+    expect(preferredDegree.preferredQualifications.some((value) => /MBA/.test(value))).toBe(true);
+    expect(analyze('Responsibilities include coordination. Preferred Skills &amp; Experience ● Graduate/Postgraduate ● 2–4 years of experience in CSR.').experienceRequirementStatus).toBe('unknown');
+    expect(analyze('Responsibilities include coordination. Preferred Skills &amp; Experience ● 2–4 years of experience in CSR.').experienceRequirementLevel).toBe('preferred');
+    const fresher = analyze('0-1 years of similar experience(s) are preferred; Freshers can apply. Graduate/Post-Graduation required.');
+    expect(fresher.minExperienceMonths).toBe(0);
+    expect(fresher.maxExperienceMonths).toBeNull();
+    expect(fresher.experienceRequirementStatus).toBe('zero_experience_explicit');
+    expect(resolveExperienceRequirement({ minExperienceMonths: 0, maxExperienceMonths: null, experienceRequirementStatus: 'zero_experience_explicit', unknownEligibilityFields: [] }).maxMonths).toBeNull();
+    expect(fresher.graduationRequirementsSummary).toMatch(/Graduate\/Post-Graduation required/i);
+    expect(analyze('Required: 0-2 years of experience. Freshers can apply.').maxExperienceMonths).toBe(24);
+    const cutoffText = 'A Bachelor’s or Master’s degree in computer science or a directly related field, obtained by summer 2027, or equivalent work experience; no more than 18 months of professional experience.';
+    expect(analyze(cutoffText).eligibleBatches).toEqual([]);
+    expect(analyze('Students from the class of 2027 with no prior experience required.').eligibleBatches).toEqual([2027]);
+    const cutoffAudit = auditMaterialEligibilityProposal({
+      proposalKind: 'material_change_proposal', canonicalDegrees: ['B.Tech / B.E.'], canonicalBatches: [2027],
+      proposedDegrees: ['B.Tech / B.E.'], proposedStages: ['Recent Graduate'], proposedBatches: [2027], proposedMaxExperienceMonths: 18,
+      rawEvidenceText: cutoffText, extractedMandatoryDegrees: [],
+    });
+    expect(cutoffAudit.addedDegrees).toEqual(['B.Tech / B.E.']);
+    expect(cutoffAudit.addedBatches).toEqual([2027]);
+    expect(cutoffAudit.addedStages).toEqual(['Recent Graduate']);
+    const preferredAudit = auditMaterialEligibilityProposal({
+      proposalKind: 'new_discovery', proposedDegrees: ['MBA / PGDM'], proposedStages: [], proposedBatches: [],
+      proposedMaxExperienceMonths: 48, rawEvidenceText: 'Required: 2–4 years of experience. Good to Have - MBA.',
+      extractedMandatoryDegrees: preferredDegree.eligibleDegrees, extractedPreferredQualifications: preferredDegree.preferredQualifications,
+    });
+    expect(preferredAudit.addedDegrees).toEqual(['MBA / PGDM']);
   });
 
   it('checks the captured experience range and permits a verified 24-month minimum through bulk review', () => {
