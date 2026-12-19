@@ -969,7 +969,7 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
 
   it('9. approving chg_* via manifest or console updates /opportunities/{id} + /publicOpportunities/{id} cleanly without creating duplicates', async () => {
     const nowIso = '2026-12-15T06:00:00.000Z';
-    const existingPub = makePublishedOpportunity({ primarySourceId: 'src-master-ats-sarvam' });
+    const existingPub = makePublishedOpportunity({ primarySourceId: 'src-master-ats-sarvam', maxExperienceMonths: null });
     const chgStaging: DurableIngestionStagingItem = {
       id: 'chg_sarvam_update_apply',
       ingestionIdentityId: 'ing_sarvam_1',
@@ -1002,7 +1002,8 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
         requiredSkills: ['TypeScript', 'Distributed Systems'],
         requiredExam: 'None',
         minExperienceMonths: 0,
-        maxExperienceMonths: 0,
+        // No prior experience required does not specify a maximum.
+        maxExperienceMonths: null,
         experienceRequirementStatus: 'zero_experience_explicit',
         compensation: 'Rs. 60,000/month',
         compensationType: 'Stipend',
@@ -1608,6 +1609,8 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
       title: 'Software Engineering Intern',
       organization: 'Sarvam AI',
       location: 'Bengaluru, India',
+      // Fresher permission establishes a minimum, not a maximum.
+      maxExperienceMonths: null,
     });
 
     const noisyChgItem: DurableIngestionStagingItem = {
@@ -1636,7 +1639,7 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
         requiredSkills: ['TypeScript', 'Distributed Systems'],
         requiredExam: 'None',
         minExperienceMonths: 0,
-        maxExperienceMonths: 0,
+        maxExperienceMonths: null,
         experienceRequirementStatus: 'zero_experience_explicit',
         compensation: 'Rs 45,000/month',
         compensationType: 'Stipend',
