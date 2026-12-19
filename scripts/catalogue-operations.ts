@@ -17,6 +17,7 @@
  *   - list-source-status
  *   - run-ingestion
  *   - recover-incomplete-ats
+ *   - refresh-pending-ats
  *   - inspect-staging
  *   - import-candidates
  *   - review-candidates
@@ -80,6 +81,7 @@ import {
 } from '@/lib/ingestion/durable-firestore-store';
 import { planTargetedAtsEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import { runAutomaticAtsRecovery } from '@/lib/ingestion/ats-recovery-planner';
+import { runPendingAtsEvidenceRefresh } from '@/lib/ingestion/ats-evidence-refresh';
 import {
   EXAM_DEFINITIONS_COLLECTION,
   RECURRING_PROGRAMS_COLLECTION,
@@ -146,6 +148,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'list-source-status',
   'run-ingestion',
   'recover-incomplete-ats',
+  'refresh-pending-ats',
   'inspect-staging',
   'audit-staging-quality',
   'reconcile-staging',
@@ -564,6 +567,7 @@ Operations:
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
+  refresh-pending-ats      Plan due pending ATS evidence refresh; --verify-live selects availability-only work; --apply persists (never publishes)
   recover-incomplete-ats   Plan bounded exact-vacancy recovery (max 12 total, 3/source; --apply fetches; never publishes)
   run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse, Lever or Ashby vacancies (max 3/source)
   inspect-staging          Inspect pending staging/raw revisions; --ids=<id,...> --out=<file> exports exact selected owner-review evidence (read-only)
@@ -1483,6 +1487,33 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           2
         )
       );
+      return;
+    }
+
+    case 'refresh-pending-ats': {
+      if (args.ids.length || args.file || args.manifest || args.approvePublish) {
+        throw new Error('Pending ATS refresh automatically selects private evidence targets. Use --source-ids for scope; explicit IDs, manifests and publication flags are not allowed.');
+      }
+      const report = await runPendingAtsEvidenceRefresh(actor, {
+        db, nowMs: Date.now(), mode, verifyLive: args.verifyLive,
+        sourceIds: args.sourceIds, maxTargets: args.maxRecords ?? undefined,
+        maxSources: args.maxSources ?? undefined, maxHttpRequests: args.maxRequests ?? undefined,
+      });
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      }
+      console.log(JSON.stringify({
+        operation: report.operation, mode: report.mode, phase: report.phase,
+        scannedPending: report.scannedPending, scopedPending: report.scopedPending,
+        scanMayBeTruncated: report.scanMayBeTruncated, counts: report.counts,
+        selectedCount: report.selectedCount, selected: report.selected,
+        httpRequestsExecuted: report.httpRequestsExecuted, persistedCount: report.persistedCount,
+        autoPublishedCount: report.autoPublishedCount,
+        countsByReadiness: report.assessment?.countsByReadiness ?? null,
+        reportSavedTo: args.out || null,
+      }, null, 2));
       return;
     }
 

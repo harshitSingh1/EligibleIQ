@@ -32,11 +32,14 @@ import {
   evaluateAssessmentFreshness,
   getCategoryMetadataPolicy,
   VERIFICATION_CRITERIA_ORDER,
+  EVIDENCE_VERIFICATION_SCHEMA_VERSION,
+  type PersistedVerificationAssessment,
 } from '@/lib/ingestion/evidence-verification';
 import {
   assessOpportunityOnServer,
   assessStagingItemOnServer,
   buildEvidenceAssessmentDocId,
+  computeStagingInputRevision,
   FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION,
   formatEvidenceAssessmentsAsCsv,
   listRecentEvidenceAssessments,
@@ -68,6 +71,7 @@ import {
 import {
   classifyAtsRecoveryCandidate, selectAtsRecoveryTargets, type AtsRecoveryTarget,
 } from '@/lib/ingestion/ats-recovery-planner';
+import { classifyPendingAtsEvidence, selectPendingAtsEvidence, runPendingAtsEvidenceRefresh, type AtsRefreshRow } from '@/lib/ingestion/ats-evidence-refresh';
 import { evaluateAtsPublicationGate } from '@/lib/ingestion/ats-publication-gate';
 import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
 import {
@@ -1871,5 +1875,95 @@ describe('Bounded exact-vacancy ATS recovery', () => {
     ]), { nowMs, sourceRecordCaps: new Map([['e', 1]]) });
     expect(result.map(target => target.id)).toEqual(['e-1']);
     expect(parseCatalogueCliArgs(['recover-incomplete-ats', '--max-records=3']).operation).toBe('recover-incomplete-ats');
+  });
+});
+
+
+describe('Automatic pending ATS evidence refresh', () => {
+  const nowMs = Date.parse('2026-12-19T15:00:00Z');
+  const stage = makeStagingItem('stg_refresh', {
+    connectorType: 'greenhouse_job_board', externalRecordId: 'greenhouse:sarvam:4051001',
+  });
+  const raw = makeRawRecord(stage.id, stage.sourceId, {
+    externalRecordId: stage.externalRecordId, noticeCaptureComplete: true,
+  });
+  const prior = (overrides: Partial<PersistedVerificationAssessment> = {}) => ({
+    targetKind: 'staging_item', targetId: stage.id, sourceId: stage.sourceId,
+    inputRevision: computeStagingInputRevision(stage, raw), schemaVersion: EVIDENCE_VERIFICATION_SCHEMA_VERSION,
+    assessedAt: new Date(nowMs - 3600000).toISOString(), verifiedAt: null, freshnessStatus: 'captured_only',
+    observationFresh: false, verificationMode: 'offline_cached',
+    checks: VERIFICATION_CRITERIA_ORDER.map(id => ({
+      id, mandatory: true, result: id === 'availability' ? 'unknown' : 'passed', evidenceRefs: ['raw'],
+    })), blockingConflicts: [], ...overrides,
+  }) as PersistedVerificationAssessment;
+
+  it('requires current raw identity and a current offline pass before spending live HTTP', () => {
+    expect(classifyPendingAtsEvidence(stage, raw, undefined, nowMs)).toBe('offline_due');
+    expect(classifyPendingAtsEvidence(stage, { ...raw, contentHashSha256: 'changed' }, prior(), nowMs)).toBe('raw_revision_hold');
+    expect(classifyPendingAtsEvidence(stage, raw, prior({ inputRevision: 'old' }), nowMs)).toBe('offline_due');
+    expect(classifyPendingAtsEvidence(stage, raw, prior(), nowMs)).toBe('live_due');
+    const blocked = prior();
+    blocked.checks = blocked.checks.map(check => check.id === 'eligibility' ? { ...check, result: 'unknown' } : check);
+    expect(classifyPendingAtsEvidence(stage, raw, blocked, nowMs)).toBe('non_availability_hold');
+    const closed = prior();
+    closed.checks = closed.checks.map(check => check.id === 'availability' ? { ...check, result: 'failed' } : check);
+    expect(classifyPendingAtsEvidence(stage, raw, closed, nowMs)).toBe('availability_or_deadline_hold');
+    expect(classifyPendingAtsEvidence(stage, raw, prior({ assessedAt: '2026-12-17T15:00:00Z' }), nowMs)).toBe('offline_due');
+    expect(classifyPendingAtsEvidence(stage, raw, prior({ checks: [] }), nowMs)).toBe('offline_due');
+  });
+
+  it('preserves fresh passes and cools down recently attempted unavailable evidence', () => {
+    const passed = prior({ observationFresh: true, freshnessStatus: 'fresh', expiresAt: '2026-12-20T15:00:00Z' });
+    passed.checks = passed.checks.map(check => check.id === 'availability' ? { ...check, result: 'passed' } : check);
+    expect(classifyPendingAtsEvidence(stage, raw, passed, nowMs)).toBe('fresh');
+    expect(classifyPendingAtsEvidence(stage, raw, { ...passed, expiresAt: '2026-12-19T14:00:00Z' }, nowMs)).toBe('live_due');
+    const unavailable = prior({ verificationMode: 'live_revalidated' });
+    unavailable.checks = unavailable.checks.map(check => check.id === 'availability' ? { ...check, result: 'unavailable' } : check);
+    expect(classifyPendingAtsEvidence(stage, raw, unavailable, nowMs)).toBe('live_retry_cooldown');
+  });
+
+  it('bounds and fairly distributes live work while avoiding recently accessed sources and duplicate vacancies', () => {
+    const rows: AtsRefreshRow[] = ['a', 'b', 'c', 'd', 'e'].flatMap(sourceId =>
+      [1, 2, 3, 4, 5].map(id => ({
+        id: sourceId + id, title: 'Engineer', sourceId, externalRecordId: 'greenhouse:' + sourceId + ':' + id,
+        disposition: 'live_due' as const, lastAssessedAt: null, lastLiveAt: null,
+      })));
+    const selected = selectPendingAtsEvidence([rows[0], ...rows], { verifyLive: true, nowMs, maxTargets: 100, maxSources: 100 });
+    expect(selected).toHaveLength(12);
+    expect(new Set(selected.map(row => row.id)).size).toBe(12);
+    expect(new Set(selected.map(row => row.sourceId)).size).toBe(4);
+    const cooled = selectPendingAtsEvidence(rows.map(row => row.id === 'a1'
+      ? { ...row, disposition: 'fresh', lastLiveAt: new Date(nowMs - 1000).toISOString() } : row),
+      { verifyLive: true, nowMs });
+    expect(cooled.some(row => row.sourceId === 'a')).toBe(false);
+    expect(selectPendingAtsEvidence(rows, { verifyLive: false, nowMs })).toHaveLength(0);
+  });
+
+  it('fails closed before network when a planned revision changed', async () => {
+    let requests = 0;
+    await expect(runEvidenceAssessmentBatchServer(makeSuperAdminIdentity(), {
+      preloadedStagingItems: [stage], preloadedRawRecords: [raw], preloadedSources: [], preloadedOpportunities: [],
+      db: null, stagingIds: [stage.id], maxRecords: 1,
+      expectedPendingStagingRevisions: { [stage.id]: 'stale-revision' },
+      verifyLive: true, authorizeLiveVerification: true, mode: 'dry_run', nowIso: new Date(nowMs).toISOString(),
+      fetcher: async () => { requests += 1; throw new Error('Unexpected network'); },
+    })).rejects.toThrow('A planned pending staging revision changed');
+    expect(requests).toBe(0);
+  });
+
+  it('is read-only even for live preview and never approves or publishes', async () => {
+    const { db, store } = createMockFirestore([
+      [FIRESTORE_INGESTION_STAGING_COLLECTION + '/' + stage.id, stage as unknown as Record<string, unknown>],
+      [FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION + '/' + raw.ingestionIdentityId, raw as unknown as Record<string, unknown>],
+      [FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION + '/' + buildEvidenceAssessmentDocId('staging_item', stage.id), prior() as unknown as Record<string, unknown>],
+    ]);
+    const before = JSON.stringify([...store]);
+    const preview = await runPendingAtsEvidenceRefresh(makeSuperAdminIdentity(), { db, nowMs, verifyLive: true, mode: 'dry_run' });
+    expect(preview.selectedCount).toBe(1);
+    expect(preview.httpRequestsExecuted).toBe(0);
+    expect(preview.persistedCount).toBe(0);
+    expect(preview.autoPublishedCount).toBe(0);
+    expect(JSON.stringify([...store])).toBe(before);
+    expect(parseCatalogueCliArgs(['refresh-pending-ats', '--verify-live']).operation).toBe('refresh-pending-ats');
   });
 });

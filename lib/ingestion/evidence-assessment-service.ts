@@ -183,6 +183,8 @@ export interface RunEvidenceAssessmentOptions {
   expectedUpdatedAt?: string | null;
   expectedContentHash?: string | null;
   expectedMaterialChangeHash?: string | null;
+  /** Internal automation guard: never spend HTTP on a proposal changed after planning. */
+  expectedPendingStagingRevisions?: Readonly<Record<string, string>>;
   db?: Firestore | null;
   fetcher?: RevalidationFetcherFn;
   nowIso?: string;
@@ -1921,6 +1923,15 @@ export async function runEvidenceAssessmentBatchServer(
     );
   }
   const rawMap = new Map(rawRecords.map((r) => [r.ingestionIdentityId, r]));
+
+  if (options.expectedPendingStagingRevisions) {
+    const expected = options.expectedPendingStagingRevisions;
+    if (stagingItems.length !== Object.keys(expected).length || stagingItems.some(item =>
+      item.status !== 'pending_review' ||
+      expected[item.id] !== computeStagingInputRevision(item, rawMap.get(item.ingestionIdentityId) || null))) {
+      throw new DurableIngestionStoreError('CONFLICT', 'A planned pending staging revision changed before evidence assessment. Re-plan the batch.', 409);
+    }
+  }
 
   let opportunities: OpportunityRecord[] = options.preloadedOpportunities || [];
   if (!options.preloadedOpportunities && db) {
