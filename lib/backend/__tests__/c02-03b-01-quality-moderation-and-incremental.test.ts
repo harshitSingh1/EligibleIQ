@@ -38,12 +38,14 @@ import {
 } from '@/lib/ingestion/master-source-library';
 import {
   FIRESTORE_INGESTION_CHECKPOINTS_COLLECTION,
+  FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION,
   FIRESTORE_INGESTION_STAGING_COLLECTION,
   FIRESTORE_SOURCES_COLLECTION,
   listStagingItemsFromFirestore,
   computeDeterministicIngestionIdentity,
   computeDeterministicStagingId,
   type DurableIngestionCheckpoint,
+  type DurableRawRecordDocument,
   type DurableIngestionStagingItem,
   type DurableSourceDocument,
 } from '@/lib/ingestion/durable-firestore-store';
@@ -64,6 +66,9 @@ import {
   parsePortableCandidatesContent,
   publishApprovedCandidatesServer,
 } from '@/lib/catalogue/bulk-import-and-review';
+import { loadAdminOpportunityCatalogue } from '@/lib/catalogue/server';
+import { loadAtsPublicationGates } from '@/lib/ingestion/ats-publication-gate';
+import { assessStagingItemOnServer, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION } from '@/lib/ingestion/evidence-assessment-service';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
@@ -963,7 +968,8 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
   });
 
   it('9. approving chg_* via manifest or console updates /opportunities/{id} + /publicOpportunities/{id} cleanly without creating duplicates', async () => {
-    const existingPub = makePublishedOpportunity();
+    const nowIso = '2026-12-15T06:00:00.000Z';
+    const existingPub = makePublishedOpportunity({ primarySourceId: 'src-master-ats-sarvam' });
     const chgStaging: DurableIngestionStagingItem = {
       id: 'chg_sarvam_update_apply',
       ingestionIdentityId: 'ing_sarvam_1',
@@ -974,7 +980,8 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
       proposalKind: 'material_change_proposal',
       targetOpportunityId: existingPub.id,
       canonicalUrl: existingPub.officialUrl,
-      contentHashSha256: 'hash_chg_apply',
+      externalRecordId: 'ashby:sarvam:role-intern-1',
+      contentHashSha256: 'a'.repeat(64),
       enrichmentStatus: 'complete',
       proposedOpportunity: {
         title: existingPub.title,
@@ -1053,7 +1060,7 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
         firstDiscoveredAt: '2026-12-14T06:00:00.000Z',
         lastSeenAt: '2026-12-15T06:00:00.000Z',
         rawRecordId: 'raw_chg_apply',
-        contentHashSha256: 'hash_chg_apply',
+        contentHashSha256: 'a'.repeat(64),
         geminiAssisted: false,
       },
       createdAt: '2026-12-15T06:00:00.000Z',
@@ -1069,16 +1076,113 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
       ],
     ]);
 
-    const reviewReport = buildBulkReviewReport({
+    const adminCatalogue = await loadAdminOpportunityCatalogue(OWNER_ACTOR, { db, referenceDate: nowIso });
+    const published = adminCatalogue.opportunities.filter((opp) => opp.status === 'published');
+    expect(published).toHaveLength(1);
+    const reviewArgs = {
       pendingOpportunities: [],
       pendingStagingItems: [chgStaging],
-      publishedOpportunities: [existingPub],
-      referenceNowIso: '2026-12-15T06:00:00.000Z',
+      publishedOpportunities: published,
+      referenceNowIso: nowIso,
+    };
+
+    // The old fixture had no current source, raw capture or live observation.
+    // Verify that an otherwise owner-approved manifest cannot bypass the ATS gate.
+    const legacyManifest = buildBulkReviewReport(reviewArgs).approvalManifestTemplate;
+    legacyManifest.entries[0].approved = true;
+    legacyManifest.entries[0].verificationNotes = 'Confirmed updated Feb 2027 deadline & stipend on Ashby.';
+    const rejected = await publishApprovedCandidatesServer(OWNER_ACTOR, {
+      mode: 'apply', approvePublish: true, manifest: legacyManifest,
+      reason: 'Attempt to apply legacy manifest without evidence',
+    }, { db, nowIso });
+    expect(rejected.publishedCount).toBe(0);
+    expect(rejected.blockedCount).toBe(1);
+    expect(store.get(`opportunities/${existingPub.id}`)).toEqual(existingPub);
+    expect(store.get(`publicOpportunities/${existingPub.id}`)).toEqual(existingPub);
+    expect(store.get(`${FIRESTORE_INGESTION_STAGING_COLLECTION}/${chgStaging.id}`)?.status).toBe('pending_review');
+
+    const source = makeActiveAtsSource({
+      id: chgStaging.sourceId,
+      name: chgStaging.sourceName,
+      sourceEndpointUrl: 'https://api.ashbyhq.com/posting-api/job-board/sarvam?includeCompensation=true',
+      officialWebsiteUrl: 'https://jobs.ashbyhq.com/sarvam',
+      allowedDomains: ['api.ashbyhq.com', 'jobs.ashbyhq.com'],
+      connectorType: 'ashby_job_board',
+      officialApiDocsUrl: 'https://developers.ashbyhq.com/docs/public-job-posting-api',
+      usageTermsUrl: 'https://www.ashbyhq.com/terms',
     });
+    const raw: DurableRawRecordDocument = {
+      ingestionIdentityId: chgStaging.ingestionIdentityId,
+      sourceId: source.id,
+      sourceName: source.name,
+      externalRecordId: chgStaging.externalRecordId,
+      sourceUrl: existingPub.officialUrl,
+      canonicalUrl: existingPub.officialUrl,
+      canonicalFingerprint: 'fixture-canonical-fingerprint',
+      contentHashSha256: chgStaging.contentHashSha256,
+      firstDiscoveredAt: nowIso,
+      lastSeenAt: nowIso,
+      lastContentChangedAt: nowIso,
+      observationCount: 1,
+      rawTitle: existingPub.title,
+      rawOrganization: existingPub.organization,
+      rawDeadlineText: '2027-02-01',
+      rawDescription: 'Software Engineering Intern role in Bengaluru. Build and test distributed systems with mentoring. No prior experience required. Third year or final year B.Tech / B.E. students graduating in 2026 or 2027 are eligible. Apply by 1 February 2027. Stipend Rs. 60,000/month.',
+      noticeCaptureComplete: true,
+      rawApplicationUrl: existingPub.applicationUrl!,
+      rawEligibilityText: 'No prior experience required. Third year or final year B.Tech / B.E. students graduating in 2026 or 2027 are eligible.',
+      rawCompensationText: 'Rs. 60,000/month',
+      rawLocationText: existingPub.location,
+      rawCategoryHint: 'Internships',
+      minimalSnippetText: existingPub.title,
+      extractionVersion: 'fixture-v1',
+      schemaVersion: 'fixture-v1',
+      taxonomyVersion: 'fixture-v1',
+      geminiAssisted: false,
+      extractionValidationStatus: 'valid',
+      extractionValidationErrors: [],
+      lastRunId: 'fixture-run',
+      updatedAt: nowIso,
+    };
+    const gateActor = { uid: OWNER_ACTOR.uid, email: OWNER_ACTOR.email! };
+    const assessment = assessStagingItemOnServer({
+      stagingItem: chgStaging, rawRecord: raw, sourceRecord: source,
+      canonicalOpportunity: published[0], publishedOpportunities: published, nowIso,
+      liveEvaluation: {
+        observation: {
+          sourceId: source.id, externalId: chgStaging.externalRecordId!, observedAt: nowIso,
+          evidenceRef: 'live:ashby_api:http:200:' + source.sourceEndpointUrl, state: 'open',
+        },
+        httpStatus: 200, finalUrl: existingPub.officialUrl, redirectedToGeneric: false,
+        atsPostingAlive: true, softClosedDetected: false, closedReason: null,
+        employerNameMatched: true, titleMatched: true, extractedDeadline: '2027-02-01',
+        warnings: [], materialDifferences: [], checkedUrl: existingPub.officialUrl,
+      },
+    }, gateActor);
+    expect(assessment.blockingConflicts).toEqual([]);
+    expect(assessment.missingEvidence).toEqual([]);
+    expect(assessment.readiness).toBe('ready_for_human_review');
+    store.set(`${FIRESTORE_SOURCES_COLLECTION}/${source.id}`, source as unknown as Record<string, unknown>);
+    store.set(`${FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION}/${raw.ingestionIdentityId}`, raw as unknown as Record<string, unknown>);
+    store.set(`${FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION}/${assessment.id}`, assessment as unknown as Record<string, unknown>);
+
+    const gates = await loadAtsPublicationGates([chgStaging], published, gateActor, { db, nowIso });
+    expect(gates[chgStaging.id].allowed).toBe(true);
+    const reviewReport = buildBulkReviewReport({ ...reviewArgs, atsPublicationGatesById: gates });
+    expect(reviewReport.items[0].atsPublicationGate).toBe('passed');
 
     const manifest = structuredClone(reviewReport.approvalManifestTemplate);
     manifest.entries[0].approved = true;
     manifest.entries[0].verificationNotes = 'Confirmed updated Feb 2027 deadline & stipend on Ashby.';
+
+    expect(manifest.entries[0].atsEvidenceToken).toBe(gates[chgStaging.id].token);
+    const noToken = structuredClone(manifest);
+    delete noToken.entries[0].atsEvidenceToken;
+    const deniedWithoutToken = await publishApprovedCandidatesServer(OWNER_ACTOR, {
+      mode: 'dry_run', approvePublish: true, manifest: noToken,
+    }, { db, nowIso });
+    expect(deniedWithoutToken.dryRunReadyCount).toBe(0);
+    expect(deniedWithoutToken.blockedCount).toBe(1);
 
     const pubRes = await publishApprovedCandidatesServer(
       OWNER_ACTOR,
@@ -1091,6 +1195,7 @@ describe('C02.03B.01 Production Candidate Quality, Moderation & Incremental Inge
       { db, nowIso: '2026-12-15T06:10:00.000Z' }
     );
 
+    expect(pubRes.outcomes.map((o) => o.message)).toEqual([`Approved staging item and published "${existingPub.title}".`]);
     expect(pubRes.publishedCount).toBe(1);
     expect(pubRes.outcomes.map((o) => o.publishedOpportunityId)).toEqual([existingPub.id]);
     const oppDocs = Array.from(store.keys()).filter((k) => k.startsWith('opportunities/'));
