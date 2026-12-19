@@ -104,6 +104,8 @@ export interface AtsPostingAnalysisResult {
   employmentType: 'Full-time' | 'Internship' | 'Apprenticeship' | 'Fellowship' | 'Part-time' | 'Contract';
   internshipTypeAndDuration: string | null;
   workMode: WorkMode;
+  /** null means no unambiguous official work-mode evidence; never proves on-site. */
+  observedWorkMode?: WorkMode | null;
   geographicStatus: AtsGeographicEligibilityStatus;
   granularIndiaRelevance: AtsGranularIndiaRelevance;
   geographicReasons: string[];
@@ -127,6 +129,8 @@ export interface AtsPostingAnalysisResult {
     | 'excluded_experienced'
     | 'excluded_geography';
   eligibleDegrees: string[];
+  /** Heterogeneous profile groups cannot prove their unlisted degree members. */
+  ambiguousDegreeGroups?: string[];
   preferredQualifications: string[];
   academicDisciplines: string[];
   eligibleBatches: number[];
@@ -225,6 +229,59 @@ const EXPLICIT_WORK_AUTH_NON_INDIA_RE =
 const INTERNATIONAL_INDIA_ELIGIBLE_RE =
   /\b(?:visa\s+sponsorship\s+(?:provided|available|offered)|relocation\s+(?:support|assistance|package)\s+(?:provided|available)|open\s+to\s+international\s+(?:applicants|candidates|students)|open\s+to\s+candidates\s+from\s+(?:india|worldwide|any\s+country)|sponsors?\s+work\s+visas?)\b/i;
 
+/**
+ * Exact workplace evidence is separate from the legacy display fallback.
+ * A city, an on-site interview, remote tools, or a generic hybrid benefit
+ * does not establish where the employee will work.
+ */
+export function resolveAtsObservedWorkMode(params: {
+  primaryLocation?: string | null;
+  secondaryLocations?: string[];
+  title?: string | null;
+  descriptionText?: string | null;
+  workplaceTypeHint?: string | null;
+  isRemoteHint?: boolean | null;
+}): WorkMode | null {
+  const modes = new Set<WorkMode>();
+  const hint = cleanText(params.workplaceTypeHint || '').toLowerCase();
+  if (hint === 'hybrid') modes.add('Hybrid');
+  if (hint === 'remote' || params.isRemoteHint === true) modes.add('Remote');
+  if (/^(?:on[ -]?site|in[ -]?office)$/.test(hint)) modes.add('On-site');
+
+  const locations = [params.primaryLocation, ...(params.secondaryLocations || [])]
+    .map((value) => cleanText(value || ''));
+  // Location fields and explicit parenthetical title labels are ATS metadata,
+  // unlike arbitrary occurrences of these words in role responsibilities.
+  for (const location of [...locations, ...(cleanText(params.title || '').match(/\((?:hybrid|remote|on[ -]?site)\)/gi) || [])]) {
+    if (/\bhybrid\b/i.test(location)) modes.add('Hybrid');
+    if (/\bremote\b/i.test(location)) modes.add('Remote');
+    if (/\b(?:on[ -]?site|in[ -]office)\b/i.test(location)) modes.add('On-site');
+  }
+  const description = cleanText(params.descriptionText || '');
+  for (const clause of description.split(/[.!?;\n]+/)) {
+    // Recruiting logistics and customer-site visits aren't workplace policy.
+    if (/\b(?:interview|interviews|candidate visit|customer site|client site)\b/i.test(clause)) continue;
+    if (/\b(?:work(?:ing)?\s+(?:mode|model|arrangement|location|policy)|workplace\s+type)\s*[:–-]\s*hybrid\b|\b(?:this\s+(?:role|position|job)\s+is|we\s+(?:offer|follow|operate))\s+(?:a\s+)?hybrid\b|\bhybrid\s+work(?:ing)?\s+(?:model|arrangement|policy)\b/i.test(clause)) modes.add('Hybrid');
+    if (/\b(?:work(?:ing)?\s+(?:mode|model|arrangement|location|policy)|workplace\s+type)\s*[:–-]\s*remote\b|\b(?:this\s+(?:role|position|job)\s+is|work)\s+(?:fully\s+)?remote\b|\b100%\s+remote\b/i.test(clause)) modes.add('Remote');
+    if (/\b(?:work(?:ing)?\s+(?:mode|model|arrangement|location|policy)|workplace\s+type)\s*[:–-]\s*(?:on[ -]?site|in[ -]office)\b|\bthis\s+(?:role|position|job)\s+is\s+(?:an?\s+)?(?:on[ -]?site|in[ -]office)\b|\b(?:full[ -]time|5\s+days(?:\s+a\s+week)?)\s+(?:work(?:ing)?\s+)?(?:from|in)\s+(?:the\s+)?office\b/i.test(clause)) modes.add('On-site');
+  }
+  return modes.size === 1 ? [...modes][0] : null;
+}
+
+/** Old captures have no structured workplace observation; use only raw text. */
+export function resolveCapturedAtsWorkMode(raw: {
+  observedWorkMode?: WorkMode | null;
+  rawTitle?: string;
+  rawLocationText?: string;
+  rawDescription?: string;
+} | null | undefined): WorkMode | null {
+  if (!raw) return null;
+  if (raw.observedWorkMode !== undefined) return raw.observedWorkMode;
+  return resolveAtsObservedWorkMode({
+    title: raw.rawTitle, primaryLocation: raw.rawLocationText, descriptionText: raw.rawDescription,
+  });
+}
+
 export function evaluateAtsGeographicEligibility(params: {
   primaryLocation?: string | null;
   secondaryLocations?: string[];
@@ -242,30 +299,13 @@ export function evaluateAtsGeographicEligibility(params: {
   const secondaries = (params.secondaryLocations || []).map((l) => cleanText(l)).filter(Boolean);
   const title = cleanText(params.title || '');
   const desc = cleanText(params.descriptionText || '');
-  const workplaceHint = cleanText(params.workplaceTypeHint || '').toLowerCase();
 
   const allLocationText = [primary, ...secondaries].filter(Boolean).join(' | ');
   const combinedLocAndTitle = `${allLocationText} ${title}`.trim();
   const reasons: string[] = [];
 
-  // Determine WorkMode conservatively
-  let workMode: WorkMode = 'On-site';
-  if (
-    workplaceHint === 'hybrid' ||
-    /\bhybrid\b/i.test(combinedLocAndTitle)
-  ) {
-    workMode = 'Hybrid';
-  } else if (
-    workplaceHint === 'remote' ||
-    params.isRemoteHint === true ||
-    /\bremote\b/i.test(combinedLocAndTitle)
-  ) {
-    workMode = 'Remote';
-  } else if (workplaceHint === 'onsite' || workplaceHint === 'on-site') {
-    workMode = 'On-site';
-  } else if (/\bhybrid\b/i.test(desc.slice(0, 1200))) {
-    workMode = 'Hybrid';
-  }
+  // Retain the legacy display fallback, but never mistake it for evidence.
+  const workMode: WorkMode = resolveAtsObservedWorkMode(params) ?? 'On-site';
 
   const hasIndiaInLocations = INDIA_LOCATION_RE.test(allLocationText);
   const hasIndiaInTitle = INDIA_LOCATION_RE.test(title);
@@ -872,6 +912,27 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     degrees.add('PhD / Doctoral');
   }
 
+  // The legacy Passport stores grouped qualifications. Preserve the original
+  // explicit names in evidence and flag heterogeneous groups that would admit
+  // degrees the employer never named. Do not silently equate BCA and B.Sc,
+  // MCA and M.Tech, or undergraduate and postgraduate design qualifications.
+  const groupedDegreeEvidence: Array<{ group: string; members: RegExp[] }> = [
+    { group: 'B.Sc / BCA', members: [/\b(?:b\.?\s*sc\b|bachelor\s+of\s+science)\b/i, /\b(?:bca|bachelor\s+of\s+computer\s+applications)\b/i] },
+    { group: 'M.Tech / M.E. / MCA', members: [/\b(?:m\.?\s*tech\b|master\s+of\s+technology)\b/i, /\b(?:m\s*\.\s*e\b|master\s+of\s+engineering)\b/i, /\b(?:mca|master\s+of\s+computer\s+applications)\b/i] },
+    { group: 'MBA / PGDM', members: [/\b(?:mba|master\s+of\s+business\s+administration)\b/i, /\b(?:pgdm|postgraduate\s+diploma\s+in\s+management)\b/i] },
+    { group: 'B.Des / M.Des', members: [/\b(?:b\.?\s*des\b|bachelor\s+of\s+design)\b/i, /\b(?:m\.?\s*des\b|master\s+of\s+design)\b/i] },
+  ];
+  const ambiguousDegreeGroups = groupedDegreeEvidence
+    .filter(({ group, members }) => degrees.has(group) && !members.every((member) => member.test(mandatoryDegreeText)))
+    .map(({ group }) => group);
+  for (const { group, members } of groupedDegreeEvidence) {
+    if (!ambiguousDegreeGroups.includes(group)) continue;
+    for (const member of members) {
+      const clause = mandatoryDescClauses.find((value) => member.test(value));
+      if (clause) addEvidenceExcerpt(eligibilityEvidenceExcerpts, clause);
+    }
+  }
+
   const disciplines = new Set<string>();
   if (/\b(?:computer\s+science|cse\b|cs\b\s+or\s+related)\b/i.test(description)) disciplines.add('Computer Science');
   if (/\b(?:information\s+technology|\bit\b\s+or\s+related|software\s+engineering)\b/i.test(description)) disciplines.add('Information Technology');
@@ -1109,6 +1170,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     employmentType: emp.employmentType,
     internshipTypeAndDuration: emp.internshipTypeAndDuration,
     workMode: geo.workMode,
+    observedWorkMode: resolveAtsObservedWorkMode({ ...input, descriptionText: description }),
     geographicStatus: geo.status,
     granularIndiaRelevance: geo.granularIndiaRelevance,
     geographicReasons: geo.reasons,
@@ -1126,6 +1188,7 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
     availabilityVerificationStatus,
     eligibilityVerificationStatus,
     eligibleDegrees,
+    ambiguousDegreeGroups,
     preferredQualifications,
     academicDisciplines,
     eligibleBatches,

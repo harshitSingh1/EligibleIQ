@@ -34,6 +34,7 @@ import {
   analyzeAtsPosting,
   MAX_EARLY_CAREER_REQUIRED_EXPERIENCE_MONTHS,
   type AtsPostingAnalysisResult,
+  resolveCapturedAtsWorkMode,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import { computeTokenJaccardSimilarity } from '@/lib/ingestion/deduplication';
 import {
@@ -1066,7 +1067,25 @@ export function assessStagingItemOnServer(
     addExcerpt('eligibility', eligibilityRef, requirementText);
   }
 
-  if (eligibilityAudit.hasUnsupportedRestriction) {
+  const observedWorkMode = atsProvider ? resolveCapturedAtsWorkMode(raw) : null;
+  const unsupportedModeChange = Boolean(atsProvider && item.proposalKind === 'material_change_proposal' &&
+    canonicalTarget && proposed.workMode !== canonicalTarget.workMode && observedWorkMode !== proposed.workMode);
+  const contradictsModeEvidence = Boolean(atsProvider && observedWorkMode && observedWorkMode !== proposed.workMode);
+  if (unsupportedModeChange || contradictsModeEvidence) {
+    eligibilityFinding = {
+      result: 'conflict',
+      reason: unsupportedModeChange
+        ? `Work-mode change "${canonicalTarget!.workMode}" to "${proposed.workMode}" is not supported by explicit official workplace evidence${observedWorkMode ? ' (observed "' + observedWorkMode + '")' : ''}.`
+        : `Staged work mode "${proposed.workMode}" contradicts explicit official workplace evidence ("${observedWorkMode}").`,
+      evidenceRefs: [eligibilityRef, ...(canonicalTarget ? [`opp:${canonicalTarget.id}`] : [])],
+    };
+  } else if (atsAnalysis?.ambiguousDegreeGroups?.length) {
+    eligibilityFinding = {
+      result: 'conflict',
+      reason: `Official degree requirements cannot be faithfully represented by grouped Passport qualifications (${atsAnalysis.ambiguousDegreeGroups.join('; ')}). Exact degree review is required; do not assume other group members are eligible.`,
+      evidenceRefs: [eligibilityRef],
+    };
+  } else if (eligibilityAudit.hasUnsupportedRestriction) {
     eligibilityFinding = {
       result: 'conflict',
       reason: eligibilityAudit.conflictReasons.join(' '),

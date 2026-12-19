@@ -45,6 +45,8 @@ import {
 } from '@/lib/ingestion/evidence-assessment-service';
 import {
   analyzeAtsPosting,
+  resolveAtsObservedWorkMode,
+  resolveCapturedAtsWorkMode,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import {
   normalizeCompensation,
@@ -643,6 +645,97 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
       referenceNowIso: '2026-12-16T10:00:00.000Z',
     });
     expect(report.items[0].reviewStatus).toBe('ready_for_approval');
+  });
+
+  it('distinguishes official workplace evidence from a city, interview logistics and fallback', () => {
+    expect(resolveAtsObservedWorkMode({ primaryLocation: 'Bengaluru', descriptionText: 'Ensure on-site interviews run smoothly.' })).toBeNull();
+    expect(resolveAtsObservedWorkMode({ primaryLocation: 'Bengaluru', descriptionText: 'Maintain hybrid cloud infrastructure.' })).toBeNull();
+    expect(resolveAtsObservedWorkMode({ workplaceTypeHint: 'Hybrid' })).toBe('Hybrid');
+    expect(resolveAtsObservedWorkMode({ primaryLocation: 'Remote, India' })).toBe('Remote');
+    expect(resolveAtsObservedWorkMode({ descriptionText: 'Work mode: On-site.' })).toBe('On-site');
+    expect(resolveAtsObservedWorkMode({ descriptionText: 'Working days: 5 days work from office.' })).toBe('On-site');
+    expect(resolveAtsObservedWorkMode({ workplaceTypeHint: 'Hybrid', descriptionText: 'This role is fully remote.' })).toBeNull();
+    expect(resolveCapturedAtsWorkMode({ observedWorkMode: null, rawLocationText: 'Remote, India' })).toBeNull();
+    expect(analyzeAtsPosting({ provider: 'greenhouse', title: 'Engineer', primaryLocation: 'Bengaluru' }).observedWorkMode).toBeNull();
+  });
+
+  it('holds exact BCA/MCA eligibility rather than broadening it to unrelated degree groups', () => {
+    const base = makeStagingItem('stg_exact_degrees');
+    const notice = 'Coordinate service operations and resolve database issues. B.Tech, BCA & MCA freshers can apply.';
+    const analysis = analyzeAtsPosting({
+      provider: 'lever', title: 'Service Operation - Associate', descriptionText: notice, primaryLocation: 'Noida, India',
+    });
+    expect(analysis.ambiguousDegreeGroups).toContain('B.Sc / BCA');
+    expect(analysis.ambiguousDegreeGroups).toContain('M.Tech / M.E. / MCA');
+    expect(analysis.eligibilityEvidenceExcerpts.join(' ')).toContain('MCA');
+    expect(analyzeAtsPosting({ provider: 'lever', title: 'Analyst',
+      descriptionText: 'B.Sc or BCA required. 1 to 2 years of experience.', primaryLocation: 'Noida' }).ambiguousDegreeGroups)
+      .not.toContain('B.Sc / BCA');
+    const item = makeStagingItem(base.id, {
+      proposedOpportunity: {
+        ...base.proposedOpportunity, title: 'Service Operation - Associate', category: 'Jobs',
+        classification: 'Job', eligibleDegrees: analysis.eligibleDegrees, eligibleStages: [],
+        eligibleBatches: [], minExperienceMonths: 0, maxExperienceMonths: null,
+        experienceRequirementStatus: 'zero_experience_explicit', summary: notice,
+      },
+    });
+    const raw = makeRawRecord(item.id, item.sourceId, {
+      rawTitle: item.proposedOpportunity.title, rawCategoryHint: 'Jobs',
+      rawDescription: notice, rawEligibilityText: '', rawLocationText: 'Noida, India',
+      extractionValidationStatus: 'valid', lastSeenAt: '2026-12-16T06:30:00.000Z',
+    });
+    const source = makeSource(item.sourceId);
+    const actor = { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' };
+    const nowIso = '2026-12-16T11:00:00.000Z';
+    const result = assessStagingItemOnServer({
+      stagingItem: item, rawRecord: raw, sourceRecord: source, canonicalOpportunity: null,
+      publishedOpportunities: [], nowIso,
+    }, actor);
+    expect(result.checks.find((c) => c.id === 'eligibility')?.reason).toContain('Exact degree review');
+    const plan = planStagingEligibilityRepair({
+      item, raw, source, canonical: null, published: [], previous: null, nowIso, actor,
+    });
+    expect(plan.entry.action).toBe('skipped');
+    expect(plan.entry.reason).toContain('Exact degree');
+  });
+
+  it('holds unsupported ATS work-mode changes and repairs only the private proposal without changing the canonical arrangement', () => {
+    const base = makeStagingItem('stg_work_mode_scope');
+    const item = makeStagingItem(base.id, {
+      proposalKind: 'material_change_proposal', targetOpportunityId: 'opp_work_mode',
+      proposedOpportunity: {
+        ...base.proposedOpportunity, title: 'Operations Analyst', category: 'Jobs',
+        classification: 'Job', eligibleDegrees: [], eligibleStages: [], eligibleBatches: [],
+        minExperienceMonths: 24, maxExperienceMonths: 48, experienceRequirementStatus: 'explicit_range',
+        summary: 'Coordinate business operations and reporting. Ensure on-site interviews run smoothly. EXPERIENCE - 2 to 4 years.',
+      },
+    });
+    const raw = makeRawRecord(item.id, item.sourceId, {
+      rawTitle: item.proposedOpportunity.title, rawCategoryHint: 'Jobs',
+      rawDescription: item.proposedOpportunity.summary, rawEligibilityText: '',
+      rawLocationText: 'Bengaluru, India', extractionValidationStatus: 'valid',
+      lastSeenAt: '2026-12-16T06:30:00.000Z',
+    });
+    const canonical = { ...item.proposedOpportunity, id: 'opp_work_mode',
+      status: 'published', workMode: 'Hybrid', minExperienceMonths: 12 } as OpportunityRecord;
+    const source = makeSource(item.sourceId);
+    const actor = { uid: 'uid-owner', email: 'sharshitsingh007@gmail.com' };
+    const nowIso = '2026-12-16T11:00:00.000Z';
+    const assess = (captured: DurableRawRecordDocument) => assessStagingItemOnServer({
+      stagingItem: item, rawRecord: captured, sourceRecord: source, canonicalOpportunity: canonical,
+      publishedOpportunities: [canonical], nowIso,
+    }, actor).checks.find((c) => c.id === 'eligibility');
+    expect(assess(raw)?.result).toBe('conflict');
+    expect(assess(raw)?.reason).toContain('Work-mode change');
+    expect(assess({ ...raw, observedWorkMode: 'On-site' })?.result).toBe('passed');
+    const plan = planStagingEligibilityRepair({
+      item, raw, source, canonical, published: [canonical], previous: null, nowIso, actor,
+    });
+    expect(plan.entry.action).toBe('replace_material_proposal');
+    expect(plan.next?.proposedOpportunity.workMode).toBe('Hybrid');
+    expect(plan.next?.materialChanges.some((c) => c.field === 'workMode')).toBe(false);
+    expect(canonical.workMode).toBe('Hybrid');
+    expect(item.proposedOpportunity.workMode).toBe('On-site');
   });
 
   it('repairs unsupported ATS degrees offline, preserves only matching fresh observations, and skips unsafe captures', () => {

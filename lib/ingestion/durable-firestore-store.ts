@@ -164,6 +164,8 @@ export interface DurableRawRecordDocument {
   rawEligibilityText: string;
   rawCompensationText: string;
   rawLocationText: string;
+  /** Explicit ATS workplace observation; null means unstated or ambiguous. */
+  observedWorkMode?: OpportunityRecord['workMode'] | null;
   rawCategoryHint: string;
   minimalSnippetText: string;
   extractionVersion: string;

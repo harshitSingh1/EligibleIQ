@@ -85,6 +85,8 @@ import {
 import {
   mapAtsRelevanceConfidenceToScore,
   ATS_NOTICE_CAPTURE_MAX_CHARS,
+  resolveCapturedAtsWorkMode,
+  resolveAtsObservedWorkMode,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import {
   evaluateOpportunityDataQualityScore,
@@ -1851,6 +1853,9 @@ export async function runDurableIngestionBatch(
           rawEligibilityText: raw.rawEligibilityText.slice(0, 1500),
           rawCompensationText: raw.rawCompensationText.slice(0, 240),
           rawLocationText: raw.rawLocationText.slice(0, 200),
+          ...(isStrictAtsConnector ? { observedWorkMode: raw.atsAnalysis?.observedWorkMode !== undefined
+            ? raw.atsAnalysis.observedWorkMode
+            : resolveAtsObservedWorkMode({ title: raw.rawTitle, primaryLocation: raw.rawLocationText, descriptionText: raw.rawDescription }) } : {}),
           rawCategoryHint: raw.rawCategoryHint.slice(0, 80),
           minimalSnippetText: raw.minimalSnippetText.slice(0, 280),
           extractionVersion: EXTRACTION_NORMALIZATION_VERSION,
@@ -1949,6 +1954,11 @@ export async function runDurableIngestionBatch(
 
         if (dupCheck.matched) {
           deduplicatedExistingCount += 1;
+          // A default inferred on-site mode must not overwrite the canonical listing.
+          // Only an explicit source observation can introduce a new workplace mode.
+          if (isStrictAtsConnector) {
+            proposedPayload.workMode = resolveCapturedAtsWorkMode(rawDoc) ?? dupCheck.matched.workMode;
+          }
           const materialChanges = detectMaterialProposalChanges(dupCheck.matched, proposedPayload);
           if (materialChanges.length === 0) {
             // Identical to existing published/catalogue opportunity -> update raw lastSeenAt only

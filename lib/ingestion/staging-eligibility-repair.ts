@@ -19,7 +19,7 @@ import {
   type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
 import { detectMaterialProposalChanges } from '@/lib/ingestion/durable-ingestion-orchestrator';
-import { analyzeAtsPosting, ATS_NOTICE_CAPTURE_MAX_CHARS, mapAtsRelevanceConfidenceToScore } from '@/lib/ingestion/ats-eligibility-and-relevance';
+import { analyzeAtsPosting, ATS_NOTICE_CAPTURE_MAX_CHARS, mapAtsRelevanceConfidenceToScore, resolveCapturedAtsWorkMode } from '@/lib/ingestion/ats-eligibility-and-relevance';
 import { cleanText } from '@/lib/ingestion/normalization';
 import { resolveAtsApiEndpoint } from '@/lib/catalogue/evidence-revalidation';
 import {
@@ -38,6 +38,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 
 function eligibilitySnapshot(p: DurableIngestionStagingItem['proposedOpportunity']) {
   return {
+    workMode: p.workMode,
     eligibleDegrees: p.eligibleDegrees || [],
     eligibleStages: p.eligibleStages || [],
     eligibleBatches: p.eligibleBatches || [],
@@ -216,6 +217,10 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
     primaryLocation: raw.rawLocationText || p.location, fallbackCategory: p.category,
   });
 
+  if (analysis.ambiguousDegreeGroups?.length) {
+    return skip('Exact degree requirements cannot be represented by grouped Passport qualifications; curator review required.');
+  }
+
   // Only remove restrictions the same authoritative audit flagged. A parser
   // miss is not proof that an unrelated, previously supported field is wrong.
   const audit = auditMaterialEligibilityProposal({
@@ -244,6 +249,8 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
   const repairedSummary = analysis.eligibilityEvidenceExcerpts.join(' | ').slice(0, 500);
   const nextPayload = {
     ...p, eligibleDegrees: degrees, eligibleStages: stages, eligibleBatches: batches,
+    // Preserve the previously reviewed arrangement when the new notice is silent.
+    workMode: resolveCapturedAtsWorkMode(raw) ?? (canonical?.workMode || p.workMode),
     minExperienceMonths: analysis.minExperienceMonths,
     maxExperienceMonths: analysis.maxExperienceMonths,
     experienceRequirementStatus: analysis.experienceRequirementStatus,
@@ -306,7 +313,7 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
     next, assessment: after,
     entry: {
       stagingId: item.id, title: p.title, organization: p.organization, action,
-      reason: noMaterialChanges ? 'Corrected proposal has no remaining material changes.' : 'Re-extracted captured evidence; unsupported restrictions removed. Human review still required.',
+      reason: noMaterialChanges ? 'Corrected proposal has no remaining material changes.' : 'Re-extracted captured evidence; unsupported restrictions or workplace changes corrected. Human review still required.',
       nextStagingId: next?.id || null, inputRevision,
       planFingerprint: digest({ inputRevision, action, nextId: next?.id || null, beforeFields, afterFields, changes, materialHash, audience: next?.audienceRelevance }),
       previousEligibility: beforeFields, nextEligibility: afterFields, previousReadiness: before.readiness,
