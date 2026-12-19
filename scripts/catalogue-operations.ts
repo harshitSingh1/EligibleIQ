@@ -59,7 +59,7 @@ import {
   isActionablePublicRecord,
   readCatalogueRecord,
 } from '@/lib/catalogue/records';
-import { isOpportunityDeadlineExpired } from '@/lib/opportunities-data';
+import { isOpportunityDeadlineExpired, type OpportunityRecord } from '@/lib/opportunities-data';
 import {
   activateApprovedSourcesBatchServer,
   approveSourcesBatchServer,
@@ -71,6 +71,7 @@ import {
 } from '@/lib/ingestion/durable-source-governance';
 import {
   getRawRecordsByIdentitiesFromFirestore,
+  getStagingItemFromFirestore,
   listSourcesFromFirestore,
   listStagingItemsFromFirestore,
   type DurableIngestionStagingItem,
@@ -561,7 +562,7 @@ Operations:
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
   run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse, Lever or Ashby vacancies (max 3/source)
-  inspect-staging          Inspect pending staging/raw revisions and pending_review opportunities; --out saves JSON
+  inspect-staging          Inspect pending staging/raw revisions; --ids=<id,...> --out=<file> exports exact selected owner-review evidence (read-only)
   audit-staging-quality    Read-only audit of pending /ingestionStagingItems quality, aliases, enrichment, and normalized diffs
   reconcile-staging        Non-destructively normalize pending /ingestionStagingItems metadata (dry-run default; --apply required; never auto-publishes/deletes)
   import-candidates        Validate or import portable JSON/JSONL dataset into pending_review
@@ -676,6 +677,76 @@ export function classifyStagingRawRevision(
   return raw.contentHashSha256 === staging.contentHashSha256
     ? 'matches_current_raw'
     : 'stale_raw_revision';
+}
+
+/** Private, selected owner-review evidence only; never an approval manifest. */
+export function buildSelectedStagingReviewPacket(params: {
+  ids: string[];
+  staging: DurableIngestionStagingItem[];
+  rawRecords: DurableRawRecordDocument[];
+  canonical: OpportunityRecord[];
+  nowIso: string;
+}) {
+  const ids = [...new Set(params.ids)];
+  if (!ids.length || ids.length > 25) {
+    throw new Error('Selected staging evidence requires 1–25 exact pending staging IDs.');
+  }
+  const stagesById = new Map(params.staging.map((item) => [item.id, item]));
+  const rawByIdentity = new Map(params.rawRecords.map((raw) => [raw.ingestionIdentityId, raw]));
+  const canonicalById = new Map(params.canonical.map((opp) => [opp.id, opp]));
+  const entries = ids.map((id) => {
+    const item = stagesById.get(id);
+    if (!item || item.status !== 'pending_review') {
+      throw new Error(`Staging item "${id}" is missing or no longer pending; regenerate candidate review.`);
+    }
+    const raw = rawByIdentity.get(item.ingestionIdentityId) ?? null;
+    const rawRevisionStatus = classifyStagingRawRevision(item, raw);
+    const current = item.targetOpportunityId ? canonicalById.get(item.targetOpportunityId) : undefined;
+    return {
+      id: item.id,
+      sourceId: item.sourceId,
+      externalRecordId: item.externalRecordId,
+      proposalKind: item.proposalKind,
+      targetOpportunityId: item.targetOpportunityId,
+      contentHashSha256: item.contentHashSha256,
+      currentRawContentHashSha256: raw?.contentHashSha256 ?? null,
+      rawRevisionStatus,
+      updatedAt: item.updatedAt,
+      proposedOpportunity: item.proposedOpportunity,
+      materialChanges: item.materialChanges,
+      canonicalTarget: current ? {
+        id: current.id, status: current.status, title: current.title, organization: current.organization,
+        category: current.category, location: current.location, workMode: current.workMode,
+        officialUrl: current.officialUrl, applicationUrl: current.applicationUrl,
+        deadline: current.deadline, deadlineType: current.deadlineType,
+        eligibleStages: current.eligibleStages, eligibleDegrees: current.eligibleDegrees,
+        eligibleBranches: current.eligibleBranches, eligibleBatches: current.eligibleBatches,
+        minExperienceMonths: current.minExperienceMonths, maxExperienceMonths: current.maxExperienceMonths,
+        experienceRequirementStatus: current.experienceRequirementStatus,
+        unknownEligibilityFields: current.unknownEligibilityFields,
+        summary: current.summary, compensation: current.compensation, compensationType: current.compensationType,
+      } : null,
+      // Never attach an unrelated or superseded raw notice as evidence for this proposal.
+      capturedNotice: raw && rawRevisionStatus === 'matches_current_raw' ? {
+        title: raw.rawTitle, organization: raw.rawOrganization,
+        officialUrl: raw.canonicalUrl, applicationUrl: raw.rawApplicationUrl,
+        location: raw.rawLocationText, category: raw.rawCategoryHint,
+        deadline: raw.rawDeadlineText, compensation: raw.rawCompensationText,
+        description: raw.rawDescription, eligibilityText: raw.rawEligibilityText,
+        noticeCaptureComplete: raw.noticeCaptureComplete ?? null,
+        extractionValidationStatus: raw.extractionValidationStatus, lastSeenAt: raw.lastSeenAt,
+      } : null,
+    };
+  });
+  return {
+    operation: 'inspect-staging',
+    kind: 'selected_owner_review_evidence',
+    capturedAt: params.nowIso,
+    readOnly: true,
+    instructions: 'Private evidence snapshot for human review only. Check current raw revision and audit; this is not an approval manifest.',
+    total: entries.length,
+    entries,
+  };
 }
 
 async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
@@ -1486,6 +1557,24 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
     }
 
     case 'inspect-staging': {
+      if (args.ids.length) {
+        const ids = [...new Set(args.ids)];
+        if (ids.length > 25 || !args.out || args.apply) {
+          throw new Error('Selected staging evidence requires 1–25 IDs, --out, and read-only mode (no --apply).');
+        }
+        const fetched = await Promise.all(ids.map((id) => getStagingItemFromFirestore(id, { db })));
+        const staging = fetched.filter((item): item is DurableIngestionStagingItem => item !== null);
+        const rawRecords = await getRawRecordsByIdentitiesFromFirestore(staging.map((item) => item.ingestionIdentityId), { db });
+        const adminCat = await loadAdminOpportunityCatalogue(actor, { db, referenceDate: nowIso });
+        const packet = buildSelectedStagingReviewPacket({ ids, staging, rawRecords, canonical: adminCat.opportunities, nowIso });
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(packet, null, 2), 'utf8');
+        // Keep the full source notice out of console logs.
+        console.log(JSON.stringify({ operation: packet.operation, kind: packet.kind, readOnly: true,
+          total: packet.total, reportSavedTo: args.out }, null, 2));
+        return;
+      }
       const stagingItems = await listStagingItemsFromFirestore({ db, limit: 250 });
       // Query pending records independently: historical rows must not crowd out the queue.
       const pendingStaging = await listStagingItemsFromFirestore({

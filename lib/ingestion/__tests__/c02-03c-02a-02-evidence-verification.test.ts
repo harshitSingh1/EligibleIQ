@@ -71,7 +71,7 @@ import {
   GET as getIngestionRoute,
   POST as postIngestionRoute,
 } from '@/app/api/v1/admin/ingestion/route';
-import { parseCatalogueCliArgs } from '@/scripts/catalogue-operations';
+import { buildSelectedStagingReviewPacket, parseCatalogueCliArgs } from '@/scripts/catalogue-operations';
 import {
   buildUnifiedStagingQueryParams,
   formatEvidenceCriterionResultLabel,
@@ -1638,5 +1638,39 @@ describe('Offline stale material proposal supersession', () => {
     const repeated = await runStaleProposalSupersessionServer(actor, { ...opts, mode: 'apply', expectedPlans });
     expect(repeated.entries[0].applied).toBe(false);
     expect(parseCatalogueCliArgs(['supersede-stale-proposals', '--ids=' + old.id]).operation).toBe('supersede-stale-proposals');
+  });
+});
+
+describe('Selected staging owner-review evidence export', () => {
+  it('includes only explicit pending IDs, full raw notice and staged metadata, fails closed on raw revision mismatch', () => {
+    const item = makeStagingItem('selected_packet');
+    const other = makeStagingItem('other_packet');
+    const raw = makeRawRecord(item.id, item.sourceId, {
+      ingestionIdentityId: item.ingestionIdentityId,
+      externalRecordId: item.externalRecordId,
+      contentHashSha256: item.contentHashSha256,
+      rawDescription: 'Full role description with hybrid work, degree requirements and experience.',
+      extractionValidationStatus: 'valid',
+    });
+    const params = { ids: [item.id], staging: [item, other], rawRecords: [raw],
+      canonical: [], nowIso: '2026-12-19T12:00:00.000Z' };
+    const packet = buildSelectedStagingReviewPacket(params);
+    expect(packet.readOnly).toBe(true);
+    expect(packet.total).toBe(1);
+    expect(packet.entries[0].id).toBe(item.id);
+    expect(packet.entries[0].proposedOpportunity.workMode).toBe(item.proposedOpportunity.workMode);
+    expect(packet.entries[0].capturedNotice?.description).toBe(raw.rawDescription);
+    expect(packet.entries[0].rawRevisionStatus).toBe('matches_current_raw');
+    const stale = buildSelectedStagingReviewPacket({ ...params, rawRecords: [{ ...raw, contentHashSha256: 'new_hash' }] });
+    expect(stale.entries[0].rawRevisionStatus).toBe('stale_raw_revision');
+    expect(stale.entries[0].capturedNotice).toBeNull();
+    expect(() => buildSelectedStagingReviewPacket({ ...params, ids: ['missing'] })).toThrow();
+    expect(() => buildSelectedStagingReviewPacket({ ...params, staging: [{ ...item, status: 'superseded' }] })).toThrow();
+    expect(() => buildSelectedStagingReviewPacket({ ...params, ids: [] })).toThrow();
+    expect(() => buildSelectedStagingReviewPacket({ ...params, ids: Array.from({ length: 26 }, (_, i) => 'id_' + i) })).toThrow();
+    const cli = parseCatalogueCliArgs(['inspect-staging', '--ids=' + item.id, '--out=packet.json']);
+    expect(cli.ids).toEqual([item.id]);
+    expect(cli.out).toBe('packet.json');
+    expect(cli.apply).toBe(false);
   });
 });
