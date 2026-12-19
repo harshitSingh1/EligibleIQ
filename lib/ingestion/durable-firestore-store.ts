@@ -68,6 +68,8 @@ export interface DurableIngestionCheckpoint {
   lastSnapshotExternalIds?: string[];
   pendingBatchExternalIds?: string[];
   pendingEnrichmentExternalIds?: string[];
+  /** Private exact-vacancy recovery rotation, independent of the board cursor. */
+  atsRecovery?: { lastAttemptAt: string; afterExternalId: string };
   dailyRequestDateUtc?: string | null;
   dailyRequestCount?: number;
   circuitBreakerOpenUntilIso?: string | null;

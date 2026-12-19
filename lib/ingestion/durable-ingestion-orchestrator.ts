@@ -191,6 +191,8 @@ export interface RunDurableIngestionBatchOptions {
   sourceIds?: string[];
   /** Explicit private Greenhouse pending staging IDs, at most 3 per source. */
   targetStagingIds?: string[];
+  /** Internal flag used by the bounded, server-planned ATS recovery operation. */
+  automaticRecovery?: boolean;
   triggeredBy?: string;
   triggerType?: 'scheduled_worker' | 'manual_admin';
   maxSourcesPerBatch?: number;
@@ -1232,7 +1234,7 @@ export async function runDurableIngestionBatch(
   const targetedMode = options.targetStagingIds !== undefined;
   const targetedBySource = new Map<string, string[]>();
   if (targetedMode) {
-    if (options.triggerType !== 'manual_admin' || options.sourceIds?.length) {
+    if ((options.triggerType !== 'manual_admin' && !(options.automaticRecovery && options.triggerType === 'scheduled_worker')) || options.sourceIds?.length) {
       throw new Error('Targeted enrichment requires an explicit manual-admin staging selection, not source IDs.');
     }
     for (const target of await planTargetedAtsEnrichment(options.targetStagingIds!, db)) {
@@ -1433,6 +1435,14 @@ export async function runDurableIngestionBatch(
       continue;
     }
 
+    const requestedTargets = targetedBySource.get(source.id) || [];
+    // Limit exact requests to the remaining persisted daily budget.
+    const availableTargets = requestedTargets.slice(0, Math.max(0, Math.min(source.maxRecordsPerRun, maxRecordsPerSource, DEFAULT_MAX_DAILY_REQUESTS_PER_SOURCE - priorDailyCount)));
+    const atsRecovery = options.automaticRecovery && availableTargets.length
+      ? { lastAttemptAt: startedAt, afterExternalId: availableTargets[availableTargets.length - 1] }
+      : existingCheckpoint?.atsRecovery;
+
+    let attemptedDailyCount = priorDailyCount;
     // Source-level error isolation
     try {
       const connector = globalConnectorRegistry.getConnector(connectorType);
@@ -1459,9 +1469,6 @@ export async function runDurableIngestionBatch(
         : null;
 
       // Stage 2: Secure fetch via 01B.07A transport with bounded exponential-backoff retry for transient errors
-      const requestedTargets = targetedBySource.get(source.id) || [];
-      // Honor the normal per-source record and persisted daily request budgets.
-      const availableTargets = requestedTargets.slice(0, Math.max(0, Math.min(source.maxRecordsPerRun, maxRecordsPerSource, DEFAULT_MAX_DAILY_REQUESTS_PER_SOURCE - priorDailyCount)));
       const targetContext = targetedMode ? { targetExternalRecordIds: availableTargets } : {};
       let batch = await connector.fetchBatch({
         source,
@@ -1500,10 +1507,15 @@ export async function runDurableIngestionBatch(
         }
       }
 
+      // A detail-only request cannot treat a 304 as a successful board snapshot.
+      if (targetedMode && batch.notModified) {
+        batch = { ...batch, notModified: false, errorClassification: 'validation_error', errorMessage: 'Exact ATS recovery returned no fresh notice.' };
+      }
       const batchFetchAttempts = cumulativeAttempts;
       const batchRetryCount = retriesUsed + (batch.retryCount ?? 0);
       totalRetryCount += batchRetryCount;
       const updatedDailyCount = priorDailyCount + batchFetchAttempts;
+      attemptedDailyCount = updatedDailyCount;
 
       if (batch.errorClassification) {
         const nextFailures = (existingCheckpoint?.consecutiveFailures ?? 0) + 1;
@@ -1531,6 +1543,7 @@ export async function runDurableIngestionBatch(
             lastSnapshotExternalIds: existingCheckpoint?.lastSnapshotExternalIds,
             pendingBatchExternalIds: existingCheckpoint?.pendingBatchExternalIds,
             pendingEnrichmentExternalIds: existingCheckpoint?.pendingEnrichmentExternalIds,
+            ...(atsRecovery ? { atsRecovery } : {}),
             dailyRequestDateUtc: todayUtc,
             dailyRequestCount: updatedDailyCount,
             circuitBreakerOpenUntilIso,
@@ -1616,6 +1629,7 @@ export async function runDurableIngestionBatch(
               batch.nextCheckpoint.pendingEnrichmentExternalIds ??
               existingCheckpoint?.pendingEnrichmentExternalIds ??
               [],
+            ...(atsRecovery ? { atsRecovery } : {}),
             dailyRequestDateUtc: todayUtc,
             dailyRequestCount: updatedDailyCount,
             circuitBreakerOpenUntilIso: null,
@@ -1694,11 +1708,15 @@ export async function runDurableIngestionBatch(
       let flaggedClosedCount = 0;
       let rejectedMalformedCount = 0;
       let incompleteEnrichmentCount = 0;
+      const completedExactRecoveryKeys = new Set<string>();
 
       for (const raw of rawRecords) {
         // Defence in depth: targeted recovery can never persist a vacancy
         // that was not explicitly selected, even if a connector returns it.
         if (targetedMode && (!raw.externalRecordId || !availableTargets.includes(raw.externalRecordId))) continue;
+        // Never replace an existing private capture with another partial notice
+        // during the automatic exact-vacancy recovery operation.
+        if (options.automaticRecovery && (raw.noticeCaptureComplete !== true || raw.rawDescription.length > ATS_NOTICE_CAPTURE_MAX_CHARS)) continue;
         if (raw.noticeCaptureComplete !== undefined) {
           // Bind the persisted ATS revision to the entire bounded official
           // notice, not the connector's historical short prefix fingerprint.
@@ -1870,6 +1888,10 @@ export async function runDurableIngestionBatch(
 
         // Malformed extraction: capture raw diagnostics only — NEVER promote to staging or catalogue
         if (!schemaValidation.valid) {
+          if (options.automaticRecovery) {
+            rejectedMalformedCount += 1;
+            continue;
+          }
           await persistRawAndStagingAtomically({
             db,
             rawRecord: rawDoc,
@@ -1878,6 +1900,10 @@ export async function runDurableIngestionBatch(
           capturedRawCount += 1;
           rejectedMalformedCount += 1;
           continue;
+        }
+
+        if (targetedMode && raw.noticeCaptureComplete === true && raw.externalRecordId) {
+          completedExactRecoveryKeys.add(raw.externalRecordId);
         }
 
         // Stage 7: Duplicate detection & material-change proposal differentiation
@@ -2178,7 +2204,7 @@ export async function runDurableIngestionBatch(
       );
       const deferredEnrichmentIds = Array.from(new Set([
         ...(batch.deferredEnrichmentExternalIds || []),
-        ...(targetedMode ? requestedTargets.filter((key) => !rawRecords.some((raw) => raw.externalRecordId === key && raw.noticeCaptureComplete !== false)) : []),
+        ...(targetedMode ? requestedTargets.filter((key) => !completedExactRecoveryKeys.has(key)) : []),
       ]));
       const hasDeferredWork =
         combinedDeferredBatchIds.length > 0 || deferredEnrichmentIds.length > 0;
@@ -2408,8 +2434,9 @@ export async function runDurableIngestionBatch(
         // Inconclusive selected jobs remain deferred, never inferred closed.
         pendingBatchExternalIds: targetedMode ? existingCheckpoint?.pendingBatchExternalIds ?? [] : combinedDeferredBatchIds,
         pendingEnrichmentExternalIds: targetedMode
-          ? Array.from(new Set([...(existingCheckpoint?.pendingEnrichmentExternalIds || []), ...deferredEnrichmentIds]))
+          ? Array.from(new Set([...(existingCheckpoint?.pendingEnrichmentExternalIds || []).filter((key) => !completedExactRecoveryKeys.has(key)), ...deferredEnrichmentIds]))
           : deferredEnrichmentIds,
+        ...(atsRecovery ? { atsRecovery } : {}),
         dailyRequestDateUtc: todayUtc,
         dailyRequestCount: updatedDailyCount,
         circuitBreakerOpenUntilIso: targetedMode ? existingCheckpoint?.circuitBreakerOpenUntilIso ?? null : null,
@@ -2499,6 +2526,10 @@ export async function runDurableIngestionBatch(
             lastSnapshotExternalIds: existingCheckpoint?.lastSnapshotExternalIds,
             pendingBatchExternalIds: existingCheckpoint?.pendingBatchExternalIds,
             pendingEnrichmentExternalIds: existingCheckpoint?.pendingEnrichmentExternalIds,
+            ...(atsRecovery ? { atsRecovery } : {}),
+            dailyRequestDateUtc: todayUtc,
+            dailyRequestCount: attemptedDailyCount,
+            circuitBreakerOpenUntilIso: existingCheckpoint?.circuitBreakerOpenUntilIso,
             consecutiveFailures: nextFailures,
             retryAfterIso,
             lastErrorCode: 'PERSISTENCE_OR_RUNTIME_ERROR',

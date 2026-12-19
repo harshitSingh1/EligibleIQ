@@ -16,6 +16,7 @@
  *   - onboard-exams
  *   - list-source-status
  *   - run-ingestion
+ *   - recover-incomplete-ats
  *   - inspect-staging
  *   - import-candidates
  *   - review-candidates
@@ -78,6 +79,7 @@ import {
   type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
 import { planTargetedAtsEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
+import { runAutomaticAtsRecovery } from '@/lib/ingestion/ats-recovery-planner';
 import {
   EXAM_DEFINITIONS_COLLECTION,
   RECURRING_PROGRAMS_COLLECTION,
@@ -143,6 +145,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'onboard-exams',
   'list-source-status',
   'run-ingestion',
+  'recover-incomplete-ats',
   'inspect-staging',
   'audit-staging-quality',
   'reconcile-staging',
@@ -561,6 +564,7 @@ Operations:
   onboard-programs         Preview or apply canonical recurring program baseline onboarding (Draft)
   onboard-exams            Preview or apply canonical examination definition onboarding (Draft)
   list-source-status       List durable /sources lifecycle, permission, governance, and health statuses
+  recover-incomplete-ats   Plan bounded exact-vacancy recovery (max 12 total, 3/source; --apply fetches; never publishes)
   run-ingestion            Preview or apply durable ingestion batch; --ids targets exact pending Greenhouse, Lever or Ashby vacancies (max 3/source)
   inspect-staging          Inspect pending staging/raw revisions; --ids=<id,...> --out=<file> exports exact selected owner-review evidence (read-only)
   audit-staging-quality    Read-only audit of pending /ingestionStagingItems quality, aliases, enrichment, and normalized diffs
@@ -1479,6 +1483,23 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
           2
         )
       );
+      return;
+    }
+
+    case 'recover-incomplete-ats': {
+      if (args.ids.length || args.file || args.manifest) {
+        throw new Error('Automatic ATS recovery selects current pending records; use optional --source-ids for scope, not --ids, --file or --manifest.');
+      }
+      const report = await runAutomaticAtsRecovery({
+        db, nowMs: Date.now(), triggeredBy: actor.email || actor.uid, triggerType: 'manual_admin',
+        mode, sourceIds: args.sourceIds, maxTargets: args.maxRecords ?? undefined, maxSources: args.maxSources ?? undefined,
+      });
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      }
+      console.log(JSON.stringify(report, null, 2));
       return;
     }
 

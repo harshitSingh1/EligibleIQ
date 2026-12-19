@@ -52,6 +52,7 @@ import {
   runEvidenceAssessmentBatchServer,
   summarizeEvidenceAssessments,
 } from '@/lib/ingestion/evidence-assessment-service';
+import { runAutomaticAtsRecovery } from '@/lib/ingestion/ats-recovery-planner';
 import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import { CatalogueServiceError } from '@/lib/catalogue/server';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
@@ -188,6 +189,7 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBoundedJsonBody<{
     action?:
       | 'run_durable_ingestion_batch'
+      | 'recover_incomplete_ats'
       | 'review_durable_staging_item'
       | 'assess_evidence_verification'
       | 'trigger_source_sync_job'
@@ -272,7 +274,9 @@ export async function POST(req: NextRequest) {
     return jsonError(parsed.code, parsed.message, { requestId });
   }
 
-  if (parsed.data.action === 'run_durable_ingestion_batch') {
+  if (parsed.data.action === 'run_durable_ingestion_batch' || parsed.data.action === 'recover_incomplete_ats') {
+    const recoverIncomplete = parsed.data.action === 'recover_incomplete_ats';
+    const recoveryPreview = recoverIncomplete && parsed.data.mode !== 'apply';
     let triggeredBy = 'cron-worker';
     if (!isAuthorizedBySecret) {
       const permCheck = requireServerAdminPermission(authResult, 'manage_sources');
@@ -300,7 +304,7 @@ export async function POST(req: NextRequest) {
         : undefined;
 
     const rawWindowKey = parsed.data.windowKey ?? parsed.data.idempotencyWindowKey;
-    const useWorkerLease = isAuthorizedBySecret || Boolean(rawWindowKey);
+    const useWorkerLease = !recoveryPreview && (isAuthorizedBySecret || Boolean(rawWindowKey) || recoverIncomplete);
 
     let lease: WorkerLease | null = null;
     let leaseDb: ReturnType<typeof getFirebaseAdminFirestore> = null;
@@ -308,7 +312,8 @@ export async function POST(req: NextRequest) {
 
     if (useWorkerLease) {
       try {
-        effectiveWindowKey = normalizeWorkerWindowKey(rawWindowKey ?? null);
+        const baseWindowKey = normalizeWorkerWindowKey(rawWindowKey ?? null);
+        effectiveWindowKey = normalizeWorkerWindowKey(recoverIncomplete ? `ats-recovery_${baseWindowKey}` : baseWindowKey);
       } catch (err) {
         if (err instanceof DurableWorkerStorageError) {
           return jsonError(err.code, err.message, { requestId });
@@ -353,7 +358,17 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const run = await runDurableIngestionBatch({
+      const recoveryDb = recoverIncomplete ? (leaseDb || getFirebaseAdminFirestore()) : null;
+      if (recoverIncomplete && !recoveryDb) {
+        throw new DurableIngestionStoreError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Authoritative Firestore ingestion storage is unavailable.', 503);
+      }
+      const recovery = recoveryDb ? await runAutomaticAtsRecovery({
+        db: recoveryDb, nowMs: Date.now(), sourceIds, triggeredBy,
+        triggerType: isAuthorizedBySecret ? 'scheduled_worker' : 'manual_admin',
+        mode: recoveryPreview ? 'dry_run' : 'apply',
+        maxTargets: parsed.data.maxRecords, maxSources: parsed.data.maxSourcesPerBatch,
+      }) : null;
+      const run = recovery ? recovery.run : await runDurableIngestionBatch({
         sourceIds,
         triggeredBy,
         triggerType: isAuthorizedBySecret ? 'scheduled_worker' : 'manual_admin',
@@ -370,9 +385,9 @@ export async function POST(req: NextRequest) {
           'completed',
           Date.now(),
           {
-            processedCount: run.sourcesEvaluated,
-            succeededCount: run.sourcesSucceeded,
-            failedCount: run.sourcesFailed,
+            processedCount: run?.sourcesEvaluated ?? 0,
+            succeededCount: run?.sourcesSucceeded ?? 0,
+            failedCount: run?.sourcesFailed ?? 0,
             hasMoreItems: false,
             checkpointCursor: null,
           }
@@ -389,6 +404,7 @@ export async function POST(req: NextRequest) {
       return jsonSuccess(
         {
           run,
+          ...(recovery ? { recovery } : {}),
           ...(effectiveWindowKey ? { windowKey: effectiveWindowKey } : {}),
         },
         { requestId, cacheStatus: 'BYPASS' }

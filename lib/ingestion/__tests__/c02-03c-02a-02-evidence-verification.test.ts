@@ -20,6 +20,7 @@ import {
   FIRESTORE_INGESTION_STAGING_COLLECTION,
   FIRESTORE_SOURCES_COLLECTION,
   type DurableIngestionStagingItem,
+  type DurableIngestionCheckpoint,
   type DurableRawRecordDocument,
 } from '@/lib/ingestion/durable-firestore-store';
 import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
@@ -45,6 +46,7 @@ import {
 } from '@/lib/ingestion/evidence-assessment-service';
 import {
   analyzeAtsPosting,
+  ATS_NOTICE_CAPTURE_MAX_CHARS,
   resolveAtsObservedWorkMode,
   resolveCapturedAtsWorkMode,
 } from '@/lib/ingestion/ats-eligibility-and-relevance';
@@ -63,6 +65,9 @@ import {
   planStaleProposalSupersession,
   runStaleProposalSupersessionServer,
 } from '@/lib/ingestion/stale-staging-supersession';
+import {
+  classifyAtsRecoveryCandidate, selectAtsRecoveryTargets, type AtsRecoveryTarget,
+} from '@/lib/ingestion/ats-recovery-planner';
 import { evaluateAtsPublicationGate } from '@/lib/ingestion/ats-publication-gate';
 import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
 import {
@@ -1803,5 +1808,68 @@ describe('Selected staging owner-review evidence export', () => {
     expect(cli.ids).toEqual([item.id]);
     expect(cli.out).toBe('packet.json');
     expect(cli.apply).toBe(false);
+  });
+});
+
+
+describe('Bounded exact-vacancy ATS recovery', () => {
+  const item = makeStagingItem('stg_recovery', {
+    connectorType: 'greenhouse_job_board', externalRecordId: 'greenhouse:sarvam:4051001',
+  });
+  const raw = makeRawRecord(item.id, item.sourceId, {
+    externalRecordId: item.externalRecordId,
+    noticeCaptureComplete: false,
+  });
+
+  it('selects incomplete current notices but not stale, closed or unrelated records', () => {
+    expect(classifyAtsRecoveryCandidate(item, raw)).toBe('Explicit incomplete notice capture');
+    expect(classifyAtsRecoveryCandidate(item, { ...raw, contentHashSha256: 'other' })).toBeNull();
+    expect(classifyAtsRecoveryCandidate(item, { ...raw, sourceId: 'another_source' })).toBeNull();
+    expect(classifyAtsRecoveryCandidate({ ...item, proposalKind: 'closure_detected_proposal' }, raw)).toBeNull();
+    expect(classifyAtsRecoveryCandidate({ ...item, status: 'approved_published' }, raw)).toBeNull();
+    expect(classifyAtsRecoveryCandidate({ ...item, proposedOpportunity: { ...item.proposedOpportunity, availabilityStatus: 'closed_window' } }, raw)).toBeNull();
+    expect(classifyAtsRecoveryCandidate(item, { ...raw, noticeCaptureComplete: true })).toBeNull();
+    expect(classifyAtsRecoveryCandidate(item, { ...raw, noticeCaptureComplete: undefined, rawDescription: 'a'.repeat(6000) })).toContain('Legacy');
+    expect(classifyAtsRecoveryCandidate(item, { ...raw, rawDescription: 'a'.repeat(ATS_NOTICE_CAPTURE_MAX_CHARS) })).toBeNull();
+  });
+
+  const row = (sourceId: string, id: number): AtsRecoveryTarget => ({
+    id: sourceId + '-' + id, sourceId, externalRecordId: 'greenhouse:' + sourceId + ':' + id,
+    title: 'Engineer', reason: 'Incomplete',
+  });
+  const nowMs = Date.parse('2026-12-19T15:00:00Z');
+  const checkpoint = (sourceId: string, overrides: Partial<DurableIngestionCheckpoint> = {}): DurableIngestionCheckpoint => ({
+    sourceId, lastRunId: null, lastCursor: null, lastEtag: null, lastModifiedHeader: null,
+    lastPublishedMarker: null, lastRecordHash: null, consecutiveFailures: 0,
+    retryAfterIso: null, lastErrorCode: null, lastErrorSummary: null,
+    lastSuccessAt: null, updatedAt: new Date(nowMs).toISOString(), ...overrides,
+  });
+
+  it('caps target and source counts, deduplicates exact postings, rotates deferred keys', () => {
+    const candidates = ['a', 'b', 'c', 'd', 'e'].flatMap(source => [1, 2, 3, 4, 5].map(id => row(source, id)));
+    const result = selectAtsRecoveryTargets([candidates[0], ...candidates], new Map(), { nowMs, maxTargets: 200, maxSources: 200 });
+    expect(result.length).toBe(12);
+    expect(new Set(result.map(target => target.id)).size).toBe(12);
+    expect(new Set(result.map(target => target.sourceId)).size).toBe(4);
+    const rotated = selectAtsRecoveryTargets(candidates, new Map([
+      ['a', checkpoint('a', { atsRecovery: { lastAttemptAt: new Date(nowMs - 600000).toISOString(), afterExternalId: 'greenhouse:a:3' } })],
+    ]), { nowMs, maxSources: 4 });
+    expect(rotated.some(target => target.sourceId === 'a')).toBe(false);
+    const aOnly = selectAtsRecoveryTargets(candidates.filter(target => target.sourceId === 'a'), new Map([
+      ['a', checkpoint('a', { atsRecovery: { lastAttemptAt: new Date(nowMs - 600000).toISOString(), afterExternalId: 'greenhouse:a:3' } })],
+    ]), { nowMs });
+    expect(aOnly.map(target => target.id)).toEqual(['a-4', 'a-5', 'a-1']);
+  });
+
+  it('honors source cooldown, backoff, daily budget and per-source cap', () => {
+    const candidates = ['a', 'b', 'c', 'd', 'e'].flatMap(source => [1, 2, 3].map(id => row(source, id)));
+    const result = selectAtsRecoveryTargets(candidates, new Map([
+      ['a', checkpoint('a', { retryAfterIso: new Date(nowMs + 60000).toISOString() })],
+      ['b', checkpoint('b', { atsRecovery: { lastAttemptAt: new Date(nowMs - 60000).toISOString(), afterExternalId: 'greenhouse:b:1' } })],
+      ['c', checkpoint('c', { dailyRequestDateUtc: '2026-12-19', dailyRequestCount: 60 })],
+      ['d', checkpoint('d', { circuitBreakerOpenUntilIso: new Date(nowMs + 60000).toISOString() })],
+    ]), { nowMs, sourceRecordCaps: new Map([['e', 1]]) });
+    expect(result.map(target => target.id)).toEqual(['e-1']);
+    expect(parseCatalogueCliArgs(['recover-incomplete-ats', '--max-records=3']).operation).toBe('recover-incomplete-ats');
   });
 });
