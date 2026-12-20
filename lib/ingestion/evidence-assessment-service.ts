@@ -415,6 +415,11 @@ function opportunitySourceTarget(opp: OpportunityRecord) {
   };
 }
 
+/** Explain canonical source permission checks without making an outbound request. */
+export function assessPublishedOpportunitySourceGovernance(opp: OpportunityRecord, source: SourceRegistryRecord | null) {
+  return assessRegisteredSourceGovernance(source, opp.primarySourceId || '', opportunitySourceTarget(opp));
+}
+
 function blockedSourceObservation(sourceId: string, externalId: string, checkedUrl: string, observedAt: string, reasons: string[]): LiveAvailabilityEvaluationResult {
   return {
     observation: { sourceId, externalId, observedAt, evidenceRef: `source-blocked:${sourceId}`, state: 'unavailable' },
