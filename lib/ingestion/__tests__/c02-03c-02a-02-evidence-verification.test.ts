@@ -2007,3 +2007,89 @@ describe('hosted catalogue maintenance planning', () => {
     expect(response.status).toBe(403);
   });
 });
+
+describe('published official public notice monitoring', () => {
+  const nowIso = '2026-12-20T15:00:00.000Z';
+  const opp = {
+    id: 'opp-web', title: 'Research Fellowship', organization: 'Institute', category: 'Fellowships',
+    primarySourceId: 'src-web', officialUrl: 'https://example.org/notices/fellowship-2027',
+    status: 'published', deadline: 'Unspecified', deadlineType: 'Deadline unspecified',
+  } as OpportunityRecord;
+  const source = makeSource('src-web', {
+    name: 'Institute notices', canonicalDomain: 'example.org', officialWebsiteUrl: 'https://example.org/',
+    sourceEndpointUrl: 'https://example.org/notices/fellowship-2027', allowedDomains: ['example.org'],
+    allowedPaths: ['/notices/'], ingestionMethod: 'permitted_public_web_crawler',
+    permissionStatus: 'robots_txt_permitted', robotsTxtStatus: 'permitted',
+  });
+  const response = (url: string, statusCode: number, bodyText = '', accessRestrictionDetected = false) =>
+    ({ statusCode, bodyText, finalUrl: url, accessRestrictionDetected });
+
+  it('never checks unapproved, generic, ATS, or out-of-scope notices', async () => {
+    const { observePublishedOfficialWebNotice } = await import('@/lib/ingestion/published-official-availability');
+    let requests = 0;
+    for (const [row, src] of [
+      [opp, null],
+      [opp, { ...source, verificationStatus: 'pending_verification' }],
+      [opp, { ...source, robotsTxtStatus: 'unverified' }],
+      [{ ...opp, officialUrl: 'https://example.org/' }, source],
+      [{ ...opp, officialUrl: 'https://example.org/other' }, source],
+      [{ ...opp, officialUrl: 'https://job-boards.greenhouse.io/employer/jobs/12' }, source],
+    ] as Array<[OpportunityRecord, SourceRegistryRecord | null]>) {
+      const result = await observePublishedOfficialWebNotice(row, src, nowIso, async () => {
+        requests++; throw new Error('Unexpected network');
+      });
+      expect(result.status).toBe('policy_hold');
+    }
+    expect(requests).toBe(0);
+  });
+
+  it('requires current robots permission and refuses failed or disallowing policy', async () => {
+    const { observePublishedOfficialWebNotice } = await import('@/lib/ingestion/published-official-availability');
+    for (const [code, body] of [[200, 'User-agent: *\nDisallow: /notices/'], [403, ''], [404, ''], [200, '<html>error</html>']] as const) {
+      const result = await observePublishedOfficialWebNotice(opp, source, nowIso, async (url, options) => {
+        expect(url).toBe('https://example.org/robots.txt');
+        expect(options.maxRedirects).toBe(0);
+        return response(url, code, body);
+      });
+      expect(result.status).toBe('policy_hold');
+      expect(result.requests).toBe(1);
+    }
+  });
+
+  it('distinguishes missing notices from mere reachability and inconclusive errors', async () => {
+    const { observePublishedOfficialWebNotice } = await import('@/lib/ingestion/published-official-availability');
+    for (const [code, expected] of [[200, 'reachable_not_verified_open'], [404, 'missing_notice'], [410, 'missing_notice'], [403, 'unavailable'], [429, 'unavailable'], [503, 'unavailable']] as const) {
+      const result = await observePublishedOfficialWebNotice(opp, source, nowIso, async (url, options) => {
+        if (url.endsWith('/robots.txt')) return response(url, 200, 'User-agent: *\nAllow: /');
+        expect(url).toBe(opp.officialUrl);
+        expect(options.approvedSource).toEqual(source);
+        expect(options.maxRedirects).toBe(0);
+        return response(url, code);
+      });
+      expect(result.status).toBe(expected);
+      expect(result.requests).toBe(2);
+    }
+    const protectedResult = await observePublishedOfficialWebNotice(opp, source, nowIso, async (url) =>
+      url.endsWith('/robots.txt') ? response(url, 200, 'User-agent: *\nAllow: /') : response(url, 404, '', true));
+    expect(protectedResult.status).toBe('unavailable');
+  });
+
+  it('prioritizes reports and current revisions without treating reports as closure', async () => {
+    const { selectPublishedOfficialWebChecks, observePublishedOfficialWebNotice } = await import('@/lib/ingestion/published-official-availability');
+    const b = { ...opp, id: 'opp-b' };
+    const prior = await observePublishedOfficialWebNotice(b, null, nowIso);
+    const reports = new Map([[b.id, { distinctReporters: 3 }]]);
+    expect(selectPublishedOfficialWebChecks([opp, b], new Map(), reports, Date.parse(nowIso)).map(row => row.id)).toEqual([b.id, opp.id]);
+    expect(selectPublishedOfficialWebChecks([opp, b], new Map([[b.id, prior]]), reports, Date.parse(nowIso)).map(row => row.id)).toEqual([opp.id]);
+  });
+
+  it('keeps all new scholarship and fellowship seeds unapproved and multi-notice indexes manual', async () => {
+    const { MASTER_SOURCE_CANDIDATES } = await import('@/lib/ingestion/master-source-library');
+    const ids = ['sch-inspire-dst', 'sch-reliance-ug', 'sch-inlaks-main', 'sch-inlaks-weidenfeld', 'research-anrf-calls', 'research-anrf-npdf', 'research-pmrf-guidelines', 'research-icssr-doctoral'];
+    const candidates = MASTER_SOURCE_CANDIDATES.filter(candidate => ids.includes(candidate.id));
+    expect(candidates).toHaveLength(ids.length);
+    expect(candidates.every(candidate => candidate.permissionStatus === 'prohibited_or_unverified' && candidate.requiresEditorialReview)).toBe(true);
+    expect(candidates.find(candidate => candidate.id === 'research-anrf-calls')?.automationEligible).toBe(false);
+    expect(candidates.find(candidate => candidate.id === 'sch-inspire-dst')?.automationEligible).toBe(false);
+  });
+});

@@ -18,9 +18,13 @@ import { planPendingAtsEvidence } from '@/lib/ingestion/ats-evidence-refresh';
 import {
   computeOpportunityInputRevision, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, loadEvidenceAssessmentsByTargets, runScheduledEvidenceAssessmentBatchServer,
 } from '@/lib/ingestion/evidence-assessment-service';
+import { getSourceFromFirestore } from '@/lib/ingestion/durable-firestore-store';
+import { OFFICIAL_WEB_OBSERVATIONS, OFFICIAL_WEB_TARGET_LIMIT, isPublishedOfficialWebCandidate,
+  selectPublishedOfficialWebChecks, observePublishedOfficialWebNotice, persistOfficialWebObservation,
+  type OfficialWebObservation } from '@/lib/ingestion/published-official-availability';
 import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 
-export const CATALOGUE_MAINTENANCE_PHASES = ['offline', 'live', 'published', 'expiry'] as const;
+export const CATALOGUE_MAINTENANCE_PHASES = ['offline', 'live', 'published', 'published_web', 'expiry'] as const;
 export type CatalogueMaintenancePhase = typeof CATALOGUE_MAINTENANCE_PHASES[number];
 
 const PAGE = 250;
@@ -63,7 +67,7 @@ export function selectPublishedAtsChecks(
     a.id.localeCompare(b.id));
 }
 
-async function readPublishedPage(db: Firestore, phase: 'published' | 'expiry') {
+async function readPublishedPage(db: Firestore, phase: 'published' | 'published_web' | 'expiry') {
   const cursorRef = db.collection(CURSORS).doc(phase);
   const cursorDoc = await cursorRef.get();
   const cursor = cursorDoc.data()?.afterId;
@@ -178,6 +182,36 @@ export async function runScheduledCatalogueMaintenance(authorization: string | n
             summary.expired++;
             invalidateCacheNamespace('public_opportunities');
           }
+        }
+      } else if (phase === 'published_web') {
+        const eligible = page.rows.filter(opp => isPublishedOfficialWebCandidate(opp, nowIso));
+        const prior = new Map<string, OfficialWebObservation>();
+        if (eligible.length) {
+          const docs = await db.getAll(...eligible.map(opp => db.collection(OFFICIAL_WEB_OBSERVATIONS).doc(opp.id)));
+          for (const doc of docs) if (doc.exists) prior.set(doc.id, doc.data() as OfficialWebObservation);
+        }
+        const reportSnap = await db.collection('reports').where('status', '==', 'open').select('opportunityId', 'reporterId', 'reason', 'status').limit(OPEN_AVAILABILITY_REPORT_SCAN_LIMIT).get();
+        const reports = countOpenAvailabilityReports(reportSnap.docs.map(doc => doc.data()));
+        const due = selectPublishedOfficialWebChecks(eligible, prior, reports, nowMs);
+        // At most one notice for each origin per invocation. No full-board crawling.
+        const selected: OpportunityRecord[] = [];
+        const origins = new Set<string>();
+        for (const opp of due) {
+          const origin = new URL(opp.officialUrl).origin;
+          if (origins.has(origin)) continue;
+          origins.add(origin);
+          selected.push(opp);
+          if (selected.length === OFFICIAL_WEB_TARGET_LIMIT) break;
+        }
+        summary.selected = selected.length;
+        remainingDue = due.length > selected.length;
+        for (const opp of selected) {
+          const source = await getSourceFromFirestore(opp.primarySourceId!, { db });
+          const observation = await observePublishedOfficialWebNotice(opp, source, nowIso);
+          summary.httpRequests += observation.requests;
+          const persisted = await persistOfficialWebObservation(db, lock.lease, observation);
+          if (persisted.persisted) summary.persisted++;
+          if (persisted.flagged) summary.flagged++;
         }
       } else {
         const assessments = await loadEvidenceAssessmentsByTargets(

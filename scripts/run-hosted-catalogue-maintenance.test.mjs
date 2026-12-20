@@ -13,7 +13,7 @@ const neverFetch = () => { assert.fail('Network must not be called.'); };
 
 test('default preview needs no hosting credentials and sends no HTTP requests', async () => {
   assert.deepEqual(await executeMaintenance({ env: {}, fetchImpl: neverFetch, log: quiet }), []);
-  assert.equal(createMaintenancePlan().requests.length, 6);
+  assert.equal(createMaintenancePlan().requests.length, 7);
 });
 
 test('disabled scheduling, invalid origin and missing secret fail closed', async () => {
@@ -72,10 +72,10 @@ test('completed durable window and an empty recovery plan are valid no-op outcom
 
 test('all plans expiry first and bounded private evidence maintenance without publication', async () => {
   const plan = createMaintenancePlan('all', config);
-  assert.equal(plan.requests.length, 6);
+  assert.equal(plan.requests.length, 7);
   assert.equal(plan.requests[0].maintenancePhase, 'expiry');
   assert.deepEqual(plan.requests.filter(x=>x.action==='maintain_catalogue').map(x=>x.maintenancePhase),
-    ['expiry','offline','live','published']);
+    ['expiry','offline','live','published','published_web']);
   assert.ok(plan.requests.every(x=>!('decision' in x) && !('opportunityIds' in x)));
   const result = await executeMaintenance({ operation: 'all', env: config, log: quiet,
     fetchImpl: async (_url, options) => {
@@ -85,7 +85,7 @@ test('all plans expiry first and bounded private evidence maintenance without pu
         : {run:{autoPublishPolicyEnabled:false,sourcesFailed:0}} });
     },
   });
-  assert.equal(result.length,6);
+  assert.equal(result.length,7);
 });
 
 test('rejects any maintenance response claiming automatic publication', async () => {

@@ -26,7 +26,7 @@ export function createMaintenancePlan(operation = 'preview', env = process.env, 
   });
   if (['preview', 'maintenance', 'all'].includes(operation)) {
     // Known-deadline cleanup is independent of upstream ATS availability.
-    for (const maintenancePhase of ['expiry', 'offline', 'live', 'published']) {
+    for (const maintenancePhase of ['expiry', 'offline', 'live', 'published', 'published_web']) {
       requests.push({ action: 'maintain_catalogue', windowKey, maintenancePhase });
     }
   }

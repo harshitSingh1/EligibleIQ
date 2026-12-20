@@ -1077,9 +1077,9 @@ export default function AdminIngestionMonitoringWorkspace({
 
         <section className="support-surface rounded-xl p-4 space-y-3" aria-label="Published availability review">
           <h2 className="font-display font-bold text-xl">Published availability review</h2>
-          <p className="text-sm">Exact ATS closure or identity signals require an administrator to review the official source and edit or expire the canonical listing if appropriate. Resolving a task does not change publication.</p>
+          <p className="text-sm">Exact ATS closure, identity conflicts, or missing official notices require an administrator to review the official source and edit or expire the canonical listing if appropriate. Resolving a task does not change publication.</p>
           {workersFeed.status !== 'available' || availabilityTasks === null ? <p>Availability task feed unavailable.</p> :
-            availabilityTasks.length === 0 ? <p>No open ATS availability tasks in the scanned records.</p> :
+            availabilityTasks.length === 0 ? <p>No open source availability tasks in the scanned records.</p> :
             availabilityTasks.map(task => <article key={task.taskId} className="border rounded-lg p-3 space-y-2">
               <h3 className="font-semibold">{task.opportunityTitle}</h3>
               <p className="text-sm break-words">{task.summary}</p>

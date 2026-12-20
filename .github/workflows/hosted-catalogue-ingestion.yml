@@ -27,7 +27,7 @@ jobs:
     # Schedule is inert until the owner deliberately opts in at repository level.
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'preview') || (github.ref == 'refs/heads/main' && vars.MAUKALOOP_SCHEDULER_ENABLED == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
