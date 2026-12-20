@@ -9,6 +9,7 @@ import {
   CanonicalAppIdentity,
   GuestMigrationReport,
 } from '@/lib/auth/auth-types';
+import { normalizeNotAppliedReason } from '@/lib/tracker/application-feedback';
 import type { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import type { ScheduledOpportunityReminder } from '@/lib/tracker/deadline-notification-engine';
 import {
@@ -658,6 +659,7 @@ export function saveGuestApplicationsToStorage(
     const cleanOppId = sanitizeId(app.opportunityId);
     const sanitizedApp: TrackedApplication = {
       ...app,
+      ...(app.notAppliedReason !== undefined ? { notAppliedReason: normalizeNotAppliedReason(app.notAppliedReason, app.stage, app.appliedAt) } : {}),
       id: sanitizeId(`${storedOwnerUid}_${cleanOppId}`),
       userId: storedOwnerUid,
       opportunityId: cleanOppId,
@@ -2119,6 +2121,7 @@ export function mergeGuestAndAccountApplications(
     if (!existingAccountApp) {
       const migratedApp: TrackedApplication = {
         ...guestItem,
+        ...(guestItem.notAppliedReason !== undefined ? { notAppliedReason: normalizeNotAppliedReason(guestItem.notAppliedReason, guestItem.stage, guestItem.appliedAt) } : {}),
         id: canonicalId,
         userId: uid,
         opportunityId: cleanOppId,
@@ -2210,8 +2213,13 @@ export function mergeGuestAndAccountApplications(
         guestItem.interviewOrAssessmentDate;
       const mergedSavedAt = existingAccountApp.savedAt || guestItem.savedAt;
       const mergedAppliedAt = existingAccountApp.appliedAt || guestItem.appliedAt;
+      const mergedReason = normalizeNotAppliedReason(
+        cloudIsStrictlyNewer || guestItem.notAppliedReason === undefined ? existingAccountApp.notAppliedReason : guestItem.notAppliedReason,
+        winningStage, mergedAppliedAt
+      );
 
       const changed =
+        mergedReason !== (existingAccountApp.notAppliedReason ?? null) ||
         winningStage !== existingAccountApp.stage ||
         mergedNotes !== acctNotes ||
         mergedReminder !== (existingAccountApp.reminderDate || '') ||
@@ -2232,6 +2240,7 @@ export function mergeGuestAndAccountApplications(
           reminderDate: mergedReminder,
           savedAt: mergedSavedAt,
           appliedAt: mergedAppliedAt,
+          ...(mergedReason !== null || existingAccountApp.notAppliedReason !== undefined || guestItem.notAppliedReason !== undefined ? { notAppliedReason: mergedReason } : {}),
           nextFollowUpDate: mergedNextFollowUp,
           interviewOrAssessmentDate: mergedInterviewDate,
           referenceId: mergedReferenceId,

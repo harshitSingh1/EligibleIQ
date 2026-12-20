@@ -353,6 +353,8 @@ export interface StudentProfile {
 }
 
 export interface TrackedApplication {
+  /** Explicit private feedback; null means no current non-application reason. */
+  notAppliedReason?: import('@/lib/tracker/application-feedback').NotAppliedReason | null;
   id: string;
   userId: string;
   opportunityId: string;

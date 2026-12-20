@@ -11,6 +11,7 @@ import {
   type TrackedApplication,
 } from '@/lib/opportunities-data';
 import { isLivePublicRecord, readCatalogueRecord } from '@/lib/catalogue/records';
+import { isNotAppliedReason, normalizeNotAppliedReason, canRecordNotApplied } from '@/lib/tracker/application-feedback';
 import type { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import type { ScheduledOpportunityReminder } from '@/lib/tracker/deadline-notification-engine';
 import type {
@@ -885,6 +886,7 @@ const appExtendedFields = [
   'isSavedBookmark',
   'history',
   'lastClientModifiedMs',
+  'notAppliedReason',
 ];
 
 const appId = (uid: string, opp: string) => uid + '_' + opp;
@@ -907,6 +909,7 @@ export function normalizeOwnedApplication(
     ...pick(raw, appCoreFields),
     ...pick(raw, appExtendedFields),
     ...pick(details ?? {}, appExtendedFields),
+    ...(details?.notAppliedReason !== undefined || raw.notAppliedReason !== undefined ? { notAppliedReason: normalizeNotAppliedReason(details?.notAppliedReason !== undefined ? details.notAppliedReason : raw.notAppliedReason, raw.stage as string, details?.appliedAt ?? raw.appliedAt) } : {}),
     id,
     userId: uid,
     updatedAt: iso(raw.updatedAt) ?? iso(details?.updatedAt),
@@ -1131,6 +1134,10 @@ export async function saveStudentApplication(
     extra.isSavedBookmark = body.isSavedBookmark;
   }
 
+  if (body.notAppliedReason !== undefined && body.notAppliedReason !== null && !isNotAppliedReason(body.notAppliedReason)) {
+    reject('Invalid non-application reason.');
+  }
+
   const fromGuestMigration = body.fromGuestMigration === true;
   const clientModifiedMs = parseTimestampMs(
     body.clientUpdatedAtMs,
@@ -1255,10 +1262,25 @@ export async function saveStudentApplication(
 
     const serverIsNewerOnMigration =
       fromGuestMigration && existingTs > 0 && clientModifiedMs > 0 && existingTs > clientModifiedMs;
-    const stage = serverIsNewerOnMigration
+    let stage = serverIsNewerOnMigration
       ? previous?.stage ?? body.stage ?? 'Saved'
       : body.stage ?? previous?.stage ?? 'Saved';
     const now = new Date().toISOString();
+    const oldDetails = detail.data() ?? {};
+    const priorAppliedAt = oldDetails.appliedAt || previous?.appliedAt;
+    if (!fromGuestMigration && isNotAppliedReason(body.notAppliedReason) &&
+        (!canRecordNotApplied(previous?.stage as string | undefined, priorAppliedAt) || !canRecordNotApplied(stage as string))) {
+      throw new StudentPersistenceError('CONFLICT', 'Already-submitted applications cannot be marked not applied. Refresh your tracker.');
+    }
+    if (fromGuestMigration && isNotAppliedReason(body.notAppliedReason) &&
+        !canRecordNotApplied(previous?.stage as string | undefined, priorAppliedAt)) {
+      stage = previous?.stage ?? stage;
+    }
+    const previousReason = oldDetails.notAppliedReason !== undefined ? oldDetails.notAppliedReason : previous?.notAppliedReason;
+    const nextReason = normalizeNotAppliedReason(
+      serverIsNewerOnMigration || body.notAppliedReason === undefined ? previousReason : body.notAppliedReason,
+      stage as string, priorAppliedAt || extra.appliedAt
+    );
 
     const data = {
       ...metadata,
@@ -1276,7 +1298,6 @@ export async function saveStudentApplication(
       updatedAt: FieldValue.serverTimestamp(),
     };
 
-    const oldDetails = detail.data() ?? {};
     const priorHistory = Array.isArray(oldDetails.history)
       ? oldDetails.history.slice(-199)
       : Array.isArray(previous?.history)
@@ -1300,6 +1321,7 @@ export async function saveStudentApplication(
       ...pick(previous ?? {}, appExtendedFields),
       ...pick(oldDetails, appExtendedFields),
       ...extra,
+      ...(body.notAppliedReason !== undefined || previousReason !== undefined ? { notAppliedReason: nextReason } : {}),
       history,
       deleted: false,
       userId: uid,

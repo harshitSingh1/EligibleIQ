@@ -30,6 +30,7 @@ import {
   evaluateEligibility,
   getDeadlineMetrics,
 } from '@/lib/opportunities-data';
+import { normalizeNotAppliedReason, type NotAppliedReason } from '@/lib/tracker/application-feedback';
 import {
   isOpportunityRollingDeadline,
   isOpportunityUnknownDeadline,
@@ -341,6 +342,7 @@ export interface UpsertApplicationOptions {
   interviewOrAssessmentDate?: string;
   referenceId?: string;
   isSavedBookmark?: boolean;
+  notAppliedReason?: NotAppliedReason | null;
   nowIso?: string;
 }
 
@@ -369,6 +371,7 @@ export function upsertCanonicalApplication(
     interviewOrAssessmentDate,
     referenceId,
     isSavedBookmark,
+    notAppliedReason,
     nowIso = new Date().toISOString(),
   } = options;
 
@@ -446,6 +449,7 @@ export function upsertCanonicalApplication(
     updatedAt: dateKey,
     savedAt: existing?.savedAt || dateKey,
     appliedAt: nextAppliedAt,
+    ...(notAppliedReason !== undefined || existing?.notAppliedReason !== undefined ? { notAppliedReason: normalizeNotAppliedReason(notAppliedReason === undefined ? existing?.notAppliedReason : notAppliedReason, nextStage, nextAppliedAt) } : {}),
     nextFollowUpDate:
       nextFollowUpDate !== undefined
         ? nextFollowUpDate
@@ -511,6 +515,7 @@ export function unsaveOpportunityPreservingHistory(
   const hasSubmittedProgress =
     submittedOrActiveStages.includes(target.stage) ||
     Boolean(target.appliedAt) ||
+    Boolean(target.notAppliedReason) ||
     Boolean(target.notes && target.notes.trim().length > 0);
 
   if (hasSubmittedProgress) {
@@ -585,6 +590,11 @@ export function mergeCloudAndLocalApplications(
       ...cloud,
       userId: authenticatedUid,
       stage: preferLocalCore ? localMatch.stage : cloud.stage,
+      ...(localMatch.notAppliedReason !== undefined || cloud.notAppliedReason !== undefined ? { notAppliedReason: normalizeNotAppliedReason(
+        preferLocalCore && localMatch.notAppliedReason !== undefined ? localMatch.notAppliedReason : cloud.notAppliedReason,
+        preferLocalCore ? localMatch.stage : cloud.stage,
+        cloud.appliedAt || localMatch.appliedAt
+      ) } : {}),
       notes: preferLocalCore ? localMatch.notes : cloud.notes,
       reminderDate: preferLocalCore
         ? localMatch.reminderDate
