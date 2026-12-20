@@ -3,6 +3,7 @@
  * Never changes raw captures, canonical opportunities, public projections or source settings.
  * A repair preview is bound to the current staging/raw revision and recomputed on apply.
  */
+import { hasExactDegreeReconciliationNeeded } from '../passport/degree-qualifications';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
@@ -237,7 +238,9 @@ export function planStagingEligibilityRepair(input: PlanInput): Plan {
     extractedMandatoryDegrees: analysis.eligibleDegrees,
     extractedPreferredQualifications: analysis.preferredQualifications,
   });
-  const degrees = (p.eligibleDegrees || []).filter((value) => !audit.addedDegrees.includes(value));
+  const degrees = hasExactDegreeReconciliationNeeded(p.eligibleDegrees || [], analysis.eligibleDegrees)
+    ? [...analysis.eligibleDegrees]
+    : (p.eligibleDegrees || []).filter((value) => !audit.addedDegrees.includes(value));
   const stages = (p.eligibleStages || []).filter((value) => !audit.addedStages.includes(value));
   const batches = (p.eligibleBatches || []).filter((value) => !audit.addedBatches.includes(value));
   const unknown = new Set((p.unknownEligibilityFields || []).filter((f) =>

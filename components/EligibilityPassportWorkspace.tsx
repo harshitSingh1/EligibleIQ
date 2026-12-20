@@ -87,10 +87,16 @@ const EDUCATION_STATUS_DESCRIPTORS: Record<string, string> = {
 
 const DEGREE_DESCRIPTORS: Record<string, string> = {
   'B.Tech / B.E.': 'Engineering & technology',
-  'B.Sc / BCA': 'Science & computer applications',
-  'M.Tech / MCA': 'Postgraduate tech & systems',
-  'M.Sc / Integrated Dual Degree': 'Dual degree & pure sciences',
-  'B.Com / BBA / MBA': 'Commerce, business & product',
+  'B.Sc': 'Undergraduate science',
+  'BCA': 'Computer applications',
+  'M.Tech / M.E.': 'Postgraduate engineering',
+  'MCA': 'Postgraduate computer applications',
+  'M.Sc': 'Postgraduate science',
+  'Integrated Dual Degree': 'Combined degree programme',
+  'B.Com': 'Commerce',
+  'BBA': 'Business administration',
+  'MBA': 'Postgraduate business',
+  'PGDM': 'Postgraduate management diploma',
   'B.A. / Humanities': 'Arts, policy & humanities',
   'PhD / Doctoral': 'Doctoral & advanced research',
 };
@@ -502,6 +508,11 @@ export function EligibilityPassportWorkspace({
             </label>
             <span className="text-xs font-medium text-[var(--eiq-primary)]">{draft.degree || 'Choose degree'}</span>
           </div>
+          {draft.degree && !DEGREE_OPTIONS.includes(draft.degree) && (
+            <p className="text-xs text-[var(--eiq-muted)]">
+              Saved qualification: {draft.degree}. Select your exact degree for more accurate eligibility checks.
+            </p>
+          )}
           <div className={styles.choiceGrid} role="group" aria-label="Degree Category">
             {DEGREE_OPTIONS.map((deg) => {
               const active = draft.degree === deg;

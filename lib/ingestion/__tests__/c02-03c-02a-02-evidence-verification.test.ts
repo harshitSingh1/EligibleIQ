@@ -668,29 +668,29 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     expect(analyzeAtsPosting({ provider: 'greenhouse', title: 'Engineer', primaryLocation: 'Bengaluru' }).observedWorkMode).toBeNull();
   });
 
-  it('holds exact BCA/MCA eligibility rather than broadening it to unrelated degree groups', () => {
+  it('extracts separate BCA/MCA qualifications and safely repairs a legacy grouped staging proposal', () => {
     const base = makeStagingItem('stg_exact_degrees');
     const notice = 'Coordinate service operations and resolve database issues. B.Tech, BCA & MCA freshers can apply.';
     const analysis = analyzeAtsPosting({
       provider: 'lever', title: 'Service Operation - Associate', descriptionText: notice, primaryLocation: 'Noida, India',
     });
-    expect(analysis.ambiguousDegreeGroups).toContain('B.Sc / BCA');
-    expect(analysis.ambiguousDegreeGroups).toContain('M.Tech / M.E. / MCA');
+    expect(analysis.ambiguousDegreeGroups).toEqual([]);
+    expect(analysis.eligibleDegrees).toEqual(['B.Tech / B.E.', 'BCA', 'MCA']);
     expect(analysis.eligibilityEvidenceExcerpts.join(' ')).toContain('MCA');
     expect(analyzeAtsPosting({ provider: 'lever', title: 'Analyst',
-      descriptionText: 'B.Sc or BCA required. 1 to 2 years of experience.', primaryLocation: 'Noida' }).ambiguousDegreeGroups)
-      .not.toContain('B.Sc / BCA');
+      descriptionText: 'B.Sc or BCA required. 1 to 2 years of experience.', primaryLocation: 'Noida' }).eligibleDegrees)
+      .toEqual(['B.Sc', 'BCA']);
     const item = makeStagingItem(base.id, {
       proposedOpportunity: {
         ...base.proposedOpportunity, title: 'Service Operation - Associate', category: 'Jobs',
-        classification: 'Job', eligibleDegrees: analysis.eligibleDegrees, eligibleStages: [],
+        classification: 'Job', eligibleDegrees: ['B.Tech / B.E.', 'B.Sc / BCA', 'M.Tech / M.E. / MCA'], eligibleStages: [],
         eligibleBatches: [], minExperienceMonths: 0, maxExperienceMonths: null,
         experienceRequirementStatus: 'zero_experience_explicit', summary: notice,
       },
     });
     const raw = makeRawRecord(item.id, item.sourceId, {
       rawTitle: item.proposedOpportunity.title, rawCategoryHint: 'Jobs',
-      rawDescription: notice, rawEligibilityText: '', rawLocationText: 'Noida, India',
+      rawDescription: notice, rawEligibilityText: '', rawLocationText: 'Noida, India', noticeCaptureComplete: true,
       extractionValidationStatus: 'valid', lastSeenAt: '2026-12-16T06:30:00.000Z',
     });
     const source = makeSource(item.sourceId);
@@ -704,8 +704,9 @@ describe('C02.03C.02A.02: Automated Evidence-Based Verification Engine', () => {
     const plan = planStagingEligibilityRepair({
       item, raw, source, canonical: null, published: [], previous: null, nowIso, actor,
     });
-    expect(plan.entry.action).toBe('skipped');
-    expect(plan.entry.reason).toContain('Exact degree');
+    expect(plan.entry.action).toBe('repair');
+    expect(plan.entry.nextEligibility?.eligibleDegrees).toEqual(analysis.eligibleDegrees);
+    expect(plan.assessment?.checks.find((c) => c.id === 'eligibility')?.result).toBe('passed');
   });
 
   it('holds unsupported ATS work-mode changes and repairs only the private proposal without changing the canonical arrangement', () => {
