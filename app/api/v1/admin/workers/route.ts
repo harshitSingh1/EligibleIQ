@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import { NextRequest } from 'next/server';
 import {
@@ -19,6 +20,7 @@ import {
 import { authorizeScheduler } from '@/lib/backend/workers/durable-worker-lease';
 import {
   DurableWorkerStorageError,
+  MODERATION_ESCALATION_TASKS_COLLECTION,
   listActiveWorkerLeasesFromFirestore,
   listDurableWorkerCheckpointsFromFirestore,
   listDurableWorkerDeadLettersFromFirestore,
@@ -80,9 +82,28 @@ export async function GET(req: NextRequest) {
       listDurableWorkerItemIdempotencyFromFirestore({ jobName, limit: 100 }),
     ]);
 
+    let availabilityTasks: Array<{taskId: string; opportunityId: string; opportunityTitle: string; summary: string; createdAtIso: string}> | null = null;
+    let availabilityTasksTruncated = false;
+    try {
+      const db = getFirebaseAdminFirestore();
+      if (db) {
+        const tasks = await db.collection(MODERATION_ESCALATION_TASKS_COLLECTION)
+          .where('status', '==', 'open_for_human_review').limit(101).get();
+        availabilityTasksTruncated = tasks.docs.length > 100;
+        availabilityTasks = tasks.docs.slice(0, 100).filter(doc => /^mod_ats_[a-f0-9]{24}$/.test(doc.id))
+          .map(doc => {
+            const task = doc.data();
+            return { taskId: doc.id, opportunityId: String(task.opportunityId || ''),
+              opportunityTitle: String(task.opportunityTitle || ''), summary: String(task.summary || ''),
+              createdAtIso: String(task.createdAtIso || '') };
+          });
+      }
+    } catch { /* Preserve other worker telemetry and label this feed unavailable. */ }
+
     return jsonSuccess(
       {
         storageMode: 'firestore_durable',
+        availabilityTasks, availabilityTasksTruncated,
         deliverySemantics: 'at_least_once_with_fenced_leases_and_downstream_idempotency',
         supportedJobs: SCHEDULED_WORKER_JOB_NAMES,
         runs,
@@ -114,7 +135,8 @@ export async function POST(req: NextRequest) {
   const isAuthorizedBySecret = isAuthorizedSchedulerRequest(req);
 
   const parsed = await parseBoundedJsonBody<{
-    action?: 'run_worker_job' | 'acknowledge_dead_letter' | 'requeue_dead_letter_item';
+    action?: 'run_worker_job' | 'acknowledge_dead_letter' | 'requeue_dead_letter_item' | 'resolve_availability_task';
+    taskId?: string;
     deadLetterId?: string;
     reason?: string;
     jobName?: string;
@@ -127,6 +149,41 @@ export async function POST(req: NextRequest) {
 
   if (!parsed.ok) {
     return jsonError(parsed.code, parsed.message, { requestId });
+  }
+
+  if (parsed.data.action === 'resolve_availability_task') {
+    const perm = requireServerAdminPermission(authResult, 'approve_reject_opportunity');
+    if (!perm.allowed) return jsonError(perm.errorCode, perm.message, { requestId });
+    const id = typeof parsed.data.taskId === 'string' ? parsed.data.taskId : '';
+    const reason = typeof parsed.data.reason === 'string' ? parsed.data.reason.trim() : '';
+    if (!/^mod_ats_[a-f0-9]{24}$/.test(id) || reason.length < 5 || reason.length > 500) {
+      return jsonError('VALIDATION_ERROR', 'A valid availability task and factual review note (5–500 characters) are required.', { requestId });
+    }
+    const db = getFirebaseAdminFirestore();
+    if (!db) return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Authoritative Firestore storage is unavailable.', { requestId });
+    try {
+      const auditId = 'aud-' + randomUUID();
+      const timestamp = new Date().toISOString();
+      const resolved = await db.runTransaction(async tx => {
+        const ref = db.collection(MODERATION_ESCALATION_TASKS_COLLECTION).doc(id);
+        const doc = await tx.get(ref);
+        if (!doc.exists || doc.data()?.status !== 'open_for_human_review') return false;
+        const task = doc.data()!;
+        tx.update(ref, { status: 'resolved', resolvedAtIso: timestamp, resolvedBy: perm.identity.uid, resolutionNote: reason });
+        tx.create(db.collection('adminAuditLogs').doc(auditId), {
+          id: auditId, actorUid: perm.identity.uid, actorEmail: perm.identity.email || '',
+          actorRole: perm.identity.adminRole, action: 'availability_task_resolved',
+          targetEntityType: 'opportunity', targetEntityId: task.opportunityId,
+          targetLabel: task.opportunityTitle, previousState: 'open_for_human_review', newState: 'resolved',
+          reason, timestamp,
+        });
+        return true;
+      });
+      if (!resolved) return jsonError('CONFLICT', 'Availability task is missing or already resolved.', { requestId });
+      return jsonSuccess({ resolved: true, auditEventId: auditId }, { requestId, cacheStatus: 'BYPASS' });
+    } catch {
+      return jsonError('INTERNAL_SERVER_ERROR', 'Availability review task could not be resolved.', { requestId });
+    }
   }
 
   // Authorized, audited dead-letter recovery actions (never force-runs or bypasses leases)

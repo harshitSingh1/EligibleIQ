@@ -40,6 +40,7 @@ import {
   assessStagingItemOnServer,
   buildEvidenceAssessmentDocId,
   computeStagingInputRevision,
+  computeOpportunityInputRevision,
   FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION,
   formatEvidenceAssessmentsAsCsv,
   listRecentEvidenceAssessments,
@@ -72,6 +73,7 @@ import {
   classifyAtsRecoveryCandidate, selectAtsRecoveryTargets, type AtsRecoveryTarget,
 } from '@/lib/ingestion/ats-recovery-planner';
 import { classifyPendingAtsEvidence, selectPendingAtsEvidence, runPendingAtsEvidenceRefresh, type AtsRefreshRow } from '@/lib/ingestion/ats-evidence-refresh';
+import { hasElapsedKnownDeadline, selectPublishedAtsChecks } from '@/lib/ingestion/scheduled-catalogue-maintenance';
 import { evaluateAtsPublicationGate } from '@/lib/ingestion/ats-publication-gate';
 import { buildBulkReviewReport, formatBulkReviewReportAsCsv } from '@/lib/catalogue/bulk-import-and-review';
 import {
@@ -1966,5 +1968,42 @@ describe('Automatic pending ATS evidence refresh', () => {
     expect(preview.autoPublishedCount).toBe(0);
     expect(JSON.stringify([...store])).toBe(before);
     expect(parseCatalogueCliArgs(['refresh-pending-ats', '--verify-live']).operation).toBe('refresh-pending-ats');
+  });
+});
+
+
+describe('hosted catalogue maintenance planning', () => {
+  const opp = (overrides: Partial<OpportunityRecord> = {}) => ({
+    id: 'opp-a', title: 'Junior Engineer', organization: 'Employer', status: 'published',
+    primarySourceId: 'src-ats-gh-employer', officialUrl: 'https://job-boards.greenhouse.io/employer/jobs/123',
+    deadline: 'Unspecified', deadlineType: 'Deadline unspecified', ...overrides,
+  } as OpportunityRecord);
+  it('auto-expires only concrete announced closing dates, with the IST midnight boundary', () => {
+    const fixed = opp({ deadline: '2026-12-20', deadlineType: 'Officially announced' });
+    expect(hasElapsedKnownDeadline(fixed, '2026-12-20T18:29:59Z')).toBe(false);
+    expect(hasElapsedKnownDeadline(fixed, '2026-12-20T18:30:00Z')).toBe(true);
+    expect(hasElapsedKnownDeadline({ ...fixed, deadlineExactAt: '2026-12-20T17:00:00+05:30' }, '2026-12-20T11:30:00Z')).toBe(true);
+    expect(hasElapsedKnownDeadline(opp(), '2026-12-21T00:00:00Z')).toBe(false);
+    expect(hasElapsedKnownDeadline({ ...fixed, deadlineType: 'Rolling applications' }, '2026-12-21T00:00:00Z')).toBe(false);
+    expect(hasElapsedKnownDeadline({ ...fixed, deadlineType: 'Historically estimated' }, '2026-12-21T00:00:00Z')).toBe(false);
+    expect(hasElapsedKnownDeadline({ ...fixed, status: 'pending_review' }, '2026-12-21T00:00:00Z')).toBe(false);
+  });
+  it('prioritizes distinct reports without checking unregistered sources or repeatedly probing recent records', () => {
+    const now = Date.parse('2026-12-20T15:00:00Z');
+    const a = opp();
+    const b = opp({ id: 'opp-b' });
+    const c = opp({ id: 'opp-c', primarySourceId: undefined });
+    const prior = { inputRevision: computeOpportunityInputRevision(b, null),
+      verificationMode: 'live_revalidated', assessedAt: '2026-12-20T14:00:00Z' } as PersistedVerificationAssessment;
+    const reports = new Map([['opp-b', { distinctReporters: 5 }]]);
+    expect(selectPublishedAtsChecks([a,b,c], { 'opp-b': prior }, reports, now).map(row=>row.id)).toEqual(['opp-a']);
+    expect(selectPublishedAtsChecks([a,b,c], {}, reports, now).map(row=>row.id)).toEqual(['opp-b','opp-a']);
+  });
+  it('does not let an unauthenticated caller use the scheduler action', async () => {
+    const response = await postIngestionRoute(new NextRequest('https://example.com/api/v1/admin/ingestion', {
+      method: 'POST', body: JSON.stringify({ action:'maintain_catalogue', maintenancePhase:'expiry', windowKey:'test' }),
+      headers: { 'content-type':'application/json' },
+    }));
+    expect(response.status).toBe(403);
   });
 });

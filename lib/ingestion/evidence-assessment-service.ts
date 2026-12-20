@@ -28,6 +28,7 @@
 import { hasExactDegreeReconciliationNeeded } from '../passport/degree-qualifications';
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
+import { assertActiveWorkerLeaseInTransaction, authorizeScheduler, type WorkerLease } from '@/lib/backend/workers/durable-worker-lease';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { hasAdminPermission, PRIMARY_SUPER_ADMIN_EMAIL } from '@/lib/admin/admin-engine';
@@ -90,6 +91,7 @@ import {
 import {
   isSafePublicHttpUrl,
   isValidIsoCalendarDate,
+  readCatalogueRecord,
 } from '@/lib/catalogue/records';
 import {
   resolveAtsApiEndpoint,
@@ -186,7 +188,11 @@ export interface RunEvidenceAssessmentOptions {
   expectedMaterialChangeHash?: string | null;
   /** Internal automation guard: never spend HTTP on a proposal changed after planning. */
   expectedPendingStagingRevisions?: Readonly<Record<string, string>>;
+  /** Internal scheduler guard for exact current published records. */
+  expectedPublishedOpportunityRevisions?: Readonly<Record<string, string>>;
   db?: Firestore | null;
+  /** Internal scheduler-only fence for persistence. */
+  schedulerLease?: WorkerLease;
   fetcher?: RevalidationFetcherFn;
   nowIso?: string;
   /** Preloaded records for offline/dry-run batch tests or in-memory execution. */
@@ -1764,11 +1770,31 @@ export async function listRecentEvidenceAssessments(options: {
 async function persistAssessmentsVersioned(params: {
   db: Firestore;
   assessments: PersistedVerificationAssessment[];
+  schedulerLease?: WorkerLease;
 }): Promise<number> {
   if (params.assessments.length === 0) return 0;
   const col = params.db.collection(FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION);
   let persisted = 0;
   const BATCH_CAP = 200;
+
+  if (params.schedulerLease) {
+    const lease = params.schedulerLease;
+    for (const item of params.assessments) {
+      const written = await params.db.runTransaction(async tx => {
+        const ref = col.doc(item.id);
+        const prior = await tx.get(ref);
+        await assertActiveWorkerLeaseInTransaction(tx, params.db, lease);
+        // Do not overwrite a concurrent human assessment or an equal version.
+        if (prior.exists && Number(prior.data()?.version) >= item.version) return false;
+        const clean = stripUndefined(item);
+        tx.set(ref, clean);
+        tx.set(ref.collection(EVIDENCE_VERIFICATION_REVISIONS_SUBCOLLECTION).doc(`v${item.version}`), clean);
+        return true;
+      });
+      if (written) persisted++;
+    }
+    return persisted;
+  }
 
   for (let i = 0; i < params.assessments.length; i += BATCH_CAP) {
     const chunk = params.assessments.slice(i, i + BATCH_CAP);
@@ -1803,6 +1829,45 @@ export async function runEvidenceAssessmentBatchServer(
     authorizeLiveVerification,
   });
 
+  return runEvidenceAssessmentForPrincipal(actor, options);
+}
+
+/**
+ * Narrow scheduler capability: authentication is independent of admin identities.
+ * It can persist bounded assessments only, for explicitly planned current records.
+ * No moderator decisions, canonical edits, injected fetchers or publication are exposed.
+ */
+export async function runScheduledEvidenceAssessmentBatchServer(
+  authorization: string | null,
+  options: { db: Firestore; lease: WorkerLease; nowIso: string; verifyLive: boolean; maxHttpRequests: number;
+    stagingRevisions?: Readonly<Record<string, string>>;
+    publishedRevisions?: Readonly<Record<string, string>> }
+): Promise<EvidenceAssessmentBatchSummary> {
+  if (!authorizeScheduler(authorization, process.env.CRON_WORKER_SECRET)) {
+    throw new DurableIngestionStoreError('FORBIDDEN', 'Scheduler authentication required.', 403);
+  }
+  const staging = options.stagingRevisions;
+  const published = options.publishedRevisions;
+  const ids = Object.keys(staging || published || {});
+  if (Boolean(staging) === Boolean(published) || ids.length < 1 || ids.length > 12 ||
+      (published && !options.verifyLive)) {
+    throw new DurableIngestionStoreError('VALIDATION_ERROR', 'Expected one bounded current-record assessment plan.', 400);
+  }
+  return runEvidenceAssessmentForPrincipal({ uid: 'cron-worker', email: 'scheduler' }, {
+    db: options.db, schedulerLease: options.lease, nowIso: options.nowIso, verifyLive: options.verifyLive,
+    authorizeLiveVerification: options.verifyLive, maxHttpRequests: Math.min(30, options.maxHttpRequests),
+    maxRecords: ids.length, mode: 'apply', persist: true,
+    ...(staging ? { targetKind: 'staging_item' as const, scope: 'pending_review' as const,
+      stagingIds: ids, expectedPendingStagingRevisions: staging } :
+      { targetKind: 'opportunity' as const, scope: 'opportunities' as const,
+        opportunityIds: ids, expectedPublishedOpportunityRevisions: published }),
+  });
+}
+
+async function runEvidenceAssessmentForPrincipal(
+  actor: { uid: string; email?: string | null }, options: RunEvidenceAssessmentOptions
+): Promise<EvidenceAssessmentBatchSummary> {
+  const verifyLive = Boolean(options.verifyLive);
   const mode: 'dry_run' | 'apply' =
     options.persist === true || options.mode === 'apply' ? 'apply' : 'dry_run';
 
@@ -1944,6 +2009,28 @@ export async function runEvidenceAssessmentBatchServer(
   if (!options.preloadedOpportunities && db) {
     const snap = await db.collection('opportunities').limit(400).get();
     opportunities = snap.docs.map((d) => ({ ...(d.data() as OpportunityRecord), id: d.id }));
+  }
+  if (options.expectedPublishedOpportunityRevisions && db) {
+    // Exact reads avoid the general canonical scan's 400-record cap. Re-check
+    // status and revision before any HTTP request.
+    const exact = await Promise.all(Object.keys(options.expectedPublishedOpportunityRevisions)
+      .map(id => db.collection('opportunities').doc(id).get()));
+    const exactById = new Map<string, OpportunityRecord>();
+    for (const doc of exact) {
+      if (!doc.exists) continue;
+      const raw = doc.data()!;
+      const parsed = readCatalogueRecord(doc.id, raw, { allowDraftStatus: false });
+      if (parsed) exactById.set(doc.id, { ...raw, ...parsed, id: doc.id });
+    }
+    for (const [id, revision] of Object.entries(options.expectedPublishedOpportunityRevisions)) {
+      const opp = exactById.get(id);
+      if (!opp || opp.status !== 'published' || !opp.primarySourceId ||
+          computeOpportunityInputRevision(opp, null) !== revision ||
+          !resolveAtsApiEndpoint(opp)) {
+        throw new DurableIngestionStoreError('CONFLICT', 'A planned published ATS record changed before evidence assessment. Re-plan the batch.', 409);
+      }
+    }
+    opportunities = [...opportunities.filter(opp => !exactById.has(opp.id)), ...exactById.values()];
   }
   const oppMap = new Map(opportunities.map((o) => [o.id, o]));
   const publishedOpps = opportunities.filter((o) => o.status === 'published');
@@ -2154,7 +2241,7 @@ export async function runEvidenceAssessmentBatchServer(
   const assessments = [...stagingAssessments, ...opportunityAssessments];
   let persistedCount = 0;
   if (mode === 'apply' && db && assessments.length > 0) {
-    persistedCount = await persistAssessmentsVersioned({ db, assessments });
+    persistedCount = await persistAssessmentsVersioned({ db, assessments, schedulerLease: options.schedulerLease });
   }
 
   const countsByReadiness: Record<VerificationReadiness, number> = {

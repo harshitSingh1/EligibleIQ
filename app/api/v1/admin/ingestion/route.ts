@@ -52,6 +52,7 @@ import {
   runEvidenceAssessmentBatchServer,
   summarizeEvidenceAssessments,
 } from '@/lib/ingestion/evidence-assessment-service';
+import { runScheduledCatalogueMaintenance, CATALOGUE_MAINTENANCE_PHASES, type CatalogueMaintenancePhase } from '@/lib/ingestion/scheduled-catalogue-maintenance';
 import { runAutomaticAtsRecovery } from '@/lib/ingestion/ats-recovery-planner';
 import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 import { CatalogueServiceError } from '@/lib/catalogue/server';
@@ -190,6 +191,7 @@ export async function POST(req: NextRequest) {
     action?:
       | 'run_durable_ingestion_batch'
       | 'recover_incomplete_ats'
+      | 'maintain_catalogue'
       | 'review_durable_staging_item'
       | 'assess_evidence_verification'
       | 'trigger_source_sync_job'
@@ -199,6 +201,7 @@ export async function POST(req: NextRequest) {
       | 'verify_opportunity_url'
       | 'reverify_review_item_links'
       | 'bulk_safe_review_action';
+    maintenancePhase?: CatalogueMaintenancePhase;
     sourceId?: string;
     sourceIds?: string[];
     maxSourcesPerBatch?: number;
@@ -272,6 +275,30 @@ export async function POST(req: NextRequest) {
 
   if (!parsed.ok) {
     return jsonError(parsed.code, parsed.message, { requestId });
+  }
+
+  if (parsed.data.action === 'maintain_catalogue') {
+    const authorization = req.headers.get('authorization');
+    // New scheduler action deliberately accepts a bearer secret only; neither
+    // ordinary admin sessions nor caller-supplied opportunity IDs grant it.
+    if (!authorizeScheduler(authorization, process.env.CRON_WORKER_SECRET)) {
+      return jsonError('FORBIDDEN', 'Scheduler authentication required.', { requestId });
+    }
+    const phase = parsed.data.maintenancePhase;
+    if (!phase || !CATALOGUE_MAINTENANCE_PHASES.includes(phase) || !parsed.data.windowKey) {
+      return jsonError('VALIDATION_ERROR', 'A valid maintenance phase and windowKey are required.', { requestId });
+    }
+    const db = getFirebaseAdminFirestore();
+    if (!db) return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', 'Authoritative Firestore storage is unavailable.', { requestId });
+    try {
+      const maintenance = await runScheduledCatalogueMaintenance(authorization, { db, phase, windowKey: parsed.data.windowKey });
+      return jsonSuccess({ maintenance }, { requestId, cacheStatus: 'BYPASS' });
+    } catch (error) {
+      if (error instanceof DurableIngestionStoreError || error instanceof DurableWorkerStorageError) {
+        return jsonError(error.code, error.message, { requestId });
+      }
+      return jsonError('INTERNAL_SERVER_ERROR', 'Catalogue maintenance failed.', { requestId });
+    }
   }
 
   if (parsed.data.action === 'run_durable_ingestion_batch' || parsed.data.action === 'recover_incomplete_ats') {
