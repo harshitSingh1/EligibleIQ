@@ -28,3 +28,22 @@ test('public smoke uses read-only non-redirecting requests and requires meaningf
   assert.equal((await checkPublicLaunch('https://maukaloop.example', async () => new Response('error', { status:503 }))).passed, false);
   await assert.rejects(checkPublicLaunch('http://localhost:3000', async () => assert.fail('Unexpected HTTP')));
 });
+
+test('credential shape check accepts runtime-supported JSON, Base64 and split formats and rejects wrong project', () => {
+  const privateKey = '-----BEGIN PRIVATE KEY-----\nfake-test-not-a-credential\n-----END PRIVATE KEY-----';
+  const env = { FIREBASE_PROJECT_ID: 'maukaloop', NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'maukaloop' };
+  const snake = { project_id: 'maukaloop', client_email:'test@example.com', private_key: privateKey };
+  const camel = { projectId: 'maukaloop', clientEmail:'test@example.com', privateKey };
+  const keyStatus = (overrides) => checkLaunchConfig({ ...env, ...overrides }).checks
+    .find(c => c.name.startsWith('Firebase Admin credential shape')).status;
+  for (const account of [snake, camel]) {
+    const json = JSON.stringify(account);
+    assert.equal(keyStatus({ FIREBASE_SERVICE_ACCOUNT_KEY: json }), 'configured');
+    assert.equal(keyStatus({ FIREBASE_SERVICE_ACCOUNT_KEY: Buffer.from(json).toString('base64') }), 'configured');
+  }
+  const split = { FIREBASE_CLIENT_EMAIL:'test@example.com', FIREBASE_PRIVATE_KEY:privateKey };
+  assert.equal(keyStatus(split), 'configured');
+  assert.equal(keyStatus({ ...split, FIREBASE_SERVICE_ACCOUNT_KEY:'MY_FIREBASE_SERVICE_ACCOUNT_KEY' }), 'configured');
+  assert.equal(keyStatus({ ...split, FIREBASE_SERVICE_ACCOUNT_KEY:JSON.stringify({ ...snake, project_id:'wrong-project' }) }), 'missing_or_invalid');
+  assert.equal(keyStatus({ FIREBASE_SERVICE_ACCOUNT_KEY:JSON.stringify({ ...snake, private_key:'bad' }) }), 'missing_or_invalid');
+});

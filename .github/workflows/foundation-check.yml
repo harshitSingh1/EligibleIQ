@@ -37,6 +37,9 @@ jobs:
       - name: Tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run test
+      - name: Hosted maintenance and launch readiness tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test scripts/check-launch-readiness.test.mjs scripts/run-hosted-catalogue-maintenance.test.mjs
       - name: Production build
         id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

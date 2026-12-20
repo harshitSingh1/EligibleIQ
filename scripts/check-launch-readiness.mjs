@@ -29,12 +29,23 @@ export function checkLaunchConfig(env = process.env) {
   }
   add('Firebase server and browser project match', present(env.FIREBASE_PROJECT_ID) && env.FIREBASE_PROJECT_ID === env.NEXT_PUBLIC_FIREBASE_PROJECT_ID);
   add('Firestore server and browser database match', present(env.FIRESTORE_DATABASE_ID) && env.FIRESTORE_DATABASE_ID === env.NEXT_PUBLIC_FIRESTORE_DATABASE_ID);
+  // Mirror the runtime's raw JSON, Base64 JSON, camelCase and split-variable
+  // parsing order; additionally require the selected credential project to match.
   let account = null;
-  try { if (present(env.FIREBASE_SERVICE_ACCOUNT_KEY)) account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_KEY); } catch { /* never print credentials */ }
-  const jsonOk = account?.project_id === env.FIREBASE_PROJECT_ID && present(account?.client_email) &&
-    typeof account?.private_key === 'string' && account.private_key.includes('BEGIN PRIVATE KEY');
-  const splitOk = present(env.FIREBASE_CLIENT_EMAIL) && present(env.FIREBASE_PRIVATE_KEY) && env.FIREBASE_PRIVATE_KEY.includes('BEGIN PRIVATE KEY');
-  add('Firebase Admin credential shape (not live verification)', Boolean(jsonOk || (!present(env.FIREBASE_SERVICE_ACCOUNT_KEY) && splitOk)));
+  try {
+    const raw = env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
+    if (present(raw)) account = JSON.parse(raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'));
+  } catch { /* Never print credentials; runtime falls back to split values. */ }
+  const project = String(account?.project_id || account?.projectId || env.FIREBASE_PROJECT_ID || '').trim();
+  const email = String(account?.client_email || account?.clientEmail || '').trim();
+  const key = String(account?.private_key || account?.privateKey || '').replace(/\\n/g, '\n');
+  const runtimeSelectsAccount = Boolean(account && project && email && key.includes('PRIVATE KEY'));
+  const keyShape = value => /-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(value) &&
+    /-----END (?:RSA )?PRIVATE KEY-----/.test(value);
+  const jsonOk = present(project) && project === env.FIREBASE_PROJECT_ID && present(email) && keyShape(key);
+  const splitOk = present(env.FIREBASE_PROJECT_ID) && present(env.FIREBASE_CLIENT_EMAIL) &&
+    present(env.FIREBASE_PRIVATE_KEY) && keyShape(env.FIREBASE_PRIVATE_KEY);
+  add('Firebase Admin credential shape (not live verification)', runtimeSelectsAccount ? jsonOk : splitOk);
   add('CRON_WORKER_SECRET (32+ characters)', present(env.CRON_WORKER_SECRET) && env.CRON_WORKER_SECRET.length >= 32 && env.CRON_WORKER_SECRET.trim() === env.CRON_WORKER_SECRET);
   add('Private storage signing secret', present(env.PRIVATE_STORAGE_SIGNING_SECRET), false);
   add('Supabase relational integration', present(env.SUPABASE_URL) && present(env.SUPABASE_SERVICE_ROLE_KEY) && present(env.SUPABASE_DB_URL), false);
