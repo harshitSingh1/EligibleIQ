@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
         const tasks = await db.collection(MODERATION_ESCALATION_TASKS_COLLECTION)
           .where('status', '==', 'open_for_human_review').limit(101).get();
         availabilityTasksTruncated = tasks.docs.length > 100;
-        availabilityTasks = tasks.docs.slice(0, 100).filter(doc => /^mod_ats_[a-f0-9]{24}$/.test(doc.id))
+        availabilityTasks = tasks.docs.slice(0, 100).filter(doc => /^mod_(?:ats|web)_[a-f0-9]{24}$/.test(doc.id))
           .map(doc => {
             const task = doc.data();
             return { taskId: doc.id, opportunityId: String(task.opportunityId || ''),
@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
     if (!perm.allowed) return jsonError(perm.errorCode, perm.message, { requestId });
     const id = typeof parsed.data.taskId === 'string' ? parsed.data.taskId : '';
     const reason = typeof parsed.data.reason === 'string' ? parsed.data.reason.trim() : '';
-    if (!/^mod_ats_[a-f0-9]{24}$/.test(id) || reason.length < 5 || reason.length > 500) {
+    if (!/^mod_(?:ats|web)_[a-f0-9]{24}$/.test(id) || reason.length < 5 || reason.length > 500) {
       return jsonError('VALIDATION_ERROR', 'A valid availability task and factual review note (5–500 characters) are required.', { requestId });
     }
     const db = getFirebaseAdminFirestore();

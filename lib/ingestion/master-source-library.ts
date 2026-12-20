@@ -564,6 +564,72 @@ export function createAtsBoardCandidate(input: AtsBoardCandidateInput): MasterSo
 }
 
 const BASELINE_MASTER_SOURCE_CANDIDATES: readonly MasterSourceCandidate[] = [
+  // Additional scholarship and fellowship programme discovery seeds. All remain unapproved.
+  createCandidate({
+    id: "sch-inspire-dst", sourceName: "DST INSPIRE Scholarship & Fellowship Portal", organization: "Department of Science & Technology",
+    candidateGroup: "government_national", officialDiscoveryUrl: "https://online-inspire.gov.in/",
+    endpointConfidence: 'established_official', sourceCategory: "official_government_ministry",
+    supportedOpportunityCategories: ["Scholarships","Fellowships","Research"], geographicScope: "Pan-India",
+    acquisitionClassification: "manual_editorial_discovery", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Multiple schemes; applicant login is restricted.", onboardingNotes: "Review individual SHE, fellowship and faculty calls and their official dates; never automate applicant accounts.",
+  }),
+  createCandidate({
+    id: "sch-reliance-ug", sourceName: "Reliance Foundation Undergraduate Scholarships", organization: "Reliance Foundation",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://www.scholarships.reliancefoundation.org/UG_Scholarship",
+    endpointConfidence: 'established_official', sourceCategory: "official_corporate_foundation_csr",
+    supportedOpportunityCategories: ["Scholarships"], geographicScope: "Pan-India",
+    acquisitionClassification: "permitted_public_html", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Public programme page; separate application system may require registration.", onboardingNotes: "Inspect the exact cycle and official deadline; eligibility differs by cycle. Approve only the public programme path.",
+  }),
+  createCandidate({
+    id: "sch-inlaks-main", sourceName: "Inlaks Scholarship", organization: "Inlaks Shivdasani Foundation",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://inlaksfoundation.org/opportunities/scholarship/",
+    endpointConfidence: 'established_official', sourceCategory: "official_corporate_foundation_csr",
+    supportedOpportunityCategories: ["Scholarships"], geographicScope: "Global (Open to India)",
+    acquisitionClassification: "permitted_public_html", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Public scholarship notice; applicant portal is separate.", onboardingNotes: "Verify citizenship, eligible programme and cycle; no implied open status from an evergreen page.",
+  }),
+  createCandidate({
+    id: "sch-inlaks-weidenfeld", sourceName: "Inlaks Weidenfeld-Hoffmann Scholarship", organization: "Inlaks Shivdasani Foundation",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://inlaksfoundation.org/opportunities/grants/the-inlaks-weidenfeld-hoffmann-scholarship/",
+    endpointConfidence: 'established_official', sourceCategory: "official_corporate_foundation_csr",
+    supportedOpportunityCategories: ["Scholarships"], geographicScope: "Global (Open to India)",
+    acquisitionClassification: "permitted_public_html", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Public programme notice; partner institution application requirements apply.", onboardingNotes: "Verify current cycle, university and programme eligibility; retain exact evidence.",
+  }),
+  createCandidate({
+    id: "research-anrf-calls", sourceName: "ANRF Research Calls & Proposals", organization: "Anusandhan National Research Foundation",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://www.anrfonline.in/ANRF/HomePage",
+    endpointConfidence: 'established_official', sourceCategory: "official_government_ministry",
+    supportedOpportunityCategories: ["Research","Fellowships"], geographicScope: "Pan-India",
+    acquisitionClassification: "manual_editorial_discovery", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Multi-call index and authenticated proposal submission.", onboardingNotes: "Extract each notice separately with editorial review; never treat the index as one vacancy or access authenticated submissions.",
+  }),
+  createCandidate({
+    id: "research-anrf-npdf", sourceName: "ANRF National Post Doctoral Fellowship", organization: "Anusandhan National Research Foundation",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://anrfonline.in/ANRF/npdf",
+    endpointConfidence: 'established_official', sourceCategory: "official_government_ministry",
+    supportedOpportunityCategories: ["Fellowships","Research"], geographicScope: "Pan-India",
+    acquisitionClassification: "permitted_public_html", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Public scheme page with separate proposal submissions.", onboardingNotes: "Keep the qualification and application window specific to the current call; no inferred opening.",
+  }),
+  createCandidate({
+    id: "research-pmrf-guidelines", sourceName: "Prime Minister's Research Fellowship", organization: "PMRF",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://www.pmrf.in/guidelines-new.html",
+    endpointConfidence: 'established_official', sourceCategory: "official_government_ministry",
+    supportedOpportunityCategories: ["Fellowships","Research"], geographicScope: "Pan-India",
+    acquisitionClassification: "manual_editorial_discovery", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Institution-based nomination and official guidelines; not a direct open vacancy.", onboardingNotes: "Confirm participating institution and nomination window before publishing any opportunity.",
+  }),
+  createCandidate({
+    id: "research-icssr-doctoral", sourceName: "ICSSR Doctoral Fellowships", organization: "Indian Council of Social Science Research",
+    candidateGroup: "academic_research", officialDiscoveryUrl: "https://icssr.org/index.php/doctoral-fellowship",
+    endpointConfidence: 'established_official', sourceCategory: "official_government_ministry",
+    supportedOpportunityCategories: ["Fellowships","Research"], geographicScope: "Pan-India",
+    acquisitionClassification: "manual_editorial_discovery", recommendedPollingIntervalMinutes: 1440,
+    accessRestrictions: "Scheme information and separate dated calls.", onboardingNotes: "Review the individual doctoral fellowship notice and application window; no auto-extraction from a multi-scheme index.",
+  }),
+
   // =========================================================================
   // 1. GOVERNMENT & NATIONAL PORTALS
   // =========================================================================
