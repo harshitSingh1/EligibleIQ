@@ -2052,6 +2052,25 @@ describe('hosted catalogue maintenance planning', () => {
     expect(selectPublishedAtsChecks([a,b,c], { 'opp-b': prior }, reports, now).map(row=>row.id)).toEqual(['opp-a']);
     expect(selectPublishedAtsChecks([a,b,c], {}, reports, now).map(row=>row.id)).toEqual(['opp-b','opp-a']);
   });
+  it('explains unresolved canonical source linkage without assuming a vacancy is live', async () => {
+    const { describePublishedMonitoring, auditPublishedMonitoring } = await import('@/lib/ingestion/scheduled-catalogue-maintenance');
+    const nowIso = '2026-12-20T15:00:00Z';
+    const missing = describePublishedMonitoring(opp(), null, undefined, undefined, nowIso);
+    expect(missing.route).toBe('ats_api');
+    expect(missing.policyAllowed).toBe(false);
+    expect(missing.policyReasons.join(' ')).toContain('missing from /sources');
+    expect(missing.lastAssessment).toBeNull();
+    const unlinked = describePublishedMonitoring(opp({ primarySourceId: undefined }), null, undefined, undefined, nowIso);
+    expect(unlinked.policyReasons.join(' ')).toContain('No registered primary source');
+    const { db, store } = createMockFirestore();
+    await expect(auditPublishedMonitoring(makeViewerIdentity(), db)).rejects.toThrow('Verified active owner required');
+    const result = await auditPublishedMonitoring({ ...makeSuperAdminIdentity(), roleStorageAvailable: true }, db);
+    expect(result.readOnly).toBe(true);
+    expect(result.externalHttpRequests).toBe(0);
+    expect(result.parsed).toBe(0);
+    expect(store.size).toBe(0);
+    expect(parseCatalogueCliArgs(['audit-published-monitoring']).operation).toBe('audit-published-monitoring');
+  });
   it('does not let an unauthenticated caller use the scheduler action', async () => {
     const response = await postIngestionRoute(new NextRequest('https://example.com/api/v1/admin/ingestion', {
       method: 'POST', body: JSON.stringify({ action:'maintain_catalogue', maintenancePhase:'expiry', windowKey:'test' }),
@@ -2094,6 +2113,18 @@ describe('published official public notice monitoring', () => {
       expect(result.status).toBe('policy_hold');
     }
     expect(requests).toBe(0);
+  });
+
+  it('reports the actual policy hold reason, without weakening crawler permission checks', async () => {
+    const { assessPublishedOfficialWebPolicy, observePublishedOfficialWebNotice } = await import('@/lib/ingestion/published-official-availability');
+    expect(assessPublishedOfficialWebPolicy(opp, source, nowIso).allowed).toBe(true);
+    const held = { ...source, ingestionMethod: 'official_api' as const };
+    const policy = assessPublishedOfficialWebPolicy(opp, held, nowIso);
+    expect(policy.allowed).toBe(false);
+    expect(policy.reasons.join(' ')).toContain('official_api');
+    const observed = await observePublishedOfficialWebNotice(opp, held, nowIso, async () => { throw new Error('Unexpected network'); });
+    expect(observed.requests).toBe(0);
+    expect(observed.reason).toContain('official_api');
   });
 
   it('requires current robots permission and refuses failed or disallowing policy', async () => {

@@ -82,7 +82,7 @@ import {
 import { planTargetedAtsEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import { runAutomaticAtsRecovery } from '@/lib/ingestion/ats-recovery-planner';
 import { runPendingAtsEvidenceRefresh } from '@/lib/ingestion/ats-evidence-refresh';
-import { CATALOGUE_MAINTENANCE_PHASES, runOwnerCatalogueMaintenance, type CatalogueMaintenancePhase } from '@/lib/ingestion/scheduled-catalogue-maintenance';
+import { CATALOGUE_MAINTENANCE_PHASES, runOwnerCatalogueMaintenance, auditPublishedMonitoring, type CatalogueMaintenancePhase } from '@/lib/ingestion/scheduled-catalogue-maintenance';
 import {
   EXAM_DEFINITIONS_COLLECTION,
   RECURRING_PROGRAMS_COLLECTION,
@@ -151,6 +151,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'recover-incomplete-ats',
   'refresh-pending-ats',
   'maintain-local-catalogue',
+  'audit-published-monitoring',
   'inspect-staging',
   'audit-staging-quality',
   'reconcile-staging',
@@ -563,6 +564,7 @@ Usage:
   npx tsx scripts/catalogue-operations.ts <operation> --email=<owner-email> [options]
 
 Operations:
+  audit-published-monitoring Read-only published monitoring coverage and source-policy hold reasons
   maintain-local-catalogue  Owner-only bounded maintenance without hosting (dry-run default; --phase=all|expiry|offline|live|published|published_web; live apply requires --verify-live)
   inventory                Read authoritative Firestore collection counts & breakdowns
   audit-publications       Read-only audit of /adminAuditLogs publication history (timestamps, operations, roles, IDs)
@@ -834,6 +836,23 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
   );
 
   switch (args.operation) {
+    case 'audit-published-monitoring': {
+      if (args.apply || args.verifyLive || args.approvePublish || args.ids.length || args.sourceIds.length || args.file || args.manifest) {
+        throw new Error('Published monitoring audit is read-only, automatically scans published records, and never makes external HTTP requests.');
+      }
+      const report = await auditPublishedMonitoring(actor, db);
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      }
+      // Keep console output compact; full row-by-row diagnostics are available in the report.
+      const { entries, ...summary } = report;
+      console.log(JSON.stringify({ ...summary, reportSavedTo: args.out || null,
+        ...(args.out ? {} : { entries }) }, null, 2));
+      return;
+    }
+
     case 'maintain-local-catalogue': {
       if (args.ids.length || args.sourceIds.length || args.file || args.manifest || args.approvePublish ||
           args.authorizationOverride || args.allowNonDefaultTarget || args.maxRecords !== null ||

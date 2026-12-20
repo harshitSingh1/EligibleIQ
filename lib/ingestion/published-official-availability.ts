@@ -62,6 +62,24 @@ export function selectPublishedOfficialWebChecks(
     a.id.localeCompare(b.id));
 }
 
+/** Explain the same pre-network policy gate used by the official notice monitor. */
+export function assessPublishedOfficialWebPolicy(opp: OpportunityRecord, source: SourceRegistryRecord | null, nowIso: string) {
+  const reasons: string[] = [];
+  if (!isPublishedOfficialWebCandidate(opp, nowIso)) reasons.push('Not an eligible exact HTTPS published non-ATS notice.');
+  if (!source) {
+    reasons.push('Registered source missing.');
+  } else {
+    if (source.id !== opp.primarySourceId) reasons.push('Registered source identity mismatch.');
+    if (source.ingestionMethod !== 'permitted_public_web_crawler') reasons.push('Source ingestion method is not an approved public web crawler: ' + source.ingestionMethod + '.');
+    if (source.permissionStatus !== 'robots_txt_permitted') reasons.push('Recorded source permission is not robots_txt_permitted: ' + source.permissionStatus + '.');
+    if (source.robotsTxtStatus !== 'permitted') reasons.push('Recorded robots permission is not permitted: ' + source.robotsTxtStatus + '.');
+    if (!source.allowedPaths?.length) reasons.push('No approved notice paths.');
+    const validation = validateApprovedSourceForFetch(source, opp.officialUrl, { requireHttps: true });
+    if (!validation.allowed) reasons.push(...validation.reasons);
+  }
+  return { allowed: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
 export async function observePublishedOfficialWebNotice(
   opp: OpportunityRecord, source: SourceRegistryRecord | null, nowIso: string,
   fetcher: Fetcher = secureExternalFetch,
@@ -72,11 +90,9 @@ export async function observePublishedOfficialWebNotice(
     sourceId: opp.primarySourceId || '', sourceUpdatedAt: source?.updatedAt || null, checkedUrl: opp.officialUrl, checkedAt: nowIso,
     status, httpStatus, reason, requests,
   });
-  if (!isPublishedOfficialWebCandidate(opp, nowIso) || !source || source.id !== opp.primarySourceId ||
-      source.ingestionMethod !== 'permitted_public_web_crawler' || source.permissionStatus !== 'robots_txt_permitted' ||
-      source.robotsTxtStatus !== 'permitted' || !source.allowedPaths?.length ||
-      !validateApprovedSourceForFetch(source, opp.officialUrl, { requireHttps: true }).allowed) {
-    return result('policy_hold', 'Exact HTTPS notice and an approved public crawler with recorded robots permission are required.');
+  const policy = assessPublishedOfficialWebPolicy(opp, source, nowIso);
+  if (!policy.allowed || !source) {
+    return result('policy_hold', policy.reasons.join(' '));
   }
   try {
     const target = new URL(opp.officialUrl);
@@ -137,7 +153,8 @@ export async function persistOfficialWebObservation(
     const data = canonical.data();
     const parsed = data ? readCatalogueRecord(canonical.id, data, { allowDraftStatus: false }) : null;
     const opp = parsed ? { ...data, ...parsed, id: canonical.id } as OpportunityRecord : null;
-    if (!opp || opp.status !== 'published' || computeOpportunityInputRevision(opp, null) !== observation.inputRevision ||
+    if (!opp || opp.status !== 'published' || opp.primarySourceId !== observation.sourceId ||
+        opp.officialUrl !== observation.checkedUrl || computeOpportunityInputRevision(opp, null) !== observation.inputRevision ||
         (prior.data()?.checkedAt && prior.data()!.checkedAt >= observation.checkedAt)) {
       return { persisted: false, flagged: false };
     }

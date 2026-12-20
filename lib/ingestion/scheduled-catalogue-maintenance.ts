@@ -17,12 +17,13 @@ import { detectContradictoryDeadlineFields, isOpportunityDeadlineExpired, parseE
 import { DurableIngestionStoreError } from '@/lib/ingestion/durable-firestore-store';
 import { planPendingAtsEvidence } from '@/lib/ingestion/ats-evidence-refresh';
 import {
-  computeOpportunityInputRevision, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, loadEvidenceAssessmentsByTargets, runScheduledEvidenceAssessmentBatchServer, runEvidenceAssessmentBatchServer,
+  assessPublishedOpportunitySourceGovernance, computeOpportunityInputRevision, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, loadEvidenceAssessmentsByTargets, runScheduledEvidenceAssessmentBatchServer, runEvidenceAssessmentBatchServer,
 } from '@/lib/ingestion/evidence-assessment-service';
 import { getSourceFromFirestore } from '@/lib/ingestion/durable-firestore-store';
 import { OFFICIAL_WEB_OBSERVATIONS, OFFICIAL_WEB_TARGET_LIMIT, isPublishedOfficialWebCandidate,
-  selectPublishedOfficialWebChecks, observePublishedOfficialWebNotice, persistOfficialWebObservation,
+  selectPublishedOfficialWebChecks, observePublishedOfficialWebNotice, persistOfficialWebObservation, assessPublishedOfficialWebPolicy,
   type OfficialWebObservation } from '@/lib/ingestion/published-official-availability';
+import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
 import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 
 export const CATALOGUE_MAINTENANCE_PHASES = ['offline', 'live', 'published', 'published_web', 'expiry'] as const;
@@ -66,6 +67,83 @@ export function selectPublishedAtsChecks(
   return due.sort((a, b) => (reports.get(b.id)?.distinctReporters || 0) - (reports.get(a.id)?.distinctReporters || 0) ||
     (Date.parse(assessments[a.id]?.assessedAt || '') || 0) - (Date.parse(assessments[b.id]?.assessedAt || '') || 0) ||
     a.id.localeCompare(b.id));
+}
+
+/** Owner-facing, read-only explanation of published monitoring coverage. */
+export function describePublishedMonitoring(
+  opp: OpportunityRecord, source: SourceRegistryRecord | null,
+  assessment: PersistedVerificationAssessment | undefined, observation: OfficialWebObservation | undefined, nowIso: string,
+) {
+  const ats = resolveAtsApiEndpoint(opp);
+  const route = ats ? 'ats_api' : isPublishedOfficialWebCandidate(opp, nowIso) ? 'official_web' : 'manual';
+  const expiry = hasElapsedKnownDeadline(opp, nowIso);
+  const policy = !opp.primarySourceId ? { allowed: false, reasons: ['No registered primary source on canonical record.'] }
+    : isOpportunityDeadlineExpired(opp, nowIso) ? { allowed: false, reasons: ['Record currently excluded from availability monitoring by its deadline or lifecycle.'] }
+    : route === 'ats_api' ? assessPublishedOpportunitySourceGovernance(opp, source)
+    : route === 'official_web' ? assessPublishedOfficialWebPolicy(opp, source, nowIso)
+    : { allowed: false, reasons: ['No supported exact-vacancy or official-notice monitoring route.'] };
+  const revision = computeOpportunityInputRevision(opp, null);
+  const sourceCheck = assessment?.checks?.find(check => check.id === 'source');
+  const availability = assessment?.checks?.find(check => check.id === 'availability');
+  return {
+    id: opp.id, title: opp.title, organization: opp.organization, category: opp.category,
+    sourceId: opp.primarySourceId || null, sourceName: source?.name || null,
+    sourceMethod: source?.ingestionMethod || null, sourcePermission: source?.permissionStatus || null,
+    sourceVerification: source?.verificationStatus || null, sourceLifecycle: source?.lifecycleState || null,
+    sourceEndpoint: source?.sourceEndpointUrl || null, officialUrl: opp.officialUrl,
+    route, atsKind: ats?.kind || null, atsBoardUrl: ats?.boardUrl || null,
+    policyAllowed: policy.allowed, policyReasons: policy.reasons, recordedDeadlineElapsed: expiry,
+    lastAssessment: assessment ? {
+      currentRevision: assessment.inputRevision === revision, assessedAt: assessment.assessedAt,
+      verifiedAt: assessment.verifiedAt || null, freshness: assessment.freshnessStatus,
+      verificationMode: assessment.verificationMode, readiness: assessment.readiness,
+      sourceResult: sourceCheck?.result || null, sourceReason: sourceCheck?.reason || null,
+      availabilityResult: availability?.result || null, availabilityReason: availability?.reason || null,
+      availabilityRefs: availability?.evidenceRefs || [],
+    } : null,
+    lastOfficialWebObservation: observation ? {
+      currentRevision: observation.inputRevision === revision && observation.sourceId === opp.primarySourceId && observation.checkedUrl === opp.officialUrl,
+      checkedAt: observation.checkedAt, status: observation.status, reason: observation.reason,
+      httpStatus: observation.httpStatus, requests: observation.requests,
+    } : null,
+  };
+}
+
+export async function auditPublishedMonitoring(actor: VerifiedServerIdentity | null | undefined, db: Firestore, nowMs = Date.now()) {
+  if (!actor?.uid || !actor.email || !actor.emailVerified || actor.adminRole !== 'super_admin' || !actor.roleStorageAvailable) {
+    throw new DurableIngestionStoreError('FORBIDDEN', 'Verified active owner required.', 403);
+  }
+  const nowIso = new Date(nowMs).toISOString();
+  // One bounded independent scan; do not advance the actual maintenance cursors.
+  const snap = await db.collection('opportunities').where('status', '==', 'published').orderBy(FieldPath.documentId()).limit(PAGE + 1).get();
+  const scanned = snap.docs.slice(0, PAGE);
+  const rows = scanned.flatMap(doc => {
+    const data = doc.data();
+    const parsed = readCatalogueRecord(doc.id, data, { allowDraftStatus: false });
+    return parsed ? [{ ...data, ...parsed, id: doc.id } as OpportunityRecord] : [];
+  });
+  const sourceIds = [...new Set(rows.map(row => row.primarySourceId).filter((id): id is string => Boolean(id)))];
+  const sources = new Map(await Promise.all(sourceIds.map(async id => [id, await getSourceFromFirestore(id, { db })] as const)));
+  const assessments = await loadEvidenceAssessmentsByTargets(rows.map(row => ({ targetKind: 'opportunity' as const, targetId: row.id })), { db });
+  const observations = new Map<string, OfficialWebObservation>();
+  for (let offset = 0; offset < rows.length; offset += 100) {
+    const docs = await db.getAll(...rows.slice(offset, offset + 100).map(row => db.collection(OFFICIAL_WEB_OBSERVATIONS).doc(row.id)));
+    for (const doc of docs) if (doc.exists) observations.set(doc.id, doc.data() as OfficialWebObservation);
+  }
+  const entries = rows.map(opp => describePublishedMonitoring(opp, sources.get(opp.primarySourceId || '') || null, assessments[opp.id], observations.get(opp.id), nowIso));
+  const routeCounts: Record<string, number> = {};
+  const policyHoldCounts: Record<string, number> = {};
+  for (const entry of entries) {
+    routeCounts[entry.route] = (routeCounts[entry.route] || 0) + 1;
+    for (const reason of entry.policyReasons) policyHoldCounts[reason] = (policyHoldCounts[reason] || 0) + 1;
+  }
+  return {
+    operation: 'audit-published-monitoring', readOnly: true, externalHttpRequests: 0, auditedAt: nowIso,
+    scanned: scanned.length, parsed: entries.length, scanMayBeTruncated: snap.docs.length > PAGE,
+    invalidRecordIds: scanned.filter(doc => !rows.some(row => row.id === doc.id)).map(doc => doc.id),
+    routeCounts, policyAllowedCount: entries.filter(entry => entry.policyAllowed).length,
+    policyHeldCount: entries.filter(entry => !entry.policyAllowed).length, policyHoldCounts, entries,
+  };
 }
 
 async function readPublishedPage(db: Firestore, phase: 'published' | 'published_web' | 'expiry') {
