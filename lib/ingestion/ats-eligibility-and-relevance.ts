@@ -17,6 +17,7 @@
  *   (Product Management, Design, Finance, Operations, HR, Marketing, Support).
  */
 
+import { extractNamedDegreeLabels } from '../passport/degree-qualifications';
 import { cleanText } from '@/lib/ingestion/normalization';
 import { sanitizeUntrustedHtmlToText } from '@/lib/ingestion/connectors/ssrf-and-robots-guard';
 import type {
@@ -881,57 +882,18 @@ export function analyzeAtsPosting(input: AtsPostingAnalysisInput): AtsPostingAna
   }
   const mandatoryDegreeText = mandatoryDescClauses.join('. ');
 
-  const degrees = new Set<string>();
-  const degreeMatchBtech = mandatoryDegreeText.match(
-    /\b(?:b\.?\s*tech\b|b\s*\.\s*e\b\.?|bachelor(?:'s)?\s+(?:of\s+)?(?:technology|engineering)\b)/i
-  );
-  if (degreeMatchBtech && !/\b(?:any\s+(?:graduate|degree|discipline|stream)|all\s+streams)\b/i.test(mandatoryDegreeText)) {
-    degrees.add('B.Tech / B.E.');
-    addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchBtech[0]);
+  const degrees = new Set(extractNamedDegreeLabels(mandatoryDegreeText));
+  if (/\b(?:any\s+(?:graduate|degree|discipline|stream)|all\s+streams)\b/i.test(mandatoryDegreeText)) {
+    degrees.delete('B.Tech / B.E.');
   }
-  const degreeMatchMtech = mandatoryDegreeText.match(
-    /\b(?:m\.?\s*tech|m\s*\.\s*e\b\.?|m\.?\s*s\.?\s+in|master(?:'s)?\s+(?:of\s+)?(?:technology|science|engineering)|mca\b)\b/i
-  );
-  if (degreeMatchMtech) {
-    degrees.add('M.Tech / M.E. / MCA');
-    addEvidenceExcerpt(eligibilityEvidenceExcerpts, degreeMatchMtech[0]);
-  }
-  if (/\b(?:b\.?\s*sc\.?|bca\b|bachelor\s+of\s+science)\b/i.test(mandatoryDegreeText)) {
-    degrees.add('B.Sc / BCA');
-  }
-  if (/\b(?:mba\b|pgdm\b|master\s+of\s+business)\b/i.test(mandatoryDegreeText)) {
-    degrees.add('MBA / PGDM');
-  }
-  if (/\b(?:b\.?\s*com\b|bba\b|chartered\s+accountant|\bca\s+inter|cfa\b)\b/i.test(mandatoryDegreeText)) {
-    degrees.add('B.Com / BBA / Finance');
-  }
-  if (/\b(?:b\.?\s*des\b|m\.?\s*des\b|bachelor.*design|master.*design)\b/i.test(mandatoryDegreeText)) {
-    degrees.add('B.Des / M.Des');
-  }
-  if (/\b(?:ph\.?\s*d\.?|doctoral|doctorate)\b/i.test(mandatoryDegreeText)) {
-    degrees.add('PhD / Doctoral');
-  }
-
-  // The legacy Passport stores grouped qualifications. Preserve the original
-  // explicit names in evidence and flag heterogeneous groups that would admit
-  // degrees the employer never named. Do not silently equate BCA and B.Sc,
-  // MCA and M.Tech, or undergraduate and postgraduate design qualifications.
-  const groupedDegreeEvidence: Array<{ group: string; members: RegExp[] }> = [
-    { group: 'B.Sc / BCA', members: [/\b(?:b\.?\s*sc\b|bachelor\s+of\s+science)\b/i, /\b(?:bca|bachelor\s+of\s+computer\s+applications)\b/i] },
-    { group: 'M.Tech / M.E. / MCA', members: [/\b(?:m\.?\s*tech\b|master\s+of\s+technology)\b/i, /\b(?:m\s*\.\s*e\b|master\s+of\s+engineering)\b/i, /\b(?:mca|master\s+of\s+computer\s+applications)\b/i] },
-    { group: 'MBA / PGDM', members: [/\b(?:mba|master\s+of\s+business\s+administration)\b/i, /\b(?:pgdm|postgraduate\s+diploma\s+in\s+management)\b/i] },
-    { group: 'B.Des / M.Des', members: [/\b(?:b\.?\s*des\b|bachelor\s+of\s+design)\b/i, /\b(?:m\.?\s*des\b|master\s+of\s+design)\b/i] },
-  ];
-  const ambiguousDegreeGroups = groupedDegreeEvidence
-    .filter(({ group, members }) => degrees.has(group) && !members.every((member) => member.test(mandatoryDegreeText)))
-    .map(({ group }) => group);
-  for (const { group, members } of groupedDegreeEvidence) {
-    if (!ambiguousDegreeGroups.includes(group)) continue;
-    for (const member of members) {
-      const clause = mandatoryDescClauses.find((value) => member.test(value));
-      if (clause) addEvidenceExcerpt(eligibilityEvidenceExcerpts, clause);
+  for (const clause of mandatoryDescClauses) {
+    if (extractNamedDegreeLabels(clause).some((degree) => degrees.has(degree))) {
+      addEvidenceExcerpt(eligibilityEvidenceExcerpts, clause);
     }
   }
+  // Retain the diagnostic field for older persisted consumers. New extraction
+  // emits separate qualifications, never the old heterogeneous degree groups.
+  const ambiguousDegreeGroups: string[] = [];
 
   const disciplines = new Set<string>();
   if (/\b(?:computer\s+science|cse\b|cs\b\s+or\s+related)\b/i.test(description)) disciplines.add('Computer Science');

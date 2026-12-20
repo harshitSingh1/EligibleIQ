@@ -25,6 +25,7 @@
  *   and NEVER mutates `/opportunities`, `/publicOpportunities`, `verificationStatus`, or `lifecycleState`.
  */
 
+import { hasExactDegreeReconciliationNeeded } from '../passport/degree-qualifications';
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
@@ -1085,6 +1086,12 @@ export function assessStagingItemOnServer(
     eligibilityFinding = {
       result: 'conflict',
       reason: `Official degree requirements cannot be faithfully represented by grouped Passport qualifications (${atsAnalysis.ambiguousDegreeGroups.join('; ')}). Exact degree review is required; do not assume other group members are eligible.`,
+      evidenceRefs: [eligibilityRef],
+    };
+  } else if (atsAnalysis && hasExactDegreeReconciliationNeeded(proposed.eligibleDegrees || [], atsAnalysis.eligibleDegrees)) {
+    eligibilityFinding = {
+      result: 'conflict',
+      reason: 'Official exact degree requirements differ from staged qualifications. Exact degree review or evidence-backed staging repair is required.',
       evidenceRefs: [eligibilityRef],
     };
   } else if (eligibilityAudit.hasUnsupportedRestriction) {

@@ -1068,6 +1068,11 @@ export function SettingsWorkspace({
                             })
                           }
                         >
+                          {accountDraft.degree && !DEGREE_OPTIONS.includes(accountDraft.degree) && (
+                            <option value={accountDraft.degree} disabled>
+                              {accountDraft.degree} (confirm exact qualification)
+                            </option>
+                          )}
                           {DEGREE_OPTIONS.map((deg) => (
                             <option key={deg} value={deg}>
                               {deg}

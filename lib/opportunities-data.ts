@@ -1,3 +1,4 @@
+import { EXACT_DEGREE_OPTIONS } from './passport/degree-qualifications';
 import {
   evaluateHardOpportunityEligibility,
   type CanonicalEligibilityOutcome,
@@ -450,15 +451,7 @@ export const ACADEMIC_STAGES: AcademicStage[] = [
   'Early Career (0-3 Yrs)',
 ];
 
-export const DEGREE_OPTIONS = [
-  'B.Tech / B.E.',
-  'B.Sc / BCA',
-  'M.Tech / MCA',
-  'M.Sc / Integrated Dual Degree',
-  'B.Com / BBA / MBA',
-  'B.A. / Humanities',
-  'PhD / Doctoral',
-];
+export const DEGREE_OPTIONS = [...EXACT_DEGREE_OPTIONS];
 
 export const EXAM_OPTIONS = [
   'GATE',

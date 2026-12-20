@@ -14,6 +14,7 @@
  * 5. Version-Hashed Evaluation & Recommendation Cache with automatic invalidation when Passport or Opportunity fields change.
  */
 
+import { evaluateDegreeRequirement, isAmbiguousDegreeLabel } from './degree-qualifications';
 import {
   AcademicStage,
   ApplicationStage,
@@ -135,56 +136,6 @@ export interface HardEligibilityEvaluationResult {
 // SECTION 2: Degree & Branch Normalization Helpers (Deterministic, Non-Inferential)
 // =============================================================================
 
-const DEGREE_FAMILY_SYNONYMS: Record<string, string[]> = {
-  btech_be: [
-    'b.tech',
-    'btech',
-    'b.e.',
-    'b.e',
-    'bachelor of technology',
-    'bachelor of engineering',
-    'b.tech / b.e.',
-  ],
-  mtech_me: [
-    'm.tech',
-    'mtech',
-    'm.e.',
-    'm.e',
-    'master of technology',
-    'master of engineering',
-    'm.tech / m.e.',
-  ],
-  bsc_bs: [
-    'b.sc',
-    'bsc',
-    'b.s.',
-    'b.sc (research)',
-    'bachelor of science',
-    'b.sc / b.s.',
-  ],
-  msc_ms: [
-    'm.sc',
-    'msc',
-    'm.s.',
-    'master of science',
-    'm.sc / m.s.',
-  ],
-  bca: ['bca', 'b.c.a.', 'bachelor of computer applications'],
-  mca: ['mca', 'm.c.a.', 'master of computer applications'],
-  dual_degree: [
-    'integrated m.tech',
-    'integrated m.sc',
-    'bs-ms',
-    'b.tech + m.tech',
-    'dual degree',
-  ],
-  phd: ['phd', 'ph.d', 'ph.d.', 'doctoral', 'doctorate'],
-  mba: ['mba', 'm.b.a.', 'pgdm', 'master of business administration'],
-  ba: ['b.a.', 'ba', 'bachelor of arts'],
-  bcom: ['b.com', 'bcom', 'bachelor of commerce'],
-  diploma: ['diploma', 'polytechnic'],
-};
-
 const BRANCH_SYNONYM_GROUPS: Record<string, string[]> = {
   cs_it: [
     'computer science',
@@ -249,50 +200,7 @@ export function doesStudentDegreeMatchRequirement(
   studentDegreeRaw: string,
   requiredDegreesRaw: string[]
 ): boolean {
-  const sNorm = studentDegreeRaw.trim().toLowerCase();
-  if (!sNorm) return false;
-
-  // Check if opportunity allows all degrees
-  if (
-    requiredDegreesRaw.some((r) =>
-      /\b(all degrees|any degree|open to all|all undergraduate|all streams)\b/i.test(r)
-    )
-  ) {
-    return true;
-  }
-
-  const identifyFamilies = (text: string): Set<string> => {
-    const low = text.toLowerCase();
-    const matched = new Set<string>();
-    for (const [family, tokens] of Object.entries(DEGREE_FAMILY_SYNONYMS)) {
-      for (const tok of tokens) {
-        const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(low)) {
-          matched.add(family);
-        }
-      }
-    }
-    return matched;
-  };
-
-  const studentFamilies = identifyFamilies(sNorm);
-
-  for (const reqRaw of requiredDegreesRaw) {
-    const rNorm = reqRaw.trim().toLowerCase();
-    if (!rNorm) continue;
-    if (sNorm === rNorm) return true;
-
-    const reqFamilies = identifyFamilies(rNorm);
-    if (studentFamilies.size > 0 && reqFamilies.size > 0) {
-      for (const sf of studentFamilies) {
-        if (reqFamilies.has(sf)) return true;
-      }
-    } else if (sNorm.includes(rNorm) || rNorm.includes(sNorm)) {
-      return true;
-    }
-  }
-
-  return false;
+  return evaluateDegreeRequirement(studentDegreeRaw, requiredDegreesRaw) === 'Pass';
 }
 
 /**
@@ -528,12 +436,14 @@ function evaluateSingleCompositeCondition(
       return { status: 'Unknown', detail: 'Degree is missing in Passport' };
     }
     const allowed = (cond.allowedValues || []).map(String);
-    const matched = doesStudentDegreeMatchRequirement(profile.degree, allowed);
+    const status = evaluateDegreeRequirement(profile.degree, allowed);
     return {
-      status: matched ? 'Pass' : 'Fail',
-      detail: matched
-        ? `Degree (${profile.degree}) matches (${allowed.join(' / ')})`
-        : `Degree (${profile.degree}) does not match (${allowed.join(' / ')})`,
+      status,
+      detail: status === 'Unknown'
+        ? 'Confirm the exact qualification against the official source.'
+        : status === 'Pass'
+          ? `Degree (${profile.degree}) matches (${allowed.join(' / ')})`
+          : `Degree (${profile.degree}) does not match (${allowed.join(' / ')})`,
     };
   }
 
@@ -806,6 +716,7 @@ export function evaluateHardOpportunityEligibility(
   if (hasStructuredDegrees) {
     const studentDeg = (profile.degree || '').trim();
     const reqDegText = opp.eligibleDegrees.join(', ');
+    const degreeMatch = evaluateDegreeRequirement(studentDeg, opp.eligibleDegrees);
     if (!studentDeg) {
       evaluations.push({
         id: 'req-degree',
@@ -826,7 +737,29 @@ export function evaluateHardOpportunityEligibility(
         sectionId: 'education',
         explanation: 'Add your current degree in Education to verify degree eligibility.',
       });
-    } else if (doesStudentDegreeMatchRequirement(studentDeg, opp.eligibleDegrees)) {
+    } else if (degreeMatch === 'Unknown') {
+      const ambiguousProfile = isAmbiguousDegreeLabel(studentDeg);
+      evaluations.push({
+        id: 'req-degree',
+        requirement: 'Degree & Education Level',
+        importance: 'mandatory',
+        studentValue: studentDeg,
+        requiredValue: reqDegText,
+        result: 'Unknown',
+        explanation: ambiguousProfile
+          ? 'Choose your exact qualification in Passport; a grouped degree does not establish eligibility.'
+          : 'Exact degree eligibility is uncertain. Confirm the qualification in the official notice.',
+        missingInformation: ambiguousProfile ? 'Exact degree / qualification in Passport' : null,
+        fieldKey: 'degree',
+        passportSectionId: 'education',
+      });
+      if (ambiguousProfile) addMissingInfo({
+        fieldKey: 'degree',
+        label: 'Exact degree / qualification',
+        sectionId: 'education',
+        explanation: 'Replace the legacy grouped degree with your actual qualification.',
+      });
+    } else if (degreeMatch === 'Pass') {
       evaluations.push({
         id: 'req-degree',
         requirement: 'Degree & Education Level',
