@@ -242,7 +242,7 @@ function createMockFirestore(initialEntries: Array<[string, Record<string, unkno
       };
     },
     runTransaction: async <T>(fn: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
-      const staged: Array<{ path: string; val: Record<string, unknown> }> = [];
+      const staged: Array<{ path: string; val: Record<string, unknown> | null }> = [];
       const tx = {
         get: async (ref: { path: string; get?: () => Promise<unknown> }) => {
           if (typeof ref.get === 'function') return ref.get();
@@ -254,13 +254,15 @@ function createMockFirestore(initialEntries: Array<[string, Record<string, unkno
             data: () => (val !== undefined ? structuredClone(val) : undefined),
           };
         },
+        delete: (ref: { path: string }) => staged.push({ path: ref.path, val: null }),
         set: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) => {
           staged.push({ path: ref.path, val: opts?.merge ? { ...structuredClone(store.get(ref.path) || {}), ...structuredClone(data) } : structuredClone(data) });
         },
       };
       const result = await fn(tx);
       for (const s of staged) {
-        store.set(s.path, s.val);
+        if (s.val === null) store.delete(s.path);
+        else store.set(s.path, s.val);
       }
       return result;
     },
@@ -1968,6 +1970,57 @@ describe('Automatic pending ATS evidence refresh', () => {
     expect(preview.autoPublishedCount).toBe(0);
     expect(JSON.stringify([...store])).toBe(before);
     expect(parseCatalogueCliArgs(['refresh-pending-ats', '--verify-live']).operation).toBe('refresh-pending-ats');
+  });
+
+  it('previews local maintenance from current evidence without scheduler secret, writes or external requests', async () => {
+    const { runOwnerCatalogueMaintenance } = await import('@/lib/ingestion/scheduled-catalogue-maintenance');
+    const { db, store } = createMockFirestore([
+      [FIRESTORE_INGESTION_STAGING_COLLECTION + '/' + stage.id, stage as unknown as Record<string, unknown>],
+      [FIRESTORE_INGESTION_RAW_RECORDS_COLLECTION + '/' + raw.ingestionIdentityId, raw as unknown as Record<string, unknown>],
+      [FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION + '/' + buildEvidenceAssessmentDocId('staging_item', stage.id), prior() as unknown as Record<string, unknown>],
+    ]);
+    const actor = { ...makeSuperAdminIdentity(), roleStorageAvailable: true };
+    const options = { db, nowMs, phase: 'live' as const, windowKey: '2026-12-19T15' };
+    const before = JSON.stringify([...store]);
+    const result = await runOwnerCatalogueMaintenance(actor, options);
+    expect(result.mode).toBe('dry_run');
+    expect(result.selectedIds).toEqual([stage.id]);
+    expect(result.httpRequests).toBe(0);
+    expect(result.persisted).toBe(0);
+    expect(result.autoPublishedCount).toBe(0);
+    expect(JSON.stringify([...store])).toBe(before);
+    await expect(runOwnerCatalogueMaintenance(makeViewerIdentity(), options)).rejects.toThrow('Verified active owner required');
+    await expect(runOwnerCatalogueMaintenance(makeSuperAdminIdentity(), options)).rejects.toThrow('Verified active owner required');
+    await expect(runOwnerCatalogueMaintenance(actor, { ...options, mode: 'apply' })).rejects.toThrow('Explicit live verification authorization required');
+    expect(JSON.stringify([...store])).toBe(before);
+  });
+
+  it('keeps all preview phases read-only and shares the hourly lease for an explicit owner apply', async () => {
+    const { CATALOGUE_MAINTENANCE_PHASES, runOwnerCatalogueMaintenance } = await import('@/lib/ingestion/scheduled-catalogue-maintenance');
+    const { db, store } = createMockFirestore();
+    const actor = { ...makeSuperAdminIdentity(), roleStorageAvailable: true };
+    for (const phase of CATALOGUE_MAINTENANCE_PHASES) {
+      const preview = await runOwnerCatalogueMaintenance(actor, { db, nowMs, phase, windowKey: '2026-12-19T15' });
+      expect(preview.httpRequests).toBe(0);
+      expect(preview.selected).toBe(0);
+      expect(preview.expired).toBe(0);
+      expect(preview.persisted).toBe(0);
+    }
+    expect(store.size).toBe(0);
+    const options = { db, nowMs, phase: 'offline' as const, windowKey: '2026-12-19T15', mode: 'apply' as const };
+    const applied = await runOwnerCatalogueMaintenance(actor, options);
+    expect(applied.alreadyCompleted).toBe(false);
+    expect(applied.httpRequests).toBe(0);
+    expect(applied.autoPublishedCount).toBe(0);
+    const completed = JSON.stringify([...store]);
+    expect(await runOwnerCatalogueMaintenance(actor, options)).toMatchObject({ alreadyCompleted: true, selected: 0 });
+    expect(JSON.stringify([...store])).toBe(completed);
+  });
+
+  it('parses only supported local maintenance phases', () => {
+    expect(parseCatalogueCliArgs(['maintain-local-catalogue']).maintenancePhase).toBe('all');
+    expect(parseCatalogueCliArgs(['maintain-local-catalogue', '--phase=published_web']).maintenancePhase).toBe('published_web');
+    expect(() => parseCatalogueCliArgs(['maintain-local-catalogue', '--phase=invalid'])).toThrow('Invalid maintenance phase');
   });
 });
 

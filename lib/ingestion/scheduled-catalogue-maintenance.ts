@@ -1,8 +1,9 @@
 /**
- * Bounded hosted maintenance. Scheduler credentials authorize only this narrow
- * evidence/expiry capability, never admin review or publication.
+ * Bounded catalogue maintenance with independent scheduler and verified owner entry points.
+ * Neither capability authorizes admin review or publication.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { invalidateCacheNamespace } from '@/lib/backend/core/api-utils';
 import {
@@ -16,7 +17,7 @@ import { detectContradictoryDeadlineFields, isOpportunityDeadlineExpired, parseE
 import { DurableIngestionStoreError } from '@/lib/ingestion/durable-firestore-store';
 import { planPendingAtsEvidence } from '@/lib/ingestion/ats-evidence-refresh';
 import {
-  computeOpportunityInputRevision, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, loadEvidenceAssessmentsByTargets, runScheduledEvidenceAssessmentBatchServer,
+  computeOpportunityInputRevision, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, loadEvidenceAssessmentsByTargets, runScheduledEvidenceAssessmentBatchServer, runEvidenceAssessmentBatchServer,
 } from '@/lib/ingestion/evidence-assessment-service';
 import { getSourceFromFirestore } from '@/lib/ingestion/durable-firestore-store';
 import { OFFICIAL_WEB_OBSERVATIONS, OFFICIAL_WEB_TARGET_LIMIT, isPublishedOfficialWebCandidate,
@@ -82,7 +83,7 @@ async function readPublishedPage(db: Firestore, phase: 'published' | 'published_
     }), scanned: snap.docs.length };
 }
 
-async function expireOne(db: Firestore, lease: WorkerLease, id: string, nowIso: string): Promise<boolean> {
+async function expireOne(db: Firestore, lease: WorkerLease, id: string, nowIso: string, principal: MaintenancePrincipal): Promise<boolean> {
   const auditId = 'aud-' + randomUUID();
   return db.runTransaction(async tx => {
     const ref = db.collection('opportunities').doc(id);
@@ -94,7 +95,9 @@ async function expireOne(db: Firestore, lease: WorkerLease, id: string, nowIso: 
       lastContentChangeAt: nowIso, revisionCount: (opp.revisionCount || 0) + 1 });
     tx.delete(db.collection('publicOpportunities').doc(id));
     tx.create(db.collection('adminAuditLogs').doc(auditId), {
-      id: auditId, actorUid: 'cron-worker', actorEmail: 'scheduler', actorRole: 'system',
+      id: auditId, actorUid: principal.kind === 'owner' ? principal.actor.uid : 'cron-worker',
+      actorEmail: principal.kind === 'owner' ? principal.actor.email : 'scheduler',
+      actorRole: principal.kind === 'owner' ? 'super_admin' : 'system',
       action: 'opportunity_expired', targetEntityType: 'opportunity', targetEntityId: id,
       targetLabel: opp.title, previousState: opp.lifecycleState || opp.status, newState: 'expired',
       reason: 'Recorded official deadline elapsed under IST evaluation; no external verification claimed.',
@@ -134,12 +137,52 @@ async function flagAvailability(db: Firestore, lease: WorkerLease, assessment: P
   });
 }
 
-export async function runScheduledCatalogueMaintenance(authorization: string | null, options: {
-  db: Firestore; phase: CatalogueMaintenancePhase; windowKey: string; nowMs?: number;
-}) {
+type MaintenanceOptions = { db: Firestore; phase: CatalogueMaintenancePhase; windowKey: string; nowMs?: number };
+type MaintenancePrincipal = { kind: 'scheduler'; authorization: string | null } | { kind: 'owner'; actor: VerifiedServerIdentity };
+
+async function assessMaintenancePlan(principal: MaintenancePrincipal, options: Parameters<typeof runScheduledEvidenceAssessmentBatchServer>[1]) {
+  if (principal.kind === 'scheduler') return runScheduledEvidenceAssessmentBatchServer(principal.authorization, options);
+  const staging = options.stagingRevisions;
+  const published = options.publishedRevisions;
+  const ids = Object.keys(staging || published || {});
+  if (Boolean(staging) === Boolean(published) || ids.length < 1 || ids.length > 12 ||
+      (published && !options.verifyLive)) {
+    throw new DurableIngestionStoreError('VALIDATION_ERROR', 'Expected one bounded current-record assessment plan.', 400);
+  }
+  return runEvidenceAssessmentBatchServer(principal.actor, {
+    db: options.db, schedulerLease: options.lease, nowIso: options.nowIso, verifyLive: options.verifyLive,
+    authorizeLiveVerification: options.verifyLive, maxHttpRequests: Math.min(30, options.maxHttpRequests),
+    maxRecords: ids.length, mode: 'apply', persist: true,
+    ...(staging ? { targetKind: 'staging_item' as const, scope: 'pending_review' as const,
+      stagingIds: ids, expectedPendingStagingRevisions: staging } :
+      { targetKind: 'opportunity' as const, scope: 'opportunities' as const,
+        opportunityIds: ids, expectedPublishedOpportunityRevisions: published }),
+  });
+}
+
+export async function runScheduledCatalogueMaintenance(authorization: string | null, options: MaintenanceOptions) {
   if (!authorizeScheduler(authorization, process.env.CRON_WORKER_SECRET)) {
     throw new DurableIngestionStoreError('FORBIDDEN', 'Scheduler authentication required.', 403);
   }
+  return runCatalogueMaintenance({ kind: 'scheduler', authorization }, options, 'apply');
+}
+
+/** Trusted local CLI entry point. The CLI resolves an active owner from Firebase Auth and Firestore first. */
+export async function runOwnerCatalogueMaintenance(
+  actor: VerifiedServerIdentity | null | undefined,
+  options: MaintenanceOptions & { mode?: 'dry_run' | 'apply'; verifyLive?: boolean },
+) {
+  if (!actor?.uid || !actor.email || !actor.emailVerified || actor.adminRole !== 'super_admin' || !actor.roleStorageAvailable) {
+    throw new DurableIngestionStoreError('FORBIDDEN', 'Verified active owner required.', 403);
+  }
+  const mode = options.mode ?? 'dry_run';
+  if (mode === 'apply' && ['live', 'published', 'published_web'].includes(options.phase) && !options.verifyLive) {
+    throw new DurableIngestionStoreError('VALIDATION_ERROR', 'Explicit live verification authorization required.', 400);
+  }
+  return runCatalogueMaintenance({ kind: 'owner', actor }, options, mode);
+}
+
+async function runCatalogueMaintenance(principal: MaintenancePrincipal, options: MaintenanceOptions, mode: 'dry_run' | 'apply') {
   if (!CATALOGUE_MAINTENANCE_PHASES.includes(options.phase)) {
     throw new DurableIngestionStoreError('VALIDATION_ERROR', 'Unsupported maintenance phase.', 400);
   }
@@ -147,21 +190,24 @@ export async function runScheduledCatalogueMaintenance(authorization: string | n
   const nowMs = options.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const windowKey = normalizeWorkerWindowKey('catalogue-' + phase + '_' + normalizeWorkerWindowKey(options.windowKey));
-  const lock = await acquireWorkerLease(db, 'source_content_change_detection', windowKey, Date.now(), 15 * 60_000);
-  const summary = { phase, windowKey, alreadyCompleted: lock.state === 'completed',
-    scanned: 0, selected: 0, persisted: 0, expired: 0, flagged: 0, httpRequests: 0,
+  // A preview performs Firestore reads only, without leases, cursor writes or external fetches.
+  const lock = mode === 'apply' ? await acquireWorkerLease(db, 'source_content_change_detection', windowKey, Date.now(), 15 * 60_000) : null;
+  const lease = lock?.state === 'acquired' ? lock.lease : null;
+  const summary = { phase, mode, windowKey, alreadyCompleted: lock?.state === 'completed',
+    scanned: 0, selected: 0, selectedIds: [] as string[], persisted: 0, expired: 0, flagged: 0, httpRequests: 0,
     sweepContinues: false, autoPublishedCount: 0 as const };
-  if (lock.state === 'completed') return summary;
-  if (lock.state !== 'acquired') throw new DurableIngestionStoreError('CONFLICT', 'Another catalogue worker is active.', 409);
+  if (lock?.state === 'completed') return summary;
+  if (mode === 'apply' && !lease) throw new DurableIngestionStoreError('CONFLICT', 'Another catalogue worker is active.', 409);
   try {
     if (phase === 'offline' || phase === 'live') {
       const plan = await planPendingAtsEvidence({ db, nowMs, verifyLive: phase === 'live', maxTargets: LIVE_TARGETS, maxSources: 3 });
       summary.scanned = plan.scannedPending;
       summary.selected = plan.selected.length;
+      summary.selectedIds = plan.selected.map(row => row.id);
       summary.sweepContinues = plan.scanMayBeTruncated || (plan.counts[phase === 'live' ? 'live_due' : 'offline_due'] || 0) > plan.selected.length;
-      if (plan.selected.length) {
-        const result = await runScheduledEvidenceAssessmentBatchServer(authorization, {
-          db, lease: lock.lease, nowIso, verifyLive: phase === 'live', maxHttpRequests: 20,
+      if (lease && plan.selected.length) {
+        const result = await assessMaintenancePlan(principal, {
+          db, lease, nowIso, verifyLive: phase === 'live', maxHttpRequests: 20,
           stagingRevisions: Object.fromEntries(plan.selected.map(row => [row.id, row.inputRevision || ''])),
         });
         summary.persisted = result.persistedCount;
@@ -176,9 +222,10 @@ export async function runScheduledCatalogueMaintenance(authorization: string | n
         const due = page.rows.filter(opp => hasElapsedKnownDeadline(opp, nowIso));
         const selected = due.slice(0, EXPIRY_TARGETS);
         summary.selected = selected.length;
+        summary.selectedIds = selected.map(opp => opp.id);
         pageComplete = due.length <= selected.length;
-        for (const opp of selected) {
-          if (await expireOne(db, lock.lease, opp.id, nowIso)) {
+        for (const opp of lease ? selected : []) {
+          if (lease && await expireOne(db, lease, opp.id, nowIso, principal)) {
             summary.expired++;
             invalidateCacheNamespace('public_opportunities');
           }
@@ -204,12 +251,14 @@ export async function runScheduledCatalogueMaintenance(authorization: string | n
           if (selected.length === OFFICIAL_WEB_TARGET_LIMIT) break;
         }
         summary.selected = selected.length;
+        summary.selectedIds = selected.map(opp => opp.id);
         remainingDue = due.length > selected.length;
-        for (const opp of selected) {
+        for (const opp of lease ? selected : []) {
+          if (!lease) break;
           const source = await getSourceFromFirestore(opp.primarySourceId!, { db });
           const observation = await observePublishedOfficialWebNotice(opp, source, nowIso);
           summary.httpRequests += observation.requests;
-          const persisted = await persistOfficialWebObservation(db, lock.lease, observation);
+          const persisted = await persistOfficialWebObservation(db, lease, observation);
           if (persisted.persisted) summary.persisted++;
           if (persisted.flagged) summary.flagged++;
         }
@@ -223,34 +272,35 @@ export async function runScheduledCatalogueMaintenance(authorization: string | n
         const due = selectPublishedAtsChecks(page.rows, assessments, reports, nowMs);
         const selected = due.slice(0, LIVE_TARGETS);
         summary.selected = selected.length;
+        summary.selectedIds = selected.map(opp => opp.id);
         remainingDue = due.length > selected.length;
-        if (selected.length) {
-          const result = await runScheduledEvidenceAssessmentBatchServer(authorization, {
-            db, lease: lock.lease, nowIso, verifyLive: true, maxHttpRequests: 20,
+        if (lease && selected.length) {
+          const result = await assessMaintenancePlan(principal, {
+            db, lease, nowIso, verifyLive: true, maxHttpRequests: 20,
             publishedRevisions: Object.fromEntries(selected.map(opp => [opp.id, computeOpportunityInputRevision(opp, null)])),
           });
           summary.persisted = result.persistedCount;
           summary.httpRequests = result.httpRequestsExecuted;
           for (const assessment of result.assessments) {
-            if (await flagAvailability(db, lock.lease, assessment, nowIso)) summary.flagged++;
+            if (await flagAvailability(db, lease, assessment, nowIso)) summary.flagged++;
           }
         }
       }
       summary.sweepContinues = remainingDue || !pageComplete || page.next !== null;
-      if (pageComplete) {
+      if (lease && pageComplete) {
         await db.runTransaction(async tx => {
-          await assertActiveWorkerLeaseInTransaction(tx, db, lock.lease);
+          await assertActiveWorkerLeaseInTransaction(tx, db, lease);
           tx.set(page.cursorRef, { afterId: page.next, updatedAt: nowIso });
         });
       }
     }
-    if (!await finishWorkerLease(db, lock.lease, 'completed', Date.now(), {
+    if (lease && !await finishWorkerLease(db, lease, 'completed', Date.now(), {
       processedCount: summary.selected, succeededCount: summary.persisted + summary.expired,
       failedCount: 0, hasMoreItems: false,
     })) throw new DurableIngestionStoreError('CONFLICT', 'Maintenance lease expired before finalization.', 409);
     return summary;
   } catch (error) {
-    try { await finishWorkerLease(db, lock.lease, 'failed', Date.now(), { retryEligible: true,
+    try { if (lease) await finishWorkerLease(db, lease, 'failed', Date.now(), { retryEligible: true,
       lastErrorMessage: error instanceof Error ? error.message.slice(0, 500) : 'Catalogue maintenance failed' }); }
     catch { /* Preserve original failure. */ }
     throw error;
