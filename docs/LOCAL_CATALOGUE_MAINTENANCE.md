@@ -1,0 +1,41 @@
+# Local catalogue maintenance before deployment
+
+The authenticated CLI uses your existing Firebase Admin credentials and verifies the active, email-verified super-admin in the production project's configured Firestore database. No hosted URL, cron worker secret, browser session, or Vercel deployment is required. Do not commit credentials or put them in reports.
+
+From the repository root in PowerShell:
+
+```powershell
+git pull origin main
+bun install --frozen-lockfile
+$Email = "YOUR_VERIFIED_OWNER_EMAIL"
+$LocalReport = Join-Path $env:TEMP "MaukaLoop-Local-Maintenance.json"
+bun scripts/catalogue-operations.ts maintain-local-catalogue "--email=$Email" "--out=$LocalReport"
+```
+
+The preview only reads Firestore: it selects bounded targets for the five phases, does not acquire a lease, advance a cursor, perform employer HTTP requests, expire records, or publish. Review the selected IDs. The apply run reselects current records; its selections may differ from the preview, especially when the offline phase updates evidence for the subsequent live phase.
+
+```powershell
+bun scripts/catalogue-operations.ts maintain-local-catalogue "--email=$Email" --apply --verify-live "--out=$LocalReport"
+```
+
+Each phase can also be selected individually with `--phase=expiry`, `--phase=offline`, `--phase=live`, `--phase=published`, or `--phase=published_web`. For offline and expiry, only `--apply` is required. Live phases always require both `--apply` and `--verify-live` to execute external checks. All modes use existing governance, HTTP budgets, revision checks and moderation controls.
+
+- Expiry: removes only public projections with a confirmed elapsed official deadline, records the owner in the audit log.
+- Offline: recomputes private ATS evidence for due current captures.
+- Live: verifies exact pending ATS vacancies when only availability needs refresh.
+- Published: checks due ATS listings and creates private moderation tasks for closure/identity conflicts.
+- Published web: checks due registered official notices and flags possible closure/change; ambiguous or unavailable responses do not automatically unpublish.
+
+These are bounded sweeps, not full catalogue rechecks. Apply is limited to one completed run per phase per UTC hour, sharing the scheduled maintenance leases. A completed window is a safe no-op; retry next hour if `sweepContinues` is true. Preview does not reserve work, and concurrent operations can change selections. If a later phase fails, earlier phase results remain in the terminal and completed windows are not rerun.
+
+Separate existing commands remain available to discover new records, recover incomplete ATS captures and generate human review packets:
+
+```powershell
+bun scripts/catalogue-operations.ts run-ingestion "--email=$Email" --max-sources=2 --max-records=5
+bun scripts/catalogue-operations.ts recover-incomplete-ats "--email=$Email" --max-sources=2 --max-records=3
+bun scripts/catalogue-operations.ts review-candidates "--email=$Email"
+bun scripts/catalogue-operations.ts audit-projections "--email=$Email"
+bun scripts/catalogue-operations.ts verify-public-catalogue "--email=$Email"
+```
+
+Discovery and recovery default to dry-run; explicitly add `--apply` after reviewing the source scope. Publication still requires a human-reviewed manifest and the separate explicit publication command. No local command here sets a schedule. After hosting, configure production APP_URL, MAUKALOOP_ENV and CRON_WORKER_SECRET and verify the hosted scheduler separately.

@@ -82,6 +82,7 @@ import {
 import { planTargetedAtsEnrichment, runDurableIngestionBatch } from '@/lib/ingestion/durable-ingestion-orchestrator';
 import { runAutomaticAtsRecovery } from '@/lib/ingestion/ats-recovery-planner';
 import { runPendingAtsEvidenceRefresh } from '@/lib/ingestion/ats-evidence-refresh';
+import { CATALOGUE_MAINTENANCE_PHASES, runOwnerCatalogueMaintenance, type CatalogueMaintenancePhase } from '@/lib/ingestion/scheduled-catalogue-maintenance';
 import {
   EXAM_DEFINITIONS_COLLECTION,
   RECURRING_PROGRAMS_COLLECTION,
@@ -149,6 +150,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'run-ingestion',
   'recover-incomplete-ats',
   'refresh-pending-ats',
+  'maintain-local-catalogue',
   'inspect-staging',
   'audit-staging-quality',
   'reconcile-staging',
@@ -179,6 +181,7 @@ export interface ParsedCatalogueCliArgs {
   pauseNonCompliant: boolean;
   backfillVerifiedMetadata: boolean;
   verifyLive: boolean;
+  maintenancePhase: CatalogueMaintenancePhase | 'all';
   provider: string | null;
   segment: string | null;
   onlyIndiaRelevant: boolean;
@@ -220,6 +223,7 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     pauseNonCompliant: false,
     backfillVerifiedMetadata: false,
     verifyLive: false,
+    maintenancePhase: 'all',
     provider: null,
     segment: null,
     onlyIndiaRelevant: false,
@@ -308,6 +312,14 @@ export function parseCatalogueCliArgs(argv: string[]): ParsedCatalogueCliArgs {
     }
     if (arg === '--allow-non-default-target') {
       result.allowNonDefaultTarget = true;
+      continue;
+    }
+    if (arg.startsWith('--phase=')) {
+      const phase = arg.slice('--phase='.length).trim();
+      if (phase !== 'all' && !(CATALOGUE_MAINTENANCE_PHASES as readonly string[]).includes(phase)) {
+        throw new Error('Invalid maintenance phase: use all, expiry, offline, live, published or published_web.');
+      }
+      result.maintenancePhase = phase as CatalogueMaintenancePhase | 'all';
       continue;
     }
     if (arg.startsWith('--provider=')) {
@@ -551,6 +563,7 @@ Usage:
   npx tsx scripts/catalogue-operations.ts <operation> --email=<owner-email> [options]
 
 Operations:
+  maintain-local-catalogue  Owner-only bounded maintenance without hosting (dry-run default; --phase=all|expiry|offline|live|published|published_web; live apply requires --verify-live)
   inventory                Read authoritative Firestore collection counts & breakdowns
   audit-publications       Read-only audit of /adminAuditLogs publication history (timestamps, operations, roles, IDs)
   audit-projections        Read-only audit comparing canonical /opportunities vs /publicOpportunities projections
@@ -821,6 +834,44 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
   );
 
   switch (args.operation) {
+    case 'maintain-local-catalogue': {
+      if (args.ids.length || args.sourceIds.length || args.file || args.manifest || args.approvePublish ||
+          args.authorizationOverride || args.allowNonDefaultTarget || args.maxRecords !== null ||
+          args.maxSources !== null || args.maxRequests !== null) {
+        throw new Error('Local maintenance automatically selects bounded production targets; explicit IDs, limits, manifests, authorization overrides and publication flags are not supported.');
+      }
+      const phases: CatalogueMaintenancePhase[] = args.maintenancePhase === 'all'
+        ? ['expiry', 'offline', 'live', 'published', 'published_web'] : [args.maintenancePhase];
+      if (mode === 'apply' && phases.some(phase => ['live', 'published', 'published_web'].includes(phase)) && !args.verifyLive) {
+        throw new Error('Local live maintenance requires --apply --verify-live. Use a dry-run or --phase=expiry or --phase=offline for no external verification.');
+      }
+      const results: Awaited<ReturnType<typeof runOwnerCatalogueMaintenance>>[] = [];
+      // Use the same UTC hourly idempotency window as the hosted scheduler.
+      const windowKey = nowIso.slice(0, 13);
+      for (const phase of phases) {
+        const result = await runOwnerCatalogueMaintenance(actor, { db, phase, mode, verifyLive: args.verifyLive, windowKey });
+        results.push(result);
+        // Preserve progress if a later phase fails.
+        console.log(JSON.stringify({ operation: 'maintain-local-catalogue-phase', ...result }, null, 2));
+      }
+      const report = {
+        operation: 'maintain-local-catalogue', mode, windowKey, phases: results,
+        httpRequests: results.reduce((sum, result) => sum + result.httpRequests, 0),
+        expired: results.reduce((sum, result) => sum + result.expired, 0),
+        persisted: results.reduce((sum, result) => sum + result.persisted, 0),
+        flagged: results.reduce((sum, result) => sum + result.flagged, 0),
+        sweepContinues: results.some(result => result.sweepContinues), autoPublishedCount: 0,
+        reportSavedTo: args.out || null,
+      };
+      if (args.out) {
+        const outPath = ensureSafeLocalPath(args.out);
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      }
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+
     case 'inventory': {
       const diagnostics = await collectCatalogueDiagnostics({ db, nowIso });
       console.log(JSON.stringify({ operation: 'inventory', diagnostics }, null, 2));
