@@ -16,6 +16,7 @@
  * - Always preserve self-approval restrictions and mandatory decision reasons.
  */
 
+import { countOpenAvailabilityReports } from '@/lib/admin/application-feedback-analytics';
 import {
   detectDuplicateOpportunities,
   getCanonicalLifecycleStatus,
@@ -501,6 +502,7 @@ export function buildUnifiedModerationInbox(params: {
   }
 
   // 5. Student Issue Reports
+  const availabilitySignals = countOpenAvailabilityReports(reports);
   for (const rep of reports) {
     const isActionable = rep.status === 'open';
     const highRiskReason = /scam|fake|fraud|fee|broken|expired|misleading/i.test(
@@ -512,14 +514,17 @@ export function buildUnifiedModerationInbox(params: {
         ? 'critical'
         : 'high';
 
+    const availabilitySignal = isActionable && (rep.reason === 'Broken link' || rep.reason === 'Expired opportunity') ? availabilitySignals.get(rep.opportunityId) : undefined;
     const reasons = [
       `Student report: ${rep.reason}`,
+      ...(availabilitySignal && availabilitySignal.distinctReporters > 1 ? [`At least ${availabilitySignal.distinctReporters} distinct accounts reported broken links or closure for this listing (loaded reports only)`] : []),
       ...(isActionable ? ['Requires moderator verification and explicit resolution note'] : []),
     ];
 
     const age = formatReviewAge(rep.createdAt || null, referenceMs);
     const priorityScore =
       (isActionable ? 230 : 0) +
+      Math.min(60, Math.max(0, (availabilitySignal?.distinctReporters ?? 0) - 1) * 15) +
       SEVERITY_WEIGHT[severity] +
       Math.min(48, Math.floor((age.hours || 0) / 2));
 

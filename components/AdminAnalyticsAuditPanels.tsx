@@ -55,6 +55,52 @@ import {
   type StudentDiscoveryPayload,
 } from '@/lib/admin/analytics-audit';
 
+import type { ApplicationFeedbackAnalytics } from '@/lib/admin/application-feedback-analytics';
+
+function ApplicationFeedbackPanel({ feedback, onOpenModeration }: { feedback: ApplicationFeedbackAnalytics; onOpenModeration?: () => void }) {
+  return (
+    <section className={styles.surfaceCard} aria-labelledby="application-feedback-heading">
+      <div className={styles.cardHeader}>
+        <div className={styles.cardTitleGroup}>
+          <h3 id="application-feedback-heading" className={styles.cardTitle}>Application outcome feedback</h3>
+          <p className={styles.cardSubtitle}>Current tracker snapshot, independent of the date filter. Applied share measures self-reported application outcomes, not external clicks or employer-confirmed applications. Saved-only records are excluded.</p>
+        </div>
+        {onOpenModeration && <button type="button" className={styles.secondaryCta} onClick={onOpenModeration}>Open moderation <ArrowUpRight size={14} /></button>}
+      </div>
+      <p className={styles.noticeBody}>Small outcome cohorts below {feedback.privacyThreshold} accounts are hidden. Individual responses are never displayed.{feedback.catalogueScopePartial ? ' Catalogue coverage is bounded; only matched listings are included.' : ''}</p>
+      {feedback.outcomeAvailability !== 'available' ? <p className={styles.noticeBody} role="status">{feedback.outcomeAvailability === 'partial' ? 'Bounded tracker scan incomplete; exact counts and rates are withheld.' : 'Tracker outcomes are unavailable from authoritative storage.'}</p> : (
+        <>
+          {feedback.outcomes.length === 0 ? <p className={styles.noticeBody}>No opportunity has enough recorded outcomes to display a privacy-safe rate.</p> : (
+            <div className={styles.tableScroll}><table className={styles.dataTable}>
+              <caption className="sr-only">Current self-reported outcomes by opportunity</caption>
+              <thead><tr><th scope="col">Opportunity</th><th scope="col">Applied</th><th scope="col">Not applied</th><th scope="col">Applied share</th></tr></thead>
+              <tbody>{feedback.outcomes.map((row) => <tr key={row.id}><td>{row.title}<p className={styles.noticeBody}>{row.organization}</p></td><td>{formatMetricNumber(row.appliedCount)}</td><td>{formatMetricNumber(row.notAppliedCount)}</td><td>{formatMetricPercent(row.appliedSharePercent)}</td></tr>)}</tbody>
+            </table></div>
+          )}
+          <h4 className={styles.fieldLabel}>Why accounts did not apply</h4>
+          {feedback.reasons.length === 0 ? <p className={styles.noticeBody}>No reason cohort reached the privacy threshold.</p> : (
+            <div className={styles.tableScroll}><table className={styles.dataTable}>
+              <caption className="sr-only">Distinct accounts per non-application reason</caption>
+              <thead><tr><th scope="col">Reason</th><th scope="col">Distinct accounts</th></tr></thead>
+              <tbody>{feedback.reasons.map((row) => <tr key={row.reason}><td>{row.label}</td><td>{formatMetricNumber(row.distinctAccounts)}</td></tr>)}</tbody>
+            </table><p className={styles.noticeBody}>An account may report different reasons for different opportunities; do not sum these groups.</p></div>
+          )}
+        </>
+      )}
+      <h4 className={styles.fieldLabel}>Open availability reports</h4>
+      <p className={styles.noticeBody}>Confirmed student reports requiring verification. Distinct accounts are counted once per listing, not once per report. No report automatically closes a listing.</p>
+      {feedback.reportAvailability !== 'available' && <p className={styles.noticeBody} role="status">{feedback.reportAvailability === 'partial' ? 'Report scan is bounded; counts are lower bounds, not totals.' : 'Open report data is unavailable.'}</p>}
+      {feedback.availabilityReports.length > 0 ? (
+        <div className={styles.tableScroll}><table className={styles.dataTable}>
+          <caption className="sr-only">Open availability reports by opportunity</caption>
+          <thead><tr><th scope="col">Opportunity</th><th scope="col">Broken link</th><th scope="col">Closed / expired</th><th scope="col">Distinct reporters</th></tr></thead>
+          <tbody>{feedback.availabilityReports.map((row) => <tr key={row.id}><td>{row.title}<p className={styles.noticeBody}>{row.organization}</p></td><td>{formatMetricNumber(row.brokenLinkReporters)}</td><td>{formatMetricNumber(row.expiredReporters)}</td><td>{formatMetricNumber(row.distinctReporters)}</td></tr>)}</tbody>
+        </table></div>
+      ) : feedback.reportAvailability === 'available' ? <p className={styles.noticeBody}>No open broken-link or expiry reports for included listings.</p> : null}
+    </section>
+  );
+}
+
 function MetricKpiCard({
   label,
   value,
@@ -1146,8 +1192,12 @@ export function CatalogueIntelligencePanel({
 
 export function StudentDiscoveryPanel({
   discovery,
+  applicationFeedback,
+  onOpenModeration,
 }: {
   discovery: StudentDiscoveryPayload;
+  applicationFeedback?: ApplicationFeedbackAnalytics;
+  onOpenModeration?: () => void;
 }) {
   return (
     <div className={styles.panelStack}>
@@ -1169,6 +1219,8 @@ export function StudentDiscoveryPanel({
           </div>
         </div>
       </div>
+
+      {applicationFeedback && <ApplicationFeedbackPanel feedback={applicationFeedback} onOpenModeration={onOpenModeration} />}
 
       {discovery.availability === 'unavailable' ? (
         <ExperienceState

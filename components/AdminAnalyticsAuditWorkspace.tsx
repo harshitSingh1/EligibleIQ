@@ -147,6 +147,7 @@ export default function AdminAnalyticsAuditWorkspace({
   }, [auditFilters.q, auditFilters.actor]);
 
   const isAnalyticsTab = activeTab !== 'audit';
+  const includeFeedback = activeTab === 'discovery';
 
   // Fetch authoritative analytics payload when viewing any analytics tab
   useEffect(() => {
@@ -166,7 +167,7 @@ export default function AdminAnalyticsAuditWorkspace({
           throw new Error('Authentication session is unavailable. Please sign in again.');
         }
         const res = await fetch(
-          `/api/v1/admin/analytics?window=${encodeURIComponent(timeWindow)}`,
+          `/api/v1/admin/analytics?window=${encodeURIComponent(timeWindow)}${includeFeedback ? '&includeFeedback=1' : ''}`,
           {
             method: 'GET',
             headers: {
@@ -214,7 +215,7 @@ export default function AdminAnalyticsAuditWorkspace({
       cancelled = true;
       controller.abort();
     };
-  }, [canViewAnalytics, isAnalyticsTab, timeWindow, refreshTick]);
+  }, [canViewAnalytics, isAnalyticsTab, includeFeedback, timeWindow, refreshTick]);
 
   // Build query params for audit-logs endpoint
   const buildAuditQueryParams = useCallback(
@@ -588,7 +589,7 @@ export default function AdminAnalyticsAuditWorkspace({
                 onOnboardSourceCandidate={onOnboardSourceCandidate}
               />
             ) : activeTab === 'discovery' ? (
-              <StudentDiscoveryPanel discovery={analyticsData.studentDiscovery} />
+              <StudentDiscoveryPanel discovery={analyticsData.studentDiscovery} applicationFeedback={analyticsData.applicationFeedback} onOpenModeration={onOpenModeration} />
             ) : (
               <OperationalHealthPanel
                 operations={analyticsData.operationalHealth}

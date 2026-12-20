@@ -49,6 +49,8 @@ import {
 } from '@/lib/opportunities-data';
 import type { OrganizationOpportunitySubmission } from '@/lib/organizations/organization-engine';
 import type { AnalyticsEventRecord } from '@/lib/analytics/analytics-engine';
+import type { ApplicationFeedbackAnalytics } from '@/lib/admin/application-feedback-analytics';
+import { loadApplicationFeedbackAnalytics } from '@/lib/backend/analytics/application-feedback-service';
 
 export type AnalyticsTimeWindow = '7d' | '30d' | '90d' | 'all';
 
@@ -266,6 +268,7 @@ export interface AdminAnalyticsPayload {
   disclosures: BoundedDatasetDisclosure[];
   catalogue: CatalogueIntelligencePayload;
   studentDiscovery: StudentDiscoveryPayload;
+  applicationFeedback?: ApplicationFeedbackAnalytics;
   operationalHealth: OperationalHealthPayload;
 }
 
@@ -1278,6 +1281,11 @@ export async function GET(req: NextRequest) {
     },
   };
 
+  const applicationFeedback = req.nextUrl.searchParams.get('includeFeedback') === '1'
+    ? await loadApplicationFeedbackAnalytics(db,
+        catalogueAvailable ? realOpps.map(({ id, title, organization }) => ({ id, title, organization })) : null,
+        realOpps.length >= MAX_CATALOGUE_SCAN)
+    : undefined;
   const payload: AdminAnalyticsPayload = {
     generatedAt: nowIso,
     timeWindow,
@@ -1286,6 +1294,7 @@ export async function GET(req: NextRequest) {
     disclosures,
     catalogue: cataloguePayload,
     studentDiscovery: studentDiscoveryPayload,
+    ...(applicationFeedback ? { applicationFeedback } : {}),
     operationalHealth: operationalHealthPayload,
   };
 
