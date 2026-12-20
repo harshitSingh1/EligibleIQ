@@ -389,6 +389,11 @@ export function PublicOpportunityDetailClient({
                 <span>Compare with others</span>
               </Link>
 
+              <Link
+                href={`/?tab=discover&opp=${encodeURIComponent(opportunity.id)}`}
+                className="w-full min-h-[44px] inline-flex items-center justify-center rounded-full border border-[var(--eiq-border)] text-[var(--eiq-ink)] text-sm font-semibold hover:border-[var(--eiq-primary)]"
+              >Record application outcome</Link>
+
               <div className="pt-4 border-t border-[var(--eiq-border)] space-y-2.5 text-xs text-[var(--eiq-muted)]">
                 <div className="flex items-center justify-between gap-2">
                   <span>Source Verification</span>

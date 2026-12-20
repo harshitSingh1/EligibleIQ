@@ -31,6 +31,7 @@ import {
   TrackedApplication,
   ApplicationStage,
   OpportunityCategory,
+  ReportReason,
   APPLICATION_STAGES,
   RECURRING_PROGRAMS,
 } from '@/lib/opportunities-data';
@@ -70,6 +71,8 @@ import {
   TextareaInput,
 } from '@/components/ui/design-system';
 
+import { NOT_APPLIED_REASONS, canRecordNotApplied, reportForNotAppliedReason, type NotAppliedReason } from '@/lib/tracker/application-feedback';
+
 export interface OpportunityDetailDrawerProps {
   inspectedOppId: string | null;
   opportunities: OpportunityRecord[];
@@ -83,10 +86,11 @@ export interface OpportunityDetailDrawerProps {
     opp: OpportunityRecord,
     stage: ApplicationStage,
     notes?: string,
-    reminderDate?: string
+    reminderDate?: string,
+    notAppliedReason?: NotAppliedReason | null
   ) => Promise<void> | void;
   onRemoveApplication: (oppId: string) => Promise<void> | void;
-  onReportOpportunity: (opp: OpportunityRecord) => void;
+  onReportOpportunity: (opp: OpportunityRecord, reason?: ReportReason, details?: string) => void;
   onNavigateToPassport: (section?: 'education' | 'skills' | 'goals' | 'preferences') => void;
   onToggleFollowProgram?: (programId: string) => Promise<void> | void;
   onExploreCategory?: (category: OpportunityCategory) => void;
@@ -137,6 +141,8 @@ export default function OpportunityDetailDrawer({
   const [externalClickPromptOppId, setExternalClickPromptOppId] = useState<
     string | null
   >(null);
+  const [feedbackChoice, setFeedbackChoice] = useState<{ oppId: string; reason: NotAppliedReason | '' } | null>(null);
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
   const [checklistRevision, setChecklistRevision] = useState(0);
 
   const [draftTrackerNotes, setDraftTrackerNotes] = useState<
@@ -287,7 +293,8 @@ export default function OpportunityDetailDrawer({
     );
   }
 
-  const isExternalPromptVisible = externalClickPromptOppId === opp.id;
+  const canRecordOutcome = !opp.isDemoData && canRecordNotApplied(savedRecord?.stage, savedRecord?.appliedAt);
+  const isExternalPromptVisible = canRecordOutcome && externalClickPromptOppId === opp.id;
   const isTrackerEditorOpen = showTrackerEditorForId === opp.id;
 
   const currentNotesValue =
@@ -570,7 +577,7 @@ export default function OpportunityDetailDrawer({
                     href={primaryAction.targetUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => setExternalClickPromptOppId(opp.id)}
+                    onClick={() => { if (canRecordOutcome) { setFeedbackChoice(null); setExternalClickPromptOppId(opp.id); } }}
                     className={`px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-full inline-flex items-center gap-1.5 transition-colors ${
                       deadlineStatus.isExpiredOrClosed
                         ? 'bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] text-[var(--eiq-ink)] border border-[var(--eiq-border)]'
@@ -683,58 +690,80 @@ export default function OpportunityDetailDrawer({
             </div>
           </div>
 
+          {canRecordOutcome && !isExternalPromptVisible && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {savedRecord?.notAppliedReason && (
+                <span className="text-xs text-[var(--eiq-muted)]">
+                  Not applied: {NOT_APPLIED_REASONS[savedRecord.notAppliedReason]}
+                </span>
+              )}
+              <Button variant="secondary" size="sm" onClick={() => {
+                setFeedbackChoice(null);
+                setExternalClickPromptOppId(opp.id);
+              }}>Record application outcome</Button>
+            </div>
+          )}
+
           {isExternalPromptVisible && (
-            <div className="bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] rounded-xl p-4 space-y-3">
               <div>
-                <div className="font-semibold text-[var(--eiq-ink)]">
-                  Opened official portal in a new tab
-                </div>
-                <p className="text-[11px] text-[var(--eiq-muted)] mt-0.5">
-                  EligibleIQ does not automatically mark opportunities as Applied
-                  when you open an external link. Would you like to update your
-                  personal Application Tracker?
+                <div className="font-semibold text-[var(--eiq-ink)]">Did you apply for this opportunity?</div>
+                <p className="text-xs text-[var(--eiq-muted)] mt-1">
+                  Your answer updates your private tracker. Opening an official link does not count as applying.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    onSaveOrUpdateApplication(
-                      opp,
-                      'Preparing',
-                      savedRecord?.notes,
-                      savedRecord?.reminderDate
-                    );
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="primary" size="sm" disabled={feedbackSaving} onClick={async () => {
+                  setFeedbackSaving(true);
+                  try {
+                    await onSaveOrUpdateApplication(opp, 'Applied', savedRecord?.notes, savedRecord?.reminderDate, null);
                     setExternalClickPromptOppId(null);
-                  }}
-                >
-                  Mark as Preparing
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    const todayIso = new Date().toISOString().slice(0, 10);
-                    onSaveOrUpdateApplication(
-                      opp,
-                      'Applied',
-                      savedRecord?.notes || `Applied on ${todayIso}`,
-                      savedRecord?.reminderDate
-                    );
-                    setExternalClickPromptOppId(null);
-                  }}
-                >
-                  Mark as Applied
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setExternalClickPromptOppId(null)}
-                  className="px-2 py-1 min-h-[36px] text-[11px] text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer"
-                >
-                  Dismiss
-                </button>
+                    setFeedbackChoice(null);
+                  } finally { setFeedbackSaving(false); }
+                }}>Mark as Applied</Button>
+                <Button variant="secondary" size="sm" disabled={feedbackSaving} onClick={() =>
+                  setFeedbackChoice({ oppId: opp.id, reason: savedRecord?.notAppliedReason ?? '' })
+                }>Not applied</Button>
+                <button type="button" disabled={feedbackSaving} onClick={() => {
+                  setExternalClickPromptOppId(null);
+                  setFeedbackChoice(null);
+                }} className="px-2 py-1 min-h-[36px] text-xs text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)]">Dismiss</button>
               </div>
+              {feedbackChoice?.oppId === opp.id && (
+                <div className="space-y-2">
+                  <label htmlFor={trackerFormId + '-reason'} className="block text-sm font-medium text-[var(--eiq-ink)]">Why did you not apply?</label>
+                  <select
+                    id={trackerFormId + '-reason'}
+                    value={feedbackChoice.reason}
+                    disabled={feedbackSaving}
+                    onChange={(event) => setFeedbackChoice({ oppId: opp.id, reason: event.target.value as NotAppliedReason | '' })}
+                    className="w-full min-h-[44px] rounded-lg border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-[var(--eiq-ink)] px-3 text-sm"
+                  >
+                    <option value="">Select a reason</option>
+                    {Object.entries(NOT_APPLIED_REASONS).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  {feedbackChoice.reason && reportForNotAppliedReason(feedbackChoice.reason) && (
+                    <p className="text-xs text-[var(--eiq-muted)]">You can also confirm a report for moderator review. This does not automatically close the listing.</p>
+                  )}
+                  <Button variant="primary" size="sm" disabled={!feedbackChoice.reason || feedbackSaving} onClick={async () => {
+                    const reason = feedbackChoice.reason;
+                    if (!reason || !canRecordOutcome) return;
+                    setFeedbackSaving(true);
+                    try {
+                      await onSaveOrUpdateApplication(opp, savedRecord?.stage ?? 'Interested', savedRecord?.notes, savedRecord?.reminderDate, reason);
+                      setExternalClickPromptOppId(null);
+                      setFeedbackChoice(null);
+                      const report = reportForNotAppliedReason(reason);
+                      if (report) {
+                        onClose();
+                        onReportOpportunity(opp, report.reason, report.details);
+                      }
+                    } finally { setFeedbackSaving(false); }
+                  }}>{feedbackChoice.reason && reportForNotAppliedReason(feedbackChoice.reason) ? 'Save reason & review report' : 'Save reason'}</Button>
+                </div>
+              )}
             </div>
           )}
 

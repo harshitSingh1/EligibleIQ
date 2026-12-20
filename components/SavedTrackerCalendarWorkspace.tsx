@@ -1,5 +1,6 @@
 'use client';
 
+import { NOT_APPLIED_REASONS, isNotAppliedReason } from '@/lib/tracker/application-feedback';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import workspaceStyles from './StudentWorkspaceD04.module.css';
@@ -1585,6 +1586,7 @@ export function SavedTrackerCalendarWorkspace({
                             <p className="text-sm font-medium text-[var(--eiq-muted)] mt-0.5">
                               {app.organization}
                             </p>
+                            {isNotAppliedReason(app.notAppliedReason) && <p className="text-xs text-[var(--eiq-muted)] mt-1">Not applied: {NOT_APPLIED_REASONS[app.notAppliedReason]}</p>}
                           </div>
 
                           {/* 4-Step Inline Mini Journey Bar */}

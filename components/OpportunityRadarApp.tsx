@@ -1,5 +1,6 @@
 'use client';
 
+import type { NotAppliedReason } from '@/lib/tracker/application-feedback';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
 import React, { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
@@ -1200,7 +1201,8 @@ export default function OpportunityRadarApp({
     opp: OpportunityRecord,
     stage: ApplicationStage = 'Saved',
     notes?: string,
-    reminderDate?: string
+    reminderDate?: string,
+    notAppliedReason?: NotAppliedReason | null
   ) => {
     const { updatedApplication, applications: nextApps } =
       upsertCanonicalApplication({
@@ -1210,6 +1212,7 @@ export default function OpportunityRadarApp({
         stage,
         notes,
         reminderDate,
+        notAppliedReason,
         isSavedBookmark: true,
       });
 
@@ -3606,9 +3609,12 @@ export default function OpportunityRadarApp({
         onSelectOpportunity={(nextId) => setInspectedOppId(nextId)}
         onSaveOrUpdateApplication={handleSaveOrUpdateApplication}
         onRemoveApplication={handleRemoveApplication}
-        onReportOpportunity={(targetOpp) => {
+        onReportOpportunity={(targetOpp, reason, details) => {
           setReportingOpp(targetOpp);
+          setReportIssueReason(reason ?? 'Broken link');
+          setReportDescription(details ?? '');
           setReportErrors({});
+          setReportSubmitError(null);
         }}
         onNavigateToPassport={(section) => {
           setFocusedPassportSection(section || null);

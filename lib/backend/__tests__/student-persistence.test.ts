@@ -59,3 +59,13 @@ describe('01B.04 persistence boundaries',()=>{
   expect(()=>partitionStudentPatch({examQualifications:'invalid'})).toThrow();
  });
 });
+
+describe('Private outcome reason read boundary', () => {
+ it('rejects unknown or contradictory reasons and respects an explicit clear', () => {
+  const base = {userId:'uid-a',opportunityId:'opp-1',stage:'Interested'};
+  expect(normalizeOwnedApplication('a',base,'uid-a',{notAppliedReason:'broken_link'})?.notAppliedReason).toBe('broken_link');
+  expect(normalizeOwnedApplication('a',base,'uid-a',{notAppliedReason:'invalid'})?.notAppliedReason).toBeNull();
+  expect(normalizeOwnedApplication('a',{...base,stage:'Interview'},'uid-a',{notAppliedReason:'expired'})?.notAppliedReason).toBeNull();
+  expect(normalizeOwnedApplication('a',{...base,notAppliedReason:'expired'},'uid-a',{notAppliedReason:null})?.notAppliedReason).toBeNull();
+ });
+});
