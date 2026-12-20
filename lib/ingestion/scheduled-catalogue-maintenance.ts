@@ -1,0 +1,224 @@
+/**
+ * Bounded hosted maintenance. Scheduler credentials authorize only this narrow
+ * evidence/expiry capability, never admin review or publication.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
+import { invalidateCacheNamespace } from '@/lib/backend/core/api-utils';
+import {
+  acquireWorkerLease, assertActiveWorkerLeaseInTransaction, authorizeScheduler, finishWorkerLease, type WorkerLease,
+} from '@/lib/backend/workers/durable-worker-lease';
+import { MODERATION_ESCALATION_TASKS_COLLECTION, normalizeWorkerWindowKey } from '@/lib/backend/workers/durable-worker-engine';
+import { countOpenAvailabilityReports, OPEN_AVAILABILITY_REPORT_SCAN_LIMIT } from '@/lib/admin/application-feedback-analytics';
+import { resolveAtsApiEndpoint } from '@/lib/catalogue/evidence-revalidation';
+import { isValidIsoCalendarDate, readCatalogueRecord } from '@/lib/catalogue/records';
+import { detectContradictoryDeadlineFields, isOpportunityDeadlineExpired, parseExactOfficialDeadlineTimestamp, type OpportunityRecord } from '@/lib/opportunities-data';
+import { DurableIngestionStoreError } from '@/lib/ingestion/durable-firestore-store';
+import { planPendingAtsEvidence } from '@/lib/ingestion/ats-evidence-refresh';
+import {
+  computeOpportunityInputRevision, FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION, loadEvidenceAssessmentsByTargets, runScheduledEvidenceAssessmentBatchServer,
+} from '@/lib/ingestion/evidence-assessment-service';
+import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
+
+export const CATALOGUE_MAINTENANCE_PHASES = ['offline', 'live', 'published', 'expiry'] as const;
+export type CatalogueMaintenancePhase = typeof CATALOGUE_MAINTENANCE_PHASES[number];
+
+const PAGE = 250;
+const LIVE_TARGETS = 6;
+const EXPIRY_TARGETS = 25;
+const DAY = 24 * 60 * 60_000;
+const REPORTED_RETRY = 6 * 60 * 60_000;
+const CURSORS = 'catalogueMaintenanceState';
+
+export function hasElapsedKnownDeadline(opp: OpportunityRecord, nowIso: string): boolean {
+  // Never infer closure from unspecified dates, report counts, HTTP errors,
+  // a contradictory rolling flag or a status-only closure marker.
+  return opp.status === 'published' && opp.deadlineType === 'Officially announced' &&
+    (isValidIsoCalendarDate(opp.deadline) || Boolean(parseExactOfficialDeadlineTimestamp(opp.deadlineExactAt)) || Boolean(parseExactOfficialDeadlineTimestamp(opp.deadline))) &&
+    !detectContradictoryDeadlineFields(opp, nowIso).isContradictory &&
+    // Ignore status-only closure markers and let the authoritative IST date
+    // evaluator determine whether the actual closing instant elapsed.
+    isOpportunityDeadlineExpired({
+      deadline: opp.deadline, deadlineExactAt: opp.deadlineExactAt,
+      status: 'published', deadlineType: 'Officially announced',
+    }, nowIso);
+}
+
+export function selectPublishedAtsChecks(
+  rows: OpportunityRecord[], assessments: Record<string, PersistedVerificationAssessment>,
+  reports: ReadonlyMap<string, { distinctReporters: number }>, nowMs: number,
+): OpportunityRecord[] {
+  const nowIso = new Date(nowMs).toISOString();
+  const due = rows.filter(opp => {
+    if (opp.status !== 'published' || !opp.primarySourceId || !resolveAtsApiEndpoint(opp) ||
+        isOpportunityDeadlineExpired(opp, nowIso)) return false;
+    const prev = assessments[opp.id];
+    if (!prev || prev.inputRevision !== computeOpportunityInputRevision(opp, null) ||
+        prev.verificationMode !== 'live_revalidated') return true;
+    const age = nowMs - Date.parse(prev.assessedAt);
+    return !Number.isFinite(age) || age < 0 || age >= (reports.has(opp.id) ? REPORTED_RETRY : DAY);
+  });
+  return due.sort((a, b) => (reports.get(b.id)?.distinctReporters || 0) - (reports.get(a.id)?.distinctReporters || 0) ||
+    (Date.parse(assessments[a.id]?.assessedAt || '') || 0) - (Date.parse(assessments[b.id]?.assessedAt || '') || 0) ||
+    a.id.localeCompare(b.id));
+}
+
+async function readPublishedPage(db: Firestore, phase: 'published' | 'expiry') {
+  const cursorRef = db.collection(CURSORS).doc(phase);
+  const cursorDoc = await cursorRef.get();
+  const cursor = cursorDoc.data()?.afterId;
+  let query = db.collection('opportunities').where('status', '==', 'published').orderBy(FieldPath.documentId());
+  if (typeof cursor === 'string' && cursor) query = query.startAfter(cursor);
+  const snap = await query.limit(PAGE).get();
+  return { cursorRef, next: snap.docs.length === PAGE ? snap.docs[snap.docs.length - 1].id : null,
+    rows: snap.docs.flatMap(doc => {
+      const data = doc.data();
+      const parsed = readCatalogueRecord(doc.id, data, { allowDraftStatus: false });
+      return parsed ? [{ ...data, ...parsed, id: doc.id } as OpportunityRecord] : [];
+    }), scanned: snap.docs.length };
+}
+
+async function expireOne(db: Firestore, lease: WorkerLease, id: string, nowIso: string): Promise<boolean> {
+  const auditId = 'aud-' + randomUUID();
+  return db.runTransaction(async tx => {
+    const ref = db.collection('opportunities').doc(id);
+    const snap = await tx.get(ref);
+    await assertActiveWorkerLeaseInTransaction(tx, db, lease);
+    const opp = snap.exists ? readCatalogueRecord(id, snap.data()!, { allowDraftStatus: false }) : null;
+    if (!opp || !hasElapsedKnownDeadline(opp, nowIso)) return false;
+    tx.update(ref, { status: 'expired', lifecycleState: 'expired', updatedAt: nowIso,
+      lastContentChangeAt: nowIso, revisionCount: (opp.revisionCount || 0) + 1 });
+    tx.delete(db.collection('publicOpportunities').doc(id));
+    tx.create(db.collection('adminAuditLogs').doc(auditId), {
+      id: auditId, actorUid: 'cron-worker', actorEmail: 'scheduler', actorRole: 'system',
+      action: 'opportunity_expired', targetEntityType: 'opportunity', targetEntityId: id,
+      targetLabel: opp.title, previousState: opp.lifecycleState || opp.status, newState: 'expired',
+      reason: 'Recorded official deadline elapsed under IST evaluation; no external verification claimed.',
+      timestamp: nowIso,
+    });
+    return true;
+  });
+}
+
+/** One private task per canonical revision and signal; never resolves reports or changes publication. */
+async function flagAvailability(db: Firestore, lease: WorkerLease, assessment: PersistedVerificationAssessment, nowIso: string) {
+  const availability = assessment.checks.find(check => check.id === 'availability');
+  const identity = assessment.checks.find(check => check.id === 'identity');
+  const finding = availability?.result === 'failed' ? availability : identity?.result === 'conflict' ? identity : null;
+  if (!finding) return false;
+  const taskId = 'mod_ats_' + createHash('sha256').update(
+    assessment.targetId + ':' + assessment.inputRevision + ':' + finding.id + ':' + finding.result
+  ).digest('hex').slice(0, 24);
+  return db.runTransaction(async tx => {
+    const ref = db.collection(MODERATION_ESCALATION_TASKS_COLLECTION).doc(taskId);
+    const [task, canonical, persisted] = await Promise.all([tx.get(ref),
+      tx.get(db.collection('opportunities').doc(assessment.targetId)),
+      tx.get(db.collection(FIRESTORE_EVIDENCE_VERIFICATION_COLLECTION).doc(assessment.id))]);
+    await assertActiveWorkerLeaseInTransaction(tx, db, lease);
+    const parsed = canonical.exists ? readCatalogueRecord(canonical.id, canonical.data()!, { allowDraftStatus: false }) : null;
+    const opp = parsed ? { ...canonical.data(), ...parsed, id: canonical.id } as OpportunityRecord : null;
+    if (task.exists || persisted.data()?.version !== assessment.version || !opp || opp.status !== 'published' ||
+        computeOpportunityInputRevision(opp, null) !== assessment.inputRevision) return false;
+    tx.create(ref, {
+      taskId, opportunityId: opp.id, opportunityTitle: opp.title, createdAtIso: nowIso,
+      triggerType: finding.id === 'availability' ? 'SOURCE_UNAVAILABLE_404_OR_5XX' : 'SOURCE_CONTENT_CHANGED',
+      summary: 'Exact ATS verification requires human review: ' + finding.reason.slice(0, 300),
+      status: 'open_for_human_review', jobName: lease.job, windowKey: lease.windowKey,
+      evidenceAssessmentId: assessment.id,
+    });
+    return true;
+  });
+}
+
+export async function runScheduledCatalogueMaintenance(authorization: string | null, options: {
+  db: Firestore; phase: CatalogueMaintenancePhase; windowKey: string; nowMs?: number;
+}) {
+  if (!authorizeScheduler(authorization, process.env.CRON_WORKER_SECRET)) {
+    throw new DurableIngestionStoreError('FORBIDDEN', 'Scheduler authentication required.', 403);
+  }
+  if (!CATALOGUE_MAINTENANCE_PHASES.includes(options.phase)) {
+    throw new DurableIngestionStoreError('VALIDATION_ERROR', 'Unsupported maintenance phase.', 400);
+  }
+  const { db, phase } = options;
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const windowKey = normalizeWorkerWindowKey('catalogue-' + phase + '_' + normalizeWorkerWindowKey(options.windowKey));
+  const lock = await acquireWorkerLease(db, 'source_content_change_detection', windowKey, Date.now(), 15 * 60_000);
+  const summary = { phase, windowKey, alreadyCompleted: lock.state === 'completed',
+    scanned: 0, selected: 0, persisted: 0, expired: 0, flagged: 0, httpRequests: 0,
+    sweepContinues: false, autoPublishedCount: 0 as const };
+  if (lock.state === 'completed') return summary;
+  if (lock.state !== 'acquired') throw new DurableIngestionStoreError('CONFLICT', 'Another catalogue worker is active.', 409);
+  try {
+    if (phase === 'offline' || phase === 'live') {
+      const plan = await planPendingAtsEvidence({ db, nowMs, verifyLive: phase === 'live', maxTargets: LIVE_TARGETS, maxSources: 3 });
+      summary.scanned = plan.scannedPending;
+      summary.selected = plan.selected.length;
+      summary.sweepContinues = plan.scanMayBeTruncated || (plan.counts[phase === 'live' ? 'live_due' : 'offline_due'] || 0) > plan.selected.length;
+      if (plan.selected.length) {
+        const result = await runScheduledEvidenceAssessmentBatchServer(authorization, {
+          db, lease: lock.lease, nowIso, verifyLive: phase === 'live', maxHttpRequests: 20,
+          stagingRevisions: Object.fromEntries(plan.selected.map(row => [row.id, row.inputRevision || ''])),
+        });
+        summary.persisted = result.persistedCount;
+        summary.httpRequests = result.httpRequestsExecuted;
+      }
+    } else {
+      const page = await readPublishedPage(db, phase);
+      summary.scanned = page.scanned;
+      let pageComplete = true;
+      let remainingDue = false;
+      if (phase === 'expiry') {
+        const due = page.rows.filter(opp => hasElapsedKnownDeadline(opp, nowIso));
+        const selected = due.slice(0, EXPIRY_TARGETS);
+        summary.selected = selected.length;
+        pageComplete = due.length <= selected.length;
+        for (const opp of selected) {
+          if (await expireOne(db, lock.lease, opp.id, nowIso)) {
+            summary.expired++;
+            invalidateCacheNamespace('public_opportunities');
+          }
+        }
+      } else {
+        const assessments = await loadEvidenceAssessmentsByTargets(
+          page.rows.map(opp => ({ targetKind: 'opportunity' as const, targetId: opp.id })), { db });
+        // A report only changes priority. Even a large number of reports
+        // cannot suspend a listing or authorize an unapproved source.
+        const reportSnap = await db.collection('reports').where('status', '==', 'open').select('opportunityId', 'reporterId', 'reason', 'status').limit(OPEN_AVAILABILITY_REPORT_SCAN_LIMIT).get();
+        const reports = countOpenAvailabilityReports(reportSnap.docs.map(doc => doc.data()));
+        const due = selectPublishedAtsChecks(page.rows, assessments, reports, nowMs);
+        const selected = due.slice(0, LIVE_TARGETS);
+        summary.selected = selected.length;
+        remainingDue = due.length > selected.length;
+        if (selected.length) {
+          const result = await runScheduledEvidenceAssessmentBatchServer(authorization, {
+            db, lease: lock.lease, nowIso, verifyLive: true, maxHttpRequests: 20,
+            publishedRevisions: Object.fromEntries(selected.map(opp => [opp.id, computeOpportunityInputRevision(opp, null)])),
+          });
+          summary.persisted = result.persistedCount;
+          summary.httpRequests = result.httpRequestsExecuted;
+          for (const assessment of result.assessments) {
+            if (await flagAvailability(db, lock.lease, assessment, nowIso)) summary.flagged++;
+          }
+        }
+      }
+      summary.sweepContinues = remainingDue || !pageComplete || page.next !== null;
+      if (pageComplete) {
+        await db.runTransaction(async tx => {
+          await assertActiveWorkerLeaseInTransaction(tx, db, lock.lease);
+          tx.set(page.cursorRef, { afterId: page.next, updatedAt: nowIso });
+        });
+      }
+    }
+    if (!await finishWorkerLease(db, lock.lease, 'completed', Date.now(), {
+      processedCount: summary.selected, succeededCount: summary.persisted + summary.expired,
+      failedCount: 0, hasMoreItems: false,
+    })) throw new DurableIngestionStoreError('CONFLICT', 'Maintenance lease expired before finalization.', 409);
+    return summary;
+  } catch (error) {
+    try { await finishWorkerLease(db, lock.lease, 'failed', Date.now(), { retryEligible: true,
+      lastErrorMessage: error instanceof Error ? error.message.slice(0, 500) : 'Catalogue maintenance failed' }); }
+    catch { /* Preserve original failure. */ }
+    throw error;
+  }
+}

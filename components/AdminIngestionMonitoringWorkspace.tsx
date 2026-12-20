@@ -71,6 +71,8 @@ interface AdminIngestionMonitoringWorkspaceProps {
   initialTab?: MonitoringTabId;
 }
 
+type AvailabilityTask = {taskId: string; opportunityId: string; opportunityTitle: string; summary: string; createdAtIso: string};
+
 interface ParsedFeedResult<T> {
   state: MonitoringFeedState;
   data: T | null;
@@ -169,6 +171,10 @@ export default function AdminIngestionMonitoringWorkspace({
   const [ingestionRuns, setIngestionRuns] = useState<DurableIngestionRunRecord[]>([]);
   const [rawRecords, setRawRecords] = useState<DurableRawRecordDocument[]>([]);
   const [stagingItems, setStagingItems] = useState<DurableIngestionStagingItem[]>([]);
+  const [availabilityTasks, setAvailabilityTasks] = useState<AvailabilityTask[] | null>(null);
+  const [availabilityTasksTruncated, setAvailabilityTasksTruncated] = useState(false);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [busyAvailabilityTask, setBusyAvailabilityTask] = useState<string | null>(null);
   const [workerRuns, setWorkerRuns] = useState<DurableWorkerRunDocument[]>([]);
   const [deadLetters, setDeadLetters] = useState<DurableWorkerDeadLetterDocument[]>([]);
   const [workerCheckpoints, setWorkerCheckpoints] = useState<DurableWorkerCheckpointDocument[]>([]);
@@ -233,6 +239,8 @@ export default function AdminIngestionMonitoringWorkspace({
           signal
         ),
         fetchAuthoritativeFeed<{
+          availabilityTasks?: AvailabilityTask[] | null;
+          availabilityTasksTruncated?: boolean;
           deliverySemantics?: string;
           runs: DurableWorkerRunDocument[];
           deadLetters: DurableWorkerDeadLetterDocument[];
@@ -272,6 +280,8 @@ export default function AdminIngestionMonitoringWorkspace({
       }
 
       setWorkersFeed(workersRes.state);
+      setAvailabilityTasks(Array.isArray(workersRes.data?.availabilityTasks) ? workersRes.data.availabilityTasks : null);
+      setAvailabilityTasksTruncated(workersRes.data?.availabilityTasksTruncated === true);
       if (workersRes.data) {
         setWorkerRuns(Array.isArray(workersRes.data.runs) ? workersRes.data.runs : []);
         setDeadLetters(
@@ -448,6 +458,28 @@ export default function AdminIngestionMonitoringWorkspace({
       });
     } finally {
       setBusyDeadLetterId(null);
+    }
+  };
+
+  const resolveAvailabilityTask = async (taskId: string) => {
+    const reason = (reviewNotes[taskId] || '').trim();
+    if (!canManageSources || busyAvailabilityTask || reason.length < 5) return;
+    setBusyAvailabilityTask(taskId);
+    setActionNotice(null);
+    try {
+      const token = await getTokenRef.current();
+      const response = await fetch('/api/v1/admin/workers', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ action: 'resolve_availability_task', taskId, reason }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.success) throw new Error(json?.error?.message || 'Availability task review failed.');
+      setActionNotice({ tone: 'info', text: 'Review task resolved. No publication status was changed.' });
+      await hydrateAll();
+    } catch (error) {
+      setActionNotice({ tone: 'warn', text: sanitizeUserFacingError(error instanceof Error ? error.message : null, 'Availability task review failed.') });
+    } finally {
+      setBusyAvailabilityTask(null);
     }
   };
 
@@ -1042,6 +1074,25 @@ export default function AdminIngestionMonitoringWorkspace({
             </button>
           )}
         </div>
+
+        <section className="support-surface rounded-xl p-4 space-y-3" aria-label="Published availability review">
+          <h2 className="font-display font-bold text-xl">Published availability review</h2>
+          <p className="text-sm">Exact ATS closure or identity signals require an administrator to review the official source and edit or expire the canonical listing if appropriate. Resolving a task does not change publication.</p>
+          {workersFeed.status !== 'available' || availabilityTasks === null ? <p>Availability task feed unavailable.</p> :
+            availabilityTasks.length === 0 ? <p>No open ATS availability tasks in the scanned records.</p> :
+            availabilityTasks.map(task => <article key={task.taskId} className="border rounded-lg p-3 space-y-2">
+              <h3 className="font-semibold">{task.opportunityTitle}</h3>
+              <p className="text-sm break-words">{task.summary}</p>
+              <p className="text-xs break-words">{task.opportunityId} · {task.createdAtIso}</p>
+              {canManageSources && <><label className="grid gap-1 text-sm">Factual review note
+                <textarea className="support-surface rounded-lg p-2" rows={2} maxLength={500} value={reviewNotes[task.taskId] || ''}
+                  onChange={e => setReviewNotes(notes => ({ ...notes, [task.taskId]: e.target.value }))}/>
+              </label><button type="button" className={styles.btnSecondary}
+                disabled={isOffline || busyAvailabilityTask !== null || (reviewNotes[task.taskId] || '').trim().length < 5}
+                onClick={() => void resolveAvailabilityTask(task.taskId)}>Resolve review task</button></>}
+            </article>)}
+          {availabilityTasksTruncated && <p className="text-sm">Only the first 100 open worker tasks were scanned; more may remain.</p>}
+        </section>
 
         {/* Active Monitoring Panel */}
         {activeTab === 'ingestion_runs' && (

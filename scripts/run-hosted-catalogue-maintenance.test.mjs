@@ -13,7 +13,7 @@ const neverFetch = () => { assert.fail('Network must not be called.'); };
 
 test('default preview needs no hosting credentials and sends no HTTP requests', async () => {
   assert.deepEqual(await executeMaintenance({ env: {}, fetchImpl: neverFetch, log: quiet }), []);
-  assert.equal(createMaintenancePlan().requests.length, 2);
+  assert.equal(createMaintenancePlan().requests.length, 6);
 });
 
 test('disabled scheduling, invalid origin and missing secret fail closed', async () => {
@@ -67,4 +67,28 @@ test('completed durable window and an empty recovery plan are valid no-op outcom
   });
   assert.equal(r[0].alreadyCompleted, true);
   assert.equal(r[1].stagedNew, 0);
+});
+
+
+test('all plans expiry first and bounded private evidence maintenance without publication', async () => {
+  const plan = createMaintenancePlan('all', config);
+  assert.equal(plan.requests.length, 6);
+  assert.equal(plan.requests[0].maintenancePhase, 'expiry');
+  assert.deepEqual(plan.requests.filter(x=>x.action==='maintain_catalogue').map(x=>x.maintenancePhase),
+    ['expiry','offline','live','published']);
+  assert.ok(plan.requests.every(x=>!('decision' in x) && !('opportunityIds' in x)));
+  const result = await executeMaintenance({ operation: 'all', env: config, log: quiet,
+    fetchImpl: async (_url, options) => {
+      const body=JSON.parse(options.body);
+      return Response.json({ success:true,data: body.action==='maintain_catalogue'
+        ? { maintenance:{phase:body.maintenancePhase, autoPublishedCount:0,selected:1,persisted:1,expired:0,flagged:0} }
+        : {run:{autoPublishPolicyEnabled:false,sourcesFailed:0}} });
+    },
+  });
+  assert.equal(result.length,6);
+});
+
+test('rejects any maintenance response claiming automatic publication', async () => {
+  await assert.rejects(executeMaintenance({ operation:'maintenance', env:config, log:quiet,
+    fetchImpl: async()=>Response.json({success:true,data:{maintenance:{phase:'expiry',autoPublishedCount:1,selected:0,persisted:0,expired:0,flagged:0}}}) }));
 });

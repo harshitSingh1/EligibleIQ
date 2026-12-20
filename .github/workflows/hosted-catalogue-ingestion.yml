@@ -10,9 +10,11 @@ on:
           - ingestion
           - recovery
           - both
+          - maintenance
+          - all
         default: preview
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 */2 * * *'
 
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
     # Schedule is inert until the owner deliberately opts in at repository level.
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'preview') || (github.ref == 'refs/heads/main' && vars.MAUKALOOP_SCHEDULER_ENABLED == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,5 +39,5 @@ jobs:
           MAUKALOOP_SCHEDULER_ENABLED: ${{ vars.MAUKALOOP_SCHEDULER_ENABLED }}
           MAUKALOOP_APP_ORIGIN: ${{ vars.MAUKALOOP_APP_ORIGIN }}
           CRON_WORKER_SECRET: ${{ github.ref == 'refs/heads/main' && inputs.operation != 'preview' && secrets.CRON_WORKER_SECRET || '' }}
-          OPERATION: ${{ github.event_name == 'schedule' && 'both' || inputs.operation }}
+          OPERATION: ${{ github.event_name == 'schedule' && 'all' || inputs.operation }}
         run: node scripts/run-hosted-catalogue-maintenance.mjs "$OPERATION"
