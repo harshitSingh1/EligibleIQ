@@ -731,7 +731,7 @@ export default function OpportunityDetailDrawer({
               </div>
               {feedbackChoice?.oppId === opp.id && (
                 <div className="space-y-2">
-                  <label htmlFor={trackerFormId + '-reason'} className="block text-sm font-medium text-[var(--eiq-ink)]">Why didn't you apply?</label>
+                  <label htmlFor={trackerFormId + '-reason'} className="block text-sm font-medium text-[var(--eiq-ink)]">Why did you not apply?</label>
                   <select
                     id={trackerFormId + '-reason'}
                     value={feedbackChoice.reason}
