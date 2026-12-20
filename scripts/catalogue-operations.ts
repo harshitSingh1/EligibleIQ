@@ -2,8 +2,8 @@
  * EligibleIQ — Unified Owner-Operated Production Activation & Ingestion CLI (C02.03A)
  *
  * Designed to be executed directly from Windows PowerShell (or Linux/macOS shells)
- * using the owner's authorized Firebase Admin credentials (GOOGLE_APPLICATION_CREDENTIALS
- * or FIREBASE_SERVICE_ACCOUNT_JSON).
+ * using the owner's authorized Firebase Admin credentials (FIREBASE_SERVICE_ACCOUNT_KEY
+ * as raw/Base64 JSON or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY).
  *
  * Reuses EligibleIQ's existing authoritative services — zero parallel databases,
  * ingestion engines, authentication systems, or source registries.
@@ -781,7 +781,7 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
   const db = getFirebaseAdminFirestore();
   if (!auth || !db) {
     console.error(
-      '[catalogue-operations] ABORTED — Firebase Admin SDK is not initialized. Set GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_SERVICE_ACCOUNT_JSON.'
+      '[catalogue-operations] ABORTED — Firebase Admin SDK is not initialized. Set FIREBASE_SERVICE_ACCOUNT_KEY (raw or Base64 JSON), or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY.'
     );
     process.exit(1);
   }
