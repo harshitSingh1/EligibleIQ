@@ -77,6 +77,7 @@ export interface ModerationEscalationTask {
   createdAtIso: string;
   triggerType:
     | 'SOURCE_CONTENT_CHANGED'
+    | 'SOURCE_POLICY_REVIEW_REQUIRED'
     | 'SOURCE_UNAVAILABLE_404_OR_5XX'
     | 'STALE_LISTING_THRESHOLD_EXCEEDED'
     | 'DEADLINE_NEEDS_CONFIRMATION'

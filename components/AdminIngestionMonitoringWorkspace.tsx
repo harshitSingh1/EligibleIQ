@@ -71,7 +71,7 @@ interface AdminIngestionMonitoringWorkspaceProps {
   initialTab?: MonitoringTabId;
 }
 
-type AvailabilityTask = {taskId: string; opportunityId: string; opportunityTitle: string; summary: string; createdAtIso: string};
+type AvailabilityTask = {taskId: string; opportunityId: string; opportunityTitle: string; summary: string; createdAtIso: string; reviewUrl?: string};
 
 interface ParsedFeedResult<T> {
   state: MonitoringFeedState;
@@ -1077,13 +1077,14 @@ export default function AdminIngestionMonitoringWorkspace({
 
         <section className="support-surface rounded-xl p-4 space-y-3" aria-label="Published availability review">
           <h2 className="font-display font-bold text-xl">Published availability review</h2>
-          <p className="text-sm">Exact ATS closure, identity conflicts, or missing official notices require an administrator to review the official source and edit or expire the canonical listing if appropriate. Resolving a task does not change publication.</p>
+          <p className="text-sm">ATS closure signals, identity conflicts, missing notices and sources without approved automated access require human review. Check the current official application window and edit or expire the listing only when supported. Resolving a task does not change publication.</p>
           {workersFeed.status !== 'available' || availabilityTasks === null ? <p>Availability task feed unavailable.</p> :
             availabilityTasks.length === 0 ? <p>No open source availability tasks in the scanned records.</p> :
             availabilityTasks.map(task => <article key={task.taskId} className="border rounded-lg p-3 space-y-2">
               <h3 className="font-semibold">{task.opportunityTitle}</h3>
               <p className="text-sm break-words">{task.summary}</p>
               <p className="text-xs break-words">{task.opportunityId} · {task.createdAtIso}</p>
+              {task.reviewUrl && task.reviewUrl.startsWith('https://') && <a href={task.reviewUrl} target="_blank" rel="noopener noreferrer" className="text-sm underline">Open official review source</a>}
               {canManageSources && <><label className="grid gap-1 text-sm">Factual review note
                 <textarea className="support-surface rounded-lg p-2" rows={2} maxLength={500} value={reviewNotes[task.taskId] || ''}
                   onChange={e => setReviewNotes(notes => ({ ...notes, [task.taskId]: e.target.value }))}/>

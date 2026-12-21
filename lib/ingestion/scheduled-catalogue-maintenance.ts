@@ -22,7 +22,8 @@ import {
 import { getSourceFromFirestore } from '@/lib/ingestion/durable-firestore-store';
 import { OFFICIAL_WEB_OBSERVATIONS, OFFICIAL_WEB_TARGET_LIMIT, isPublishedOfficialWebCandidate,
   selectPublishedOfficialWebChecks, observePublishedOfficialWebNotice, persistOfficialWebObservation, assessPublishedOfficialWebPolicy,
-  type OfficialWebObservation } from '@/lib/ingestion/published-official-availability';
+  MANUAL_REVIEW_TARGET_LIMIT, publishedManualReviewReason, publishedManualReviewTaskId,
+  publishedManualReviewDue, persistPublishedManualReviewTask, type OfficialWebObservation } from '@/lib/ingestion/published-official-availability';
 import type { SourceRegistryRecord } from '@/lib/ingestion/source-registry';
 import type { PersistedVerificationAssessment } from '@/lib/ingestion/evidence-verification';
 
@@ -273,7 +274,7 @@ async function runCatalogueMaintenance(principal: MaintenancePrincipal, options:
   const lease = lock?.state === 'acquired' ? lock.lease : null;
   const summary = { phase, mode, windowKey, alreadyCompleted: lock?.state === 'completed',
     scanned: 0, selected: 0, selectedIds: [] as string[], persisted: 0, expired: 0, flagged: 0, httpRequests: 0,
-    sweepContinues: false, autoPublishedCount: 0 as const };
+    sweepContinues: false, manualReviewSelected: 0, manualReviewTasks: 0, autoPublishedCount: 0 as const };
   if (lock?.state === 'completed') return summary;
   if (mode === 'apply' && !lease) throw new DurableIngestionStoreError('CONFLICT', 'Another catalogue worker is active.', 409);
   try {
@@ -309,7 +310,19 @@ async function runCatalogueMaintenance(principal: MaintenancePrincipal, options:
           }
         }
       } else if (phase === 'published_web') {
-        const eligible = page.rows.filter(opp => isPublishedOfficialWebCandidate(opp, nowIso));
+        const webRows = page.rows.filter(opp => !resolveAtsApiEndpoint(opp) && !isOpportunityDeadlineExpired(opp, nowIso));
+        const sourceIds = [...new Set(webRows.map(opp => opp.primarySourceId).filter((id): id is string => Boolean(id)))];
+        const sources = new Map(await Promise.all(sourceIds.map(async id => [id, await getSourceFromFirestore(id, { db })] as const)));
+        const held = webRows.filter(opp => Boolean(publishedManualReviewReason(opp, sources.get(opp.primarySourceId || '') || null, nowIso)));
+        const taskStates = new Map<string, { status?: unknown; resolvedAtIso?: unknown }>();
+        for (let offset = 0; offset < held.length; offset += 100) {
+          const docs = await db.getAll(...held.slice(offset, offset + 100).map(row =>
+            db.collection(MODERATION_ESCALATION_TASKS_COLLECTION).doc(publishedManualReviewTaskId(row))));
+          for (const doc of docs) if (doc.exists) taskStates.set(doc.id, doc.data() || {});
+        }
+        const manualDue = held.filter(opp => publishedManualReviewDue(taskStates.get(publishedManualReviewTaskId(opp)), nowMs));
+        const eligible = webRows.filter(opp => isPublishedOfficialWebCandidate(opp, nowIso) &&
+          !publishedManualReviewReason(opp, sources.get(opp.primarySourceId || '') || null, nowIso));
         const prior = new Map<string, OfficialWebObservation>();
         if (eligible.length) {
           const docs = await db.getAll(...eligible.map(opp => db.collection(OFFICIAL_WEB_OBSERVATIONS).doc(opp.id)));
@@ -317,6 +330,19 @@ async function runCatalogueMaintenance(principal: MaintenancePrincipal, options:
         }
         const reportSnap = await db.collection('reports').where('status', '==', 'open').select('opportunityId', 'reporterId', 'reason', 'status').limit(OPEN_AVAILABILITY_REPORT_SCAN_LIMIT).get();
         const reports = countOpenAvailabilityReports(reportSnap.docs.map(doc => doc.data()));
+        // Policy-held records have a separate bounded queue. They do not
+        // consume a crawler slot or generate an external request.
+        const manualSelected = manualDue.sort((a, b) =>
+          (reports.get(b.id)?.distinctReporters || 0) - (reports.get(a.id)?.distinctReporters || 0) ||
+          a.id.localeCompare(b.id)).slice(0, MANUAL_REVIEW_TARGET_LIMIT);
+        summary.manualReviewSelected = manualSelected.length;
+        for (const opp of lease ? manualSelected : []) {
+          if (lease && await persistPublishedManualReviewTask(db, lease, opp, nowIso)) {
+            summary.manualReviewTasks++;
+            summary.persisted++;
+            summary.flagged++;
+          }
+        }
         const due = selectPublishedOfficialWebChecks(eligible, prior, reports, nowMs);
         // At most one notice for each origin per invocation. No full-board crawling.
         const selected: OpportunityRecord[] = [];
@@ -328,9 +354,9 @@ async function runCatalogueMaintenance(principal: MaintenancePrincipal, options:
           selected.push(opp);
           if (selected.length === OFFICIAL_WEB_TARGET_LIMIT) break;
         }
-        summary.selected = selected.length;
-        summary.selectedIds = selected.map(opp => opp.id);
-        remainingDue = due.length > selected.length;
+        summary.selected = selected.length + manualSelected.length;
+        summary.selectedIds = [...manualSelected, ...selected].map(opp => opp.id);
+        remainingDue = due.length > selected.length || manualDue.length > manualSelected.length;
         for (const opp of lease ? selected : []) {
           if (!lease) break;
           const source = await getSourceFromFirestore(opp.primarySourceId!, { db });

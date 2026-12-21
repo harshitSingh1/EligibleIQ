@@ -2039,6 +2039,69 @@ describe('hosted catalogue maintenance planning', () => {
     primarySourceId: 'src-ats-gh-employer', officialUrl: 'https://job-boards.greenhouse.io/employer/jobs/123',
     deadline: 'Unspecified', deadlineType: 'Deadline unspecified', ...overrides,
   } as OpportunityRecord);
+
+  it('creates recurring manual review tasks for unmonitored published notices without fetching or changing publication', async () => {
+    const { runOwnerCatalogueMaintenance } = await import('@/lib/ingestion/scheduled-catalogue-maintenance');
+    const { publishedManualReviewReason, publishedManualReviewTaskId, publishedManualReviewDue, publishedManualReviewUrl } =
+      await import('@/lib/ingestion/published-official-availability');
+    const nowIso = '2026-12-21T02:00:00Z';
+    const nowMs = Date.parse(nowIso);
+    const scholarship = opp({
+      id: 'opp-nsp-example', title: 'Scholarship 2026-27', category: 'Scholarships',
+      primarySourceId: 'src-nsp-gov-in',
+      officialUrl: 'https://scholarships.gov.in/public/schemeGuidelines/example.pdf',
+      deadline: '2026-12-31', deadlineType: 'Officially announced',
+    });
+    const research = opp({ id: 'opp-research', title: 'Research fellowship', category: 'Research',
+      primarySourceId: undefined, officialUrl: 'https://www.jncasr.ac.in/announcements/applications-srfp-2027-opened' });
+    expect(publishedManualReviewReason(scholarship, null, nowIso)).toContain('Registered source missing');
+    expect(publishedManualReviewReason(research, null, nowIso)).toContain('No registered primary source');
+    expect(publishedManualReviewReason(opp(), null, nowIso)).toBeNull();
+    expect(publishedManualReviewReason({ ...scholarship, deadline: '2026-12-19' }, null, nowIso)).toBeNull();
+    expect(publishedManualReviewUrl(scholarship)).toBe('https://scholarships.gov.in/All-Scholarships');
+    expect(publishedManualReviewUrl(research)).toBe(research.officialUrl);
+    expect(publishedManualReviewDue({ status: 'open_for_human_review' }, nowMs)).toBe(false);
+    expect(publishedManualReviewDue({ status: 'resolved', resolvedAtIso: nowIso }, nowMs)).toBe(false);
+    expect(publishedManualReviewDue({ status: 'resolved', resolvedAtIso: nowIso }, nowMs + 7 * 86400000)).toBe(true);
+    const canonical = (listing: OpportunityRecord) => ({
+      ...makeStagingItem('test').proposedOpportunity, ...listing,
+      applicationUrl: listing.officialUrl, lastChecked: '2026-12-16T06:30:00Z',
+      lastVerifiedAt: '2026-12-16T06:30:00Z', verificationStatus: 'officially_verified',
+      deadlineExactAt: undefined, availabilityStatus: listing.deadlineType === 'Officially announced' ? 'official_fixed_deadline' : 'open_deadline_unspecified',
+      applicationCycleType: 'unknown', revisionCount: 2,
+    });
+    const { db, store } = createMockFirestore([
+      ['opportunities/' + scholarship.id, canonical(scholarship)],
+      ['opportunities/' + research.id, canonical(research)],
+      ['publicOpportunities/' + scholarship.id, { title: scholarship.title }],
+    ]);
+    const before = structuredClone(store.get('opportunities/' + scholarship.id));
+    const actor = { ...makeSuperAdminIdentity(), roleStorageAvailable: true };
+    const opts = { db, phase: 'published_web' as const, windowKey: '2026-12-21T02', nowMs, verifyLive: true };
+    const preview = await runOwnerCatalogueMaintenance(actor, opts);
+    expect(preview.manualReviewSelected).toBe(2);
+    expect(preview.httpRequests).toBe(0);
+    expect(store.size).toBe(3);
+    const result = await runOwnerCatalogueMaintenance(actor, { ...opts, mode: 'apply' });
+    expect(result.manualReviewTasks).toBe(2);
+    expect(result.httpRequests).toBe(0);
+    expect(result.autoPublishedCount).toBe(0);
+    expect(store.get('opportunities/' + scholarship.id)).toEqual(before);
+    expect(store.get('publicOpportunities/' + scholarship.id)).toEqual({ title: scholarship.title });
+    const keys = [...store.keys()].filter(key => key.startsWith('moderationEscalationTasks/mod_manual_'));
+    expect(keys).toHaveLength(2);
+    const taskKey = keys.find(key => store.get(key)?.opportunityId === scholarship.id)!;
+    expect(store.get(taskKey)?.reviewUrl).toBe('https://scholarships.gov.in/All-Scholarships');
+    expect(store.get(taskKey)?.triggerType).toBe('SOURCE_POLICY_REVIEW_REQUIRED');
+    expect(publishedManualReviewTaskId(scholarship)).toMatch(/^mod_manual_/);
+    const next = await runOwnerCatalogueMaintenance(actor, { ...opts, windowKey: '2026-12-21T03', mode: 'apply' });
+    expect(next.manualReviewTasks).toBe(0);
+    store.set(taskKey, { ...store.get(taskKey)!, status: 'resolved', resolvedAtIso: nowIso });
+    const recurring = await runOwnerCatalogueMaintenance(actor, { ...opts, windowKey: '2026-12-28T02', nowMs: nowMs + 7 * 86400000, mode: 'apply' });
+    expect(recurring.manualReviewTasks).toBe(1);
+    expect(store.get(taskKey)?.status).toBe('open_for_human_review');
+    expect([...store.keys()].filter(key => key.startsWith('moderationEscalationTasks/mod_manual_'))).toHaveLength(2);
+  });
   it('routes only exact known branded employer URLs to the registered Greenhouse API', async () => {
     const { resolveAtsApiEndpoint } = await import('@/lib/catalogue/evidence-revalidation');
     const { assessPublishedOpportunitySourceGovernance } = await import('@/lib/ingestion/evidence-assessment-service');

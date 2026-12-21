@@ -30,7 +30,7 @@ import {
   recoverDurableWorkerDeadLetterInFirestore,
   runDurableWorkerJob,
 } from '@/lib/backend/workers/durable-worker-engine';
-import { readCatalogueRecord } from '@/lib/catalogue/records';
+import { isSafePublicHttpUrl, readCatalogueRecord } from '@/lib/catalogue/records';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 
 const MAX_AUTHORITATIVE_OPPORTUNITY_SCAN = 250;
@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
       listDurableWorkerItemIdempotencyFromFirestore({ jobName, limit: 100 }),
     ]);
 
-    let availabilityTasks: Array<{taskId: string; opportunityId: string; opportunityTitle: string; summary: string; createdAtIso: string}> | null = null;
+    let availabilityTasks: Array<{taskId: string; opportunityId: string; opportunityTitle: string; summary: string; createdAtIso: string; reviewUrl?: string}> | null = null;
     let availabilityTasksTruncated = false;
     try {
       const db = getFirebaseAdminFirestore();
@@ -90,12 +90,13 @@ export async function GET(req: NextRequest) {
         const tasks = await db.collection(MODERATION_ESCALATION_TASKS_COLLECTION)
           .where('status', '==', 'open_for_human_review').limit(101).get();
         availabilityTasksTruncated = tasks.docs.length > 100;
-        availabilityTasks = tasks.docs.slice(0, 100).filter(doc => /^mod_(?:ats|web)_[a-f0-9]{24}$/.test(doc.id))
+        availabilityTasks = tasks.docs.slice(0, 100).filter(doc => /^mod_(?:ats|web|manual)_[a-f0-9]{24}$/.test(doc.id))
           .map(doc => {
             const task = doc.data();
             return { taskId: doc.id, opportunityId: String(task.opportunityId || ''),
               opportunityTitle: String(task.opportunityTitle || ''), summary: String(task.summary || ''),
-              createdAtIso: String(task.createdAtIso || '') };
+              createdAtIso: String(task.createdAtIso || ''),
+              ...(typeof task.reviewUrl === 'string' && task.reviewUrl.startsWith('https://') && isSafePublicHttpUrl(task.reviewUrl) ? { reviewUrl: task.reviewUrl } : {}) };
           });
       }
     } catch { /* Preserve other worker telemetry and label this feed unavailable. */ }
@@ -156,7 +157,7 @@ export async function POST(req: NextRequest) {
     if (!perm.allowed) return jsonError(perm.errorCode, perm.message, { requestId });
     const id = typeof parsed.data.taskId === 'string' ? parsed.data.taskId : '';
     const reason = typeof parsed.data.reason === 'string' ? parsed.data.reason.trim() : '';
-    if (!/^mod_(?:ats|web)_[a-f0-9]{24}$/.test(id) || reason.length < 5 || reason.length > 500) {
+    if (!/^mod_(?:ats|web|manual)_[a-f0-9]{24}$/.test(id) || reason.length < 5 || reason.length > 500) {
       return jsonError('VALIDATION_ERROR', 'A valid availability task and factual review note (5–500 characters) are required.', { requestId });
     }
     const db = getFirebaseAdminFirestore();
