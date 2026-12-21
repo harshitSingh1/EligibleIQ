@@ -113,6 +113,20 @@ export default function AuthenticationModal({
     () => controller.getState().email || ''
   );
   const [otpCodeInput, setOtpCodeInput] = useState('');
+  const [emailAvailable, setEmailAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(() => request.abort(), 6000);
+    let active = true;
+    fetch('/api/v1/health', { cache: 'no-store', signal: request.signal })
+      .then(async response => response.ok && (await response.json()).data?.subsystems?.authenticationAndRbac?.emailSignInConfigured === true)
+      .then(ok => { if (active) setEmailAvailable(ok); })
+      .catch(() => { if (active) setEmailAvailable(false); })
+      .finally(() => window.clearTimeout(timer));
+    return () => { active = false; request.abort(); window.clearTimeout(timer); };
+  }, [isOpen]);
+
   const [cooldownLeft, setCooldownLeft] = useState(0);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -936,7 +950,7 @@ export default function AuthenticationModal({
                     {intentBannerText}
                   </p>
                   <p className="text-[var(--eiq-muted)] mt-0.5">
-                    No password needed. Guest progress syncs automatically when you sign in.
+                    Browse without an account. Sign in to sync your Passport and tracker across devices.
                   </p>
                 </div>
               </div>
@@ -961,7 +975,7 @@ export default function AuthenticationModal({
                 )}
               </button>
 
-              {/* Divider */}
+              {emailAvailable ? <>
               <div className="relative flex items-center py-1">
                 <div className="flex-grow border-t border-[var(--eiq-border)]" />
                 <span className="flex-shrink mx-3 text-xs font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
@@ -1033,6 +1047,11 @@ export default function AuthenticationModal({
                   )}
                 </button>
               </form>
+              </> : (
+                <p role="status" className="text-sm text-center text-[var(--eiq-muted)]">
+                  {emailAvailable === null ? 'Checking email sign-in…' : 'Email sign-in is unavailable. Use Google or keep browsing as a guest.'}
+                </p>
+              )}
             </div>
           )}
 

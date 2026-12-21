@@ -46,15 +46,12 @@ export async function POST(req: NextRequest) {
         headers: { 'Cache-Control': 'no-store' },
       }
     );
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       {
         success: false,
         code: 'AUTH_INTERNAL_ERROR',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to process verification code request.',
+        message: 'Email sign-in is temporarily unavailable. Please try again later.',
       },
       {
         status: 500,

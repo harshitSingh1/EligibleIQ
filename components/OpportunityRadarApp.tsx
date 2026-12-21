@@ -2313,6 +2313,7 @@ export default function OpportunityRadarApp({
                       <ChevronRight className="w-3.5 h-3.5 text-[var(--eiq-muted)]" aria-hidden="true" />
                     </Link>
 
+                    <Link href="/career-pathways" role="menuitem" onClick={() => setIsMoreMenuOpen(false)} className="flex items-center justify-between p-3 text-sm font-semibold rounded-xl hover:bg-[var(--eiq-soft)]">Career pathways <ChevronRight size={16}/></Link>
                     <Link
                       href="/organizations"
                       role="menuitem"
@@ -2364,6 +2365,29 @@ export default function OpportunityRadarApp({
               >
                 Passport
               </button>
+
+        <div className="eiq-nav-paths">
+          <details ref={pathsDetailsRef}>
+            <summary>Paths <ChevronDown size={16} aria-hidden="true" /></summary>
+            <div className="eiq-nav-path-menu">
+              {[
+                ['Fresher careers','Jobs'], ['Internships','Internships'],
+                ['Exam-based hiring','Exam-based recruitment'], ['Government tech','Government'],
+                ['Open source','Open source'], ['Hackathons','Hackathons'],
+                ['Developer programs','Student programs'], ['Virtual experience','Virtual experiences'],
+                ['Research','Research'], ['Scholarships','Scholarships'], ['Apprenticeships','Apprenticeships'],
+              ].map(([label, category]) => {
+                const hub = category === 'Jobs' ? 'freshers' : category === 'Exam-based recruitment' ? 'exam-to-career' : category === 'Government' ? 'government-tech' : category === 'Open source' ? 'open-source' : category === 'Internships' ? 'internships' : category === 'Hackathons' ? 'hackathons' : category === 'Student programs' ? 'developer-programs' : category === 'Virtual experiences' ? 'virtual-experience' : category === 'Research' ? 'research-fellowships' : category === 'Scholarships' ? 'scholarships' : category === 'Apprenticeships' ? 'apprenticeships' : null;
+                return hub ? <Link key={category} href={'/careers/' + hub} onClick={() => pathsDetailsRef.current?.removeAttribute('open')}>{label}<ChevronRight size={15} aria-hidden="true" /></Link> : (
+                  <button key={category} type="button" onClick={(event) => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    openDiscoverySearch(category);
+                  }}>{label}<ChevronRight size={15} aria-hidden="true" /></button>
+                );
+              })}
+            </div>
+          </details>
+        </div>
 
               <Link
                 href="/organizations"
@@ -2647,29 +2671,6 @@ export default function OpportunityRadarApp({
           </div>
         </div>
 
-        <div className="eiq-nav-paths max-w-[1360px] mx-auto px-4 sm:px-6">
-          <details ref={pathsDetailsRef}>
-            <summary>Explore career paths <ChevronDown size={16} aria-hidden="true" /></summary>
-            <div className="eiq-nav-path-menu">
-              {[
-                ['Fresher careers','Jobs'], ['Internships','Internships'],
-                ['Exam-based hiring','Exam-based recruitment'], ['Government tech','Government'],
-                ['Open source','Open source'], ['Hackathons','Hackathons'],
-                ['Developer programs','Student programs'], ['Virtual experience','Virtual experiences'],
-                ['Research','Research'], ['Scholarships','Scholarships'], ['Apprenticeships','Apprenticeships'],
-              ].map(([label, category]) => {
-                const hub = category === 'Jobs' ? 'freshers' : category === 'Exam-based recruitment' ? 'exam-to-career' : category === 'Government' ? 'government-tech' : category === 'Open source' ? 'open-source' : category === 'Internships' ? 'internships' : category === 'Hackathons' ? 'hackathons' : category === 'Student programs' ? 'developer-programs' : category === 'Virtual experiences' ? 'virtual-experience' : category === 'Research' ? 'research-fellowships' : category === 'Scholarships' ? 'scholarships' : category === 'Apprenticeships' ? 'apprenticeships' : null;
-                return hub ? <Link key={category} href={'/careers/' + hub} onClick={() => pathsDetailsRef.current?.removeAttribute('open')}>{label}<ChevronRight size={15} aria-hidden="true" /></Link> : (
-                  <button key={category} type="button" onClick={(event) => {
-                    event.currentTarget.closest('details')?.removeAttribute('open');
-                    openDiscoverySearch(category);
-                  }}>{label}<ChevronRight size={15} aria-hidden="true" /></button>
-                );
-              })}
-            </div>
-          </details>
-        </div>
-
         {/* Admin-Only Governance Studio Bar (Only visible when an Admin activates it) */}
         {isAdmin &&
           (showStudioNav ||
@@ -2735,6 +2736,7 @@ export default function OpportunityRadarApp({
               data-testid="mobile-navigation-drawer"
               className="w-full max-w-sm h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-[var(--eiq-canvas)] border-l border-[var(--eiq-border)] p-5 flex flex-col justify-between gap-6 shadow-2xl"
             >
+              <Link href="/career-pathways" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center justify-between rounded-2xl p-4 font-semibold bg-[var(--eiq-soft)] text-[var(--eiq-ink)]">Explore career paths <ChevronRight size={18}/></Link>
               {canonicalIdentity.authenticated ? (
                 <div className="space-y-5">
                   {/* User Identity Card */}
@@ -3056,6 +3058,7 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {activeTab === 'home' && (
           <EligibleIQHomepage
+            guest={!canonicalIdentity.authenticated}
             opportunities={activePublicOpportunities}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}

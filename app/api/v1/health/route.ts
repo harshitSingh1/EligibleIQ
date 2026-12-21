@@ -41,6 +41,8 @@ export async function GET(req: NextRequest) {
         remoteSchemaVerified: supabase.remoteSchemaVerified,
       },
       authenticationAndRbac: {
+        // Capability only. SMTP delivery and database migrations require a real sign-in.
+        emailSignInConfigured: Boolean(supabase.url && supabase.anonKeyConfigured && supabase.serviceRoleKeyConfigured),
         status: authConfigured ? 'not_verified' : 'not_configured',
       },
       scheduledFreshnessWorkers: {

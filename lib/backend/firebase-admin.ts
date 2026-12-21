@@ -13,10 +13,10 @@
  *    FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY) rather than S3 access keys.
  */
 
-import { App, cert, getApps, initializeApp, ServiceAccount } from 'firebase-admin/app';
-import { Auth, getAuth } from 'firebase-admin/auth';
-import { Firestore, getFirestore } from 'firebase-admin/firestore';
-import { getStorage, Storage } from 'firebase-admin/storage';
+import type { App, ServiceAccount } from 'firebase-admin/app';
+import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
+import type { Storage } from 'firebase-admin/storage';
 import { loadBackendEnvConfig } from '@/lib/backend/config/env';
 
 export interface ParsedServiceAccountCredentials {
@@ -92,6 +92,9 @@ export function getFirebaseAdminApp(
   }
 
   const envReport = loadBackendEnvConfig(customEnv);
+  // Keep optional SDK failures inside the calling route's recovery boundary.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { cert, getApps, initializeApp } = require('firebase-admin/app') as typeof import('firebase-admin/app');
   const appName = `maukaloop-admin-${creds.projectId}`;
   const existing = getApps().find((a) => a.name === appName);
   if (existing) {
@@ -142,7 +145,10 @@ export function getFirebaseAdminAuth(
     return testFirebaseAdminOverrides.auth;
   }
   const app = getFirebaseAdminApp(customEnv);
-  return app ? getAuth(app) : null;
+  if (!app) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { getAuth } = require('firebase-admin/auth') as typeof import('firebase-admin/auth');
+  return getAuth(app);
 }
 
 export function getFirebaseAdminFirestore(
@@ -157,6 +163,8 @@ export function getFirebaseAdminFirestore(
   const app = getFirebaseAdminApp(customEnv);
   if (!app) return null;
   const envReport = loadBackendEnvConfig(customEnv);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { getFirestore } = require('firebase-admin/firestore') as typeof import('firebase-admin/firestore');
   return getFirestore(app, envReport.config.firebase.firestoreDatabaseId);
 }
 
@@ -164,7 +172,10 @@ export function getFirebaseAdminStorage(
   customEnv?: Record<string, string | undefined>
 ): Storage | null {
   const app = getFirebaseAdminApp(customEnv);
-  return app ? getStorage(app) : null;
+  if (!app) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { getStorage } = require('firebase-admin/storage') as typeof import('firebase-admin/storage');
+  return getStorage(app);
 }
 
 /**

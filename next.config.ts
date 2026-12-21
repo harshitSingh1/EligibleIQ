@@ -49,6 +49,10 @@ const nextConfig: NextConfig = {
     workerThreads: false,
     cpus: 1,
   },
+  // Firestore loads its optional transport and protobuf descriptors at runtime.
+  outputFileTracingIncludes: {
+    '/*': ['node_modules/@google-cloud/firestore/build/protos/**/*', 'node_modules/google-gax/build/protos/**/*'],
+  },
   outputFileTracingExcludes: {
     '*': [
       'node_modules/@electric-sql/**',
