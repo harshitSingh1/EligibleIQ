@@ -17,6 +17,8 @@ import { computeOpportunityInputRevision } from '@/lib/ingestion/evidence-assess
 
 export const OFFICIAL_WEB_OBSERVATIONS = 'catalogueOfficialWebObservations';
 export const OFFICIAL_WEB_TARGET_LIMIT = 3;
+export const MANUAL_REVIEW_TARGET_LIMIT = 15;
+const MANUAL_REVIEW_INTERVAL_MS = 7 * 24 * 60 * 60_000;
 const DAY = 24 * 60 * 60_000;
 const REPORTED_RETRY = 6 * 60 * 60_000;
 const BOT = 'MaukaLoopBot';
@@ -78,6 +80,79 @@ export function assessPublishedOfficialWebPolicy(opp: OpportunityRecord, source:
     if (!validation.allowed) reasons.push(...validation.reasons);
   }
   return { allowed: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
+
+/** A policy hold is a review obligation, not evidence of closure or invalidity. */
+export function publishedManualReviewReason(opp: OpportunityRecord, source: SourceRegistryRecord | null, nowIso: string): string | null {
+  if (opp.status !== 'published' || resolveAtsApiEndpoint(opp) || isOpportunityDeadlineExpired(opp, nowIso)) return null;
+  if (!opp.primarySourceId) return 'No registered primary source. Review the exact official notice and current student application window manually.';
+  const policy = assessPublishedOfficialWebPolicy(opp, source, nowIso);
+  return policy.allowed ? null : 'Automated source check held: ' + policy.reasons.join(' ');
+}
+
+export function publishedManualReviewUrl(opp: OpportunityRecord): string {
+  // Guidelines PDFs describe eligibility; the current-cycle NSP directory is
+  // where a human checks the student application deadline for an exact scheme.
+  try {
+    const url = new URL(opp.officialUrl);
+    if (opp.primarySourceId === 'src-nsp-gov-in' && url.origin === 'https://scholarships.gov.in' &&
+        url.pathname.startsWith('/public/schemeGuidelines/')) return 'https://scholarships.gov.in/All-Scholarships';
+  } catch { /* The canonical record parser separately validates the URL. */ }
+  return opp.officialUrl;
+}
+
+export function publishedManualReviewTaskId(opp: OpportunityRecord): string {
+  return 'mod_manual_' + createHash('sha256').update(
+    opp.id + ':' + computeOpportunityInputRevision(opp, null) + ':' + (opp.primarySourceId || '')
+  ).digest('hex').slice(0, 24);
+}
+
+export function publishedManualReviewDue(task: { status?: unknown; resolvedAtIso?: unknown } | undefined, nowMs: number): boolean {
+  if (!task) return true;
+  if (task.status !== 'resolved') return false;
+  const resolvedAt = typeof task.resolvedAtIso === 'string' ? Date.parse(task.resolvedAtIso) : NaN;
+  return !Number.isFinite(resolvedAt) || nowMs - resolvedAt >= MANUAL_REVIEW_INTERVAL_MS;
+}
+
+/** Recheck the current vacancy, source policy and task under the worker fence.
+ * Never fetch a URL or modify a canonical/public record. A resolved task can
+ * become due again, but an open task is never duplicated.
+ */
+export async function persistPublishedManualReviewTask(
+  db: Firestore, lease: WorkerLease, planned: OpportunityRecord, nowIso: string,
+): Promise<boolean> {
+  const taskId = publishedManualReviewTaskId(planned);
+  return db.runTransaction(async tx => {
+    const canonicalRef = db.collection('opportunities').doc(planned.id);
+    const taskRef = db.collection(MODERATION_ESCALATION_TASKS_COLLECTION).doc(taskId);
+    const [canonical, task] = await Promise.all([tx.get(canonicalRef), tx.get(taskRef)]);
+    const raw = canonical.data();
+    const parsed = raw ? readCatalogueRecord(canonical.id, raw, { allowDraftStatus: false }) : null;
+    const current = parsed ? { ...raw, ...parsed, id: canonical.id } as OpportunityRecord : null;
+    if (!current || publishedManualReviewTaskId(current) !== taskId ||
+        !publishedManualReviewDue(task.data(), Date.parse(nowIso))) return false;
+    const sourceSnap = current.primarySourceId ? await tx.get(db.collection('sources').doc(current.primarySourceId)) : null;
+    const source = sourceSnap?.exists
+      ? { ...sourceSnap.data(), id: sourceSnap.data()?.id || sourceSnap.id } as SourceRegistryRecord : null;
+    const reason = publishedManualReviewReason(current, source, nowIso);
+    if (!reason) return false;
+    await assertActiveWorkerLeaseInTransaction(tx, db, lease);
+    const record = {
+      taskId, opportunityId: current.id, opportunityTitle: current.title, createdAtIso: nowIso,
+      triggerType: 'SOURCE_POLICY_REVIEW_REQUIRED',
+      summary: ('Manual availability review required (not a closure finding). ' + reason).slice(0, 500),
+      status: 'open_for_human_review', jobName: lease.job, windowKey: lease.windowKey,
+      inputRevision: computeOpportunityInputRevision(current, null),
+      reviewUrl: publishedManualReviewUrl(current),
+    };
+    if (task.exists) {
+      tx.update(taskRef, { ...record, resolvedAtIso: null, resolvedBy: null, resolutionNote: null });
+    } else {
+      tx.create(taskRef, record);
+    }
+    return true;
+  });
 }
 
 export async function observePublishedOfficialWebNotice(
