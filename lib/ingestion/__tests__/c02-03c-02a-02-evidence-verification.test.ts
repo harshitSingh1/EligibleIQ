@@ -2103,7 +2103,7 @@ describe('hosted catalogue maintenance planning', () => {
       verificationStatus: 'officially_verified',
       deadlineExactAt: undefined,
       availabilityStatus: 'open_deadline_unspecified',
-      applicationCycleType: 'rolling_requisition',
+      applicationCycleType: 'unknown',
       revisionCount: 2,
     };
     const project = createMockFirestore([
