@@ -17,7 +17,7 @@
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { loadBackendEnvConfig, isNonPlaceholderSecret } from '@/lib/backend/config/env';
 import { RLSExecutionContext } from './types/database-types';
 
@@ -70,6 +70,7 @@ export function createServerSupabaseClient(options?: {
  */
 export async function getOrCreateEmbeddedPostgres(): Promise<PGlite> {
   if (process.env.NODE_ENV !== 'test') throw new Error('Embedded PostgreSQL is reserved for isolated tests; configure a durable repository.');
+  const { PGlite } = await import('@electric-sql/pglite');
   if (!sharedPGliteInstance || sharedPGliteInstance.closed) {
     sharedPGliteInstance = new PGlite();
     sharedPGliteInitialized = false;
@@ -82,6 +83,7 @@ export async function getOrCreateEmbeddedPostgres(): Promise<PGlite> {
  * Creates an isolated fresh PostgreSQL instance (useful for isolated test suites).
  */
 export async function createIsolatedPostgresInstance(): Promise<PGlite> {
+  const { PGlite } = await import('@electric-sql/pglite');
   const instance = new PGlite();
   activePGliteInstances.add(instance);
   return instance;

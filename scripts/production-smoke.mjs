@@ -27,6 +27,13 @@ try {
   };
   const home = await probe('/', [200]);
   assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
+  for (const path of ['/programs', '/career-pathways', '/careers/freshers', '/eligibility-explorer',
+    '/opportunity-calendar', '/opportunity-collections', '/opportunity-comparison', '/organizations', '/institutions']) {
+    const response = await probe(path, [200]);
+    assert.doesNotMatch(await response.text(), /Internal Server Error|NEXT_HTTP_ERROR_FALLBACK;500/);
+  }
+  const catalogue = await probe('/api/v1/opportunities?page=1&pageSize=1', [200, 503]);
+  assert.match(catalogue.headers.get('content-type') || '', /application\/json/);
   const health = await probe('/api/v1/health', [200]);
   const body = await health.json();
   assert.equal(body.data.liveness, 'up');

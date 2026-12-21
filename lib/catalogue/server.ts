@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FieldPath, type Firestore, type Transaction } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import type { ApiErrorCode, PaginationMeta } from '@/lib/backend/core/api-utils';
@@ -87,6 +87,7 @@ async function scanFirestoreQueryInBoundedBatches(
     return snap.docs;
   }
 
+  const { FieldPath } = await import('firebase-admin/firestore');
   const collected: BoundedQueryDoc[] = [];
   const seenIds = new Set<string>();
   let lastDocId: string | null = null;

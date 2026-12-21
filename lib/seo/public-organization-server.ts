@@ -286,12 +286,9 @@ export async function loadPublicOrganizationForOpportunity(
 }
 
 export async function loadPublicOrganizationsDirectory(): Promise<PublicOrganizationsDirectoryResult> {
-  const db = getFirebaseAdminFirestore();
-  if (!db) {
-    return { available: false, organizations: [], campaigns: [] };
-  }
-
   try {
+    const db = getFirebaseAdminFirestore();
+    if (!db) return { available: false, organizations: [], campaigns: [] };
     const [orgSnap, campSnap, catalogue] = await Promise.all([
       db.collection('organizationPublicProfiles').where('status', '==', 'Verified').limit(200).get(),
       db.collection('campaigns').where('status', '==', 'Published').limit(200).get(),
@@ -325,12 +322,9 @@ export async function loadPublicCampaignPage(slug: string): Promise<{
     return { available: true, campaignView: null };
   }
 
-  const db = getFirebaseAdminFirestore();
-  if (!db) {
-    return { available: false, campaignView: null };
-  }
-
   try {
+    const db = getFirebaseAdminFirestore();
+    if (!db) return { available: false, campaignView: null };
     const snap = await db.collection('campaigns').where('slug', '==', slug).limit(2).get();
     if (snap.size !== 1) {
       return { available: true, campaignView: null };

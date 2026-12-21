@@ -25,7 +25,6 @@ import { isLivePublicRecord, VERIFIED_STATUSES } from '@/lib/catalogue/records';
 import OpportunityUniverse from './home/OpportunityUniverse';
 import ExperienceState, {
   RefreshFreshnessBar,
-  sanitizeUserFacingError,
 } from './ExperienceState';
 
 export function selectCuratedHomepageOpportunities(
@@ -96,6 +95,7 @@ export function derivePillarOpportunityCounts(
 }
 
 export interface EligibleIQHomepageProps {
+  guest?: boolean;
   opportunities: OpportunityRecord[];
   isCatalogueLoading?: boolean;
   isCatalogueRefreshing?: boolean;
@@ -567,6 +567,7 @@ const categories = [
 const journey = ['Discover', 'Saved', 'Applied', 'Assessment', 'Outcome'];
 
 export function EligibleIQHomepage({
+  guest = false,
   opportunities,
   isCatalogueLoading = false,
   isCatalogueRefreshing = false,
@@ -733,13 +734,13 @@ export function EligibleIQHomepage({
       <section className="uh-hero" aria-labelledby="uh-title">
         <div className="uh-hero-copy">
           <span className="uh-eyebrow">
-            <span /> The opportunity universe
+            <span /> Student opportunities
           </span>
           <h1 id="uh-title">
-            Your future is bigger <em>than placements.</em>
+            Find your next <em>big break.</em>
           </h1>
           <p>
-            Discover career paths you never knew existed.
+            Explore internships, scholarships and jobs. Check your fit before you apply.
           </p>
           <div ref={searchWrapRef} className="uh-search-wrap">
             <form
@@ -855,20 +856,16 @@ export function EligibleIQHomepage({
               Find my matches
             </button>
           </div>
-          <a className="uh-scroll" href="#eiq-pathways-title">
-            Explore your options <span aria-hidden="true">↓</span>
-          </a>
+          {guest && <p className="eiq-guest-note">Browse freely. Your guest Passport stays in this browser.</p>}
         </div>
         <OpportunityUniverse />
-        <div className="uh-hero-index" aria-hidden="true">
-          01 / 05 · Explore your possibilities
-        </div>
+
       </section>
 
       <section className="uh-section" id="opportunity-categories">
         <div className="uh-section-head">
           <div>
-            <span className="uh-eyebrow">01 / Discover</span>
+            <span className="uh-eyebrow">Discover</span>
             <h2>
               Many paths.
               <br />
@@ -968,7 +965,7 @@ export function EligibleIQHomepage({
       <section className="uh-section" id="live-opportunities">
         <div className="uh-section-head">
           <div>
-            <span className="uh-eyebrow">02 / Explore</span>
+            <span className="uh-eyebrow">Explore</span>
             <h2>
               Real opportunities.{' '}
               <br />
@@ -1082,16 +1079,13 @@ export function EligibleIQHomepage({
             variant="section"
             headingLevel="h3"
             testId="homepage-catalogue-unavailable"
-            eyebrow={isOffline ? 'Offline connection' : 'Catalogue unavailable'}
+            eyebrow={isOffline ? 'Offline connection' : undefined}
             title={
               isOffline
                 ? 'You appear to be offline'
                 : 'Live catalogue temporarily unavailable'
             }
-            description={sanitizeUserFacingError(
-              catalogueError,
-              'Verified opportunities could not be retrieved right now. EligibleIQ never substitutes synthetic listings when storage is unreachable.'
-            )}
+            description={isOffline ? 'Reconnect to refresh listings.' : 'Try again shortly or explore the program library while we reconnect.'}
             onRetry={onRetryCatalogue}
             retryLabel="Retry catalogue"
             secondaryActionLabel="Explore recurring programs"
@@ -1115,7 +1109,7 @@ export function EligibleIQHomepage({
 
       <section className="uh-section uh-story" id="how-eligibleiq-works">
         <div className="uh-story-copy">
-          <span className="uh-eyebrow">03 / Understand</span>
+          <span className="uh-eyebrow">Understand</span>
           <h2>
             Know where{' '}
             <br />
@@ -1202,7 +1196,7 @@ export function EligibleIQHomepage({
       <section className="uh-section" id="deadline-lifecycle">
         <div className="uh-section-head">
           <div>
-            <span className="uh-eyebrow">04 / Prepare</span>
+            <span className="uh-eyebrow">Prepare</span>
             <h2>
               Before the{' '}
               <br />
@@ -1283,7 +1277,7 @@ export function EligibleIQHomepage({
 
       <section className="uh-section uh-story uh-journey">
         <div className="uh-story-copy">
-          <span className="uh-eyebrow">05 / Act</span>
+          <span className="uh-eyebrow">Act</span>
           <h2>
             Small steps.{' '}
             <br />
