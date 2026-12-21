@@ -254,6 +254,28 @@ export function resolveAtsApiEndpoint(opp: {
   const urls = [opp.officialUrl, opp.applicationUrl].filter(Boolean) as string[];
   const combinedText = `${urls.join(' ')} ${opp.sourceName || ''} ${opp.supportingEvidence || ''} ${opp.verificationMethod || ''} ${opp.externalRecordId || ''}`;
 
+  // Branded Greenhouse careers links, restricted to known exact employer paths.
+  // Arbitrary gh_jid parameters on unrelated websites are not ATS evidence.
+  for (const value of urls) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password || url.port) continue;
+      const ids = url.searchParams.getAll('gh_jid');
+      if (ids.length !== 1 || !/^\d{1,20}$/.test(ids[0])) continue;
+      const stripe = ['stripe.com', 'www.stripe.com'].includes(url.hostname) && /^\/jobs\/search\/?$/.test(url.pathname);
+      const rubrik = ['rubrik.com', 'www.rubrik.com'].includes(url.hostname)
+        && /^\/company\/careers\/departments\/job\.(\d+)\/?$/.exec(url.pathname)?.[1] === ids[0];
+      if (!stripe && !rubrik) continue;
+      const boardToken = stripe ? 'stripe' : 'rubrik';
+      return {
+        kind: 'greenhouse_api',
+        apiUrl: `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs/${ids[0]}`,
+        boardUrl: `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`,
+        boardToken, jobId: ids[0],
+      };
+    } catch { /* A malformed public URL is not ATS evidence. */ }
+  }
+
   // 1. Direct Greenhouse API URL anywhere in URLs or provenance
   const ghApiMatch = combinedText.match(
     /https?:\/\/boards-api\.greenhouse\.io\/v1\/boards\/([A-Za-z0-9_-]+)\/jobs\/(\d+)/i
