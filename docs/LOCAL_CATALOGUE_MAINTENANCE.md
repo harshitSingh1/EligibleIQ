@@ -39,3 +39,12 @@ bun scripts/catalogue-operations.ts verify-public-catalogue "--email=$Email"
 ```
 
 Discovery and recovery default to dry-run; explicitly add `--apply` after reviewing the source scope. Publication still requires a human-reviewed manifest and the separate explicit publication command. No local command here sets a schedule. After hosting, configure production APP_URL, MAUKALOOP_ENV and CRON_WORKER_SECRET and verify the hosted scheduler separately.
+
+
+## Repair legacy published ATS source references
+
+Use the owner CLI `repair-published-ats-sources --email=... --out=preview.json` to preview the bounded scan. Review the `repair` entries, then execute `repair-published-ats-sources --email=... --file=preview.json --out=applied.json --apply`. Re-run `audit-published-monitoring` afterward.
+
+Only four explicitly known obsolete IDs (Celonis, FamPay, Hevo Data and Rubrik) are eligible, and only when the old source is absent, the exact posting matches its employer's ATS board, and the replacement source already permits that official API request. Apply rechecks the canonical revision and both source records in a transaction; changes are audited. No HTTP requests, source activation, publication, fresh-verification claims or public projection writes occur. Employer-branded Stripe and Rubrik Greenhouse job URLs are routed through their approved API, not through an unapproved crawler.
+
+A missing government scholarship or research source is **not** an ATS alias. In particular, a scholarship guidelines PDF is not proof that the current application window is open. Keep these records in manual verification until an authorized source and current-cycle evidence are established. Do not broaden ingestion permissions merely to make the monitoring audit pass.

@@ -34,6 +34,7 @@
  *   - Never prints private keys, service account JSON, or Firebase ID tokens.
  */
 
+import { repairPublishedAtsSourceLinks } from '@/lib/ingestion/published-ats-source-repair';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -152,6 +153,7 @@ export const SUPPORTED_CLI_OPERATIONS = [
   'refresh-pending-ats',
   'maintain-local-catalogue',
   'audit-published-monitoring',
+  'repair-published-ats-sources',
   'inspect-staging',
   'audit-staging-quality',
   'reconcile-staging',
@@ -565,6 +567,7 @@ Usage:
 
 Operations:
   audit-published-monitoring Read-only published monitoring coverage and source-policy hold reasons
+  repair-published-ats-sources Repair known legacy ATS source IDs (preview --out; apply --file=<preview> --apply; no publication)
   maintain-local-catalogue  Owner-only bounded maintenance without hosting (dry-run default; --phase=all|expiry|offline|live|published|published_web; live apply requires --verify-live)
   inventory                Read authoritative Firestore collection counts & breakdowns
   audit-publications       Read-only audit of /adminAuditLogs publication history (timestamps, operations, roles, IDs)
@@ -836,6 +839,25 @@ async function runOperation(args: ParsedCatalogueCliArgs): Promise<void> {
   );
 
   switch (args.operation) {
+    case 'repair-published-ats-sources': {
+      if (args.verifyLive || args.approvePublish || args.ids.length || args.sourceIds.length || args.manifest ||
+          args.authorizationOverride || args.allowNonDefaultTarget) {
+        throw new Error('Published ATS source repair uses a bounded owner-only offline plan and cannot publish.');
+      }
+      if (!args.out || (args.apply && !args.file) || (!args.apply && args.file)) {
+        throw new Error('Require --out=<report.json>; apply additionally requires --file=<dry-run-preview.json>.');
+      }
+      const outputPath = ensureSafeLocalPath(args.out);
+      const inputPath = args.file ? ensureSafeLocalPath(args.file) : null;
+      if (inputPath === outputPath) throw new Error('Apply report must not overwrite the dry-run preview.');
+      const preview = inputPath ? JSON.parse(readTextFileUtf8NoBom(inputPath)) : undefined;
+      const report = await repairPublishedAtsSourceLinks(actor, { db, mode, preview, nowIso });
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+      fs.writeFileSync(outputPath, JSON.stringify(report, null, 2), 'utf8');
+      console.log(JSON.stringify({ ...report, reportSavedTo: outputPath }, null, 2));
+      return;
+    }
+
     case 'audit-published-monitoring': {
       if (args.apply || args.verifyLive || args.approvePublish || args.ids.length || args.sourceIds.length || args.file || args.manifest) {
         throw new Error('Published monitoring audit is read-only, automatically scans published records, and never makes external HTTP requests.');

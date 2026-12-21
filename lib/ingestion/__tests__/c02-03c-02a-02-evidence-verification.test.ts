@@ -255,6 +255,14 @@ function createMockFirestore(initialEntries: Array<[string, Record<string, unkno
           };
         },
         delete: (ref: { path: string }) => staged.push({ path: ref.path, val: null }),
+        update: (ref: { path: string }, data: Record<string, unknown>) => {
+          if (!store.has(ref.path)) throw new Error('Missing document');
+          staged.push({ path: ref.path, val: { ...structuredClone(store.get(ref.path)!), ...structuredClone(data) } });
+        },
+        create: (ref: { path: string }, data: Record<string, unknown>) => {
+          if (store.has(ref.path)) throw new Error('Document already exists');
+          staged.push({ path: ref.path, val: structuredClone(data) });
+        },
         set: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) => {
           staged.push({ path: ref.path, val: opts?.merge ? { ...structuredClone(store.get(ref.path) || {}), ...structuredClone(data) } : structuredClone(data) });
         },
@@ -2031,6 +2039,93 @@ describe('hosted catalogue maintenance planning', () => {
     primarySourceId: 'src-ats-gh-employer', officialUrl: 'https://job-boards.greenhouse.io/employer/jobs/123',
     deadline: 'Unspecified', deadlineType: 'Deadline unspecified', ...overrides,
   } as OpportunityRecord);
+  it('routes only exact known branded employer URLs to the registered Greenhouse API', async () => {
+    const { resolveAtsApiEndpoint } = await import('@/lib/catalogue/evidence-revalidation');
+    const { assessPublishedOpportunitySourceGovernance } = await import('@/lib/ingestion/evidence-assessment-service');
+    const stripe = 'https://stripe.com/jobs/search?gh_jid=8447237';
+    const rubrik = 'https://www.rubrik.com/company/careers/departments/job.8345283?gh_jid=8345283';
+    expect(resolveAtsApiEndpoint({ officialUrl: stripe })?.apiUrl).toBe('https://boards-api.greenhouse.io/v1/boards/stripe/jobs/8447237');
+    expect(resolveAtsApiEndpoint({ officialUrl: rubrik })?.apiUrl).toBe('https://boards-api.greenhouse.io/v1/boards/rubrik/jobs/8345283');
+    for (const officialUrl of [
+      'https://other.example/jobs/search?gh_jid=8447237',
+      'https://stripe.com/jobs/search',
+      'https://stripe.com/jobs/search?gh_jid=8447237&gh_jid=123',
+      'https://rubrik.com/company/careers/departments/job.8345283?gh_jid=123',
+      'https://stripe.com.evil.example/jobs/search?gh_jid=8447237',
+      'https://stripe.com/news?gh_jid=8447237',
+    ]) expect(resolveAtsApiEndpoint({ officialUrl })).toBeNull();
+    const source = makeSource('src-ats-gh-stripe', {
+      officialWebsiteUrl: 'https://stripe.com/',
+      sourceEndpointUrl: 'https://boards-api.greenhouse.io/v1/boards/stripe/jobs',
+      allowedDomains: ['stripe.com', 'boards-api.greenhouse.io'],
+      allowedPaths: ['/v1/boards/stripe/jobs'],
+    });
+    const listing = opp({ primarySourceId: source.id, officialUrl: stripe });
+    expect(assessPublishedOpportunitySourceGovernance(listing, source).allowed).toBe(true);
+    const mismatch = { ...listing, externalRecordId: 'greenhouse:stripe:123' };
+    expect(assessPublishedOpportunitySourceGovernance(mismatch, source).allowed).toBe(false);
+    expect(assessPublishedOpportunitySourceGovernance(listing, null).allowed).toBe(false);
+    expect(assessPublishedOpportunitySourceGovernance(listing, { ...source, sourceEndpointUrl: 'https://boards-api.greenhouse.io/v1/boards/other/jobs' }).allowed).toBe(false);
+  });
+  it('plans only missing known aliases with exact posting identity and approved replacement', async () => {
+    const { planPublishedAtsSourceRepair, repairPublishedAtsSourceLinks } = await import('@/lib/ingestion/published-ats-source-repair');
+    const now = '2026-12-20T15:00:00Z';
+    const source = makeSource('src-ats-gh-celonis', {
+      sourceEndpointUrl: 'https://boards-api.greenhouse.io/v1/boards/celonis/jobs',
+      allowedPaths: ['/v1/boards/celonis/jobs'],
+    });
+    const listing = opp({ primarySourceId: 'src-greenhouse-celonis', officialUrl: 'https://job-boards.greenhouse.io/celonis/jobs/7784391003?gh_jid=7784391003' });
+    const plan = planPublishedAtsSourceRepair(listing, false, source, now);
+    expect(plan?.action).toBe('repair');
+    expect(plan?.newSourceId).toBe('src-ats-gh-celonis');
+    expect(planPublishedAtsSourceRepair(listing, true, source, now)?.action).toBe('hold');
+    expect(planPublishedAtsSourceRepair(listing, false, null, now)?.action).toBe('hold');
+    expect(planPublishedAtsSourceRepair({ ...listing, officialUrl: 'https://job-boards.greenhouse.io/other/jobs/123' }, false, source, now)?.action).toBe('hold');
+    expect(planPublishedAtsSourceRepair({ ...listing, officialUrl: 'https://job-boards.greenhouse.io/celonis/jobs/7784391003?gh_jid=123' }, false, source, now)?.action).toBe('hold');
+    expect(planPublishedAtsSourceRepair({ ...listing, deadline: '2026-12-19' }, false, source, now)?.action).toBe('hold');
+    expect(planPublishedAtsSourceRepair({ ...listing, primarySourceId: 'src-nsp-gov-in' }, false, source, now)).toBeNull();
+    const { db, store } = createMockFirestore();
+    const actor = { ...makeSuperAdminIdentity(), roleStorageAvailable: true };
+    await expect(repairPublishedAtsSourceLinks(makeViewerIdentity(), { db, mode: 'dry_run' })).rejects.toThrow('Verified active owner required');
+    await expect(repairPublishedAtsSourceLinks(actor, { db, mode: 'apply' })).rejects.toThrow('valid bounded dry-run');
+    const report = await repairPublishedAtsSourceLinks(actor, { db, mode: 'dry_run', nowIso: now });
+    expect(report.scanned).toBe(0);
+    expect(report.externalHttpRequests).toBe(0);
+    expect(report.publicProjectionWrites).toBe(0);
+    expect(store.size).toBe(0);
+    expect(parseCatalogueCliArgs(['repair-published-ats-sources']).operation).toBe('repair-published-ats-sources');
+    const canonical = {
+      ...makeStagingItem('test').proposedOpportunity,
+      ...listing,
+      applicationUrl: listing.officialUrl,
+      lastChecked: '2026-12-16T06:30:00.000Z',
+      lastVerifiedAt: '2026-12-16T06:30:00.000Z',
+      verificationStatus: 'officially_verified',
+      deadlineExactAt: undefined,
+      availabilityStatus: 'open_deadline_unspecified',
+      applicationCycleType: 'unknown',
+      revisionCount: 2,
+    };
+    const project = createMockFirestore([
+      ['opportunities/opp-a', canonical],
+      ['sources/' + source.id, { ...source }],
+      ['publicOpportunities/opp-a', { title: canonical.title }],
+    ]);
+    const preview = await repairPublishedAtsSourceLinks(actor, { db: project.db, mode: 'dry_run', nowIso: now });
+    expect(preview.planned).toBe(1);
+    expect(project.store.get('opportunities/opp-a')?.primarySourceId).toBe('src-greenhouse-celonis');
+    const result = await repairPublishedAtsSourceLinks(actor, { db: project.db, mode: 'apply', preview, nowIso: now });
+    expect(result.applied).toBe(1);
+    expect(project.store.get('opportunities/opp-a')?.primarySourceId).toBe(source.id);
+    expect(project.store.get('opportunities/opp-a')?.lastVerifiedAt).toBe(canonical.lastVerifiedAt);
+    expect(project.store.get('opportunities/opp-a')?.revisionCount).toBe(3);
+    expect(project.store.get('publicOpportunities/opp-a')).toEqual({ title: canonical.title });
+    expect([...project.store.keys()].filter(key => key.startsWith('adminAuditLogs/'))).toHaveLength(1);
+    const replay = await repairPublishedAtsSourceLinks(actor, { db: project.db, mode: 'apply', preview, nowIso: now });
+    expect(replay.applied).toBe(0);
+    expect(replay.conflicts).toHaveLength(1);
+
+  });
   it('auto-expires only concrete announced closing dates, with the IST midnight boundary', () => {
     const fixed = opp({ deadline: '2026-12-20', deadlineType: 'Officially announced' });
     expect(hasElapsedKnownDeadline(fixed, '2026-12-20T18:29:59Z')).toBe(false);
