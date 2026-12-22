@@ -34,7 +34,7 @@ export default function SiteNavigation(){
    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key);window.removeEventListener('resize',close)};
  },[path,user?.uid]);
  if(path==='/sign-in'||path==='/sign-up'||path.startsWith('/admin'))return null;
- const pct=user?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
+ const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
  const primary=user?[['Dashboard','/?tab=dashboard'],['Matches','/?tab=matches'],['Tracker','/?tab=tracker'],['Passport · '+pct+'%','/?tab=passport']]:
  [['Passport','/?tab=passport'],['For organizations','/organizations']];
  const more=user?explore:explore.slice(0,-1);

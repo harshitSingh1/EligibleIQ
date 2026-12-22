@@ -2257,6 +2257,11 @@ export default function OpportunityRadarApp({
             TAB 4: STUDENT ONBOARDING & ELIGIBILITY PASSPORT WORKSPACE
            =================================================================== */}
         {activeTab === 'passport' && (
+          !isAuthReady || !hasHydratedClient || (canonicalIdentity.authenticated &&
+            (studentSyncStatus.syncing || profile.uid !== canonicalIdentity.canonicalUid)) ?
+          <div role="status" className="text-center p-10">
+            {studentSyncStatus.error ? <button type="button" onClick={() => void retryStudentSync()}>Retry loading Passport</button> : 'Loading your Passport…'}
+          </div> :
           <EligibilityPassportWorkspace
             key={`passport-${profile.uid}-${profile.lastUpdatedAt || 'init'}-${focusedPassportSection || 'none'}`}
             profile={profile}
@@ -2266,7 +2271,7 @@ export default function OpportunityRadarApp({
             initialFocusedSection={focusedPassportSection}
             onSaveProfile={async (updated) => {
               setIsSavingProfile(true);
-              try { await savePassport(updated); setProfile(updated); }
+              try { await savePassport(updated); if (!canonicalIdentity.authenticated) setProfile(updated); }
               finally { setIsSavingProfile(false); }
               setFocusedPassportSection(null);
             }}

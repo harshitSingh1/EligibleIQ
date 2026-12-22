@@ -205,7 +205,7 @@ function QuickPassport({ draft, update, save, busy, percent, advanced, explore, 
   const graduate = draft.educationStatus === 'Graduated / Alumni';
   const stages = ACADEMIC_STAGES.filter(s => graduate === (s === 'Recent Graduate' || s === 'Early Career (0-3 Yrs)'));
   const valid = [Boolean(draft.educationStatus && (school || stages.includes(draft.academicStage))),
-    validatePassportSection('education',draft).valid && draft.graduationYear <= 2032,true,true][step];
+    validatePassportSection('education',draft).valid && draft.graduationYear <= 2032,true,Number.isInteger(draft.experienceMonths) && draft.experienceMonths >= 0 && draft.experienceMonths <= 120][step];
   const field = 'block w-full min-w-0 mt-2 p-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-base font-normal focus:ring-2 focus:ring-violet-400';
   const chip = 'rounded-2xl border border-[var(--eiq-border)] px-4 py-3 text-sm font-semibold cursor-pointer motion-safe:transition-all motion-safe:hover:-translate-y-0.5 hover:shadow-md hover:border-violet-400 aria-pressed:bg-violet-600 aria-pressed:border-violet-600 aria-pressed:text-white';
   const go = (next:number) => {
@@ -761,11 +761,12 @@ export function EligibilityPassportWorkspace({
                   Highest Completed Qualification
                 </label>
                 <select
-                  value={draft.highestQualification || 'Class 12 / Intermediate'}
+                  value={draft.highestQualification || ''}
                   onChange={(e) => handleFieldChange('highestQualification', e.target.value)}
                   aria-label="Highest Completed Qualification"
                   className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
                 >
+                  <option value="">Choose qualification</option>
                   {HIGHEST_QUALIFICATION_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
@@ -1539,7 +1540,7 @@ export function EligibilityPassportWorkspace({
                   Willingness to Relocate
                 </label>
                 <select
-                  value={draft.willingToRelocate || 'Yes, open to relocate'}
+                  value={draft.willingToRelocate || 'Not specified'}
                   onChange={(e) =>
                     handleFieldChange(
                       'willingToRelocate',
@@ -1571,7 +1572,8 @@ export function EligibilityPassportWorkspace({
                   aria-label="Deadline Digest Cadence"
                   className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
                 >
-                  <option value="Instant">Instant (Closing Soon + New Verified Matches)</option>
+                  <option value="Paused">Paused</option>
+                  <option value="Closing Soon Only">Closing soon only</option>
                   <option value="Daily">Daily Morning Brief</option>
                   <option value="Weekly">Weekly Digest</option>
                 </select>
@@ -2159,7 +2161,7 @@ export function EligibilityPassportWorkspace({
               Eligibility <em className="sj-serif-accent text-[var(--eiq-primary)]">Passport</em>
             </h1>
             <p className="text-sm text-[var(--eiq-muted)] mt-1 max-w-2xl">
-              Keep your degree, skills, exams and goals current for clear eligibility checks.
+              Add details anytime to refine your matches.
             </p>
           </div>
 
@@ -2419,7 +2421,7 @@ export function EligibilityPassportWorkspace({
         >
           <summary className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--eiq-primary)] mb-3">
             <Info className="w-4 h-4" aria-hidden="true" />
-            <span>Optional Additions to Sharpen Eligibility Checks</span>
+            <span>Improve my matches</span>
           </summary>
           <div
             className={`grid grid-cols-1 gap-3 ${
