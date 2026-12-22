@@ -508,6 +508,33 @@ export const DEFAULT_STUDENT_PROFILE: StudentProfile = {
   onboardingCompleted: true,
 };
 
+// Account and guest state must never inherit the example used by legacy fixtures.
+export const EMPTY_STUDENT_PROFILE: StudentProfile = {
+  uid: 'guest', displayName: '', email: '', academicStage: '' as AcademicStage,
+  degree: '', branch: '', institution: '', graduationYear: 0, experienceMonths: 0,
+  skills: [], interests: [], preferredLocations: [], preferredWorkModes: [],
+  qualifiedExams: [], digestFrequency: 'Paused', quietHours: '',
+  followedPrograms: [], hiddenOpportunityIds: [], onboardingCompleted: false,
+};
+
+// Recognize only the old seed. Preserve account identity, activity and custom fields.
+export function withoutDemoPassport(p: StudentProfile): StudentProfile {
+  const seed = DEFAULT_STUDENT_PROFILE;
+  if (!(['degree','branch','academicStage','institution','graduationYear','skills',
+    'interests','preferredLocations','preferredWorkModes','experienceMonths'] as const)
+    .every(key => JSON.stringify(p[key]) === JSON.stringify(seed[key]))) return p;
+  const clean = {...p, degree:'', branch:'', academicStage:EMPTY_STUDENT_PROFILE.academicStage,
+    institution:'', graduationYear:0, skills:[], interests:[], preferredLocations:[],
+    preferredWorkModes:[], onboardingCompleted:false};
+  if (JSON.stringify(p.followedPrograms) === JSON.stringify(seed.followedPrograms)) clean.followedPrograms = [];
+  return clean;
+}
+
+export function omitUnsetEducation(p: Partial<StudentProfile>) {
+  if (!p.academicStage) delete p.academicStage;
+  if (!p.graduationYear) delete p.graduationYear;
+}
+
 export const INITIAL_OPPORTUNITIES: OpportunityRecord[] = [
   {
     id: 'opp-razorpay-winter-2027',

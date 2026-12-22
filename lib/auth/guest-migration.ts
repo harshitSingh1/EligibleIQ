@@ -1,6 +1,6 @@
 import {
   ApplicationStage,
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE, withoutDemoPassport,
   StudentProfile,
   TrackedApplication,
 } from '@/lib/opportunities-data';
@@ -492,7 +492,7 @@ export function loadGuestProfileFromStorage(): StudentProfile {
         const parsed = JSON.parse(raw) as Partial<StudentProfile>;
         const extended = sanitizeExtendedPassportFields(parsed);
         const profile: StudentProfile = {
-          ...DEFAULT_STUDENT_PROFILE,
+          ...EMPTY_STUDENT_PROFILE,
           ...parsed,
           ...extended,
           uid:
@@ -501,28 +501,28 @@ export function loadGuestProfileFromStorage(): StudentProfile {
               : 'guest',
           skills: Array.isArray(parsed.skills)
             ? parsed.skills
-            : DEFAULT_STUDENT_PROFILE.skills,
+            : EMPTY_STUDENT_PROFILE.skills,
           interests: Array.isArray(parsed.interests)
             ? parsed.interests
-            : DEFAULT_STUDENT_PROFILE.interests,
+            : EMPTY_STUDENT_PROFILE.interests,
           preferredLocations: Array.isArray(parsed.preferredLocations)
             ? parsed.preferredLocations
-            : DEFAULT_STUDENT_PROFILE.preferredLocations,
+            : EMPTY_STUDENT_PROFILE.preferredLocations,
           preferredWorkModes: Array.isArray(parsed.preferredWorkModes)
             ? parsed.preferredWorkModes
-            : DEFAULT_STUDENT_PROFILE.preferredWorkModes,
+            : EMPTY_STUDENT_PROFILE.preferredWorkModes,
           qualifiedExams: Array.isArray(parsed.qualifiedExams)
             ? parsed.qualifiedExams
-            : DEFAULT_STUDENT_PROFILE.qualifiedExams,
+            : EMPTY_STUDENT_PROFILE.qualifiedExams,
           followedPrograms: Array.isArray(parsed.followedPrograms)
             ? parsed.followedPrograms
-            : DEFAULT_STUDENT_PROFILE.followedPrograms,
+            : EMPTY_STUDENT_PROFILE.followedPrograms,
           hiddenOpportunityIds: Array.isArray(parsed.hiddenOpportunityIds)
             ? parsed.hiddenOpportunityIds
-            : DEFAULT_STUDENT_PROFILE.hiddenOpportunityIds,
+            : EMPTY_STUDENT_PROFILE.hiddenOpportunityIds,
         };
         memoryGuestProfile = profile;
-        return profile;
+        return withoutDemoPassport(profile);
       }
     } catch {
       // Fallback to memory store
@@ -530,7 +530,7 @@ export function loadGuestProfileFromStorage(): StudentProfile {
   }
   return memoryGuestProfile
     ? { ...memoryGuestProfile }
-    : { ...DEFAULT_STUDENT_PROFILE };
+    : { ...EMPTY_STUDENT_PROFILE };
 }
 
 /**
@@ -558,16 +558,16 @@ export function saveGuestProfileToStorage(
     displayName: sanitizeString(
       profile.displayName,
       100,
-      DEFAULT_STUDENT_PROFILE.displayName
+      EMPTY_STUDENT_PROFILE.displayName
     ),
-    email: DEFAULT_STUDENT_PROFILE.email,
+    email: EMPTY_STUDENT_PROFILE.email,
     academicStage: profile.academicStage,
-    degree: sanitizeString(profile.degree, 60, DEFAULT_STUDENT_PROFILE.degree),
-    branch: sanitizeString(profile.branch, 80, DEFAULT_STUDENT_PROFILE.branch),
+    degree: sanitizeString(profile.degree, 60, EMPTY_STUDENT_PROFILE.degree),
+    branch: sanitizeString(profile.branch, 80, EMPTY_STUDENT_PROFILE.branch),
     institution: sanitizeString(
       profile.institution,
       140,
-      DEFAULT_STUDENT_PROFILE.institution
+      EMPTY_STUDENT_PROFILE.institution
     ),
     graduationYear: profile.graduationYear,
     experienceMonths: profile.experienceMonths,
@@ -588,7 +588,7 @@ export function saveGuestProfileToStorage(
     quietHours: sanitizeString(
       profile.quietHours,
       40,
-      DEFAULT_STUDENT_PROFILE.quietHours
+      EMPTY_STUDENT_PROFILE.quietHours
     ),
     followedPrograms: sanitizeStringArray(profile.followedPrograms, 20, 80),
     hiddenOpportunityIds: sanitizeStringArray(
@@ -915,7 +915,7 @@ export function saveGuestPreferencesToStorage(
     ...prefs,
     quietHours:
       prefs.quietHours !== undefined
-        ? sanitizeString(prefs.quietHours, 40, DEFAULT_STUDENT_PROFILE.quietHours)
+        ? sanitizeString(prefs.quietHours, 40, EMPTY_STUDENT_PROFILE.quietHours)
         : undefined,
     timezone: sanitizeOptionalString(prefs.timezone, 64),
     ownerUid: storedOwnerUid,
@@ -1075,7 +1075,7 @@ export function savePendingMigrationRecordsForUser(
   const vault = getPendingMigrationVaultMap();
   const safeProfile =
     bundle.profile && !isForeignOwnerUid(bundle.profile.uid, cleanUid)
-      ? { ...bundle.profile, uid: cleanUid, email: DEFAULT_STUDENT_PROFILE.email }
+      ? { ...bundle.profile, uid: cleanUid, email: EMPTY_STUDENT_PROFILE.email }
       : undefined;
 
   const safeApps = (bundle.apps || [])
@@ -1235,7 +1235,7 @@ export function loadGuestDomainsForMigration(targetUid: string): {
   );
   if (isForeignCache) {
     return {
-      profile: { ...DEFAULT_STUDENT_PROFILE },
+      profile: { ...EMPTY_STUDENT_PROFILE },
       applications: [],
       collections: [],
       personalReminders: [],
@@ -1274,7 +1274,7 @@ export function loadGuestDomainsForMigration(targetUid: string): {
           !isForeignOwnerUid(parsedV2Profile.uid, targetUid)
         ) {
           const normalizedV2: StudentProfile = {
-            ...DEFAULT_STUDENT_PROFILE,
+            ...EMPTY_STUDENT_PROFILE,
             ...parsedV2Profile,
             ...sanitizeExtendedPassportFields(parsedV2Profile),
           };
@@ -1594,11 +1594,11 @@ function normalizeLedgerEntry(
 
 /**
  * Checks whether a guest profile (including Eligibility Passport & preference fields)
- * differs meaningfully from DEFAULT_STUDENT_PROFILE.
+ * differs meaningfully from EMPTY_STUDENT_PROFILE.
  */
 export function isGuestProfileCustomized(
   guest: StudentProfile,
-  defaults: StudentProfile = DEFAULT_STUDENT_PROFILE
+  defaults: StudentProfile = EMPTY_STUDENT_PROFILE
 ): boolean {
   if (guest.academicStage !== defaults.academicStage) return true;
   if (guest.degree !== defaults.degree) return true;
@@ -1703,7 +1703,7 @@ export function mergeGuestAndAccountProfile(
   guest: StudentProfile,
   account: StudentProfile | null,
   authUser: Pick<AuthenticatedUserSummary, 'uid' | 'displayName' | 'email'>,
-  defaults: StudentProfile = DEFAULT_STUDENT_PROFILE,
+  defaults: StudentProfile = EMPTY_STUDENT_PROFILE,
   options?: {
     guestUpdatedAtMs?: number | null;
     accountUpdatedAtMs?: number | null;
@@ -1727,9 +1727,9 @@ export function mergeGuestAndAccountProfile(
   const resolvedEmail = sanitizeString(
     account?.email && account.email !== 'student@campus.ac.in'
       ? account.email
-      : authUser.email || 'student@campus.ac.in',
+      : authUser.email || '',
     150,
-    'student@campus.ac.in'
+    ''
   );
 
   // Case A: Brand-new account with no existing cloud profile document
@@ -1739,7 +1739,7 @@ export function mergeGuestAndAccountProfile(
       uid: authUser.uid,
       displayName: resolvedDisplayName,
       email: resolvedEmail,
-      onboardingCompleted: true,
+      onboardingCompleted: Boolean(guest.onboardingCompleted && guest.degree && guest.graduationYear),
     };
     return {
       mergedProfile: mergedNew,
@@ -1904,7 +1904,7 @@ export function mergeGuestAndAccountProfile(
       50,
       128
     ),
-    onboardingCompleted: true,
+    onboardingCompleted: Boolean(account.onboardingCompleted || guest.onboardingCompleted),
   };
 
   if (
@@ -2888,7 +2888,7 @@ export async function executeGuestToAccountMigration(
   );
   if (!targetUid || targetUid === 'guest' || canonicalMismatch) {
     return {
-      mergedProfile: params.accountProfile || { ...DEFAULT_STUDENT_PROFILE },
+      mergedProfile: params.accountProfile || { ...EMPTY_STUDENT_PROFILE },
       mergedApps: [...(params.accountApps || [])],
       mergedCollections: [...(params.accountCollections || [])],
       mergedPersonalReminders: [...(params.accountPersonalReminders || [])],
@@ -3007,7 +3007,7 @@ async function executeGuestToAccountMigrationInternal(
       !isGuestProfileCustomized(guestProfile))
       ? vaultedForTarget.profile
       : isAccountSwitch || isForeignStorageCache || profileOwnedByForeignUser
-        ? { ...DEFAULT_STUDENT_PROFILE }
+        ? { ...EMPTY_STUDENT_PROFILE }
         : guestProfile;
 
   const baseGuestApps =
@@ -3095,10 +3095,10 @@ async function executeGuestToAccountMigrationInternal(
   );
 
   const profileMerge = mergeGuestAndAccountProfile(
-    effectiveGuestProfile,
-    accountProfile,
+    withoutDemoPassport(effectiveGuestProfile),
+    accountProfile ? withoutDemoPassport(accountProfile) : null,
     authUser,
-    DEFAULT_STUDENT_PROFILE,
+    EMPTY_STUDENT_PROFILE,
     {
       guestUpdatedAtMs:
         params.guestProfileUpdatedAtMs ?? storageOwnership?.updatedAtMs ?? null,
