@@ -471,7 +471,7 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
     expect(verifiedRes.session?.email).toBe('meera@nitk.edu.in');
   });
 
-  it('retains Google Sign-In, passwordless email, guest browsing, and password and zero SMS/WhatsApp inputs in AuthenticationModal', () => {
+  it('retains Google Sign-In, email recovery and password without SMS/WhatsApp inputs in AuthenticationModal', () => {
     const modalPath = path.join(
       process.cwd(),
       'components',
@@ -481,7 +481,7 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
 
     expect(source).toContain('Continue with Google');
     expect(source).toContain('Continue with email');
-    expect(source).toContain('Continue browsing without signing in');
+    expect(source).not.toContain('Continue browsing without signing in');
     expect(source).toContain('Cancel sign-in attempt');
 
     // Password entry is primary, OTP is available for email recovery.

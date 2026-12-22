@@ -111,7 +111,10 @@ function AccountDialog({
   const [confirming,setConfirming]=useState(false);
   const [submitting,setSubmitting]=useState(false);
   const [notice,setNotice]=useState('');
-  const signup=machineState.mode==='signup';
+  // Session restoration can reset the controller to login after the page mounts.
+  // Dedicated routes own the form, including the action submitted to the API.
+  const signup = initialMode === 'signup' ||
+    (initialMode === undefined && machineState.mode === 'signup');
 
   const [emailInput, setEmailInput] = useState(
     () => controller.getState().email || ''
@@ -423,9 +426,9 @@ function AccountDialog({
             {isVerifiedAccountView ? (machineState.mode === 'verification_success' ? 'Verification Successful' : 'Your account')
               : isExpiredOrResendView ? 'Verification Link Expired'
               : confirming || activeModeKey === 'otp' ? 'Check Your Email'
-              : machineState.mode === 'signup' ? <>Get <em>started.</em></> : <>Welcome <em>back.</em></>}
+              : signup ? <>Create <em>account.</em></> : <>Welcome <em>back.</em></>}
           </h2>
-          {activeModeKey === 'login' && !confirming && <p className={page.subtitle}>Sign in or create your account.</p>}
+
           {/* Loading Banner when in-flight */}
           {isBusy && (
             <div
@@ -957,25 +960,13 @@ function AccountDialog({
               </form>
               </> : (
                 <p role="status" className="text-sm text-center text-[var(--eiq-muted)]">
-                  {emailAvailable === null ? 'Checking email sign-in…' : 'Email sign-in is unavailable. Use Google or keep browsing as a guest.'}
+                  {emailAvailable === null ? 'Checking email sign-in…' : 'Email sign-in is unavailable. Please try Google.'}
                 </p>
               )}
             </>}
             </div>
           )}
 
-          {/* Footer · Guest Browsing Continuity Guarantee */}
-          {!isVerifiedAccountView && (
-            <div className="text-center text-sm">
-              <button
-                type="button"
-                onClick={handleDismissModal}
-                className="text-[var(--eiq-ink)] hover:text-[var(--eiq-primary)] font-semibold underline underline-offset-2 cursor-pointer"
-              >
-                Continue browsing without signing in
-              </button>
-            </div>
-          )}
         </motion.div>
         </section>
       </motion.div>

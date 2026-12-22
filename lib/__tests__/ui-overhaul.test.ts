@@ -76,14 +76,17 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
       'utf8'
     );
 
-    expect(modalSource).toContain('Sign in or create your account.');
+    expect(modalSource).toContain("const signup = initialMode === 'signup'");
+    expect(modalSource).toContain("action:signup?'signup':'login'");
+    expect(modalSource).toContain('signup && <label');
+    expect(modalSource).toContain('signup ? <>Create <em>account.');
     expect(modalSource).toContain('Open the email link on this device or enter your 6-digit code below.');
     expect(modalSource).toContain('autoComplete="one-time-code"');
     expect(modalSource).not.toContain('Have a 6-digit code?');
     expect(modalSource).not.toContain('Send verification link &amp; code');
     expect(modalSource).toContain('Continue with Google');
     expect(modalSource).toContain('Continue with email');
-    expect(modalSource).toContain('Continue browsing without signing in');
+    expect(modalSource).not.toContain('Continue browsing without signing in');
 
     expect(modalSource).not.toContain('Mobile OTP');
     expect(modalSource).not.toContain('Send 6-Digit OTP');
