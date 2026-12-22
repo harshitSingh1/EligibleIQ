@@ -40,7 +40,7 @@ import { fetchSupabaseServerSessionDetailed } from '@/lib/auth/firebase-auth-ada
 import { studentApiRequest } from '@/lib/auth/student-api-client';
 import {
   OPPORTUNITY_CATEGORIES,
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE, withoutDemoPassport, omitUnsetEducation,
   OpportunityRecord,
   StudentProfile,
   TrackedApplication,
@@ -262,6 +262,7 @@ export default function OpportunityRadarApp({
     refreshCatalogue,
     retryStudentSync,
     profile: contextProfile,
+    saveProfile: savePassport,
     applications: contextApplications,
     workspace: contextWorkspace,
     deletedAppTombstones,
@@ -346,7 +347,7 @@ export default function OpportunityRadarApp({
 
   // Application Data State
   const [profile, setProfile] = useState<StudentProfile>(
-    DEFAULT_STUDENT_PROFILE
+    EMPTY_STUDENT_PROFILE
   );
   const [applications, setApplications] = useState<TrackedApplication[]>([]);
   const [reminders, setReminders] = useState<PersonalReminder[]>([]);
@@ -430,7 +431,7 @@ export default function OpportunityRadarApp({
         }
         const savedProfile = guestCache ? localStorage.getItem(LOCAL_STORAGE_KEYS.PROFILE) : null;
         if (savedProfile) {
-          setProfile(JSON.parse(savedProfile) as StudentProfile);
+          setProfile(loadGuestProfileFromStorage());
         }
 
         const savedApps = guestCache ? localStorage.getItem(LOCAL_STORAGE_KEYS.APPLICATIONS) : null;
@@ -1059,7 +1060,7 @@ export default function OpportunityRadarApp({
             ? initialOwnedCacheRef.current
             : null;
         if (ownCache?.profile) {
-          setProfile(ownCache.profile);
+          setProfile(withoutDemoPassport(ownCache.profile));
         }
         if (ownCache?.applications.length) {
           setApplications((prev) => {
@@ -1081,7 +1082,7 @@ export default function OpportunityRadarApp({
 
       studentCacheReadyUidRef.current = uid;
       setProfile({
-        ...DEFAULT_STUDENT_PROFILE,
+        ...EMPTY_STUDENT_PROFILE,
         ...contextProfile,
         uid,
       });
@@ -1636,7 +1637,7 @@ export default function OpportunityRadarApp({
       ...updatedProfile,
       uid: canonicalIdentity.canonicalUid || 'guest',
       email: canonicalIdentity.email || updatedProfile.email,
-      onboardingCompleted: true,
+      onboardingCompleted: updatedProfile.onboardingCompleted,
       lastUpdatedAt:
         updatedProfile.lastUpdatedAt &&
         updatedProfile.lastUpdatedAt !== profile.lastUpdatedAt
@@ -1662,6 +1663,7 @@ export default function OpportunityRadarApp({
         const { uid: _dropUid, email: _dropEmail, ...sanitizedProfilePatch } = nextProfile;
         void _dropUid;
         void _dropEmail;
+        omitUnsetEducation(sanitizedProfilePatch);
         const result=await studentApiRequest<{profile:Partial<StudentProfile>}>(identity,'/api/v1/users/me','PATCH',{profile:sanitizedProfilePatch});
         if(authEpochRef.current!==saveEpoch||liveIdentityRef.current.canonicalUid!==identity.canonicalUid)return;
         if(result.profile.uid!==identity.canonicalUid)throw new Error('Profile owner mismatch.');
@@ -1710,7 +1712,7 @@ export default function OpportunityRadarApp({
   const handleClearLocalData = useCallback(() => {
     clearMaukaLoopLocalData();
     if (!canonicalIdentity.authenticated) {
-      setProfile(DEFAULT_STUDENT_PROFILE);
+      setProfile(EMPTY_STUDENT_PROFILE);
       setApplications([]);
     }
     setReminders([]);
@@ -1733,7 +1735,7 @@ export default function OpportunityRadarApp({
       });
     }
     clearMaukaLoopLocalData();
-    setProfile(DEFAULT_STUDENT_PROFILE);
+    setProfile(EMPTY_STUDENT_PROFILE);
     setApplications([]);
     setReminders([]);
     setScheduledReminders([]);
@@ -2255,15 +2257,22 @@ export default function OpportunityRadarApp({
             TAB 4: STUDENT ONBOARDING & ELIGIBILITY PASSPORT WORKSPACE
            =================================================================== */}
         {activeTab === 'passport' && (
+          !isAuthReady || !hasHydratedClient || (canonicalIdentity.authenticated &&
+            (studentSyncStatus.syncing || profile.uid !== canonicalIdentity.canonicalUid)) ?
+          <div role="status" className="text-center p-10">
+            {studentSyncStatus.error ? <button type="button" onClick={() => void retryStudentSync()}>Retry loading Passport</button> : 'Loading your Passport…'}
+          </div> :
           <EligibilityPassportWorkspace
-            key={`passport-${profile.lastUpdatedAt || 'init'}-${focusedPassportSection || 'none'}`}
+            key={`passport-${profile.uid}-${profile.lastUpdatedAt || 'init'}-${focusedPassportSection || 'none'}`}
             profile={profile}
             opportunities={activePublicOpportunities}
             isAuthenticated={canonicalIdentity.authenticated}
             isSavingProfile={isSavingProfile}
             initialFocusedSection={focusedPassportSection}
             onSaveProfile={async (updated) => {
-              await handleSaveProfile(updated);
+              setIsSavingProfile(true);
+              try { await savePassport(updated); if (!canonicalIdentity.authenticated) setProfile(updated); }
+              finally { setIsSavingProfile(false); }
               setFocusedPassportSection(null);
             }}
             onExploreOpportunities={() => {

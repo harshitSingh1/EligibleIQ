@@ -46,7 +46,7 @@ import {
   IssueReportRecord,
   ApplicationStage,
   ReportReason,
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE, withoutDemoPassport, omitUnsetEducation,
 } from '@/lib/opportunities-data';
 import { syncExamPassportFields } from '@/lib/passport/exam-passport';
 import {
@@ -258,7 +258,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     useState<VerifiedFirebaseAdminRole>('none');
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [profile, setProfile] = useState<StudentProfile>(DEFAULT_STUDENT_PROFILE);
+  const [profile, setProfile] = useState<StudentProfile>(EMPTY_STUDENT_PROFILE);
   const [opportunities, setOpportunities] =
     useState<OpportunityRecord[]>([]);
   const [isCatalogueLoading, setIsCatalogueLoading] = useState<boolean>(true);
@@ -853,7 +853,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         },
       }).then((res) => {
         if (isStaleRun()) return;
-        setProfile(res.mergedProfile);
+        setProfile(withoutDemoPassport(res.mergedProfile));
         setApplications(res.mergedApps);
         setWorkspace({
           personalReminders: res.mergedPersonalReminders,
@@ -932,7 +932,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         );
         const existingAccountProfile: StudentProfile | null = accountRes.exists
           ? {
-              ...DEFAULT_STUDENT_PROFILE,
+              ...EMPTY_STUDENT_PROFILE,
               ...accountRes.profile,
               uid: targetUid,
               email: accountRes.identity.email || summary.email || '',
@@ -1039,12 +1039,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
                       timezone: mergedPreferences.timezone,
                     }
                   : {}),
-                onboardingCompleted: true,
+                onboardingCompleted: mergedProfile.onboardingCompleted,
               };
               const { uid: _dropUid, email: _dropEmail, ...sanitizedProfilePatch } =
                 profilePatchPayload;
               void _dropUid;
               void _dropEmail;
+              omitUnsetEducation(sanitizedProfilePatch);
 
               const workspacePatch: Record<string, unknown> = {};
               if (collectionsToUpsert.length > 0) {
@@ -1179,7 +1180,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
                 serverReturnedApps.has(app.opportunityId))
           );
 
-        setProfile(migrationOutcome.mergedProfile);
+        setProfile(withoutDemoPassport(migrationOutcome.mergedProfile));
         setApplications(finalApps);
         setWorkspace({
           personalReminders: migrationOutcome.mergedPersonalReminders,
@@ -1357,11 +1358,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           100,
           'Student'
         ),
-        degree: sanitizeString(updates.degree ?? profile.degree, 60, 'B.Tech / B.E.'),
+        degree: sanitizeString(updates.degree ?? profile.degree, 60, ''),
         branch: sanitizeString(
           updates.branch ?? profile.branch,
           80,
-          'Computer Science'
+          ''
         ),
         institution: sanitizeString(
           updates.institution ?? profile.institution,
@@ -1446,6 +1447,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         const { uid: _dropUid, email: _dropEmail, ...sanitizedPatch } = merged;
         void _dropUid;
         void _dropEmail;
+        omitUnsetEducation(sanitizedPatch);
         const res = await studentApiRequest<{ profile: Partial<StudentProfile> }>(
           canonicalIdentity,
           '/api/v1/users/me',

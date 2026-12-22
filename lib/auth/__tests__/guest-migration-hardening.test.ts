@@ -814,7 +814,7 @@ describe('Prompt 01B.02F: Guest-to-Account Data Migration Hardening', () => {
 
       expect(userBMigration.report.skippedForeignUserData).toBe(true);
       expect(userBMigration.mergedProfile.institution).toBe(
-        DEFAULT_STUDENT_PROFILE.institution
+        ''
       );
       expect(userBMigration.mergedProfile.academicScore).toBeUndefined();
       expect(userBMigration.mergedApps).toHaveLength(0);

@@ -34,7 +34,7 @@ import {
   AuthenticatedUserSummary,
 } from '../auth-types';
 import {
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE,
   INITIAL_OPPORTUNITIES,
   TrackedApplication,
   evaluateEligibility,
@@ -513,7 +513,7 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
   // Scenario 21: Existing guest data survives failed migration
   it('21. preserves local guest profile and tracked applications when cloud sync fails or is unavailable', async () => {
     const customGuestProfile = {
-      ...DEFAULT_STUDENT_PROFILE,
+      ...EMPTY_STUDENT_PROFILE,
       institution: 'IIT Madras',
       skills: ['Python', 'C++', 'Rust'],
     };
@@ -558,9 +558,9 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
   // Scenario 22: Guest data merges without overwriting richer account data
   it('22. merges guest data with existing account data without overwriting richer account fields or regressing stage', () => {
     const authUser = createMockUser();
-    const defaultLikeGuest = { ...DEFAULT_STUDENT_PROFILE };
+    const defaultLikeGuest = { ...EMPTY_STUDENT_PROFILE };
     const richAccountProfile = {
-      ...DEFAULT_STUDENT_PROFILE,
+      ...EMPTY_STUDENT_PROFILE,
       uid: authUser.uid,
       displayName: 'Ananya Verma',
       institution: 'NIT Surathkal',
@@ -580,8 +580,8 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
 
     // Customized guest profile with extra skills merges skills union while keeping account institution
     const customGuest = {
-      ...DEFAULT_STUDENT_PROFILE,
-      skills: [...DEFAULT_STUDENT_PROFILE.skills, 'Rust'],
+      ...EMPTY_STUDENT_PROFILE,
+      skills: [...EMPTY_STUDENT_PROFILE.skills, 'Rust'],
       hiddenOpportunityIds: ['opp-hidden-1'],
     };
     expect(isGuestProfileCustomized(customGuest)).toBe(true);
@@ -661,7 +661,7 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
     saveGuestApplicationsToStorage(guestApps);
 
     let persistCalls = 0;
-    let cloudProfile = null as typeof DEFAULT_STUDENT_PROFILE | null;
+    let cloudProfile = null as typeof EMPTY_STUDENT_PROFILE | null;
     let cloudApps: TrackedApplication[] = [];
     const authUser = createMockUser();
 
@@ -699,7 +699,7 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
   it('24. isolates guest storage on sign-out and prevents User A data from leaking into User B on account switch', async () => {
     setLastAuthenticatedUid('user-A');
     const leakedProfileFromA = {
-      ...DEFAULT_STUDENT_PROFILE,
+      ...EMPTY_STUDENT_PROFILE,
       displayName: 'User A Private',
       institution: 'BITS Pilani',
     };
@@ -736,7 +736,7 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
     });
 
     // User B must NOT inherit User A's institution or private tracked applications
-    expect(migrationB.mergedProfile.institution).toBe(DEFAULT_STUDENT_PROFILE.institution);
+    expect(migrationB.mergedProfile.institution).toBe(EMPTY_STUDENT_PROFILE.institution);
     expect(migrationB.mergedApps).toHaveLength(0);
   });
 
@@ -810,7 +810,7 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
 
   // Scenario 28: No sensitive credentials or OTPs are written to persistent storage
   it('28. verifies that zero raw passwords, OTP codes, or auth tokens are stored in localStorage', () => {
-    saveGuestProfileToStorage(DEFAULT_STUDENT_PROFILE);
+    saveGuestProfileToStorage(EMPTY_STUDENT_PROFILE);
     expect(GUEST_PROFILE_STORAGE_KEY).toBe('or_profile_v1');
     expect(GUEST_APPS_STORAGE_KEY).toBe('or_apps_v1');
     expect(MIGRATION_LEDGER_STORAGE_KEY).toBe('maukaloop_migration_ledger_v1');
@@ -876,11 +876,11 @@ describe('MaukaLoop Authentication UI, State Machine & Guest Migration Suite (Pr
 
   // Scenario 31: Structured Exam Passport entries count as customized guest data and update migration fingerprint
   it('31. detects examQualifications-only guest edits as customized and updates computeGuestMigrationFingerprint', () => {
-    const defaultProfile = { ...DEFAULT_STUDENT_PROFILE };
+    const defaultProfile = { ...EMPTY_STUDENT_PROFILE };
     expect(isGuestProfileCustomized(defaultProfile)).toBe(false);
 
     const withExamPassportOnly = {
-      ...DEFAULT_STUDENT_PROFILE,
+      ...EMPTY_STUDENT_PROFILE,
       examQualifications: [
         {
           exam: 'GATE',

@@ -1,5 +1,5 @@
 /**
- * MaukaLoop — Student Onboarding & Eligibility Passport Engine (Prompt 11)
+ * EligibleIQ — Student Onboarding & Eligibility Passport Engine (Prompt 11)
  * Provides step validation, conditional education logic, profile completeness
  * calculation, and truthful Passport-to-Opportunity eligibility mapping.
  */
@@ -7,7 +7,7 @@
 import {
   AcademicScoreTypeOption,
   AcademicStage,
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE, withoutDemoPassport,
   EducationStatusOption,
   OpportunityCategory,
   OpportunityRecord,
@@ -257,17 +257,7 @@ export function mapOpportunityTypesToCategories(
 export function normalizeStudentPassport(
   raw?: Partial<StudentProfile> | null
 ): StudentProfile {
-  const base = raw ? { ...DEFAULT_STUDENT_PROFILE, ...raw } : { ...DEFAULT_STUDENT_PROFILE };
-
-  const inferredEduStatus: EducationStatusOption =
-    base.educationStatus ||
-    (base.academicStage === 'Recent Graduate' ||
-    base.academicStage === 'Early Career (0-3 Yrs)'
-      ? 'Graduated / Alumni'
-      : base.degree && (base.degree.includes('M.Tech') || base.degree.includes('M.Sc') || base.degree.includes('PhD'))
-      ? 'Postgraduate'
-      : 'Undergraduate');
-
+  const base = withoutDemoPassport({ ...EMPTY_STUDENT_PROFILE, ...raw });
   const syncedExams = syncExamPassportFields({
     qualifiedExams: base.qualifiedExams,
     examQualifications: base.examQualifications,
@@ -277,16 +267,8 @@ export function normalizeStudentPassport(
     ...base,
     qualifiedExams: syncedExams.qualifiedExams,
     examQualifications: syncedExams.examQualifications,
-    educationStatus: inferredEduStatus,
-    highestQualification:
-      base.highestQualification ??
-      (inferredEduStatus === 'Graduated / Alumni'
-        ? 'Undergraduate Degree (B.Tech / B.E. / B.Sc / BCA / BA / B.Com)'
-        : 'Class 12 / Higher Secondary'),
-    courseName: base.courseName ?? base.degree ?? 'B.Tech / B.E.',
-    currentSemester:
-      base.currentSemester ??
-      (inferredEduStatus === 'Graduated / Alumni' ? 'Graduated' : base.academicStage),
+    courseName: base.courseName ?? base.degree,
+    currentSemester: base.currentSemester ?? base.academicStage,
     academicScore: base.academicScore ?? '',
     academicScoreType: base.academicScoreType ?? 'Not provided',
     academicAchievements: base.academicAchievements ?? '',
@@ -306,7 +288,7 @@ export function normalizeStudentPassport(
         ),
     areasOfInterest: Array.isArray(base.areasOfInterest)
       ? base.areasOfInterest
-      : ['Software & Distributed Systems'],
+      : [],
     skillsToLearn: Array.isArray(base.skillsToLearn) ? base.skillsToLearn : [],
     portfolioUrl: base.portfolioUrl ?? '',
     githubUrl: base.githubUrl ?? '',
@@ -315,30 +297,22 @@ export function normalizeStudentPassport(
     certifications: Array.isArray(base.certifications) ? base.certifications : [],
     opportunityTypesOfInterest: Array.isArray(base.opportunityTypesOfInterest)
       ? base.opportunityTypesOfInterest
-      : ['Internships', 'Scholarships', 'Hackathons', 'Research opportunities'],
+      : [],
     preferredIndustries: Array.isArray(base.preferredIndustries)
       ? base.preferredIndustries
-      : ['Product Software & Cloud', 'National Research Labs & Space'],
+      : [],
     preferredRoles: Array.isArray(base.preferredRoles)
       ? base.preferredRoles
-      : ['Software Engineering Intern', 'Research Intern / Fellow'],
+      : [],
     careerGoals: base.careerGoals ?? '',
-    willingToRelocate: base.willingToRelocate ?? 'Flexible for funded roles',
-    graduationTimeline:
-      base.graduationTimeline ?? `May / June ${base.graduationYear || 2027}`,
-    experienceLevel:
-      base.experienceLevel ??
-      (base.experienceMonths > 0
-        ? 'Prior internship completed'
-        : '1+ Academic / Open-source projects'),
     deadlineReminderPreferences: Array.isArray(base.deadlineReminderPreferences)
       ? base.deadlineReminderPreferences
-      : ['7 days before deadline', '48 hours urgent closing alert'],
+      : [],
     nationalityEligibility: base.nationalityEligibility ?? 'Not provided',
     ageRangeEligibility: base.ageRangeEligibility ?? 'Not provided',
     genderEligibility: base.genderEligibility ?? 'Not provided',
     incomeBracketEligibility: base.incomeBracketEligibility ?? 'Not provided',
-    lastUpdatedAt: base.lastUpdatedAt ?? '2026-11-01',
+
   };
 }
 
@@ -438,7 +412,7 @@ export function validatePassportSection(
     const interests = profile.interests || [];
     if (oppTypes.length === 0 && interests.length === 0) {
       errors.opportunityTypesOfInterest =
-        'Select at least one opportunity type so MaukaLoop knows what to surface.';
+        'Select at least one opportunity type so EligibleIQ knows what to surface.';
     }
   }
 
@@ -555,7 +529,7 @@ export function calculatePassportCompleteness(
       sectionId: 'education',
       fieldLabel: 'Academic Score / CGPA (Optional)',
       whyItHelps:
-        'Allows MaukaLoop to check minimum CGPA / percentage cutoffs on scholarships and research fellowships.',
+        'Allows EligibleIQ to check minimum CGPA / percentage cutoffs on scholarships and research fellowships.',
     });
   }
 
@@ -578,7 +552,7 @@ export function calculatePassportCompleteness(
     },
     {
       label: 'Prior experience level',
-      filled: typeof profile.experienceMonths === 'number' && profile.experienceMonths >= 0,
+      filled: Boolean(profile.experienceLevel || profile.experienceMonths > 0 || profile.onboardingCompleted) && typeof profile.experienceMonths === 'number' && profile.experienceMonths >= 0,
     },
   ];
 
@@ -663,7 +637,7 @@ export function calculatePassportCompleteness(
     },
     {
       label: 'Deadline reminder cadence',
-      filled: Boolean(profile.digestFrequency),
+      filled: Boolean(profile.digestFrequency && (profile.digestFrequency !== 'Paused' || profile.onboardingCompleted)),
     },
   ];
 

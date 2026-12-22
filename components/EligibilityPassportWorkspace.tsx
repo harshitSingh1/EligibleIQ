@@ -34,6 +34,7 @@ import {
   Check,
 } from 'lucide-react';
 import {
+  EMPTY_STUDENT_PROFILE,
   StudentProfile,
   ExamQualificationRecord,
   OpportunityRecord,
@@ -186,6 +187,105 @@ function toggleItem<T>(list: T[] = [], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
+function QuickPassport({ draft, update, save, busy, percent, advanced, explore, error }: {
+  draft: StudentProfile;
+  update: (patch: Partial<StudentProfile>) => void;
+  save: () => void;
+  busy: boolean;
+  percent: number;
+  advanced: () => void;
+  explore: () => void;
+  error?: string;
+}) {
+  const [step, setStep] = useState(0);
+  const reduced = useReducedMotion();
+  const titles = ['Where are you now?', 'What are you studying?', 'What draws you in?', 'What can you do?'];
+  const labels = ['Stage','Education','Interests','Skills'];
+  const school = draft.educationStatus === 'School / Pre-university';
+  const graduate = draft.educationStatus === 'Graduated / Alumni';
+  const stages = ACADEMIC_STAGES.filter(s => graduate === (s === 'Recent Graduate' || s === 'Early Career (0-3 Yrs)'));
+  const valid = [Boolean(draft.educationStatus && (school || stages.includes(draft.academicStage))),
+    validatePassportSection('education',draft).valid && draft.graduationYear <= 2032,true,Number.isInteger(draft.experienceMonths) && draft.experienceMonths >= 0 && draft.experienceMonths <= 120][step];
+  const field = 'block w-full min-w-0 mt-2 p-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-base font-normal focus:ring-2 focus:ring-violet-400';
+  const chip = 'rounded-2xl border border-[var(--eiq-border)] px-4 py-3 text-sm font-semibold cursor-pointer motion-safe:transition-all motion-safe:hover:-translate-y-0.5 hover:shadow-md hover:border-violet-400 aria-pressed:bg-violet-600 aria-pressed:border-violet-600 aria-pressed:text-white';
+  const go = (next:number) => {
+    setStep(next);
+    requestAnimationFrame(() => document.getElementById('passport-question')?.focus());
+  };
+  return <div data-testid="onboarding-intro-screen" className="mx-auto max-w-2xl overflow-hidden rounded-[2rem] border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-[var(--eiq-ink)] shadow-[0_24px_70px_-25px_#6746ce55]">
+    <div className="relative overflow-hidden bg-[radial-gradient(circle_at_78%_20%,#9167fa,transparent_42%),linear-gradient(120deg,#242052,#5431ca)] text-white p-6 sm:p-8">
+      <motion.div aria-hidden="true" className="absolute top-3 right-0 w-32 sm:w-44" animate={reduced ? {} : {y:[0,-5,0],rotate:[0,3,0]}} transition={{duration:4,repeat:Infinity}}>
+        <svg viewBox="0 0 280 180" aria-hidden="true">
+              <ellipse cx="145" cy="156" rx="100" ry="13" fill="#643CFF" opacity="0.16" />
+              <g transform="rotate(-9 115 95)">
+                <rect x="48" y="22" width="110" height="130" rx="16" fill="#5030D5" />
+                <rect x="42" y="15" width="110" height="130" rx="16" fill="#FFFFFF" stroke="#643CFF" strokeWidth="2.5" />
+                <path d="M65 51L97 33L129 51L97 69Z" fill="#643CFF" />
+                <path d="M77 61V78Q97 89 117 78V61" fill="#7955FF" />
+                <rect x="65" y="98" width="64" height="7" rx="3" fill="#7955FF" />
+                <rect x="65" y="115" width="44" height="7" rx="3" fill="#A78BFF" />
+              </g>
+              <g transform="rotate(12 190 96)">
+                <rect x="150" y="47" width="90" height="106" rx="14" fill="#4263FF" />
+                <rect x="144" y="40" width="90" height="106" rx="14" fill="#DCEBFF" stroke="#4263FF" strokeWidth="2.5" />
+                <path d="M176 74L163 87L176 100M202 74L215 87L202 100" stroke="#4263FF" strokeWidth="6" fill="none" strokeLinecap="round" />
+                <rect x="163" y="119" width="52" height="7" rx="3" fill="#4263FF" />
+              </g>
+              <circle cx="220" cy="29" r="13" fill="#FFC857" />
+              <path d="M215 29L219 33L226 25" fill="none" stroke="#18152C" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+      </motion.div>
+      <p className="text-xs tracking-[.18em] font-bold uppercase">My Passport</p>
+      <p className="mt-3 mb-5 text-sm" aria-live="polite"><strong className="text-4xl tracking-tight">{percent}%</strong> complete</p>
+      <div className="h-2 rounded-full bg-white/20 overflow-hidden"><motion.div className="h-full rounded-full bg-amber-300" initial={false} animate={{width:percent+'%'}} transition={{duration:reduced?0:0.4}} /></div>
+      <ol className="mt-5 flex justify-between text-xs sm:text-sm">
+        {labels.map((label,i)=><li key={label} aria-current={i===step?'step':undefined} className={i===step?'font-bold text-amber-200':'text-white/85'}>{i<step?'✓ ':''}{label}</li>)}
+      </ol>
+    </div>
+    <div className="p-5 sm:p-8">
+      <motion.div key={step} initial={reduced?false:{opacity:0,x:14}} animate={{opacity:1,x:0}} transition={{duration:0.22}}>
+        <h1 id="passport-question" tabIndex={-1} className="scroll-mt-32 outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-5">{step===1 && graduate ? 'What did you study?' : titles[step]}</h1>
+        {step===0 && <>
+          <div className="grid sm:grid-cols-2 gap-3">{EDUCATION_STATUS_OPTIONS.map(status=>
+            <button key={status} type="button" className={chip+' text-left'} aria-pressed={draft.educationStatus===status}
+              onClick={()=>update({educationStatus:status,academicStage:status===draft.educationStatus?draft.academicStage:EMPTY_STUDENT_PROFILE.academicStage,currentSemester:''})}>
+              {status}<span className="block text-xs font-normal opacity-80 mt-1">{EDUCATION_STATUS_DESCRIPTORS[status]}</span>
+            </button>)}</div>
+          {draft.educationStatus && !school && <label className="block text-sm font-semibold mt-5">Academic stage
+            <select className={field} value={draft.academicStage} onChange={e=>update({academicStage:e.target.value as AcademicStage,currentSemester:e.target.value})}>
+              <option value="">Choose stage</option>{stages.map(s=><option key={s}>{s}</option>)}
+            </select></label>}
+        </>}
+        {step===1 && <div className="grid sm:grid-cols-2 gap-4 text-sm font-semibold">
+          <label>{school?'Target program':'Degree'}<select className={field} value={draft.degree} onChange={e=>update({degree:e.target.value,courseName:e.target.value})}>
+            <option value="">Choose a degree</option>{DEGREE_OPTIONS.map(d=><option key={d}>{d}</option>)}
+          </select></label>
+          <label>Graduation year<select className={field} value={draft.graduationYear||''} onChange={e=>update({graduationYear:Number(e.target.value)})}>
+            <option value="">Choose year</option>{Array.from({length:18},(_,i)=><option key={i}>{2032-i}</option>)}
+          </select></label>
+          {!school && <label>Branch or specialization<input className={field} value={draft.branch} maxLength={80} onChange={e=>update({branch:e.target.value})}/></label>}
+          <label>Institution (optional)<input className={field} value={draft.institution} maxLength={140} onChange={e=>update({institution:e.target.value})}/></label>
+        </div>}
+        {step===2 && <div className="flex flex-wrap gap-2">{OPPORTUNITY_CATEGORIES.map(c=>
+          <button type="button" className={chip} aria-pressed={draft.interests.includes(c)} key={c} onClick={()=>update({interests:toggleItem(draft.interests,c)})}>{c}</button>)}</div>}
+        {step===3 && <>
+          <div className="flex flex-wrap gap-2">{Array.from(new Set([...draft.skills,...PROGRAMMING_LANGUAGE_OPTIONS.slice(0,6),...TOOLS_AND_TECH_OPTIONS.slice(0,4),...NON_TECHNICAL_SKILLS_OPTIONS.slice(0,5)])).map(s=>
+            <button type="button" className={chip} aria-pressed={draft.skills.includes(s)} key={s} onClick={()=>update({skills:toggleItem(draft.skills,s)})}>{s}</button>)}</div>
+          <label className="block mt-5 text-sm font-semibold">Professional experience in months
+            <input className={field} type="number" min={0} max={120} value={draft.experienceMonths} onChange={e=>update({experienceMonths:Number(e.target.value)})}/>
+          </label>
+        </>}
+      </motion.div>
+      {error && <p role="alert" className="mt-3 text-sm">{error}</p>}
+      <div className="flex items-center justify-between gap-2 mt-7">
+        <button type="button" className="text-sm font-semibold cursor-pointer hover:underline" data-testid={step===0?'explore-opportunities-first-btn':undefined} onClick={()=>step?go(step-1):explore()}>{step?'Back':'Explore first'}</button>
+        <button type="button" data-testid={step===0?'start-passport-onboarding-btn':undefined} disabled={!valid||busy} className="rounded-2xl px-6 py-3 text-white bg-violet-600 font-semibold shadow-lg shadow-violet-600/20 hover:bg-violet-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" onClick={()=>step===3?save():go(step+1)}>{busy?'Saving…':step===3?'Save Passport ✓':step===2&&!draft.interests.length?'Skip for now':'Continue →'}</button>
+      </div>
+      <button type="button" className="block mt-5 mx-auto text-xs underline underline-offset-4 cursor-pointer text-[var(--eiq-muted)]" onClick={advanced}>Open detailed setup</button>
+    </div>
+  </div>;
+}
+
 export function EligibilityPassportWorkspace({
   profile,
   opportunities,
@@ -202,7 +302,7 @@ export function EligibilityPassportWorkspace({
 
   const [mode, setMode] = useState<'overview' | 'onboarding'>(() => {
     if (initialMode) return initialMode;
-    return !profile.onboardingCompleted ? 'onboarding' : 'overview';
+    return !initialFocusedSection && (!normalizedProfile.onboardingCompleted || !normalizedProfile.degree || !normalizedProfile.graduationYear) ? 'onboarding' : 'overview';
   });
 
   const [onboardingStage, setOnboardingStage] = useState<'intro' | OnboardingStepId | 'complete'>('intro');
@@ -471,7 +571,7 @@ export function EligibilityPassportWorkspace({
           </div>
           <div className={styles.choiceGrid} role="group" aria-label="Current Education Status">
             {EDUCATION_STATUS_OPTIONS.map((opt) => {
-              const active = (draft.educationStatus || 'Undergraduate') === opt;
+              const active = draft.educationStatus === opt;
               return (
                 <button
                   key={opt}
@@ -591,6 +691,7 @@ export function EligibilityPassportWorkspace({
                 aria-label="Current Academic Stage"
                 className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
               >
+                <option value="">Choose a stage</option>
                 {ACADEMIC_STAGES.map((stage) => (
                   <option key={stage} value={stage}>
                     {stage}
@@ -612,7 +713,7 @@ export function EligibilityPassportWorkspace({
               id="passport-grad-year-input"
               type="number"
               min={2015}
-              max={2035}
+              max={2032}
               value={draft.graduationYear || ''}
               onChange={(e) => handleFieldChange('graduationYear', Number(e.target.value))}
               aria-label="Graduation Year"
@@ -660,11 +761,12 @@ export function EligibilityPassportWorkspace({
                   Highest Completed Qualification
                 </label>
                 <select
-                  value={draft.highestQualification || 'Class 12 / Intermediate'}
+                  value={draft.highestQualification || ''}
                   onChange={(e) => handleFieldChange('highestQualification', e.target.value)}
                   aria-label="Highest Completed Qualification"
                   className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
                 >
+                  <option value="">Choose qualification</option>
                   {HIGHEST_QUALIFICATION_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
@@ -1438,7 +1540,7 @@ export function EligibilityPassportWorkspace({
                   Willingness to Relocate
                 </label>
                 <select
-                  value={draft.willingToRelocate || 'Yes, open to relocate'}
+                  value={draft.willingToRelocate || 'Not specified'}
                   onChange={(e) =>
                     handleFieldChange(
                       'willingToRelocate',
@@ -1470,7 +1572,8 @@ export function EligibilityPassportWorkspace({
                   aria-label="Deadline Digest Cadence"
                   className="w-full bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] focus:border-[var(--eiq-primary)] rounded-xl px-3.5 py-2.5 text-sm text-[var(--eiq-ink)] focus:outline-none"
                 >
-                  <option value="Instant">Instant (Closing Soon + New Verified Matches)</option>
+                  <option value="Paused">Paused</option>
+                  <option value="Closing Soon Only">Closing soon only</option>
                   <option value="Daily">Daily Morning Brief</option>
                   <option value="Weekly">Weekly Digest</option>
                 </select>
@@ -1626,100 +1729,9 @@ export function EligibilityPassportWorkspace({
   // ============================================================================
   if (mode === 'onboarding') {
     if (onboardingStage === 'intro') {
-      return (
-        <div
-          className="eiq-onboarding-intro student-journey max-w-4xl mx-auto p-6 sm:p-10 shadow-[var(--eiq-shadow)]"
-          data-testid="onboarding-intro-screen"
-        >
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--eiq-primary)] bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] px-3.5 py-1.5 rounded-full mb-4">
-            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-            <span>Eligibility Passport Setup · {completeness.overallPercentage}% complete</span>
-          </div>
-
-          <div className="eiq-onboarding-hero">
-            <div>
-              <h1>
-                Your future, <em>your way.</em>
-              </h1>
-              <p>
-                Add your degree, skills and goals to personalize your matches.
-              </p>
-            </div>
-            <svg viewBox="0 0 280 180" aria-hidden="true">
-              <ellipse cx="145" cy="156" rx="100" ry="13" fill="#643CFF" opacity="0.16" />
-              <g transform="rotate(-9 115 95)">
-                <rect x="48" y="22" width="110" height="130" rx="16" fill="#5030D5" />
-                <rect x="42" y="15" width="110" height="130" rx="16" fill="#FFFFFF" stroke="#643CFF" strokeWidth="2.5" />
-                <path d="M65 51L97 33L129 51L97 69Z" fill="#643CFF" />
-                <path d="M77 61V78Q97 89 117 78V61" fill="#7955FF" />
-                <rect x="65" y="98" width="64" height="7" rx="3" fill="#7955FF" />
-                <rect x="65" y="115" width="44" height="7" rx="3" fill="#A78BFF" />
-              </g>
-              <g transform="rotate(12 190 96)">
-                <rect x="150" y="47" width="90" height="106" rx="14" fill="#4263FF" />
-                <rect x="144" y="40" width="90" height="106" rx="14" fill="#DCEBFF" stroke="#4263FF" strokeWidth="2.5" />
-                <path d="M176 74L163 87L176 100M202 74L215 87L202 100" stroke="#4263FF" strokeWidth="6" fill="none" strokeLinecap="round" />
-                <rect x="163" y="119" width="52" height="7" rx="3" fill="#4263FF" />
-              </g>
-              <circle cx="220" cy="29" r="13" fill="#FFC857" />
-              <path d="M215 29L219 33L226 25" fill="none" stroke="#18152C" strokeWidth="3" strokeLinecap="round" />
-            </svg>
-          </div>
-
-          <div className="eiq-onboarding-topics">
-            <div>
-              <GraduationCap aria-hidden="true" />
-              <strong>Education</strong>
-              <span>Degree &amp; graduation year cards</span>
-            </div>
-            <div>
-              <Code2 aria-hidden="true" />
-              <strong>Skills</strong>
-              <span>Tap skills you know today</span>
-            </div>
-            <div>
-              <Compass aria-hidden="true" />
-              <strong>Goals</strong>
-              <span>Tracks &amp; career focus</span>
-            </div>
-          </div>
-
-          <p className="eiq-onboarding-note">
-            Optional details stay neatly tucked away. You can edit anytime or browse opportunities as a guest without completing setup.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setOnboardingStage('education')}
-              data-testid="start-passport-onboarding-btn"
-              className="px-6 py-3 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-sm font-semibold inline-flex items-center gap-2 transition-all shadow-[var(--eiq-shadow-glow)] cursor-pointer"
-            >
-              <span>Build my Passport</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onExploreOpportunities}
-              data-testid="explore-opportunities-first-btn"
-              className="px-5 py-3 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border-strong)] text-sm font-semibold text-[var(--eiq-ink)] transition-all cursor-pointer"
-            >
-              Explore opportunities first
-            </button>
-
-            {profile.onboardingCompleted && (
-              <button
-                type="button"
-                onClick={() => setMode('overview')}
-                className="ml-auto text-xs font-semibold text-[var(--eiq-primary)] hover:underline underline-offset-4 cursor-pointer"
-              >
-                Back to Passport Overview
-              </button>
-            )}
-          </div>
-        </div>
-      );
+      return <QuickPassport draft={draft} update={patch=>setDraft(prev=>({...prev,...patch}))}
+        save={handleFinishOnboarding} busy={Boolean(isSavingProfile)} percent={completeness.overallPercentage}
+        advanced={()=>setOnboardingStage('education')} explore={onExploreOpportunities} error={statusBanner?.message} />;
     }
 
     if (onboardingStage === 'complete') {
@@ -2149,7 +2161,7 @@ export function EligibilityPassportWorkspace({
               Eligibility <em className="sj-serif-accent text-[var(--eiq-primary)]">Passport</em>
             </h1>
             <p className="text-sm text-[var(--eiq-muted)] mt-1 max-w-2xl">
-              Keep your degree, skills, exams and goals current for clear eligibility checks.
+              Add details anytime to refine your matches.
             </p>
           </div>
 
@@ -2300,7 +2312,7 @@ export function EligibilityPassportWorkspace({
         {/* Compact Progressive-Disclosure Live Eligibility Summary */}
         <details
           className={walletStyles.impactDisclosure}
-          open={opportunities.length > 0}
+          
           data-testid="passport-eligibility-breakdown"
         >
           <summary>
@@ -2403,14 +2415,14 @@ export function EligibilityPassportWorkspace({
 
       {/* Missing Optional Information */}
       {completeness.missingRecommendations.length > 0 && (
-        <div
+        <details
           className="bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] rounded-2xl p-5"
           data-testid="missing-optional-suggestions"
         >
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--eiq-primary)] mb-3">
+          <summary className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--eiq-primary)] mb-3">
             <Info className="w-4 h-4" aria-hidden="true" />
-            <span>Optional Additions to Sharpen Eligibility Checks</span>
-          </div>
+            <span>Improve my matches</span>
+          </summary>
           <div
             className={`grid grid-cols-1 gap-3 ${
               completeness.missingRecommendations.length === 1
@@ -2440,7 +2452,7 @@ export function EligibilityPassportWorkspace({
               </div>
             ))}
           </div>
-        </div>
+        </details>
       )}
 
       {/* 4 Independent Editable Section Cards */}
@@ -2497,7 +2509,8 @@ export function EligibilityPassportWorkspace({
             )}
           </div>
 
-          <div className="pt-5">
+          <details className="pt-3" open={editingSection === 'education' || undefined}>
+            {editingSection !== 'education' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
             {editingSection === 'education' ? (
               renderEducationForm()
             ) : (
@@ -2542,7 +2555,7 @@ export function EligibilityPassportWorkspace({
                 </div>
               </div>
             )}
-          </div>
+          </details>
         </section>
 
         {/* SECTION 2: SKILLS & EXPERIENCE */}
@@ -2597,7 +2610,8 @@ export function EligibilityPassportWorkspace({
             )}
           </div>
 
-          <div className="pt-5">
+          <details className="pt-3" open={editingSection === 'skills' || undefined}>
+            {editingSection !== 'skills' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
             {editingSection === 'skills' ? (
               renderSkillsForm()
             ) : (
@@ -2687,7 +2701,7 @@ export function EligibilityPassportWorkspace({
                 </div>
               </div>
             )}
-          </div>
+          </details>
         </section>
 
         {/* SECTION 3: CAREER INTERESTS & GOALS */}
@@ -2742,7 +2756,8 @@ export function EligibilityPassportWorkspace({
             )}
           </div>
 
-          <div className="pt-5">
+          <details className="pt-3" open={editingSection === 'goals' || undefined}>
+            {editingSection !== 'goals' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
             {editingSection === 'goals' ? (
               renderGoalsForm()
             ) : (
@@ -2796,7 +2811,7 @@ export function EligibilityPassportWorkspace({
                 </div>
               </div>
             )}
-          </div>
+          </details>
         </section>
 
         {/* SECTION 4: OPPORTUNITY PREFERENCES & ELIGIBILITY DETAILS */}
@@ -2851,7 +2866,8 @@ export function EligibilityPassportWorkspace({
             )}
           </div>
 
-          <div className="pt-5">
+          <details className="pt-3" open={editingSection === 'preferences' || undefined}>
+            {editingSection !== 'preferences' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
             {editingSection === 'preferences' ? (
               renderPreferencesForm()
             ) : (
@@ -2900,7 +2916,7 @@ export function EligibilityPassportWorkspace({
                 </div>
               </div>
             )}
-          </div>
+          </details>
         </section>
       </div>
     </div>
