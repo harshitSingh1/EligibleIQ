@@ -2,6 +2,7 @@
 
 import type { NotAppliedReason } from '@/lib/tracker/application-feedback';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
+import {createPortal} from 'react-dom';
 import React, { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -371,6 +372,8 @@ export default function OpportunityRadarApp({
     >
   >({});
   const [savedCollections, setSavedCollections] = useState<GuestSavedCollection[]>([]);
+  const [bellSlot,setBellSlot]=useState<HTMLElement|null>(null);
+  useEffect(()=>{setBellSlot(document.getElementById('eligibleiq-notifications'))},[canonicalIdentity.authenticated]);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] =
     useState(false);
   const [digestOutboxStatusLabel, setDigestOutboxStatusLabel] = useState<
@@ -491,6 +494,7 @@ export default function OpportunityRadarApp({
           setInspectedOppId(oppIdParam);
         }
 
+        if(params.get('notifications')==='1')setIsNotificationCenterOpen(true);
         const viewParam = params.get('view') || params.get('tab');
         if (
           initialTab === 'settings' ||
@@ -2681,6 +2685,31 @@ export default function OpportunityRadarApp({
       {/* =====================================================================
           NOTIFICATION CENTER DRAWER (PROMPT 25 SECTION 5)
          ===================================================================== */}
+      {canonicalIdentity.authenticated && bellSlot && createPortal(
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationCenterOpen(true)}
+                  aria-label={
+                    prioritizedNotificationResult.unreadCount > 0
+                      ? `Open Notification Center (${prioritizedNotificationResult.unreadCount} unread)`
+                      : 'Open Notification Center'
+                  }
+                  data-testid="header-notification-bell-button"
+                  className="relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-full text-xs font-semibold border bg-[var(--eiq-surface)] text-[var(--eiq-ink)] border-[var(--eiq-border)] hover:bg-[var(--eiq-soft)] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eiq-primary)]"
+                >
+                  <Bell
+                    className="w-4 h-4 text-[var(--eiq-primary)]"
+                    aria-hidden="true"
+                  />
+                  {prioritizedNotificationResult.unreadCount > 0 && (
+                    <span
+                      data-testid="header-notification-unread-badge"
+                      className="px-1.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums bg-[var(--color-error)] text-white shadow-xs"
+                    >
+                      {prioritizedNotificationResult.unreadCount}
+                    </span>
+                  )}
+                </button>,bellSlot)}
       <NotificationCenterDrawer
         isOpen={isNotificationCenterOpen}
         onClose={() => setIsNotificationCenterOpen(false)}

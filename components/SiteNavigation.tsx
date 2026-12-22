@@ -1,7 +1,7 @@
 'use client';
 import {useRef,useEffect} from 'react';
 import {usePathname} from 'next/navigation';
-import {Menu,X,ChevronDown} from 'lucide-react';
+import {Menu,X,ChevronDown,Bell} from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import {ThemeToggle} from './ThemeToggle';
 import {useFirebase} from './FirebaseProvider';
@@ -49,7 +49,9 @@ export default function SiteNavigation(){
     }}>
       <a href="/" aria-label="EligibleIQ - Return to Homepage"><BrandLogo size="sm" showWordmark /></a>
       <div className={styles.desktop}><details><summary>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details>{links(primary)}</div>
-      <div className={styles.end}><ThemeToggle/>
+      <div className={styles.end}>
+       {user && (path==='/'||path==='/settings'?<div id="eligibleiq-notifications"/>:<a href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></a>)}
+       <ThemeToggle/>
        <div className={styles.desktop}>{user?<details><summary>Profile <ChevronDown size={15}/></summary><div>{actions}</div></details>:actions}</div>
        <button className={styles.hamburger} aria-label="Open navigation" aria-haspopup="dialog" onClick={()=>drawer.current?.showModal()}><Menu/></button>
       </div>
