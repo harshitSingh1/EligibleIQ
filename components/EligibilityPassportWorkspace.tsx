@@ -1633,7 +1633,7 @@ export function EligibilityPassportWorkspace({
         >
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--eiq-primary)] bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] px-3.5 py-1.5 rounded-full mb-4">
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-            <span>Eligibility Passport Setup</span>
+            <span>Eligibility Passport Setup · {completeness.overallPercentage}% complete</span>
           </div>
 
           <div className="eiq-onboarding-hero">
@@ -1642,7 +1642,7 @@ export function EligibilityPassportWorkspace({
                 Your future, <em>your way.</em>
               </h1>
               <p>
-                Pick your degree, skills and goals in under two minutes - or explore every verified opportunity right away as a guest.
+                Add your degree, skills and goals to personalize your matches.
               </p>
             </div>
             <svg viewBox="0 0 280 180" aria-hidden="true">

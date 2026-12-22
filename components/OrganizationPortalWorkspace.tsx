@@ -1659,32 +1659,7 @@ export function OrganizationPortalWorkspace({
         <a href="#main-content" className="eiq-skip-link">
           Skip to main content
         </a>
-        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link
-              href="/organizations"
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Organizations Directory</span>
-              <span className="sm:hidden">Directory</span>
-            </Link>
-            <span className="text-[var(--sw-border)]">|</span>
-            <Link href="/" className="flex items-center min-h-[44px] shrink-0">
-              <BrandLogo size="sm" showWordmark={true} />
-            </Link>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <ThemeToggle />
-            <Link
-              href="/organization"
-              className="px-3 sm:px-3.5 min-h-[44px] inline-flex items-center rounded-xl bg-[var(--sw-action)] text-white text-xs font-semibold hover:opacity-95 whitespace-nowrap shrink-0"
-            >
-              <span className="hidden min-[400px]:inline">Organization Portal</span>
-              <span className="min-[400px]:hidden">Portal</span>
-            </Link>
-          </div>
-        </header>
+        
 
         <main
           id="main-content"
@@ -2090,25 +2065,7 @@ export function OrganizationPortalWorkspace({
         <a href="#main-content" className="eiq-skip-link">
           Skip to main content
         </a>
-        <header className="support-header sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/95 backdrop-blur px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link
-              href="/organizations"
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">
-                Campaigns &amp; Organizations
-              </span>
-              <span className="sm:hidden">Organizations</span>
-            </Link>
-            <span className="text-[var(--sw-border)]">|</span>
-            <Link href="/" className="flex items-center min-h-[44px] shrink-0">
-              <BrandLogo size="sm" showWordmark={true} />
-            </Link>
-          </div>
-          <ThemeToggle />
-        </header>
+        
 
         <main id="main-content" tabIndex={-1} className={`${orgStyles.publicCampaignShell} focus:outline-none`}>
           {!campaignPage ? (
@@ -2541,76 +2498,7 @@ export function OrganizationPortalWorkspace({
         data-testid="organizations-landing-page"
       >
         {/* Top Bar Contract: Single-line wordmark | 4 concise links | Primary CTA */}
-        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-8">
-          <Link
-            href="/"
-            className="flex items-center min-h-[44px] shrink-0 whitespace-nowrap"
-          >
-            <BrandLogo size="sm" showWordmark={true} />
-          </Link>
-
-          <nav
-            aria-label="Organizations navigation"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--sw-muted)]"
-          >
-            <a
-              href="#benefits"
-              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
-            >
-              For Partners
-            </a>
-            <a
-              href="#verification-process"
-              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
-            >
-              Verification
-            </a>
-            <a
-              href="#partner-directory"
-              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
-            >
-              Directory
-            </a>
-            <Link
-              href="/organization"
-              className="hover:text-[var(--sw-ink)] transition-colors whitespace-nowrap shrink-0"
-            >
-              Portal
-            </Link>
-          </nav>
-
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <ThemeToggle />
-            <Link
-              href="/organizations/register"
-              className="px-3 sm:px-4 min-h-[44px] inline-flex items-center rounded-xl bg-[var(--sw-action)] text-white text-xs sm:text-sm font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
-            >
-              <span className="hidden min-[420px]:inline">
-                Register Organization
-              </span>
-              <span className="min-[420px]:hidden">Register</span>
-            </Link>
-            <details className={`${orgStyles.mobileHeaderMenu} md:hidden`}>
-              <summary
-                className={orgStyles.mobileHeaderMenuBtn}
-                aria-label="Organizations navigation menu"
-              >
-                <Menu className="w-4 h-4" aria-hidden="true" />
-                <span className="hidden min-[380px]:inline">Menu</span>
-              </summary>
-              <nav
-                aria-label="Mobile organizations navigation"
-                className={orgStyles.mobileHeaderDropdown}
-              >
-                <a href="#benefits">For Partners</a>
-                <a href="#verification-process">Verification</a>
-                <a href="#partner-directory">Directory</a>
-                <Link href="/organization">Organization Portal</Link>
-                <Link href="/help">Help Center</Link>
-              </nav>
-            </details>
-          </div>
-        </header>
+        
 
         <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto w-full px-4 sm:px-8 pb-16 space-y-16 sm:space-y-20 focus:outline-none">
           {/* Open-Canvas B2B Hero */}
@@ -2984,7 +2872,7 @@ export function OrganizationPortalWorkspace({
         className={`support-workspace ${orgStyles.landingCanvas} min-h-screen flex flex-col`}
         data-testid="organization-registration-wizard"
       >
-        <header className="support-header sticky top-0 z-30 eiq-glass-nav px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <header className="support-header  z-30 eiq-glass-nav px-3 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link
               href="/organizations"
@@ -3005,7 +2893,7 @@ export function OrganizationPortalWorkspace({
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <ThemeToggle />
+            
             <Link
               href="/organization"
               className="px-3 sm:px-3.5 min-h-[44px] inline-flex items-center rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] text-xs font-semibold hover:border-[var(--sw-accent)] whitespace-nowrap shrink-0"
@@ -4042,15 +3930,7 @@ export function OrganizationPortalWorkspace({
   if (!activeOrganization || !activeMembership) {
     return (
       <div className="support-workspace min-h-screen flex flex-col">
-        <header className="support-header eiq-glass-nav px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 font-display font-bold text-base">
-            <BrandLogo size="sm" showWordmark={true} />
-            <span className="text-xs font-medium text-[var(--sw-muted)]">
-              · Organization Dashboard
-            </span>
-          </Link>
-          <ThemeToggle />
-        </header>
+        
         <main className="max-w-3xl mx-auto w-full p-6 sm:p-10 space-y-6">
           {myPendingInvitations.length > 0 && (
             <div className="support-surface border-[var(--sw-violet-border)] p-6 space-y-3">
@@ -4232,15 +4112,9 @@ export function OrganizationPortalWorkspace({
         Skip to main content
       </a>
       {/* Top Organization Dashboard Header */}
-      <header className="support-header sticky top-0 z-30 eiq-glass-nav px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+      <header className="support-header  z-30 eiq-glass-nav px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 min-h-[44px] text-xs font-semibold text-[var(--sw-muted)] hover:text-[var(--sw-ink)] shrink-0 whitespace-nowrap"
-          >
-            <BrandLogo size="sm" showWordmark={false} />
-            <span className="hidden sm:inline">Discover</span>
-          </Link>
+          
           <span className="text-[var(--sw-border)]">|</span>
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-display font-bold text-sm sm:text-base truncate">
@@ -4286,7 +4160,7 @@ export function OrganizationPortalWorkspace({
             </Link>
           )}
 
-          <ThemeToggle />
+          
         </div>
       </header>
 

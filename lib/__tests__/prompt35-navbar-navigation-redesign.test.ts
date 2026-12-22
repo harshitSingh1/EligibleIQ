@@ -30,47 +30,27 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
     'utf8'
   );
 
-  it('1. Logged-out desktop navigation shows BrandLogo, public Discover, For Organizations, Sign In, and Get Started without authenticated student controls', () => {
-    expect(appSource).toContain('data-testid="global-navbar"');
-    expect(appSource).toContain('aria-label="EligibleIQ - Return to Homepage"');
-    expect(appSource).toContain('<BrandLogo size="md" showWordmark={true} />');
-    expect(appSource).toContain('data-testid="logged-out-desktop-nav"');
-    expect(appSource).toContain('data-testid="logged-out-auth-actions"');
-    expect(appSource).toContain('data-testid="header-sign-in-button"');
-    expect(appSource).toContain('data-testid="header-get-started-button"');
-    expect(appSource).toContain('data-testid="header-auth-loading-skeleton"');
+  const nav = fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8');
+  const css = fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.module.css'),'utf8');
+  it('uses a single fixed navigation in the shared layout',()=>{
+    expect(fs.readFileSync(path.join(process.cwd(),'app/layout.tsx'),'utf8')).toContain('<SiteNavigation />');
+    expect(appSource).not.toContain('data-testid="global-navbar"');
+    expect(nav).toContain('<BrandLogo');
+    expect(css).toContain('position:fixed');
   });
-
-  it('2. Logged-out and authenticated mobile navigation uses a slide-out drawer with hamburger toggle, body scroll lock, and Escape-to-close', () => {
-    expect(appSource).toContain('data-testid="mobile-menu-toggle-button"');
-    expect(appSource).toContain('id="mobile-navigation-drawer"');
-    expect(appSource).toContain('data-testid="mobile-navigation-drawer"');
-    expect(appSource).toContain("document.body.style.overflow = 'hidden'");
-    expect(appSource).toContain("if (event.key === 'Escape')");
+  it('uses a native mobile dialog with dismissal and scroll lock',()=>{
+    expect(nav).toContain('showModal()');
+    expect(nav).toContain('Close navigation');
+    expect(nav).toContain('Escape');
+    expect(css).toContain('body):has(.drawer[open])');
   });
-
-  it('3. Authenticated desktop navigation displays Discover, Collections, Tracker, My Profile, and a More dropdown for secondary tools', () => {
-    expect(appSource).toContain('data-testid="authenticated-desktop-nav"');
-    expect(appSource).toContain("{ id: 'discover', label: 'Discover'");
-    expect(appSource).toContain("id: 'collections',\n                    label: 'Collections'");
-    expect(appSource).toContain("id: 'tracker',\n                    label: 'Tracker'");
-    expect(appSource).toContain("id: 'passport',\n                    label: 'My Profile'");
-    expect(appSource).toContain('data-testid="nav-more-dropdown-trigger"');
-    expect(appSource).toContain('data-testid="nav-more-dropdown-menu"');
-    expect(appSource).toContain('<span>Calendar</span>');
-    expect(appSource).toContain('<span>Student Dashboard</span>');
-    expect(appSource).toContain('<span>Opportunity Passport</span>');
+  it('offers guest access and signed-in profile progress',()=>{
+    for(const label of ['Sign in','Sign up','Dashboard','Tracker','Matches','Passport','overallPercentage','Sign out'])expect(nav).toContain(label);
   });
-
-  it('4. Admin and governance tools are hidden from the primary student navbar and gated inside the authenticated Admin Account Menu', () => {
-    expect(appSource).toContain('data-testid="header-account-menu-button"');
-    expect(appSource).toContain('data-testid="header-account-dropdown-menu"');
-    expect(appSource).toContain('<span>Admin Console</span>');
-    expect(appSource).toContain('<span>Organization Dashboard</span>');
-    expect(adminWorkspaceSource).toContain('EligibleIQ Admin Console');
-    expect(orgPortalSource).toContain('Organization Dashboard');
+  it('gates admin access on verified admin state',()=>{
+    expect(nav).toContain("isAdmin?[['Admin','/admin']]");
+    expect(appSource).toContain('isAdmin &&');
   });
-
   it('5. Notification counts are strictly zero when logged out or when an authenticated user has 0 unread notifications, and real when tracked deadlines exist', () => {
     // Source check: !user returns unreadCount: 0 and badge is gated by unreadCount > 0
     expect(appSource).toContain('if (!canonicalIdentity.authenticated || !canonicalIdentity.canonicalUid) {\n      return {\n        notifications: [],\n        unreadCount: 0,');

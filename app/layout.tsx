@@ -1,3 +1,4 @@
+import SiteNavigation from '@/components/SiteNavigation';
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { configuredSiteOrigin } from '@/lib/seo/site-origin';
@@ -61,7 +62,7 @@ export default function RootLayout({
         suppressHydrationWarning
         className="font-sans bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] antialiased selection:bg-[var(--eiq-soft)] selection:text-[var(--eiq-ink)] transition-colors duration-200"
       >
-        <FirebaseProvider>{children}</FirebaseProvider>
+        <FirebaseProvider><SiteNavigation />{children}</FirebaseProvider>
       </body>
     </html>
   );

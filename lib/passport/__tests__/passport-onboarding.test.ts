@@ -81,20 +81,20 @@ describe('Prompt 11 — Light Mode Default, Theme Toggle & EligibleIQ D01.01 Typ
     expect(globalsCss).toContain('--font-serif');
   });
 
-  it('renders a dedicated accessible ThemeToggle in OpportunityRadarApp header', () => {
+  it('renders a dedicated accessible ThemeToggle in shared site header', () => {
     const toggleSource = fs.readFileSync(
       path.join(process.cwd(), 'components/ThemeToggle.tsx'),
       'utf8'
     );
     const appSource = fs.readFileSync(
-      path.join(process.cwd(), 'components/OpportunityRadarApp.tsx'),
+      path.join(process.cwd(), 'components/SiteNavigation.tsx'),
       'utf8'
     );
 
     expect(toggleSource).toContain('data-testid="theme-toggle-button"');
     expect(toggleSource).toContain('Switch to dark mode');
     expect(toggleSource).toContain('Switch to light mode');
-    expect(appSource).toContain('<ThemeToggle />');
+    expect(appSource).toMatch(/<ThemeToggle\s*\/>/);
   });
 });
 

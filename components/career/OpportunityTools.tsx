@@ -194,60 +194,7 @@ export default function OpportunityTools({
       <a href="#main-content" className="eiq-skip-link">
         Skip to main content
       </a>
-      <header className={styles.header}>
-        <Link href="/" aria-label="EligibleIQ Home">
-          <BrandLogo size="sm" showWordmark={true} />
-        </Link>
-
-        <nav className={styles.headerNav} aria-label="Student discovery tools">
-          <Link href="/?tab=discover" className={styles.headerLink}>
-            Discover
-          </Link>
-          {HEADER_LINKS.map((item) => (
-            <Link
-              key={item.id}
-              href={item.href}
-              aria-current={tool === item.id ? 'page' : undefined}
-              className={`${styles.headerLink} ${
-                tool === item.id ? styles.headerLinkActive : ''
-              }`}
-            >
-              {item.label}
-            </Link>
-          ))}
-          <Link href="/programs" className={styles.headerLink}>
-            Programs
-          </Link>
-        </nav>
-
-        <div className={styles.headerRight}>
-          <details className={styles.mobileMenu}>
-            <summary className={styles.mobileMenuSummary} aria-label="Open discovery tools menu">
-              <Menu size={16} aria-hidden="true" />
-              <span>Menu</span>
-            </summary>
-            <nav aria-label="Mobile student discovery tools" className={styles.mobileMenuPanel}>
-              <Link href="/?tab=discover" className={styles.mobileMenuLink}>
-                Discover
-              </Link>
-              {HEADER_LINKS.map((item) => (
-                <Link
-                  key={item.id}
-                  href={item.href}
-                  aria-current={tool === item.id ? 'page' : undefined}
-                  className={styles.mobileMenuLink}
-                >
-                  {item.label}
-                </Link>
-              ))}
-              <Link href="/programs" className={styles.mobileMenuLink}>
-                Programs
-              </Link>
-            </nav>
-          </details>
-          <ThemeToggle />
-        </div>
-      </header>
+      
 
       <main id="main-content" tabIndex={-1} className={styles.main}>
         <section className={styles.hero}>

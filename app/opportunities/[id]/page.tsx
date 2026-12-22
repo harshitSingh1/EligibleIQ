@@ -117,14 +117,7 @@ export default async function PublicOpportunityPage({
   if (!lookupRes.ok) {
     return (
       <div className="min-h-screen flex flex-col bg-[var(--eiq-canvas)] text-[var(--eiq-ink)]">
-        <header className="eiq-glass-nav sticky top-0 z-30">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <Link href="/">
-              <BrandLogo size="sm" showWordmark={true} />
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
+        
         <main className="flex-1 flex items-center justify-center px-4">
           <ExperienceState
             kind={lookupRes.kind}
@@ -151,14 +144,7 @@ export default async function PublicOpportunityPage({
       : '/?tab=discover';
     return (
       <div className="min-h-screen flex flex-col bg-[var(--eiq-canvas)] text-[var(--eiq-ink)]">
-        <header className="eiq-glass-nav sticky top-0 z-30">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <Link href="/">
-              <BrandLogo size="sm" showWordmark={true} />
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
+        
         <main className="flex-1 flex items-center justify-center px-4">
           <ExperienceState
             kind="expired"

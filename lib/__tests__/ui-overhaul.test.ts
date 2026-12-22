@@ -98,7 +98,7 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
     );
 
     expect(appSource).toContain("useState<NavTab>('home')");
-    expect(appSource).toContain('aria-label="EligibleIQ - Return to Homepage"');
+    expect(fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8')).toContain('aria-label="EligibleIQ - Return to Homepage"');
     expect(appSource).toContain('<EligibleIQHomepage');
     expect(appSource).not.toContain("{ id: 'home', label: 'Home' }");
   });

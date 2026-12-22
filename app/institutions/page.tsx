@@ -30,64 +30,10 @@ export default async function InstitutionsPage() {
       <a href="#main-content" className="eiq-skip-link">
         Skip to main content
       </a>
-      <header className={styles.header}>
-        <Link href="/" aria-label="EligibleIQ home">
-          <BrandLogo size="md" showWordmark />
-        </Link>
-        <div className={styles.headerActions}>
-          <nav aria-label="Primary directories" className={styles.headerNav}>
-            <Link className={styles.headerNavLink} href="/careers/freshers">
-              Career hubs
-            </Link>
-            <Link className={styles.headerNavLink} href="/programs">
-              Programs
-            </Link>
-            <Link className={styles.headerNavLink} href="/institutions" aria-current="page">
-              Institutions
-            </Link>
-          </nav>
-          <Link className={styles.exploreLink} href="/?tab=discover">
-            Explore all
-            <ArrowUpRight size={16} aria-hidden="true" />
-          </Link>
-          <details className={styles.mobileMenu}>
-            <summary className={styles.mobileMenuSummary} aria-label="Open directory navigation">
-              <Menu size={16} aria-hidden="true" />
-              <span>Menu</span>
-            </summary>
-            <nav aria-label="Mobile directories" className={styles.mobileMenuPanel}>
-              <Link className={styles.mobileMenuLink} href="/careers/freshers">
-                Career hubs
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/programs">
-                Programs
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/institutions" aria-current="page">
-                Institutions
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/career-pathways">
-                Pathways
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/eligibility-explorer">
-                Eligibility
-              </Link>
-            </nav>
-          </details>
-          <ThemeToggle />
-        </div>
-      </header>
+      
 
       <main id="main-content" tabIndex={-1} className={styles.main}>
-        <nav aria-label="Directory views" className={styles.subNav}>
-          <div className={styles.pillTabs}>
-            <Link href="/programs">Program library</Link>
-            <Link href="/institutions" aria-current="page">
-              Companies &amp; institutions
-            </Link>
-            <Link href="/careers/scholarships">Scholarships</Link>
-            <Link href="/careers/apprenticeships">Apprenticeships</Link>
-          </div>
-        </nav>
+        
 
         <section className={styles.hero} aria-labelledby="institutions-hero-title">
           <div className={styles.heroCopy}>
