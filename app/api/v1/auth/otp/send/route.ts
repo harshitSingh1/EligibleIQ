@@ -4,7 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requestEmailOtpServer } from '@/lib/auth/supabase-auth-server';
+import { AUTH_COOKIE_NAMES, requestEmailOtpServer } from '@/lib/auth/supabase-auth-server';
 import { resolveTrustedRequestOrigin } from '@/lib/auth/callback-security';
 
 export async function POST(req: NextRequest) {
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       returnTo: typeof body.returnTo === 'string' ? body.returnTo : undefined,
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         success: result.success,
         code: result.code,
@@ -46,6 +46,13 @@ export async function POST(req: NextRequest) {
         headers: { 'Cache-Control': 'no-store' },
       }
     );
+    if (result.success && result.emailVerifier) {
+      response.cookies.set(AUTH_COOKIE_NAMES.emailPkceVerifier, result.emailVerifier, {
+        httpOnly: true, secure: req.nextUrl.protocol === 'https:' || process.env.NODE_ENV === 'production',
+        sameSite: 'lax', path: '/auth/callback', maxAge: 3600,
+      });
+    }
+    return response;
   } catch {
     return NextResponse.json(
       {

@@ -83,6 +83,7 @@ export const AUTH_COOKIE_NAMES = {
   sessionId: 'maukaloop_session_id',
   oauthState: 'maukaloop_oauth_state',
   oauthReturnTo: 'maukaloop_oauth_return_to',
+  emailPkceVerifier: 'eligibleiq_email_pkce',
   oauthPkceVerifier: 'maukaloop_oauth_pkce_verifier',
 } as const;
 
@@ -164,6 +165,7 @@ export interface SupabaseAuthProviderAdapter {
     options?: { emailRedirectTo?: string }
   ): Promise<{
     sent: boolean;
+    emailVerifier?: string;
     errorCode?: string;
     errorMessage?: string;
   }>;
@@ -878,7 +880,25 @@ function createLiveSupabaseAuthAdapter(
         buildEmailConfirmationRedirectUrl({ customEnv });
       assertNotSupabaseDashboardUrl(emailRedirectTo);
 
-      const { error } = await client.auth.signInWithOtp({
+      const env = customEnv ?? process.env;
+      const url = loadBackendEnvConfig(env).config.supabase.url;
+      const key = env.SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!url || !key) return { sent: false };
+      const { createClient } = await import('@supabase/supabase-js');
+      // Request-local storage. Only the verifier crosses requests via an HttpOnly cookie.
+      const memory = new Map<string,string>();
+      const emailClient = createClient(url, key, {
+        auth: {
+          flowType: 'pkce', storageKey: 'eligibleiq-pkce', persistSession: true,
+          autoRefreshToken: false, detectSessionInUrl: false,
+          storage: {
+            getItem: (k: string) => memory.get(k) ?? null,
+            setItem: (k: string, v: string) => { memory.set(k,v); },
+            removeItem: (k: string) => { memory.delete(k); },
+          },
+        },
+      });
+      const { error } = await emailClient.auth.signInWithOtp({
         email,
         options: {
           shouldCreateUser: true,
@@ -902,7 +922,8 @@ function createLiveSupabaseAuthAdapter(
             : error.message,
         };
       }
-      return { sent: true };
+      const emailVerifier = memory.get('eligibleiq-pkce-code-verifier');
+      return { sent: Boolean(emailVerifier), emailVerifier };
     },
 
     async verifyEmailOtp(email: string, token: string) {
@@ -1091,7 +1112,7 @@ function createLiveSupabaseAuthAdapter(
           exchangeClient = createClient(supabaseUrl, supabaseAnonKey, {
             auth: {
               flowType: 'pkce',
-              persistSession: false,
+              persistSession: true,
               autoRefreshToken: false,
               detectSessionInUrl: false,
               storageKey: 'eligibleiq-pkce',
@@ -1745,6 +1766,7 @@ export async function requestEmailOtpServer(
   message: string;
   maskedEmail?: string;
   confirmationRedirectUrl?: string;
+  emailVerifier?: string;
   expiresInSeconds?: number;
   resendCooldownSeconds?: number;
   readinessStatus?: string;
@@ -1891,6 +1913,7 @@ export async function requestEmailOtpServer(
     status: 200,
     success: true,
     code: 'OTP_CHALLENGE_SENT',
+    emailVerifier: sendResult.emailVerifier,
     message:
       'If this email address is valid, check your inbox to continue.',
     maskedEmail,

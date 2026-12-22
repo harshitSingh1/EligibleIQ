@@ -45,10 +45,11 @@ export async function GET(req: NextRequest) {
     searchParams.get('redirect_to') ||
     req.cookies.get(AUTH_COOKIE_NAMES.oauthReturnTo)?.value ||
     '/';
-  const expectedStateCookie =
+  const emailVerifier = !state && searchParams.get('code') ? req.cookies.get(AUTH_COOKIE_NAMES.emailPkceVerifier)?.value : null;
+  const expectedStateCookie = emailVerifier ? null :
     req.cookies.get(AUTH_COOKIE_NAMES.oauthState)?.value || null;
   const pkceCodeVerifier =
-    req.cookies.get(AUTH_COOKIE_NAMES.oauthPkceVerifier)?.value || null;
+    emailVerifier || req.cookies.get(AUTH_COOKIE_NAMES.oauthPkceVerifier)?.value || null;
   const existingAccessTokenCookie =
     req.cookies.get(AUTH_COOKIE_NAMES.accessToken)?.value || null;
   const existingSessionIdCookie =
@@ -111,7 +112,9 @@ export async function GET(req: NextRequest) {
       ? targetUrl
       : new URL('/', canonicalOrigin);
 
-  const clearTransientCookies = buildClearOAuthTransientCookieHeaders();
+  const clearTransientCookies = emailVerifier
+    ? [`${AUTH_COOKIE_NAMES.emailPkceVerifier}=; HttpOnly; Secure; SameSite=Lax; Path=/auth/callback; Max-Age=0`]
+    : buildClearOAuthTransientCookieHeaders();
 
   // Popup completion flow: sends only a completion signal to the exact trusted opener origin
   // (never tokens, session IDs, or private user fields) while HttpOnly cookies hold the session.
