@@ -737,7 +737,9 @@ export default function AuthenticationModal({
                   </button>
                 </div>
 
-              <p className="text-sm text-[var(--eiq-muted)]">Open the latest sign-in link, or enter a code if your email includes one.</p>
+              <p className="text-sm text-[var(--eiq-muted)]">Open the latest email link in this browser on this device.</p>
+              <details className="space-y-3">
+                <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)]">Have a 6-digit code?</summary>
 
               <div>
                 <label
@@ -804,6 +806,7 @@ export default function AuthenticationModal({
                 )}
               </button>
 
+              </details>
               <div className="flex items-center justify-between pt-1 text-xs text-[var(--eiq-muted)]">
                 <span className="inline-flex items-center gap-1.5 font-mono">
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />

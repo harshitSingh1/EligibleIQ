@@ -77,7 +77,8 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
     );
 
     expect(modalSource).toContain('Sign in or create your account.');
-    expect(modalSource).toContain('enter a code if your email includes one');
+    expect(modalSource).toContain('Open the latest email link in this browser on this device.');
+    expect(modalSource).toMatch(/<details[^>]*>[\s\S]*?Have a 6-digit code\?[\s\S]*?autoComplete="one-time-code"[\s\S]*?<\/details>/);
     expect(modalSource).not.toContain('Send verification link &amp; code');
     expect(modalSource).toContain('Continue with Google');
     expect(modalSource).toContain('Continue with email');
