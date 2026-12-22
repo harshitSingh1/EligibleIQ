@@ -162,7 +162,7 @@ export interface VerifiedSupabaseIdentity {
 export interface SupabaseAuthProviderAdapter {
   sendEmailOtp(
     email: string,
-    options?: { emailRedirectTo?: string }
+    options?: { emailRedirectTo?: string; signup?: { name: string; password: string } }
   ): Promise<{
     sent: boolean;
     emailVerifier?: string;
@@ -874,7 +874,7 @@ function createLiveSupabaseAuthAdapter(
   }
 
   return {
-    async sendEmailOtp(email: string, options?: { emailRedirectTo?: string }) {
+    async sendEmailOtp(email: string, options?: { emailRedirectTo?: string; signup?: { name: string; password: string } }) {
       const emailRedirectTo =
         options?.emailRedirectTo ||
         buildEmailConfirmationRedirectUrl({ customEnv });
@@ -898,10 +898,13 @@ function createLiveSupabaseAuthAdapter(
           },
         },
       });
-      const { error } = await emailClient.auth.signInWithOtp({
+      const { error } = options?.signup ? await emailClient.auth.signUp({
+        email, password: options.signup.password,
+        options: { emailRedirectTo, data: { full_name: options.signup.name } },
+      }) : await emailClient.auth.signInWithOtp({
         email,
         options: {
-          shouldCreateUser: true,
+          shouldCreateUser: false,
           emailRedirectTo,
         },
       });
@@ -1752,6 +1755,7 @@ export async function resolveOrLinkUserIdentity(
  */
 export async function requestEmailOtpServer(
   input: {
+    signup?: {name:string; password:string};
     email: string;
     appOrigin?: string | null;
     returnTo?: string | null;
@@ -1864,6 +1868,7 @@ export async function requestEmailOtpServer(
 
   // 4. Dispatch confirmation link & OTP via Supabase Auth with explicit emailRedirectTo
   const sendResult = await adapter.sendEmailOtp(normalizedEmail, {
+    ...(input.signup ? {signup:input.signup} : {}),
     emailRedirectTo,
   });
   if (!sendResult.sent) {
@@ -4021,4 +4026,28 @@ export async function evaluateRouteProtection(
     code: 'AUTHORIZED',
     requiresAuth: true,
   };
+}
+
+
+// The durable ledger uses email_otp for the Supabase email provider.
+// Only provider-confirmed identities may enter the existing email session bridge.
+export async function passwordLogin(email:string,password:string,ip:string) {
+  const validation = validateEmailInput(email);
+  if (!validation.valid || !password || password.length > 256) return null;
+  const now = Date.now();
+  if (!checkAuthRateLimit('password-ip:'+ip,15,60000,now).allowed ||
+      !checkAuthRateLimit('password-email:'+validation.normalized,8,60000,now).allowed) return null;
+  const client = createServerSupabaseClient({useServiceRole:false});
+  if (!client) throw new Error('Provider unavailable');
+  const {data:{user,session},error} = await client.auth.signInWithPassword({email:validation.normalized,password});
+  if(error || !user?.email_confirmed_at || !user.email || !session || user.id!==session.user.id) return null;
+  const {profile,isNewProfile}=await resolveOrLinkUserIdentity({
+    supabaseUserId:user.id,email:user.email,emailVerified:true,authMethod:'email_otp',
+    displayName:typeof user.user_metadata?.full_name==='string'?user.user_metadata.full_name:undefined,
+  });
+  const {setCookieHeaders}=await createServerAuthSessionRecord({
+    supabaseUserId:user.id,firebaseUid:profile.firebase_uid,email:profile.email,authMethod:'email_otp',
+    accessToken:session.access_token,refreshToken:session.refresh_token,expiresInSeconds:session.expires_in
+  });
+  return {setCookieHeaders,isNewProfile};
 }

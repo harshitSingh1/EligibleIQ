@@ -230,33 +230,7 @@ export default function EligibilityExplorer({
       <a href="#main-content" className="eiq-skip-link">
         Skip to main content
       </a>
-      <header className={styles.header}>
-        <BrandLogo href="/" size="sm" />
-        <nav className={styles.headerNav} aria-label="Primary discovery navigation">
-          <Link href="/careers/freshers" className={styles.headerLink}>
-            Career hubs
-          </Link>
-          <Link href="/programs" className={styles.headerLink}>
-            Programs
-          </Link>
-          <Link href="/institutions" className={styles.headerLink}>
-            Institutions
-          </Link>
-          <Link href="/career-pathways" className={styles.headerLink}>
-            Pathways
-          </Link>
-          <Link
-            href="/eligibility-explorer"
-            aria-current="page"
-            className={`${styles.headerLink} ${styles.headerLinkActive}`}
-          >
-            Eligibility
-          </Link>
-        </nav>
-        <div className={styles.headerRight}>
-          <ThemeToggle />
-        </div>
-      </header>
+      
 
       <main id="main-content" tabIndex={-1} className={styles.main}>
         <section className={styles.hero} aria-labelledby="eligibility-hero-title">

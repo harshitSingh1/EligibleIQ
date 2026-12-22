@@ -38,29 +38,9 @@ export default function PublicInformationPage({
       <a href="#main-content" className={styles.skip}>
         Skip to content
       </a>
-      <header className={styles.header}>
-        <Link href="/" aria-label="EligibleIQ home">
-          <BrandLogo size="md" showWordmark />
-        </Link>
-        <div className={styles.actions}>
-          <Link href="/?tab=discover" className={styles.headerPrimaryLink}>
-            Explore opportunities
-          </Link>
-          <ThemeToggle />
-        </div>
-      </header>
+      
       <main id="main-content" tabIndex={-1} className={openCanvas ? `${styles.main} ${styles.mainOpen}` : styles.main}>
-        <nav aria-label="Information pages" className={styles.nav}>
-          {informationLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              aria-current={path === link.href ? 'page' : undefined}
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        
         <section className={openCanvas ? `${styles.hero} ${styles.heroOpen}` : styles.hero}>
           <div className={styles.heroCopy}>
             <p className={styles.kicker}>{kicker}</p>

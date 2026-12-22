@@ -80,56 +80,7 @@ export default function PathwayExplorer({
       <a href="#main-content" className="eiq-skip-link">
         Skip to main content
       </a>
-      <header className={styles.header}>
-        <BrandLogo href="/" size="sm" />
-        <nav className={styles.headerNav} aria-label="Primary discovery navigation">
-          <Link href="/careers/freshers" className={styles.headerLink}>
-            Career hubs
-          </Link>
-          <Link href="/programs" className={styles.headerLink}>
-            Programs
-          </Link>
-          <Link href="/institutions" className={styles.headerLink}>
-            Institutions
-          </Link>
-          <Link
-            href="/career-pathways"
-            aria-current="page"
-            className={`${styles.headerLink} ${styles.headerLinkActive}`}
-          >
-            Pathways
-          </Link>
-          <Link href="/eligibility-explorer" className={styles.headerLink}>
-            Eligibility
-          </Link>
-        </nav>
-        <div className={styles.headerRight}>
-          <details className={styles.mobileMenu}>
-            <summary className={styles.mobileMenuSummary} aria-label="Open discovery navigation">
-              <Menu size={16} aria-hidden="true" />
-              <span>Menu</span>
-            </summary>
-            <nav aria-label="Mobile discovery navigation" className={styles.mobileMenuPanel}>
-              <Link href="/careers/freshers" className={styles.mobileMenuLink}>
-                Career hubs
-              </Link>
-              <Link href="/programs" className={styles.mobileMenuLink}>
-                Programs
-              </Link>
-              <Link href="/institutions" className={styles.mobileMenuLink}>
-                Institutions
-              </Link>
-              <Link href="/career-pathways" aria-current="page" className={styles.mobileMenuLink}>
-                Pathways
-              </Link>
-              <Link href="/eligibility-explorer" className={styles.mobileMenuLink}>
-                Eligibility
-              </Link>
-            </nav>
-          </details>
-          <ThemeToggle />
-        </div>
-      </header>
+      
 
       <main id="main-content" tabIndex={-1} className={styles.main}>
         <section className={styles.hero} aria-labelledby="pathways-hero-title">

@@ -190,50 +190,7 @@ export default function CareerHub({
       <a href="#main-content" className="eiq-skip-link">
         Skip to main content
       </a>
-      <header className={styles.header}>
-        <Link href="/" aria-label="EligibleIQ home">
-          <BrandLogo size="md" showWordmark />
-        </Link>
-        <div className={styles.headerActions}>
-          <nav aria-label="Directories" className={styles.headerDirectories}>
-            <Link className={styles.headerDirLink} href="/programs">
-              Programs
-            </Link>
-            <Link className={styles.headerDirLink} href="/institutions">
-              Institutions
-            </Link>
-          </nav>
-          <Link className={styles.exploreLink} href="/?tab=discover">
-            Explore
-            <span> all</span>
-            <ArrowUpRight size={16} aria-hidden="true" />
-          </Link>
-          <details className={styles.mobileMenu}>
-            <summary className={styles.mobileMenuSummary} aria-label="Open directory menu">
-              <Menu size={16} aria-hidden="true" />
-              <span>Menu</span>
-            </summary>
-            <nav aria-label="Mobile directories" className={styles.mobileMenuPanel}>
-              <Link className={styles.mobileMenuLink} href="/programs">
-                Programs
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/institutions">
-                Institutions
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/career-pathways">
-                Pathways
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/eligibility-explorer">
-                Eligibility Explorer
-              </Link>
-              <Link className={styles.mobileMenuLink} href="/opportunity-calendar">
-                Calendar
-              </Link>
-            </nav>
-          </details>
-          <ThemeToggle />
-        </div>
-      </header>
+      
 
       <main id="main-content" tabIndex={-1} className={styles.main}>
         <nav ref={tabsRef} aria-label="Career hubs" className={styles.tabs}>

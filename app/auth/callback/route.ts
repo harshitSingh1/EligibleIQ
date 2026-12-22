@@ -143,6 +143,9 @@ export async function GET(req: NextRequest) {
 
   // Standard full-page redirect back to validated destination on canonical origin (never Supabase dashboard)
   if (hasEstablishedSession) {
+    if (result.session?.isNewProfile && safeTargetUrl.pathname === '/') {
+      safeTargetUrl.searchParams.set('tab','passport');
+    }
     safeTargetUrl.searchParams.set('auth_status', 'verified');
     safeTargetUrl.searchParams.set('auth_code', effectiveCode);
   } else {

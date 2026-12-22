@@ -103,7 +103,12 @@ export default function AuthenticationModal({
     controller.getState()
   );
 
-  // Controlled form inputs for strictly Email confirmation link + OTP (no password or phone fields)
+  const [recover,setRecover]=useState(false);
+  const [confirming,setConfirming]=useState(false);
+  const [submitting,setSubmitting]=useState(false);
+  const [notice,setNotice]=useState('');
+  const signup=machineState.mode==='signup';
+  useEffect(()=>{setConfirming(false);setRecover(false);setNotice('')},[isOpen,initialMode]);
   const [emailInput, setEmailInput] = useState(
     () => controller.getState().email || ''
   );
@@ -259,7 +264,7 @@ export default function AuthenticationModal({
     };
   }, [isOpen, controller, onClose, machineState.mode]);
 
-  const isBusy = isAuthStateBusy(machineState.status);
+  const isBusy = submitting || isAuthStateBusy(machineState.status);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -288,6 +293,25 @@ export default function AuthenticationModal({
     }
   };
 
+  const submitAccount = async (e:React.FormEvent<HTMLFormElement>)=>{
+    e.preventDefault();
+    if(isBusy)return;
+    const form=new FormData(e.currentTarget);
+    setSubmitting(true);
+    setNotice('');
+    try{
+      const response=await fetch(confirming?'/api/v1/auth/otp/verify':'/api/v1/auth/password',{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(confirming?{email:emailInput,token:form.get('code')}:
+          {action:signup?'signup':'login',name:form.get('name'),email:emailInput,password:form.get('password')})
+      });
+      const data=await response.json();
+      if(!response.ok){setNotice(data.message||'Please try again.');return}
+      if(confirming || !signup){window.location.assign(confirming?'/?tab=passport':data.next);return}
+      setConfirming(true);
+    }catch{setNotice('Unable to connect. Please try again.')}
+    finally{setSubmitting(false)}
+  };
   const handleSendEmailOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isBusy) return;
@@ -394,10 +418,10 @@ export default function AuthenticationModal({
           <h2 id="maukaloop-auth-modal-title" aria-live="polite">
             {isVerifiedAccountView ? (machineState.mode === 'verification_success' ? 'Verification Successful' : 'Your account')
               : isExpiredOrResendView ? 'Verification Link Expired'
-              : activeModeKey === 'otp' ? 'Check Your Email'
+              : confirming || activeModeKey === 'otp' ? 'Check Your Email'
               : machineState.mode === 'signup' ? <>Get <em>started.</em></> : <>Welcome <em>back.</em></>}
           </h2>
-          {activeModeKey === 'login' && <p className={page.subtitle}>Sign in or create your account.</p>}
+          {activeModeKey === 'login' && !confirming && <p className={page.subtitle}>Sign in or create your account.</p>}
           {/* Loading Banner when in-flight */}
           {isBusy && (
             <div
@@ -828,15 +852,18 @@ export default function AuthenticationModal({
               </div>
             </form>
           ) : (
-            /* =================================================================
-               VIEW 4: PRIMARY SIGN-IN SCREEN (GOOGLE OAUTH + PASSWORDLESS EMAIL)
-               Strictly two methods:
-               1. Continue with Google
-               2. Continue with email (confirmation link + 6-digit code)
-               Zero password fields, zero phone number fields.
-            ================================================================== */
+/* Account access */
             <div className="space-y-4">
 
+              {confirming ? <form className="space-y-4" onSubmit={submitAccount}>
+                <p>Use the link or code sent to {emailInput}.</p>
+                <label className="block">Verification code
+                  <input required autoFocus inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" name="code" className="mt-2 w-full rounded-xl border bg-transparent p-3 text-center text-xl tracking-widest"/>
+                </label>
+                {notice && <p role="alert">{notice}</p>}
+                <button disabled={isBusy} className="w-full rounded-xl bg-[var(--eiq-action)] p-3 text-white">Verify and complete profile</button>
+                <a className="block text-center text-sm underline" href="/sign-in">Back to sign in</a>
+              </form> : <>
               {/* Primary Option: Continue with Google */}
               <button
                 type="button"
@@ -866,8 +893,10 @@ export default function AuthenticationModal({
                 <div className="flex-grow border-t border-[var(--eiq-border)]" />
               </div>
 
-              {/* Passwordless Email Confirmation Link + OTP */}
-              <form onSubmit={handleSendEmailOtp} className="space-y-3.5" noValidate>
+              <form key={recover?'recover':signup?'signup':'login'} onSubmit={recover?handleSendEmailOtp:submitAccount} className="space-y-3.5">
+                {signup && <label className="block text-xs font-semibold">Full name
+                  <input required name="name" maxLength={120} autoComplete="name" placeholder="Your name" className="mt-1.5 w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3 text-sm"/>
+                </label>}
                 <div>
                   <label
                     htmlFor="maukaloop-auth-email-otp"
@@ -879,7 +908,7 @@ export default function AuthenticationModal({
                     <Mail className="w-4 h-4 text-[var(--eiq-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       ref={emailInputRef}
-                      id="maukaloop-auth-email-otp"
+                      required name="email" id="maukaloop-auth-email-otp"
                       type="email"
                       autoComplete="email"
                       value={emailInput}
@@ -910,30 +939,24 @@ export default function AuthenticationModal({
                     </p>
                   )}
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white font-semibold py-3 px-4 text-sm shadow-[var(--eiq-shadow-glow)] transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  {machineState.status === 'requesting_otp' ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sending…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mail className="w-4 h-4" />
-                      <span>Continue with email</span>
-                    </>
-                  )}
+                {!recover && <label className="block text-xs font-semibold">Password
+                  <input required name="password" type="password" minLength={signup?10:1} maxLength={256} autoComplete={signup?'new-password':'current-password'} placeholder={signup?'At least 10 characters':'Your password'} className="mt-1.5 w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-3 text-sm"/>
+                </label>}
+                {notice && <p role="alert" className="text-sm">{notice}</p>}
+                <button disabled={isBusy} type="submit" className="w-full rounded-xl bg-[var(--eiq-action)] p-3 text-sm font-semibold text-white disabled:opacity-60">
+                  {recover?'Continue with email':signup?'Create account':'Sign in'}
                 </button>
+                <div className="flex justify-between gap-2 text-sm">
+                  {!signup && <button type="button" disabled={isBusy} onClick={()=>{setRecover(!recover);setNotice('');controller.clearError()}}>{recover?'Use password':'Forgot password?'}</button>}
+                  <a className="font-semibold underline" href={signup?'/sign-in':'/sign-up'}>{signup?'Already registered? Sign in':'Create account'}</a>
+                </div>
               </form>
               </> : (
                 <p role="status" className="text-sm text-center text-[var(--eiq-muted)]">
                   {emailAvailable === null ? 'Checking email sign-in…' : 'Email sign-in is unavailable. Use Google or keep browsing as a guest.'}
                 </p>
               )}
+            </>}
             </div>
           )}
 
