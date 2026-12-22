@@ -198,8 +198,9 @@ describe('D03.04–D03.06 Opportunity Tools SSR UI & Integration', () => {
     );
 
     expect(radarSource).toContain('EditorialCollectionsShowcase');
-    expect(radarSource).toContain('/opportunity-comparison');
-    expect(radarSource).toContain('/opportunity-calendar');
+    const nav = fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8');
+    expect(nav).toContain('/opportunity-comparison');
+    expect(nav).toContain('/opportunity-calendar');
     expect(hubSource).toContain('/opportunity-comparison?compare=');
     expect(drawerSource).toContain('/opportunity-comparison?compare=');
     expect(publicDetailSource).toContain('/opportunity-comparison?compare=');

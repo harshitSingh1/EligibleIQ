@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import BrandLogo from '@/components/BrandLogo';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
 import {
   OpportunityRecord,
@@ -24,7 +23,6 @@ import {
   Columns3,
 } from 'lucide-react';
 import { Button } from '@/components/ui/design-system';
-import { ThemeToggle } from '@/components/ThemeToggle';
 import ExperienceState from '@/components/ExperienceState';
 
 interface PublicOpportunityDetailClientProps {
@@ -70,23 +68,9 @@ export function PublicOpportunityDetailClient({
       <a href="#main-content" className="eiq-skip-link">
         Skip to main content
       </a>
-      <header className="eiq-glass-nav sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-[56px] sm:min-h-16 py-1.5 sm:py-2 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link href="/" className="shrink-0 min-h-[44px] inline-flex items-center">
-              <BrandLogo size="sm" showWordmark={true} />
-            </Link>
-            <span className="hidden sm:inline text-[var(--eiq-border-strong)]" aria-hidden="true">|</span>
-            <Link
-              href="/?tab=discover"
-              className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-2 text-xs sm:text-sm font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] transition-colors whitespace-nowrap"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Discover</span>
-            </Link>
-          </div>
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <ThemeToggle />
+      <div className="mx-auto w-full max-w-6xl px-4 py-2">
+        <div className="flex justify-end">
+          <div className="flex items-center gap-3">
             <Link
               href={`/opportunity-comparison?compare=${encodeURIComponent(opportunity.id)}`}
               className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-xs font-semibold text-[var(--eiq-ink)] hover:border-[var(--eiq-primary)] hover:text-[var(--eiq-primary)] transition-colors"
@@ -115,7 +99,7 @@ export function PublicOpportunityDetailClient({
             </a>
           </div>
         </div>
-      </header>
+      </div>
 
       {/* Main Content Area */}
       <main

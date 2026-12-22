@@ -502,13 +502,14 @@ describe('D04.04–D04.06 Account Switching Isolation & Authenticated Navigation
     expect(mergedAppsB).toHaveLength(0);
   });
 
-  test('authenticated navigation exposes My Matches in More menu and mobile drawer', () => {
+  test('authenticated navigation exposes Matches on desktop and mobile drawer', () => {
     const source = fs.readFileSync(
       path.join(process.cwd(), 'components', 'OpportunityRadarApp.tsx'),
       'utf8'
     );
-    expect(source).toContain('data-testid="nav-more-my-matches"');
-    expect(source).toContain('My Matches');
+    const nav = fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8');
+    expect(nav).toContain("['Matches','/?tab=matches']");
+    expect(nav.match(/links\(primary\)/g)).toHaveLength(2);
     expect(source).toContain('handleHideOpportunity');
     expect(source).toContain('handleRestoreHiddenOpportunities');
   });
