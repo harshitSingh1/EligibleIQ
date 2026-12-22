@@ -513,7 +513,7 @@ describe('Logout & Cross-Account Data Isolation (Prompt 01B.02G)', () => {
     expect(loadGuestCollectionsFromStorage()).toEqual([]);
     expect(loadGuestPersonalRemindersFromStorage()).toEqual([]);
     expect(loadGuestProfileFromStorage().institution).toBe(
-      DEFAULT_STUDENT_PROFILE.institution
+      ''
     );
 
     // Now User B signs in (non-admin student)
@@ -558,7 +558,7 @@ describe('Logout & Cross-Account Data Isolation (Prompt 01B.02G)', () => {
 
     expect(migrationB.report.skippedForeignUserData).toBe(true);
     expect(migrationB.mergedProfile.institution).toBe(
-      DEFAULT_STUDENT_PROFILE.institution
+      ''
     );
     expect(migrationB.mergedApps).toEqual([]);
     expect(JSON.stringify(persistedPayload)).not.toContain('Confidential User A');
@@ -625,7 +625,7 @@ describe('Logout & Cross-Account Data Isolation (Prompt 01B.02G)', () => {
     expect(isoA.preservedAnonymousGuestData).toBe(false);
     expect(loadGuestApplicationsFromStorage()).toEqual([]);
     expect(loadGuestProfileFromStorage().institution).toBe(
-      DEFAULT_STUDENT_PROFILE.institution
+      ''
     );
 
     // User B cannot access User A's vaulted records

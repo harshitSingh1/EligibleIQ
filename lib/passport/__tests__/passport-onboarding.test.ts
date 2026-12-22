@@ -120,6 +120,7 @@ describe('Prompt 11 — Student Onboarding & Eligibility Passport Engine', () =>
     const validUndergrad = normalizeStudentPassport({
       ...DEFAULT_STUDENT_PROFILE,
       educationStatus: 'Undergraduate',
+      institution: 'My university',
       degree: 'B.Tech / B.E.',
       branch: 'Computer Science & Engineering',
       graduationYear: 2027,
@@ -182,6 +183,8 @@ describe('Prompt 11 — Student Onboarding & Eligibility Passport Engine', () =>
       ...DEFAULT_STUDENT_PROFILE,
       educationStatus: 'Undergraduate',
       institution: 'NIT Trichy',
+      areasOfInterest: ['Data science'],
+      preferredIndustries: ['Technology'],
       skills: ['Python', 'TypeScript', 'SQL'],
       opportunityTypesOfInterest: ['Internships', 'Scholarships'],
       preferredRoles: ['Software Engineering'],
