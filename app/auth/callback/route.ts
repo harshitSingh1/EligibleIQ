@@ -10,8 +10,7 @@
  * 5. Repeated link clicks (active session recognition vs expired/used link notification)
  *
  * Runtime Callback URLs:
- * - https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback
- * - https://ais-dev-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback
+ * - https://eligible-iq.vercel.app/auth/callback
  * - http://localhost:3000/auth/callback
  * - http://127.0.0.1:3000/auth/callback
  */

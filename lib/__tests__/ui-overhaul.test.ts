@@ -70,13 +70,15 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
     }
   });
 
-  it('AuthenticationModal UI removes Mobile OTP login completely while retaining Google, Email/Password, and Guest browsing', () => {
+  it('AuthenticationModal UI removes Mobile OTP login completely while retaining Google, passwordless email, and Guest browsing', () => {
     const modalSource = fs.readFileSync(
       path.join(process.cwd(), 'components/AuthenticationModal.tsx'),
       'utf8'
     );
 
-    expect(modalSource).toContain('Welcome to EligibleIQ');
+    expect(modalSource).toContain('Sign in or create your account.');
+    expect(modalSource).toContain('enter a code if your email includes one');
+    expect(modalSource).not.toContain('Send verification link &amp; code');
     expect(modalSource).toContain('Continue with Google');
     expect(modalSource).toContain('Continue with email');
     expect(modalSource).toContain('Continue browsing without signing in');

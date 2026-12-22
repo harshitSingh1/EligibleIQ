@@ -480,7 +480,7 @@ describe('Google Sign-In & Passwordless Email Auth Stability', () => {
     const source = fs.readFileSync(modalPath, 'utf8');
 
     expect(source).toContain('Continue with Google');
-    expect(source).toContain('Send verification link &amp; code');
+    expect(source).toContain('Continue with email');
     expect(source).toContain('Continue browsing without signing in');
     expect(source).toContain('Cancel sign-in attempt');
 

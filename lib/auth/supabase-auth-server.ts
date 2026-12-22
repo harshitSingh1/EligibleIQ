@@ -89,7 +89,6 @@ export const AUTH_COOKIE_NAMES = {
 export const ALLOWED_RUNTIME_ORIGINS = [
   'http://localhost:3000',
   'http://127.0.0.1:3000',
-  ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl,
   ELIGIBLEIQ_DEPLOYMENT_URLS.productionSharedUrl,
 ] as const;
 
@@ -487,7 +486,7 @@ export function isAllowedRuntimeOrigin(
 
 /**
  * Resolves the canonical application origin for authentication redirects.
- * Falls back to the HTTPS deployment URL (`https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app`)
+ * Falls back to the HTTPS deployment URL (`https://eligible-iq.vercel.app`)
  * and strictly blocks any Supabase Dashboard URL.
  */
 export function resolveCanonicalAuthAppOrigin(
@@ -1893,7 +1892,7 @@ export async function requestEmailOtpServer(
     success: true,
     code: 'OTP_CHALLENGE_SENT',
     message:
-      'If this email address is valid, a confirmation link and 6-digit verification code have been sent to your inbox.',
+      'If this email address is valid, check your inbox to continue.',
     maskedEmail,
     confirmationRedirectUrl: emailRedirectTo,
     expiresInSeconds: OTP_EXPIRY_SECONDS,

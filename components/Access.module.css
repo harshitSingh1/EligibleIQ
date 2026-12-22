@@ -1,0 +1,43 @@
+.screen {
+  position:fixed; inset:0; z-index:1000; overflow:auto; overscroll-behavior:contain;
+  background:var(--eiq-surface); color:var(--eiq-ink);
+}
+.layout { display:grid; grid-template-columns:1fr 1fr; min-height:100dvh; }
+.content { display:flex; flex-direction:column; min-width:0; padding:clamp(20px,4vw,64px); }
+.header,.destination {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.destination strong{overflow-wrap:anywhere}
+.header button {cursor:pointer}
+.form {width:min(100%,400px);margin:auto; padding:48px 0;display:grid;gap:22px}
+.form h2 {font-size:clamp(2.4rem,4vw,3.5rem);font-weight:700;letter-spacing:-.06em;line-height:1.06}
+.form h2 em {font-family:var(--eiq-serif,Georgia),serif;color:var(--eiq-primary);font-weight:400}
+.subtitle {color:var(--eiq-muted);margin-top:-10px}
+.form input,.form button {transition:transform .22s,box-shadow .22s,background .22s}
+.form input,.form button[class~="w-full"] {min-height:52px;border-radius:16px;font-size:1rem}
+.form input:focus {box-shadow:0 0 0 4px #8462ff29}
+.form button[type=submit] {background:linear-gradient(110deg,#5631d9,#7439e2);box-shadow:0 9px 22px #6134dc30}
+.form button[class~="w-full"]:enabled:hover {transform:translateY(-2px);box-shadow:0 12px 25px #5532ba40}
+.scene {position:relative; margin:16px; border-radius:36px; overflow:hidden;display:grid;place-items:center;
+  background:radial-gradient(ellipse at 8% 95%,#ffaabe,transparent 53%),radial-gradient(ellipse at 90% 10%,#79d8ff,transparent 54%),linear-gradient(145deg,#4926bd,#8759fb 54%,#4926cb);
+  perspective:1000px;isolation:isolate}
+.orbit {position:absolute;width:116%;aspect-ratio:1;border-radius:50%;border:1px solid #ffffff70;box-shadow:0 0 0 65px #ffffff10,0 0 0 130px #ffffff09, inset 0 0 100px #ffe4fc40;transform:rotateX(56deg) rotateY(-18deg)}
+.orbit:after {content:'';position:absolute;top:9%;left:17%;width:11%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 30% 20%,white,#ffd78f 24%,#fa666b 80%);box-shadow:0 14px 30px #6c25555e}
+.envelope {position:relative;width:48%;max-width:380px;aspect-ratio:1.52;border-radius:8%;background:linear-gradient(#4121b5,#ab9cff);transform:rotate(-12deg);box-shadow:0 35px 45px #31127966;animation:floatMail 6s ease-in-out infinite}
+.letter {position:absolute;inset:-34% 9% 16%;background:linear-gradient(155deg,#fff 30%,#ded8ff);border-radius:8%;transform:rotate(7deg);padding:10%;color:#623ae3;transition:transform .5s}
+.letter svg {width:24%;height:auto}
+.letter i {display:block;background:#c7baff;border-radius:20px;height:6%;margin-top:6%}
+.letter i+i {width:61%}
+.scene:hover .letter {transform:translateY(-12%) rotate(1deg)}
+.envelope:after {content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(33deg,#9783ff 49%,transparent 50%),linear-gradient(-33deg,#beaeff 49%,transparent 50%);box-shadow:inset 0 -5px 9px #fff6}
+.star,.spark {position:absolute;top:22%;right:16%;color:#fff8d9;font-size:clamp(44px,6vw,105px);text-shadow:0 0 34px #fff9}
+.spark {top:68%;left:14%;right:auto;font-size:48px}
+@keyframes floatMail {50%{transform:translateY(-14px) rotate(-7deg)}}
+@media(max-width:800px){
+  .layout{display:flex;flex-direction:column;padding-top:78px}
+  .header{position:absolute;top:16px;left:22px;right:22px}
+  .scene{margin:0 20px;height:clamp(135px,22svh,210px);border-radius:26px}
+  .envelope{width:clamp(102px,17svh,165px);margin-top:24px}
+  .content{padding:0 24px}.form{padding:32px 0;gap:18px}
+  .star,.spark{font-size:32px}
+}
+@media(max-height:580px) and (max-width:800px){.scene{display:none}}
+@media(prefers-reduced-motion:reduce){.envelope{animation:none}.scene:hover .letter,.form button[class~="w-full"]:enabled:hover{transform:none}}

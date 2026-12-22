@@ -47,7 +47,7 @@ import {
 } from '@/lib/opportunities-data';
 
 const APP_ORIGIN =
-  'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app';
+  'https://eligible-iq.vercel.app';
 const SUPA_UUID_A = '990e8400-e29b-41d4-a716-446655440401';
 
 function createInMemoryPersistence(): AuthCallbackPersistenceRepository & {

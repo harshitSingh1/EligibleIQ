@@ -8,23 +8,18 @@ import {
   CheckCircle2,
   Chrome,
   Clock,
-  Info,
   Loader2,
   LogOut,
   Mail,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
   UserCheck,
   X,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import {
-  AuthExpiredArtwork,
-  AuthInboxArtwork,
-  AuthPortalArtwork,
   AuthVerifiedArtwork,
 } from '@/components/D04Illustrations';
+import page from './Access.module.css';
 import styles from '@/components/StudentJourneyD04.module.css';
 import {
   AuthenticatedUserSummary,
@@ -266,13 +261,12 @@ export default function AuthenticationModal({
 
   const isBusy = isAuthStateBusy(machineState.status);
 
-  const intentBannerText = useMemo(() => {
-    if (!returnContext?.intentLabel) {
-      return 'Sync your tracked applications, deadlines, and Eligibility Passport across devices.';
-    }
-    return returnContext.intentLabel;
-  }, [returnContext]);
-
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [isOpen]);
   if (!isOpen) return null;
 
   const handleDismissModal = () => {
@@ -298,13 +292,13 @@ export default function AuthenticationModal({
     e.preventDefault();
     if (isBusy) return;
     setOtpCodeInput('');
-    await controller.requestEmailOtp(emailInput || machineState.email);
+    await controller.requestEmailOtp(emailInput);
   };
 
   const handleResendEmailOtp = async () => {
     if (cooldownLeft > 0 || isBusy) return;
     setOtpCodeInput('');
-    await controller.requestEmailOtp(emailInput || machineState.email);
+    await controller.requestEmailOtp(machineState.email);
   };
 
   const handleVerifyEmailOtp = async (e: React.FormEvent) => {
@@ -318,7 +312,8 @@ export default function AuthenticationModal({
 
   const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData.getData('text') || '';
-    const digitsOnly = pasted.replace(/\D/g, '').slice(0, 6);
+    const digitsOnly = pasted.replace(/[\s-]/g, '');
+    if (!/^\d{6}$/.test(digitsOnly)) { e.preventDefault(); return; }
     if (digitsOnly.length > 0) {
       e.preventDefault();
       setOtpCodeInput(digitsOnly);
@@ -355,7 +350,7 @@ export default function AuthenticationModal({
   return (
     <div
       ref={dialogRef}
-      className="eiq-auth-dialog student-journey fixed inset-0 z-50 flex items-center justify-center bg-[#100D20]/70 backdrop-blur-md p-4 overflow-y-auto"
+      className={`student-journey ${page.screen}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="maukaloop-auth-modal-title"
@@ -364,71 +359,19 @@ export default function AuthenticationModal({
         initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.2, 0.75, 0.25, 1] }}
-        className={`eiq-auth-panel ${styles.authShell} relative w-full my-auto`}
+        className={page.layout}
       >
-        {/* Studio Header */}
-        <div className="flex items-start justify-between gap-2 px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-[var(--eiq-border)]">
-          <div className="flex items-start gap-2.5 sm:gap-3.5 min-w-0 pr-1">
-            <BrandLogo size="md" showWordmark={false} />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.04em] sm:tracking-[0.08em] text-[var(--eiq-primary)] leading-snug">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {isVerifiedAccountView
-                    ? 'Verified session'
-                    : machineState.mode === 'otp_entry'
-                      ? 'Passwordless inbox sign-in'
-                      : isExpiredOrResendView
-                        ? 'Email link recovery'
-                        : 'Passwordless student access'}
-                </span>
-              </div>
-              <h2
-                id="maukaloop-auth-modal-title"
-                className="sj-title mt-1 font-bold text-[var(--eiq-ink)] tracking-tight"
-                aria-label={
-                  machineState.mode === 'verification_success' && machineState.user
-                    ? 'Verification Successful'
-                    : machineState.mode === 'account_summary' && machineState.user
-                      ? 'Your EligibleIQ Account'
-                      : machineState.mode === 'otp_entry'
-                        ? 'Check Your Email'
-                        : machineState.mode === 'link_expired'
-                          ? 'Verification Link Expired'
-                          : machineState.mode === 'resend_link'
-                            ? 'Resend Confirmation Link'
-                            : 'Welcome to EligibleIQ'
-                }
-              >
-                {machineState.mode === 'verification_success' && machineState.user ? (
-                  <>
-                    Verification <em className="sj-serif-accent text-[var(--eiq-primary)]">Successful</em>
-                  </>
-                ) : machineState.mode === 'account_summary' && machineState.user ? (
-                  <>
-                    Your EligibleIQ <em className="sj-serif-accent text-[var(--eiq-primary)]">Account</em>
-                  </>
-                ) : machineState.mode === 'otp_entry' ? (
-                  <>
-                    Check Your <em className="sj-serif-accent text-[var(--eiq-primary)]">Email</em>
-                  </>
-                ) : machineState.mode === 'link_expired' ? (
-                  <>
-                    Verification Link <em className="sj-serif-accent text-[var(--eiq-coral)]">Expired</em>
-                  </>
-                ) : machineState.mode === 'resend_link' ? (
-                  <>
-                    Resend Confirmation <em className="sj-serif-accent text-[var(--eiq-primary)]">Link</em>
-                  </>
-                ) : (
-                  <>
-                    Welcome to <em className="sj-serif-accent text-[var(--eiq-primary)]">EligibleIQ</em>
-                  </>
-                )}
-              </h2>
-            </div>
+        <aside aria-hidden="true" className={page.scene}>
+          <div className={page.orbit} />
+          <div className={page.envelope}>
+            <div className={page.letter}><Mail size={42} strokeWidth={1.5} /><i /><i /></div>
           </div>
-
+          <span className={page.star}>✦</span><span className={page.spark}>✦</span>
+        </aside>
+        <section className={page.content}>
+        {/* Studio Header */}
+        <header className={page.header}>
+          <button type="button" onClick={handleDismissModal} aria-label="Return to EligibleIQ"><BrandLogo /></button>
           <button
             ref={closeButtonRef}
             type="button"
@@ -438,7 +381,7 @@ export default function AuthenticationModal({
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
         {/* Body */}
         <motion.div
@@ -446,8 +389,15 @@ export default function AuthenticationModal({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
-          className="p-6 space-y-5"
+          className={page.form}
         >
+          <h2 id="maukaloop-auth-modal-title" aria-live="polite">
+            {isVerifiedAccountView ? (machineState.mode === 'verification_success' ? 'Verification Successful' : 'Your account')
+              : isExpiredOrResendView ? 'Verification Link Expired'
+              : activeModeKey === 'otp' ? 'Check Your Email'
+              : machineState.mode === 'signup' ? <>Get <em>started.</em></> : <>Welcome <em>back.</em></>}
+          </h2>
+          {activeModeKey === 'login' && <p className={page.subtitle}>Sign in or create your account.</p>}
           {/* Loading Banner when in-flight */}
           {isBusy && (
             <div
@@ -462,7 +412,7 @@ export default function AuthenticationModal({
                     ? 'Connecting with Google...'
                     : machineState.status === 'verifying_otp'
                       ? 'Checking verification code...'
-                      : 'Sending confirmation link & code...'}
+                      : 'Sending email…'}
                 </span>
               </div>
               <button
@@ -487,16 +437,13 @@ export default function AuthenticationModal({
                   <p className="font-semibold text-[var(--eiq-ink)]">
                     {machineState.error.message}
                   </p>
-                  <p className="text-xs font-mono opacity-85">
-                    Reference: {machineState.error.code}
-                  </p>
                 </div>
               </div>
             </div>
           )}
 
           {/* Info / Status Message Banner */}
-          {!machineState.error && machineState.infoMessage && (
+          {isVerifiedAccountView && !machineState.error && machineState.infoMessage && (
             <div
               role="status"
               className="rounded-2xl border border-[var(--eiq-blue)]/35 bg-[var(--color-accent-info-bg)] px-4 py-3 text-sm text-[var(--eiq-blue)] flex items-center gap-2.5"
@@ -670,28 +617,7 @@ export default function AuthenticationModal({
               className="space-y-4"
               data-testid="auth-link-expired-screen"
             >
-              <div className={styles.authArtStage} aria-hidden="true">
-                <AuthExpiredArtwork className={styles.authArtSvg} />
-                <span className={styles.authArtCaption}>Fresh link ready anytime.</span>
-              </div>
-
-              <div
-                className="rounded-2xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-4 space-y-1.5"
-                data-testid="auth-resend-link-screen"
-              >
-                <div className="flex items-center gap-2 text-[var(--color-error)] font-bold text-sm">
-                  <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {machineState.error?.code === 'AUTH_EMAIL_LINK_ALREADY_USED'
-                      ? 'Confirmation Link Already Used'
-                      : 'Verification Link Expired'}
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
-                  Email confirmation links are single-use and expire after 10 minutes. Request a fresh link and 6-digit backup code below.
-                </p>
-              </div>
-
+              <p data-testid="auth-resend-link-screen" className="text-sm text-[var(--eiq-muted)]">Request a new email and use it once.</p>
               <form onSubmit={handleSendEmailOtp} className="space-y-3.5" noValidate>
                 <div>
                   <label
@@ -749,7 +675,7 @@ export default function AuthenticationModal({
                   {machineState.status === 'requesting_otp' ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sending fresh confirmation link...</span>
+                      <span>Sending…</span>
                     </>
                   ) : cooldownLeft > 0 ? (
                     <>
@@ -795,28 +721,8 @@ export default function AuthenticationModal({
               noValidate
               data-testid="auth-check-your-email-screen"
             >
-              <div className={styles.authArtStage} aria-hidden="true">
-                <AuthInboxArtwork className={styles.authArtSvg} />
-                <span className={styles.authArtCaption}>One click in your inbox.</span>
-              </div>
-
-              <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-soft-alt)] p-4 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[var(--eiq-surface)] border border-[var(--eiq-border)] flex items-center justify-center text-[var(--eiq-primary)] shrink-0">
-                      <Mail className="w-4 h-4" aria-hidden="true" />
-                    </div>
-                    <div className="text-xs min-w-0">
-                      <span className="text-[var(--eiq-muted)] block">
-                        Sent to your inbox
-                      </span>
-                      <span className="font-mono font-bold text-[var(--eiq-ink)] truncate block">
-                        {machineState.maskedIdentifier ||
-                          machineState.email ||
-                          emailInput}
-                      </span>
-                    </div>
-                  </div>
+              <div className={page.destination}>
+                <strong>{machineState.maskedIdentifier || machineState.email || emailInput}</strong>
                   <button
                     type="button"
                     onClick={() => {
@@ -831,17 +737,14 @@ export default function AuthenticationModal({
                   </button>
                 </div>
 
-                <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
-                  Click the <strong>Confirm Email &amp; Sign In</strong> link we sent, or enter the 6-digit verification code from that email below.
-                </p>
-              </div>
+              <p className="text-sm text-[var(--eiq-muted)]">Open the latest sign-in link, or enter a code if your email includes one.</p>
 
               <div>
                 <label
                   htmlFor="maukaloop-email-otp-code"
                   className="block text-xs font-semibold text-[var(--eiq-ink)] mb-1.5"
                 >
-                  6-Digit Verification Code
+                  6-digit code
                 </label>
                 <input
                   ref={otpInputRef}
@@ -871,12 +774,7 @@ export default function AuthenticationModal({
                   }
                   className="w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] px-4 py-3 text-center text-2xl font-mono font-bold tracking-[0.42em] tabular-nums text-[var(--eiq-ink)] placeholder:text-[var(--eiq-muted)]/50 focus:border-[var(--eiq-primary)] focus:outline-none"
                 />
-                <p
-                  id="maukaloop-otp-helper"
-                  className="mt-1.5 text-xs text-[var(--eiq-muted)]"
-                >
-                  Paste or enter the 6 digits from your confirmation email.
-                </p>
+                <span id="maukaloop-otp-helper" className="sr-only">Enter the six digits from your email.</span>
                 {machineState.error?.fieldErrors?.otpCode && (
                   <p
                     id="maukaloop-otp-error"
@@ -910,7 +808,7 @@ export default function AuthenticationModal({
                 <span className="inline-flex items-center gap-1.5 font-mono">
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                   {cooldownLeft > 0
-                    ? `Resend available in ${cooldownLeft}s`
+                    ? 'Check spam too'
                     : "Didn't receive it?"}
                 </span>
 
@@ -924,7 +822,7 @@ export default function AuthenticationModal({
                   <span>
                     {cooldownLeft > 0
                       ? `Resend (${cooldownLeft}s)`
-                      : 'Resend link & code'}
+                      : 'Resend email'}
                   </span>
                 </button>
               </div>
@@ -938,22 +836,6 @@ export default function AuthenticationModal({
                Zero password fields, zero phone number fields.
             ================================================================== */
             <div className="space-y-4">
-              <div className="eiq-auth-art" aria-hidden="true">
-                <AuthPortalArtwork className={styles.authArtSvg} />
-                <span>Small step. Big possibilities.</span>
-              </div>
-
-              <div className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-soft-alt)] px-4 py-3 text-xs flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-[var(--eiq-primary)] shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold text-[var(--eiq-ink)]">
-                    {intentBannerText}
-                  </p>
-                  <p className="text-[var(--eiq-muted)] mt-0.5">
-                    Browse without an account. Sign in to sync your Passport and tracker across devices.
-                  </p>
-                </div>
-              </div>
 
               {/* Primary Option: Continue with Google */}
               <button
@@ -979,7 +861,7 @@ export default function AuthenticationModal({
               <div className="relative flex items-center py-1">
                 <div className="flex-grow border-t border-[var(--eiq-border)]" />
                 <span className="flex-shrink mx-3 text-xs font-mono uppercase tracking-wider text-[var(--eiq-muted)]">
-                  or continue with email
+                  or
                 </span>
                 <div className="flex-grow border-t border-[var(--eiq-border)]" />
               </div>
@@ -1037,12 +919,12 @@ export default function AuthenticationModal({
                   {machineState.status === 'requesting_otp' ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sending verification link &amp; code...</span>
+                      <span>Sending…</span>
                     </>
                   ) : (
                     <>
                       <Mail className="w-4 h-4" />
-                      <span>Send verification link &amp; code</span>
+                      <span>Continue with email</span>
                     </>
                   )}
                 </button>
@@ -1057,11 +939,7 @@ export default function AuthenticationModal({
 
           {/* Footer · Guest Browsing Continuity Guarantee */}
           {!isVerifiedAccountView && (
-            <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
-                <span>Public discovery requires no login</span>
-              </span>
+            <div className="text-center text-sm">
               <button
                 type="button"
                 onClick={handleDismissModal}
@@ -1072,6 +950,7 @@ export default function AuthenticationModal({
             </div>
           )}
         </motion.div>
+        </section>
       </motion.div>
     </div>
   );

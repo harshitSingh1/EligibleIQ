@@ -344,7 +344,7 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     // 2. Approved runtime origins and internal paths are allowed
     expect(
       validateSafeRedirectDestination(
-        'https://ais-dev-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/tracker?tab=active'
+        'http://localhost:3000/tracker?tab=active'
       )
     ).toEqual({
       valid: true,
@@ -355,7 +355,7 @@ describe('Prompt 20 — Supabase Authentication Backend (Email OTP + Google OAut
     const initRes = await initiateGoogleOAuthServer({
       returnTo: '/passport',
       appOrigin:
-        'https://ais-dev-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app',
+        'http://localhost:3000',
       nowMs: 5_000_000,
     });
     expect(initRes.status).toBe(200);
