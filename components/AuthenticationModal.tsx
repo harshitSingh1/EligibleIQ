@@ -737,16 +737,14 @@ export default function AuthenticationModal({
                   </button>
                 </div>
 
-              <p className="text-sm text-[var(--eiq-muted)]">Open the latest email link in this browser on this device.</p>
-              <details className="space-y-3">
-                <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)]">Have a 6-digit code?</summary>
+              <p className="text-sm text-[var(--eiq-muted)]">Open the email link on this device or enter your 6-digit code below.</p>
 
               <div>
                 <label
                   htmlFor="maukaloop-email-otp-code"
                   className="block text-xs font-semibold text-[var(--eiq-ink)] mb-1.5"
                 >
-                  6-digit code
+                  6-digit code (optional if using email link)
                 </label>
                 <input
                   ref={otpInputRef}
@@ -806,7 +804,6 @@ export default function AuthenticationModal({
                 )}
               </button>
 
-              </details>
               <div className="flex items-center justify-between pt-1 text-xs text-[var(--eiq-muted)]">
                 <span className="inline-flex items-center gap-1.5 font-mono">
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
