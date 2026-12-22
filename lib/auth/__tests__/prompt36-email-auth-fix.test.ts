@@ -269,6 +269,12 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       )
     ).toThrow(/Forbidden redirect target/);
 
+    for (const template of [ELIGIBLEIQ_CONFIRM_SIGNUP_EMAIL_TEMPLATE, ELIGIBLEIQ_MAGIC_LINK_EMAIL_TEMPLATE]) {
+      expect(template.htmlBody).toContain('{{ .Token }}');
+      expect(template.htmlBody).toContain('{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=email');
+      expect(template.htmlBody).not.toContain('run.app');
+      expect(template.htmlBody).not.toContain('{{ .ConfirmationURL }}');
+    }
     const confirmValidation = validateSupabaseEmailTemplateHtml(
       ELIGIBLEIQ_CONFIRM_SIGNUP_EMAIL_TEMPLATE.htmlBody
     );
