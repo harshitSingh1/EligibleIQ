@@ -30,7 +30,7 @@ import type {
 } from '@/lib/auth/auth-types';
 
 const APP_ORIGIN_PRE =
-  'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app';
+  'https://eligible-iq.vercel.app';
 const SUPA_UUID_SESSION = '990e8400-e29b-41d4-a716-446655440301';
 
 function createInMemorySessionPersistence(): AuthCallbackPersistenceRepository & {

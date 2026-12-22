@@ -17,9 +17,7 @@
 
 export const ELIGIBLEIQ_DEPLOYMENT_URLS = {
   productionSharedUrl:
-    'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app',
-  developmentPreviewUrl:
-    'https://ais-dev-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app',
+    'https://eligible-iq.vercel.app',
   localDevelopmentUrl: 'http://localhost:3000',
   localLoopbackUrl: 'http://127.0.0.1:3000',
 } as const;
@@ -29,11 +27,8 @@ export const SUPABASE_DASHBOARD_SITE_URL =
 
 export const SUPABASE_REQUIRED_REDIRECT_ALLOWLIST = [
   `${ELIGIBLEIQ_DEPLOYMENT_URLS.productionSharedUrl}/auth/callback`,
-  `${ELIGIBLEIQ_DEPLOYMENT_URLS.productionSharedUrl}/**`,
-  `${ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl}/auth/callback`,
-  `${ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl}/**`,
   `${ELIGIBLEIQ_DEPLOYMENT_URLS.localDevelopmentUrl}/auth/callback`,
-  `${ELIGIBLEIQ_DEPLOYMENT_URLS.localDevelopmentUrl}/**`,
+  `${ELIGIBLEIQ_DEPLOYMENT_URLS.localDevelopmentUrl}/auth/callback`,
   `${ELIGIBLEIQ_DEPLOYMENT_URLS.localLoopbackUrl}/auth/callback`,
 ] as const;
 
@@ -90,73 +85,24 @@ export interface SupabaseEmailTemplateSpec {
   htmlBody: string;
 }
 
+const accessEmail = `<div style="background:#f6f4ff;padding:30px 12px;font-family:Arial,sans-serif;color:#23174b">
+  <div style="max-width:420px;margin:auto;padding:32px 18px;text-align:center;background:white;border-radius:22px">
+    <strong style="font-size:20px">Eligible<span style="color:#6736db">IQ</span></strong>
+    <h1 style="font-size:24px">Your sign-in code</h1>
+    <p style="font-size:32px;letter-spacing:6px;font-weight:bold;color:#5732c7">{{ .Token }}</p>
+    <p>Or use this link once</p>
+    <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=email" style="display:inline-block;padding:15px 25px;border-radius:14px;color:#fff;background:#5732c7;text-decoration:none">Continue to EligibleIQ</a>
+    <p style="color:#605572;font-size:13px;margin-top:28px">Use only one method. If you didn’t request this, ignore this email.</p>
+  </div>
+</div>`;
+
 export const ELIGIBLEIQ_CONFIRM_SIGNUP_EMAIL_TEMPLATE: SupabaseEmailTemplateSpec = {
   id: 'confirm_signup',
   dashboardTemplateName: 'Confirm signup',
   subject: 'Confirm your EligibleIQ account',
   description:
     'Used when a new student or organizer signs up with their email address. Provides both a 1-click confirmation link (PKCE + SSR TokenHash fallback) and a 6-digit backup verification code.',
-  htmlBody: `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Confirm your EligibleIQ account</title>
-</head>
-<body style="margin:0;padding:0;background-color:#070B14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#F8FAFC;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#070B14;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#0B1020;border:1px solid #1E293B;border-radius:16px;overflow:hidden;">
-          <tr>
-            <td style="height:4px;background:linear-gradient(90deg,#6D4AFF 0%,#22D3EE 50%,#10B981 100%);"></td>
-          </tr>
-          <tr>
-            <td style="padding:32px 28px;">
-              <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#22D3EE;">
-                EligibleIQ · Verified Opportunity Intelligence
-              </p>
-              <h1 style="margin:0 0 14px 0;font-size:22px;font-weight:700;color:#F8FAFC;line-height:1.3;">
-                Confirm your email to activate EligibleIQ
-              </h1>
-              <p style="margin:0 0 24px 0;font-size:14px;line-height:1.6;color:#A7B4CC;">
-                We received a request to create or verify your EligibleIQ account for <strong style="color:#F8FAFC;">{{ .Email }}</strong>. Click the button below to confirm your email and open your dashboard immediately:
-              </p>
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px 0;">
-                <tr>
-                  <td align="center" style="border-radius:10px;background-color:#6D4AFF;">
-                    <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 24px;font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:10px;">
-                      Confirm Email &amp; Sign In
-                    </a>
-                  </td>
-                </tr>
-              </table>
-              <div style="margin:0 0 24px 0;padding:16px;background-color:#111936;border:1px solid #293650;border-radius:12px;">
-                <p style="margin:0 0 6px 0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#A7B4CC;">
-                  Or enter this 6-digit verification code in the app
-                </p>
-                <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:24px;font-weight:700;letter-spacing:0.3em;color:#F8FAFC;">
-                  {{ .Token }}
-                </p>
-              </div>
-              <p style="margin:0 0 12px 0;font-size:12px;line-height:1.6;color:#94A3B8;">
-                If the button above does not open automatically, copy and paste this verification link into your browser:
-              </p>
-              <p style="margin:0 0 20px 0;font-size:12px;line-height:1.5;word-break:break-all;">
-                <a href="{{ .ConfirmationURL }}" style="color:#22D3EE;text-decoration:underline;">{{ .ConfirmationURL }}</a>
-              </p>
-              <hr style="border:none;border-top:1px solid #1E293B;margin:20px 0;" />
-              <p style="margin:0;font-size:12px;line-height:1.5;color:#64748B;">
-                This link and code expire in 10 minutes. If you did not request this email, you can safely ignore it.
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`,
+  htmlBody: accessEmail,
 };
 
 export const ELIGIBLEIQ_MAGIC_LINK_EMAIL_TEMPLATE: SupabaseEmailTemplateSpec = {
@@ -165,67 +111,7 @@ export const ELIGIBLEIQ_MAGIC_LINK_EMAIL_TEMPLATE: SupabaseEmailTemplateSpec = {
   subject: 'Your EligibleIQ sign-in link',
   description:
     'Used when an existing student, organizer, or admin signs in via passwordless email. Provides both a 1-click sign-in link (SSR TokenHash + ConfirmationURL) and a 6-digit backup verification code.',
-  htmlBody: `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Your EligibleIQ sign-in link</title>
-</head>
-<body style="margin:0;padding:0;background-color:#070B14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#F8FAFC;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#070B14;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#0B1020;border:1px solid #1E293B;border-radius:16px;overflow:hidden;">
-          <tr>
-            <td style="height:4px;background:linear-gradient(90deg,#6D4AFF 0%,#22D3EE 50%,#10B981 100%);"></td>
-          </tr>
-          <tr>
-            <td style="padding:32px 28px;">
-              <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#22D3EE;">
-                EligibleIQ · Passwordless Sign-In
-              </p>
-              <h1 style="margin:0 0 14px 0;font-size:22px;font-weight:700;color:#F8FAFC;line-height:1.3;">
-                Sign in to EligibleIQ
-              </h1>
-              <p style="margin:0 0 24px 0;font-size:14px;line-height:1.6;color:#A7B4CC;">
-                Click the secure button below to sign in to your EligibleIQ account (<strong style="color:#F8FAFC;">{{ .Email }}</strong>):
-              </p>
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px 0;">
-                <tr>
-                  <td align="center" style="border-radius:10px;background-color:#6D4AFF;">
-                    <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 24px;font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:10px;">
-                      Sign In to EligibleIQ
-                    </a>
-                  </td>
-                </tr>
-              </table>
-              <div style="margin:0 0 24px 0;padding:16px;background-color:#111936;border:1px solid #293650;border-radius:12px;">
-                <p style="margin:0 0 6px 0;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#A7B4CC;">
-                  Or enter this 6-digit sign-in code in the open tab
-                </p>
-                <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:24px;font-weight:700;letter-spacing:0.3em;color:#F8FAFC;">
-                  {{ .Token }}
-                </p>
-              </div>
-              <p style="margin:0 0 12px 0;font-size:12px;line-height:1.6;color:#94A3B8;">
-                Direct verification link:
-              </p>
-              <p style="margin:0 0 20px 0;font-size:12px;line-height:1.5;word-break:break-all;">
-                <a href="{{ .ConfirmationURL }}" style="color:#22D3EE;text-decoration:underline;">{{ .ConfirmationURL }}</a>
-              </p>
-              <hr style="border:none;border-top:1px solid #1E293B;margin:20px 0;" />
-              <p style="margin:0;font-size:12px;line-height:1.5;color:#64748B;">
-                This sign-in link and code expire in 10 minutes and can only be used once. If you did not request this email, no action is needed.
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`,
+  htmlBody: accessEmail,
 };
 
 /**

@@ -613,7 +613,7 @@ export class AuthFlowController {
         resendCooldownSeconds: cooldownSec,
         resendAvailableAt,
         error: null,
-        infoMessage: `We sent a confirmation link and 6-digit verification code to ${maskedDisplay}.`,
+        infoMessage: `Check ${maskedDisplay} to continue.`,
       });
       return true;
     } catch (err) {

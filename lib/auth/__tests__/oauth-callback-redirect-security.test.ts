@@ -26,9 +26,9 @@ import {
 import { GET as handleAuthCallbackRoute } from '@/app/auth/callback/route';
 
 const APP_ORIGIN_PRE =
-  'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app';
+  'https://eligible-iq.vercel.app';
 const APP_ORIGIN_DEV =
-  'https://ais-dev-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app';
+  'http://localhost:3000';
 const SUPA_UUID_GOOGLE = '880e8400-e29b-41d4-a716-446655440201';
 const SUPA_UUID_EMAIL = '880e8400-e29b-41d4-a716-446655440202';
 

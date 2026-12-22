@@ -256,7 +256,7 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
 
     expect(
       isForbiddenSupabaseDashboardUrl(
-        'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback'
+        'https://eligible-iq.vercel.app/auth/callback'
       )
     ).toBe(false);
     expect(
@@ -290,14 +290,12 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
 
   it('2. Configures Site URL and Redirect Allowlist for current HTTPS deployment URLs and local dev URLs', () => {
     expect(SUPABASE_DASHBOARD_SITE_URL).toBe(
-      'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app'
+      'https://eligible-iq.vercel.app'
     );
     expect(SUPABASE_REQUIRED_REDIRECT_ALLOWLIST).toContain(
-      'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback'
+      'https://eligible-iq.vercel.app/auth/callback'
     );
-    expect(SUPABASE_REQUIRED_REDIRECT_ALLOWLIST).toContain(
-      'https://ais-dev-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback'
-    );
+    expect(isAllowedRuntimeOrigin('https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app', {})).toBe(false);
     expect(SUPABASE_REQUIRED_REDIRECT_ALLOWLIST).toContain(
       'http://localhost:3000/auth/callback'
     );
@@ -309,7 +307,7 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
       isAllowedRuntimeOrigin(ELIGIBLEIQ_DEPLOYMENT_URLS.productionSharedUrl)
     ).toBe(true);
     expect(
-      isAllowedRuntimeOrigin(ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl)
+      isAllowedRuntimeOrigin(ELIGIBLEIQ_DEPLOYMENT_URLS.localDevelopmentUrl)
     ).toBe(true);
     expect(isAllowedRuntimeOrigin('http://localhost:3000')).toBe(true);
     expect(isAllowedRuntimeOrigin('https://supabase.com')).toBe(false);
@@ -325,18 +323,18 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     ).toBe(ELIGIBLEIQ_DEPLOYMENT_URLS.productionSharedUrl);
     expect(
       resolveCanonicalAuthAppOrigin('https://supabase.com/dashboard', {
-        APP_URL: ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl,
+        APP_URL: ELIGIBLEIQ_DEPLOYMENT_URLS.localDevelopmentUrl,
       })
-    ).toBe(ELIGIBLEIQ_DEPLOYMENT_URLS.developmentPreviewUrl);
+    ).toBe(ELIGIBLEIQ_DEPLOYMENT_URLS.localDevelopmentUrl);
 
     expect(
       buildEmailConfirmationRedirectUrl({
         appOrigin:
-          'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app',
+          'https://eligible-iq.vercel.app',
         returnTo: '/?tab=tracker',
       })
     ).toBe(
-      'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback?next=%2F%3Ftab%3Dtracker'
+      'https://eligible-iq.vercel.app/auth/callback?next=%2F%3Ftab%3Dtracker'
     );
   });
 
@@ -344,16 +342,16 @@ describe('Prompt 36 — EligibleIQ Email Authentication Fix', () => {
     const res = await requestEmailOtpServer({
       email: 'student@iitb.ac.in',
       appOrigin:
-        'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app',
+        'https://eligible-iq.vercel.app',
       returnTo: '/?tab=tracker',
     });
 
     expect(res.success).toBe(true);
     expect(res.confirmationRedirectUrl).toBe(
-      'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback?next=%2F%3Ftab%3Dtracker'
+      'https://eligible-iq.vercel.app/auth/callback?next=%2F%3Ftab%3Dtracker'
     );
     expect(mockProvider.capturedRedirectUrls).toEqual([
-      'https://ais-pre-ocivh62xmxlvqmap2au2uk-61586131024.asia-east1.run.app/auth/callback?next=%2F%3Ftab%3Dtracker',
+      'https://eligible-iq.vercel.app/auth/callback?next=%2F%3Ftab%3Dtracker',
     ]);
   });
 
