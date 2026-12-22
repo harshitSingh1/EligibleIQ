@@ -273,18 +273,11 @@ export default function OpportunityRadarApp({
   // Navigation & Primary View State — Defaults to 'home' (Homepage at `/`)
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [showStudioNav, setShowStudioNav] = useState(false);
-  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [globalSearchActiveIdx, setGlobalSearchActiveIdx] = useState(-1);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
-  const moreMenuTriggerRef = useRef<HTMLButtonElement>(null);
-  const accountMenuRef = useRef<HTMLDivElement>(null);
-  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
-  const mobileDrawerRef = useRef<HTMLDivElement>(null);
-  const pathsDetailsRef = useRef<HTMLDetailsElement>(null);
+
   const globalSearchInputRef = useRef<HTMLInputElement>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('maukaloop');
   const [selectedTaglineIndex, setSelectedTaglineIndex] = useState<number>(0);
@@ -372,8 +365,11 @@ export default function OpportunityRadarApp({
     >
   >({});
   const [savedCollections, setSavedCollections] = useState<GuestSavedCollection[]>([]);
-  const [bellSlot,setBellSlot]=useState<HTMLElement|null>(null);
-  useEffect(()=>{setBellSlot(document.getElementById('eligibleiq-notifications'))},[canonicalIdentity.authenticated]);
+  const [navigationSlot,setNavigationSlot]=useState<HTMLElement|null>(null);
+  useEffect(()=>{
+    const frame=requestAnimationFrame(()=>setNavigationSlot(document.getElementById('eligibleiq-notifications')));
+    return ()=>cancelAnimationFrame(frame);
+  },[canonicalIdentity.authenticated]);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] =
     useState(false);
   const [digestOutboxStatusLabel, setDigestOutboxStatusLabel] = useState<
@@ -494,6 +490,7 @@ export default function OpportunityRadarApp({
           setInspectedOppId(oppIdParam);
         }
 
+        if(params.get('search')==='1')setIsGlobalSearchOpen(true);
         if(params.get('notifications')==='1')setIsNotificationCenterOpen(true);
         const viewParam = params.get('view') || params.get('tab');
         if (
@@ -779,9 +776,6 @@ export default function OpportunityRadarApp({
         setActiveTab('home');
       }
 
-      setIsMobileMenuOpen(false);
-      setIsMoreMenuOpen(false);
-      setIsAccountMenuOpen(false);
       setShowStudioNav(false);
       if (typeof window !== 'undefined') {
         scrollWindowTop();
@@ -1443,54 +1437,7 @@ export default function OpportunityRadarApp({
     [scheduledReminders, persistWorkspaceToCloud, showToast]
   );
 
-  // Close dropdowns on outside click or Escape key, and lock body scroll when mobile drawer is open
-  useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (
-        moreMenuRef.current &&
-        target &&
-        !moreMenuRef.current.contains(target)
-      ) {
-        setIsMoreMenuOpen(false);
-      }
-      if (
-        accountMenuRef.current &&
-        target &&
-        !accountMenuRef.current.contains(target)
-      ) {
-        setIsAccountMenuOpen(false);
-      }
-      if (
-        pathsDetailsRef.current &&
-        target &&
-        !pathsDetailsRef.current.contains(target)
-      ) {
-        pathsDetailsRef.current.removeAttribute('open');
-      }
-    };
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        const activeEl = document.activeElement;
-        const wasInMore = Boolean(activeEl && moreMenuRef.current?.contains(activeEl));
-        const wasInAccount = Boolean(activeEl && accountMenuRef.current?.contains(activeEl));
-        setIsMoreMenuOpen(false);
-        setIsAccountMenuOpen(false);
-        setIsMobileMenuOpen(false);
-        pathsDetailsRef.current?.removeAttribute('open');
-        if (wasInMore) moreMenuTriggerRef.current?.focus();
-        else if (wasInAccount) accountMenuTriggerRef.current?.focus();
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isGlobalSearchOpen) return;
@@ -1500,37 +1447,7 @@ export default function OpportunityRadarApp({
     return () => window.clearTimeout(timer);
   }, [isGlobalSearchOpen]);
 
-  useEffect(() => {
-    if (typeof document === 'undefined' || !isMobileMenuOpen) return;
-    const previousActive =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
 
-    const firstFocusable = mobileDrawerRef.current?.querySelector<HTMLElement>(
-      'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    firstFocusable?.focus();
-
-    const handleDrawerKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setIsMobileMenuOpen(false);
-        return;
-      }
-      trapDialogFocusKeyDown(mobileDrawerRef.current, event);
-    };
-    window.addEventListener('keydown', handleDrawerKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleDrawerKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousActive?.isConnected) {
-        previousActive.focus();
-      }
-    };
-  }, [isMobileMenuOpen]);
 
   const prioritizedNotificationResult = useMemo(() => {
     // Strictly require an authenticated user before computing or showing any notifications
@@ -1987,12 +1904,8 @@ export default function OpportunityRadarApp({
     setInitialPillarForRadar('all');
     setInitialSearchQueryForRadar(cleanedQuery);
     setActiveTab('discover');
-    setIsMobileMenuOpen(false);
-    setIsMoreMenuOpen(false);
-    setIsAccountMenuOpen(false);
     setIsGlobalSearchOpen(false);
     setShowStudioNav(false);
-    pathsDetailsRef.current?.removeAttribute('open');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -2685,7 +2598,21 @@ export default function OpportunityRadarApp({
       {/* =====================================================================
           NOTIFICATION CENTER DRAWER (PROMPT 25 SECTION 5)
          ===================================================================== */}
-      {canonicalIdentity.authenticated && bellSlot && createPortal(
+      {navigationSlot && createPortal(<>
+            <button
+              type="button"
+              className="eiq-nav-search"
+              data-testid="header-global-search-button"
+              aria-label="Search opportunities"
+              aria-expanded={isGlobalSearchOpen}
+              onClick={() => {
+                setGlobalSearchActiveIdx(-1);
+                setIsGlobalSearchOpen(true);
+              }}
+            >
+              <Search size={19} aria-hidden="true" />
+            </button>
+{canonicalIdentity.authenticated && (
                 <button
                   type="button"
                   onClick={() => setIsNotificationCenterOpen(true)}
@@ -2709,7 +2636,7 @@ export default function OpportunityRadarApp({
                       {prioritizedNotificationResult.unreadCount}
                     </span>
                   )}
-                </button>,bellSlot)}
+                </button>)} </>,navigationSlot)}
       <NotificationCenterDrawer
         isOpen={isNotificationCenterOpen}
         onClose={() => setIsNotificationCenterOpen(false)}

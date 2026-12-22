@@ -61,7 +61,11 @@ interface AuthenticationModalProps {
   onNavigateToTracker?: () => void;
 }
 
-export default function AuthenticationModal({
+export default function AuthenticationModal(props: AuthenticationModalProps) {
+  return <AccountDialog key={String(props.isOpen)+props.initialMode} {...props}/>;
+}
+
+function AccountDialog({
   isOpen,
   onClose,
   controller: externalController,
@@ -108,7 +112,7 @@ export default function AuthenticationModal({
   const [submitting,setSubmitting]=useState(false);
   const [notice,setNotice]=useState('');
   const signup=machineState.mode==='signup';
-  useEffect(()=>{setConfirming(false);setRecover(false);setNotice('')},[isOpen,initialMode]);
+
   const [emailInput, setEmailInput] = useState(
     () => controller.getState().email || ''
   );

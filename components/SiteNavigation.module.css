@@ -17,3 +17,6 @@
 .drawer button:first-child{margin-left:auto}
 :global(body):has(.drawer[open]){overflow:hidden}
 @media(max-width:1080px){.desktop{display:none}.bar .hamburger{display:flex}.bar nav>a,.end button{padding-inline:5px}}
+
+@media(max-width:480px){.bar nav,.end{gap:2px}.bar nav :is(button,a){min-width:0;padding-inline:4px}.bar nav>a{overflow:hidden}}
+@media(prefers-reduced-motion:no-preference){.drawer[open]{animation:reveal .2s ease-out}@keyframes reveal{from{transform:translateX(100%)}}}
