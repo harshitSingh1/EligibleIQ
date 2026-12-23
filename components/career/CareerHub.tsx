@@ -166,24 +166,11 @@ export default function CareerHub({
     setGovRoute('all');
   };
 
-  const heroBadge =
-    hub === 'freshers'
-      ? 'Start strong · 0 prior experience'
-      : hub === 'exam-to-career'
-        ? 'Score to shortlist'
-        : hub === 'government-tech'
-          ? 'Degree-first public engineering'
-          : hub === 'open-source'
-            ? 'Code in public'
-            : hub === 'internships'
-              ? 'Seasons of growth'
-              : hub === 'hackathons'
-                ? 'Outcome-first sprints'
-                : hub === 'developer-programs'
-                  ? 'Learn · build · connect'
-                  : hub === 'virtual-experience'
-                    ? 'Practice before applying'
-                    : hub === 'scholarships' ? 'Education within reach' : hub === 'apprenticeships' ? 'Learn through practice' : 'Curiosity with rigor';
+  const deadlines = filtered.map(o => o.deadline).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort();
+  const firstDate = deadlines[0];
+  const deadlineLabel = firstDate && Number.isFinite(Date.parse(firstDate))
+    ? new Date(firstDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : null;
 
   return (
     <div className={styles.shell} data-hub={hub}>
@@ -212,10 +199,10 @@ export default function CareerHub({
               {config.title}
             </p>
             <h1 id="hub-hero-title">
-              {config.lead}
-              <span className={styles.heroAccent}>{config.accent}</span>
+              {hub === 'freshers' ? 'Find your first' : config.lead} 
+              <span className={styles.heroAccent}>{hub === 'freshers' ? 'role.' : config.accent}</span>
             </h1>
-            <p className={styles.heroIntro}>{config.intro}</p>
+            <p className={styles.heroIntro}>{hub === 'freshers' ? 'Compare graduate jobs, trainee roles and off-campus drives.' : config.intro}</p>
             <div className={styles.heroActions}>
               <a className={styles.primary} href="#openings">
                 Explore openings
@@ -247,11 +234,17 @@ export default function CareerHub({
             </div>
           </div>
 
-          <div className={styles.stage} aria-hidden="true">
-            <div className={styles.stageVector}>
+          <div className={styles.stage}>
+            <div className={styles.stageVector} aria-hidden="true">
               <CareerHubHeroVector hub={hub} />
             </div>
-            <span className={styles.stageCaption}>{heroBadge}</span>
+            <div className={styles.stageCaption} role="status" aria-atomic="true">
+              {unavailable ? 'Catalogue unavailable' : <>
+                <strong>{filtered.length}</strong> {filtered.length === 1 ? 'opening' : 'openings'}
+                {deadlineLabel ? <span>Earliest deadline <time dateTime={firstDate}>{deadlineLabel}</time></span>
+                  : <span>{filtered.length ? 'Check listing dates' : hasCustomFilter ? 'Try fewer filters' : 'Check back soon'}</span>}
+              </>}
+            </div>
           </div>
         </section>
 

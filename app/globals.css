@@ -2606,3 +2606,62 @@ html {
   .eq-satellite.ticket-three { bottom:1%;left:6% }
 }
 @media (forced-colors:active) { .uh-hero h1 em { color:CanvasText } }
+
+/* Compact page introductions. The copy can grow at larger text sizes. */
+.eiq-brief.eiq-brief {
+  display:grid; grid-template-columns:minmax(0,1.52fr) minmax(300px,1fr);
+  align-items:center; gap:clamp(18px,3vw,44px); min-height:0;
+  margin-block:12px 26px; padding:clamp(18px,2vw,28px);
+  border:1px solid var(--eiq-border); border-radius:26px;
+  background:linear-gradient(112deg,var(--eiq-surface) 38%,color-mix(in srgb,var(--eiq-primary) 8%,var(--eiq-surface)));
+  box-shadow:0 8px 26px #26124c08;
+}
+.eiq-brief.eiq-brief h1,.universe-home .uh-hero.uh-hero h1,.eiq-dashboard-welcome #dashboard-welcome-heading {
+  font-size:clamp(2rem,3.35vw,3.45rem); letter-spacing:-.045em; line-height:1.09;
+  max-width:100%; margin:0; text-wrap:balance; overflow-wrap:anywhere;
+}
+.eiq-brief .eiq-prize.eiq-prize {
+  position:relative; isolation:isolate; display:grid; grid-template-columns:100%; justify-items:center;
+  align-content:center; gap:4px; min-height:0; width:100%; padding:10px 12px 15px;
+  border-radius:21px; perspective:800px; box-shadow:inset 0 2px 2px #ffffff59,0 5px 0 #6748c51c,0 12px 22px #43259110;
+}
+.eiq-prize::before {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(circle,#8365ed4d 1px,transparent 1.4px) 0 0/15px 15px;
+  mask-image:linear-gradient(110deg,#000,transparent 52%,#000);
+}
+.eiq-brief .eiq-prize svg:not([width="14"]):not([width="16"]):not(.lucide) {
+  display:block; width:100%; height:clamp(142px,12vw,188px); max-width:100%; margin:auto;
+  filter:drop-shadow(0 9px 6px #34227b21);
+}
+@keyframes eiq-prize-rise { from { opacity:.45; transform:perspective(650px) translateY(8px) rotateX(10deg) scale(.94) } to { opacity:1; transform:none } }
+@media(prefers-reduced-motion:no-preference){
+ .eiq-prize > svg,.eiq-prize > div:first-child svg { animation:eiq-prize-rise .58s cubic-bezier(.2,.86,.32,1.18) both }
+ .eiq-brief :is(button,a) { transition:transform .18s ease,box-shadow .18s ease }
+ .eiq-brief :is(button,a):hover { transform:translateY(-2px) }
+}
+.universe-home .uh-hero.uh-hero { padding-block:12px; gap:20px; grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr) }
+.uh-hero .uh-hero-copy { gap:13px }
+.uh-hero .uh-hero-copy p { max-width:60ch; font-size:1rem; line-height:1.5 }
+.uh-hero .uh-hero-copy h1 em { display:inline; font-size:1.05em }
+.uh-hero .universe-stage { max-width:370px }
+@media(max-width:850px){
+ .eiq-brief.eiq-brief,.universe-home .uh-hero.uh-hero { grid-template-columns:minmax(0,1fr); gap:14px; padding:16px; border-radius:20px }
+ .eiq-brief .eiq-prize.eiq-prize { grid-template-columns:minmax(72px,30%) 1fr; align-items:center; padding:6px 10px; gap:8px }
+ .eiq-brief .eiq-prize svg:not([width="14"]):not([width="16"]):not(.lucide) { height:76px }
+ .uh-hero .universe-stage { max-width:250px }
+}
+
+/* A dimensional star token, purely decorative. */
+@media(min-width:851px) {
+ .eiq-prize::after {
+   content:""; position:absolute; top:14%; right:10%; width:clamp(26px,2.6vw,40px); aspect-ratio:1;
+   border-radius:50%; pointer-events:none; transform:rotate(15deg) rotateY(-22deg);
+   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ac5604' d='m20 7 4 8 9 1-7 7 2 9-8-5-8 5 2-9-7-7 9-1z'/%3E%3C/svg%3E") center/85% no-repeat,linear-gradient(145deg,#fffbc3,#ffbd31 70%);
+   border:2px solid #ffe98f; box-shadow:inset 0 0 0 2px #ed961b,2px 4px 0 #d57b0a,4px 10px 12px #8f570e33;
+ }
+}
+@media(min-width:851px) and (prefers-reduced-motion:no-preference){
+ .eiq-prize::after { animation:eiq-token 4s ease-in-out 2 }
+}
+@keyframes eiq-token { 50% { transform:translateY(-6px) rotate(-8deg) rotateY(28deg) } }

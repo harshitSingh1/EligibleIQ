@@ -236,6 +236,7 @@
 }
 
 .hero {
+  composes: eiq-brief from global;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(min(100%, 300px), 0.85fr);
   gap: clamp(24px, 4.5vw, 60px);
@@ -367,6 +368,7 @@
 }
 
 .stage {
+  composes: eiq-prize from global;
   position: relative;
   display: grid;
   place-items: center;
@@ -1349,4 +1351,24 @@
   .shell *::after {
     transition-duration: 0.01ms !important;
   }
+}
+
+.hero .heroCopy { gap: 12px }
+.hero .heroAccent { display:inline; margin-inline-start:.12em; font-size:1.08em }
+.hero :is(.heroIntro,.heroLead) { max-width:64ch; margin:0; font-size:1rem; line-height:1.5 }
+.hero > div:first-child { display:grid; gap:12px; justify-items:start; min-width:0 }
+.hero :is(.heroActions,.heroMeta,.eyebrow,.kicker) { margin:0; gap:9px; flex-wrap:wrap }
+.hero .heroActions :is(a,button) { min-height:42px; padding:10px 17px; font-size:.9rem; line-height:1.35 }
+.hero .heroMetrics { gap:8px 20px; margin:0; padding-top:10px; width:100% }
+.hero .metricItem { gap:2px }
+.hero .metricValue { font-size:1.3rem; line-height:1.2 }
+.hero .metricLabel { font-size:.78rem; line-height:1.35 }
+.hero .stageVector { width:100%; min-height:0 }
+.hero .stageCaption { position:relative; inset:auto; margin:0; font:600 .81rem/1.4 var(--eiq-sans,system-ui); text-align:center; padding:6px 12px; border-radius:16px; color:var(--eiq-ink); background:var(--eiq-surface); box-shadow:0 4px 14px #27164712 }
+@media(max-width:720px){
+ .hero .heroActions { width:100% }
+ .hero .heroActions :is(a,button) { width:auto; flex:1 1 auto; font-size:.82rem; padding:10px }
+ .hero .heroMetrics { gap:10px }
+ .hero .metricItem { flex:1 1 76px }
+ .hero .stageCaption { font-size:.75rem; padding:5px 9px }
 }

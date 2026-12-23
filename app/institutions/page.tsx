@@ -41,15 +41,9 @@ export default async function InstitutionsPage() {
               <span className={styles.kickerDot} aria-hidden="true" />
               Companies &amp; institutions
             </p>
-            <h1 id="institutions-hero-title">
-              Meet the teams
-              <span className={styles.heroAccent}>behind opportunities.</span>
+            <h1 id="institutions-hero-title">Find a <span className={styles.heroAccent}>provider.</span>
             </h1>
-            <p className={styles.heroIntro}>
-              Search established program providers alongside registered EligibleIQ verified
-              organization profiles, with transparent separation between editorial directories and
-              verified partners.
-            </p>
+            <p className={styles.heroIntro}>Search program providers and see which organizations EligibleIQ has verified.</p>
             <div className={styles.heroActions}>
               <a className={styles.primary} href="#directory-search">
                 Search directory

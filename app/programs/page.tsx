@@ -47,14 +47,9 @@ export default async function ProgramsPage() {
               <span className={styles.kickerDot} aria-hidden="true" />
               Program library
             </p>
-            <h1 id="programs-hero-title">
-              Good things
-              <span className={styles.heroAccent}>come around.</span>
+            <h1 id="programs-hero-title">Plan for <span className={styles.heroAccent}>recurring programs.</span>
             </h1>
-            <p className={styles.heroIntro}>
-              Study established student programs even between application windows. Compare
-              preparation workflows and jump directly to official portals without guessed dates.
-            </p>
+            <p className={styles.heroIntro}>Check previous cycles, prepare your application and follow official announcements.</p>
             <div className={styles.heroActions}>
               <a className={styles.primary} href="#program-library">
                 Browse program guides

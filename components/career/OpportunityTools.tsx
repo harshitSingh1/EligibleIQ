@@ -221,25 +221,25 @@ export default function OpportunityTools({
             <h1 className={styles.heroTitle}>
               {tool === 'calendar' ? (
                 <>
-                  Make time <em>for your future.</em>
+                  Track <em>key dates.</em>
                 </>
               ) : tool === 'collections' ? (
                 <>
-                  Explore <em>your kind</em> of opportunity.
+                  Browse <em>collections.</em>
                 </>
               ) : (
                 <>
-                  Choose with <em>clarity.</em>
+                  Compare <em>openings.</em>
                 </>
               )}
             </h1>
 
             <p className={styles.heroLead}>
               {tool === 'calendar'
-                ? 'Official openings, confirmed deadlines, and explicitly scheduled assessment dates in IST, never estimated or inferred.'
+                ? 'Confirmed openings, deadlines and assessments in Indian Standard Time.'
                 : tool === 'collections'
-                  ? 'Handpicked thematic cohorts built strictly from published criteria, verified portals, and clear academic fit.'
-                  : 'Compare up to three verified openings side by side across eligibility rules, fees, benefits, and selection stages.'}
+                  ? 'Find opportunities grouped by subject and eligibility.'
+                  : 'Check eligibility, fees and benefits for up to three openings.'}
             </p>
 
             <div className={styles.heroActions}>

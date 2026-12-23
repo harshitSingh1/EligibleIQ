@@ -89,13 +89,9 @@ export default function PathwayExplorer({
               <Compass size={15} aria-hidden="true" />
               Career Pathways Map
             </span>
-            <h1 id="pathways-hero-title" className={styles.heroTitle}>
-              One degree. <em>Many futures.</em>
+            <h1 id="pathways-hero-title" className={styles.heroTitle}>One degree. <em>Many futures.</em>
             </h1>
-            <p className={styles.heroLead}>
-              Trace how your qualification connects across all eleven verified student career
-              hubs, then check exact eligibility before investing time in an application.
-            </p>
+            <p className={styles.heroLead}>See where your degree fits across 11 career hubs, then check the entry requirements.</p>
             <div className={styles.heroActions}>
               <a href="#career-map" className={styles.primaryCta}>
                 Explore the career map

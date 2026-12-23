@@ -83,6 +83,7 @@
 }
 
 .hero {
+  composes: eiq-brief from global;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(150px, 280px);
   align-items: center;
@@ -300,3 +301,10 @@
     font-size: 0.84rem;
   }
 }
+
+
+.hero :is(.intro,.heroSubcopy,p) { font-size:1rem; line-height:1.5; margin-block:8px }
+.hero .heroActions { margin-top:12px; gap:10px }
+.hero .heroVisualWrap { max-width:285px; justify-self:center }
+.hero .art { max-height:215px; justify-self:center }
+@media(max-width:720px){ .hero .heroVisualWrap,.hero .art { max-width:155px } }

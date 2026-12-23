@@ -5,6 +5,7 @@
 }
 
 .hero {
+  composes: eiq-brief from global;
   display: grid;
   grid-template-columns: 1.55fr 1fr;
   gap: 24px;
@@ -1484,3 +1485,10 @@
     flex-wrap: nowrap;
   }
 }
+
+
+.hero :is(.intro,.heroSubcopy,p) { font-size:1rem; line-height:1.5; margin-block:8px }
+.hero .heroActions { margin-top:12px; gap:10px }
+.hero .heroVisualWrap { max-width:285px; justify-self:center }
+.hero .art { max-height:215px; justify-self:center }
+@media(max-width:720px){ .hero .heroVisualWrap,.hero .art { max-width:155px } }

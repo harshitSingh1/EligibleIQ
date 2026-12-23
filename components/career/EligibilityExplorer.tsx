@@ -239,13 +239,9 @@ export default function EligibilityExplorer({
               <SlidersHorizontal size={15} aria-hidden="true" />
               Eligibility Explorer
             </span>
-            <h1 id="eligibility-hero-title" className={styles.heroTitle}>
-              Find your <em>fit.</em>
+            <h1 id="eligibility-hero-title" className={styles.heroTitle}>Check your <em>eligibility.</em>
             </h1>
-            <p className={styles.heroLead}>
-              Compare your degree, graduation batch, skills, and self-reported exams against
-              published requirements - without saving anything or assuming missing qualifications.
-            </p>
+            <p className={styles.heroLead}>Compare your degree, batch, skills and exams with published rules. Your answers stay unsaved.</p>
             <div className={styles.heroActions}>
               <a href="#eligibility-check" className={styles.primaryCta}>
                 Start quick check
