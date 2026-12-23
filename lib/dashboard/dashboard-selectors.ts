@@ -23,7 +23,7 @@ import {
   PassportEligibilityState,
   ApplicationStage,
   OpportunityCategory,
-  EMPTY_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE, withoutDemoPassport,
   RECURRING_PROGRAMS,
   evaluateEligibility,
   getDeadlineMetrics,
@@ -151,7 +151,7 @@ export function mergeCloudAndLocalProfile(
       localProfile.uid === 'guest' ||
       localProfile.uid === authenticatedUid);
 
-  const safeLocal = canUseLocalExtended && localProfile ? localProfile : null;
+  const safeLocal = canUseLocalExtended && localProfile ? withoutDemoPassport(localProfile) : null;
 
   if (!cloudData) {
     return normalizeStudentPassport({

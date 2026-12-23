@@ -526,6 +526,13 @@ export function withoutDemoPassport(p: StudentProfile): StudentProfile {
   const clean = {...p, degree:'', branch:'', academicStage:EMPTY_STUDENT_PROFILE.academicStage,
     institution:'', graduationYear:0, skills:[], interests:[], preferredLocations:[],
     preferredWorkModes:[], onboardingCompleted:false};
+  if (clean.displayName === seed.displayName && clean.email === seed.email) {
+    clean.displayName = '';
+    clean.email = '';
+  }
+  if (clean.educationStatus === 'Undergraduate') delete clean.educationStatus;
+  if (JSON.stringify(clean.programmingLanguages) === JSON.stringify(['TypeScript', 'Python', 'SQL'])) clean.programmingLanguages = [];
+  if (JSON.stringify(clean.toolsAndTechnologies) === JSON.stringify(['React', 'Git'])) clean.toolsAndTechnologies = [];
   if (clean.courseName === seed.degree) clean.courseName = '';
   if (clean.currentSemester === seed.academicStage) clean.currentSemester = '';
   if (
@@ -1881,6 +1888,3 @@ export function isOpportunityDeadlineExpired(
   }
   return getDeadlineMetrics(trimmed, referenceDate, opp.deadlineExactAt).isExpired;
 }
-
-
-

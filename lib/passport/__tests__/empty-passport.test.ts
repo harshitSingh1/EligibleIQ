@@ -45,6 +45,25 @@ test('discard only the old example, preserving identity and custom data', () => 
   expect(calculatePassportCompleteness({...EMPTY_STUDENT_PROFILE, skills:['SQL']}).overallPercentage).toBeGreaterThan(0);
 });
 
+test('old local sample cannot refill a blank cloud account or overwrite real choices', () => {
+  const local = { ...DEFAULT_STUDENT_PROFILE, educationStatus: 'Undergraduate' as const,
+    programmingLanguages: ['TypeScript', 'Python', 'SQL'], toolsAndTechnologies: ['React', 'Git'] };
+  const blank = mergeCloudAndLocalProfile({ ...EMPTY_STUDENT_PROFILE, displayName: 'Sam' }, local, 'sam');
+  expect(blank.displayName).toBe('Sam');
+  expect(blank.skills).toEqual([]);
+  expect(blank.interests).toEqual([]);
+  expect(calculatePassportCompleteness(blank).overallPercentage).toBe(0);
+  const restored = normalizeStudentPassport(local);
+  expect(restored.displayName).toBe('');
+  expect(restored.programmingLanguages).toEqual([]);
+  expect(restored.toolsAndTechnologies).toEqual([]);
+  expect(calculatePassportCompleteness(restored).overallPercentage).toBe(0);
+  const real = mergeCloudAndLocalProfile({ degree: 'LLB', skills: ['Writing'] }, local, 'sam');
+  expect(real.degree).toBe('LLB');
+  expect(real.skills).toEqual(['Writing']);
+  expect(real.institution).toBe('');
+});
+
 test('empty cloud/local merge and local data reset never fall back to demo seed data', () => {
   const merged = mergeCloudAndLocalProfile(null, null, 'new-uid');
   expect(merged.uid).toBe('new-uid');
@@ -95,4 +114,3 @@ test('redesigned EligibilityPassportWorkspace renders onboarding for blank profi
   expect(overviewHtml).toContain('No education details added yet');
   expect(overviewHtml).toContain('0/4 stamps');
 });
-

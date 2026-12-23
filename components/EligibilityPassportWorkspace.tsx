@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { syncExamPassportFields } from '@/lib/passport/exam-passport';
 import {
@@ -222,7 +222,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
   const stages = ACADEMIC_STAGES.filter(s => graduate === (s === 'Recent Graduate' || s === 'Early Career (0-3 Yrs)'));
   const valid = [
     Boolean(draft.educationStatus && (school || stages.includes(draft.academicStage))),
-    validatePassportSection('education', draft).valid && draft.graduationYear <= 2032,
+    validatePassportSection('education', draft).valid,
     true,
     Number.isInteger(draft.experienceMonths) && draft.experienceMonths >= 0 && draft.experienceMonths <= 120,
   ][step];
@@ -231,7 +231,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
   const go = (next: number) => {
     setDirection(next >= step ? 1 : -1);
     setStep(next);
-    requestAnimationFrame(() => document.getElementById('passport-question')?.focus());
+    // Focus the incoming question after the previous card has exited.
   };
   return (
     <div
@@ -264,11 +264,11 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
           </motion.div>
         </div>
 
-        <div className="mt-5 h-2.5 rounded-full bg-white/15 overflow-hidden">
+        <div role="progressbar" aria-label="Passport completeness" aria-valuenow={percent} className="mt-5 h-2.5 rounded-full bg-white/15 overflow-hidden">
           <motion.div
             className="h-full rounded-full bg-amber-300"
             initial={false}
-            animate={{ width: `${Math.max(4, percent)}%` }}
+            animate={{ width: `${percent}%` }}
             transition={{ duration: reduced ? 0 : 0.4, ease: [0.16, 1, 0.3, 1] }}
           />
         </div>
@@ -281,8 +281,9 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
               <li key={label} aria-current={active ? 'step' : undefined}>
                 <button
                   type="button"
-                  onClick={() => { if (i <= step || valid) go(i); }}
-                  className={`w-full flex items-center gap-1.5 py-1 text-left transition-colors cursor-pointer ${
+                  disabled={busy || i > step + 1 || (i > step && !valid)}
+                  onClick={() => go(i)}
+                  className={`w-full flex flex-col sm:flex-row items-center gap-1.5 py-1 disabled:cursor-default text-left transition-colors cursor-pointer ${
                     active ? 'font-bold text-amber-200' : done ? 'text-white' : 'text-white/65'
                   }`}
                 >
@@ -303,6 +304,11 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={step}
+            onAnimationComplete={() => {
+              if (document.activeElement?.closest('[data-testid="onboarding-intro-screen"] button')) {
+                document.getElementById('passport-question')?.focus();
+              }
+            }}
             initial={reduced ? false : { opacity: 0, x: direction * 18 }}
             animate={{ opacity: 1, x: 0 }}
             exit={reduced ? undefined : { opacity: 0, x: direction * -18 }}
@@ -314,7 +320,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
 
             {step === 0 && (
               <>
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2 sm:gap-3">
                   {EDUCATION_STATUS_OPTIONS.map((status) => {
                     const selected = draft.educationStatus === status;
                     return (
@@ -322,7 +328,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
                         key={status}
                         type="button"
                         whileTap={reduced ? undefined : { scale: 0.98 }}
-                        className={`${chip} text-left flex items-start justify-between gap-2`}
+                        className={`${chip} min-w-0 text-sm text-left flex items-start justify-between gap-2`}
                         aria-pressed={selected}
                         onClick={() => update({
                           educationStatus: status,
@@ -332,7 +338,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
                       >
                         <div>
                           <span className="block">{status}</span>
-                          <span className={`block text-xs font-normal mt-1 ${selected ? 'text-white/85' : 'text-[var(--eiq-muted)]'}`}>
+                          <span className={`hidden sm:block text-xs font-normal mt-1 ${selected ? 'text-white/85' : 'text-[var(--eiq-muted)]'}`}>
                             {EDUCATION_STATUS_DESCRIPTORS[status]}
                           </span>
                         </div>
@@ -366,7 +372,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
                   Graduation year
                   <select className={field} value={draft.graduationYear || ''} onChange={e => update({ graduationYear: Number(e.target.value) })}>
                     <option value="">Choose year</option>
-                    {Array.from({ length: 18 }, (_, i) => <option key={i}>{2032 - i}</option>)}
+                    {Array.from({ length: 19 }, (_, i) => <option key={i}>{2033 - i}</option>)}
                   </select>
                 </label>
                 {!school && (
@@ -444,7 +450,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
             whileTap={reduced ? undefined : { scale: 0.98 }}
             data-testid={step === 0 ? 'start-passport-onboarding-btn' : undefined}
             disabled={!valid || busy}
-            className="rounded-xl px-6 py-3 text-white bg-[var(--eiq-action)] font-semibold shadow-[var(--eiq-shadow-glow)] hover:bg-[var(--eiq-action-hover)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+            className="rounded-xl px-3 sm:px-6 py-3 text-sm sm:text-base text-white bg-[var(--eiq-action)] font-semibold shadow-[var(--eiq-shadow-glow)] hover:bg-[var(--eiq-action-hover)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 inline-flex items-center gap-2"
             onClick={() => step === 3 ? save() : go(step + 1)}
           >
             <span>{busy ? 'Saving…' : step === 3 ? 'Save Passport' : step === 2 && !draft.interests.length ? 'Skip for now' : 'Continue'}</span>
@@ -465,7 +471,12 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
   );
 }
 
-export function EligibilityPassportWorkspace({
+export function EligibilityPassportWorkspace(props: EligibilityPassportWorkspaceProps) {
+  // A different account always starts with its own draft and setup step.
+  return <PassportSession key={props.profile.uid} {...props} />;
+}
+
+function PassportSession({
   profile,
   opportunities,
   isAuthenticated,
@@ -510,30 +521,18 @@ export function EligibilityPassportWorkspace({
     return normalizedJson !== JSON.stringify(normalizeStudentPassport(draft));
   }, [normalizedJson, draft]);
 
-  const prevProfileUidRef = useRef<string>(normalizedProfile.uid);
-  const prevNormalizedJsonRef = useRef<string>(normalizedJson);
-
-  useEffect(() => {
-    const uidChanged = prevProfileUidRef.current !== normalizedProfile.uid;
-    const dataChanged = prevNormalizedJsonRef.current !== normalizedJson;
-    if (uidChanged || (dataChanged && !isDraftDirty && !editingSection)) {
-      prevProfileUidRef.current = normalizedProfile.uid;
-      prevNormalizedJsonRef.current = normalizedJson;
+  // Accept same-account refreshes only while the draft still matches its source.
+  const [draftSource, setDraftSource] = useState(normalizedJson);
+  if (draftSource !== normalizedJson) {
+    setDraftSource(normalizedJson);
+    if (!editingSection && JSON.stringify(draft) === draftSource) {
       setDraft(normalizedProfile);
-      if (uidChanged) {
-        setShowResetConfirm(false);
-        setValidationErrors({});
-        setEditingSection(initialFocusedSection);
-        if (!initialMode && !initialFocusedSection) {
-          setMode(
-            !normalizedProfile.onboardingCompleted || !normalizedProfile.degree || !normalizedProfile.graduationYear
-              ? 'onboarding'
-              : 'overview'
-          );
-        }
+      if (!initialMode && !initialFocusedSection && onboardingStage === 'intro') {
+        setMode(normalizedProfile.onboardingCompleted && normalizedProfile.degree && normalizedProfile.graduationYear
+          ? 'overview' : 'onboarding');
       }
     }
-  }, [normalizedProfile, normalizedJson, isDraftDirty, editingSection, initialMode, initialFocusedSection]);
+  }
 
   const handleFieldChange = <K extends keyof StudentProfile>(key: K, value: StudentProfile[K]) => {
     setDraft((prev) => {
@@ -964,7 +963,7 @@ export function EligibilityPassportWorkspace({
               id="passport-grad-year-input"
               type="number"
               min={2015}
-              max={2032}
+              max={2033}
               value={draft.graduationYear || ''}
               onChange={(e) => handleFieldChange('graduationYear', Number(e.target.value))}
               aria-label="Graduation Year"
