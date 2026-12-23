@@ -575,7 +575,7 @@ export default function OpportunityTools({
                         </div>
                         <div className={styles.eventList}>
                           {group.events.map((ev) => (
-                            <article key={ev.id} className={styles.eventCard}>
+                            <article data-listing={ev.kind} key={ev.id} className={styles.eventCard}>
                               <span className={styles.eventBadge} data-kind={ev.kind}>
                                 <span
                                   className={styles.eventDot}
@@ -811,7 +811,7 @@ export default function OpportunityTools({
                       <tr>
                         <th scope="col">Criteria</th>
                         {chosen.map((o) => (
-                          <th scope="col" key={o.id}>
+                          <th data-listing={o.category} scope="col" key={o.id}>
                             <Link
                               href={`/opportunities/${encodeURIComponent(o.slug || o.id)}`}
                               className={styles.matrixHeaderTitle}

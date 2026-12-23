@@ -1133,7 +1133,7 @@ export function SavedTrackerCalendarWorkspace({
                 const targetOpp = opp || resolveOpportunityForApp(app);
 
                 return (
-                  <article
+                  <article data-listing={item.category}
                     key={app.id}
                     className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] hover:border-[var(--eiq-primary)]/50 p-5 sm:p-6 flex flex-col justify-between gap-4 transition-all"
                   >
@@ -1543,7 +1543,7 @@ export function SavedTrackerCalendarWorkspace({
                       : app.referenceId || '';
 
                   return (
-                    <article
+                    <article data-listing={app.category}
                       key={app.id}
                       data-testid={`tracker-card-${app.opportunityId}`}
                       className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-5 sm:p-6 space-y-4 transition-all"

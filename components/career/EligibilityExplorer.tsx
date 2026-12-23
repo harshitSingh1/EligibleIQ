@@ -665,7 +665,7 @@ export default function EligibilityExplorer({
                     const extraReasons = assessment.reasons.slice(4);
 
                     return (
-                      <article key={opportunity.id} className={styles.comparisonCard}>
+                      <article data-listing={opportunity.category} key={opportunity.id} className={styles.comparisonCard}>
                         <span
                           className={`${styles.statusBadge} ${
                             isMatch

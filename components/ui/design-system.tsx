@@ -1,5 +1,6 @@
 'use client';
 
+import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import React, { useId, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -919,8 +920,7 @@ export function OpportunityCard({
   isReported = false,
 }: OpportunityCardProps) {
   const record = (opportunity ?? opp)!;
-  const catMeta = getCategoryVisualMeta(record.category);
-  const CategoryIcon = catMeta.icon;
+
   const deadlineMetrics = getDeadlineMetrics(record.deadline);
   const resolvedSavedStage = savedStage ?? savedRecord?.stage;
 
@@ -943,6 +943,7 @@ export function OpportunityCard({
 
   return (
     <article
+      data-listing={record.category}
       className={`group relative eiq-bento-card rounded-2xl p-4 sm:p-6 min-w-0 transition-all duration-200 flex flex-col justify-between gap-4 ${
         deadlineMetrics.isExpired
           ? 'opacity-80'
@@ -953,12 +954,7 @@ export function OpportunityCard({
         {/* TOP ROW: Category, Organization, Save/Bookmark */}
         <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${catMeta.badgeClass}`}
-            >
-              <CategoryIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{record.category}</span>
-            </span>
+            <OpportunityBadge category={record.category} />
 
             <span className="text-sm font-medium text-[var(--eiq-muted)] truncate max-w-full sm:max-w-[220px]">
               {record.organization}
@@ -1042,7 +1038,7 @@ export function OpportunityCard({
         </div>
 
         {/* KEY FACTS ROW */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+        <div className="iq-facts flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
           <EligibilityIndicator
             status={eligibility.status}
             passportState={eligibility.passportState}
@@ -1161,7 +1157,7 @@ export function OpportunityCard({
           <Button
             variant="primary"
             size="sm"
-            className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial justify-center"
+            className="iq-view min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial justify-center"
             onClick={() => onInspect(record.id)}
           >
             View opportunity

@@ -1,4 +1,5 @@
 'use client';
+import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -995,9 +996,9 @@ export function EligibleIQHomepage({
         {previews.length > 0 ? (
           <div className="uh-list" data-testid="homepage-catalogue-live-list">
             {previews.map((o) => (
-              <article className="uh-listing" key={o.id}>
+              <article data-listing={o.category} className="uh-listing" key={o.id}>
                 <div className="uh-listing-top">
-                  <span>{o.category}</span>
+                  <OpportunityBadge category={o.category} />
                   <button
                     type="button"
                     className="uh-icon"

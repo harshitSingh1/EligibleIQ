@@ -1,5 +1,6 @@
 'use client';
 
+import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
@@ -153,11 +154,9 @@ export function PublicOpportunityDetailClient({
           {/* Main 2-column description and eligibility */}
           <div className="lg:col-span-2 space-y-6">
             {/* Header Card */}
-            <div className="student-page-heading eiq-detail-heading space-y-5">
+            <div data-listing={opportunity.category} className="student-page-heading eiq-detail-heading space-y-5">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border border-[var(--eiq-border)]">
-                  {opportunity.category}
-                </span>
+                <OpportunityBadge category={opportunity.category} />
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[var(--eiq-soft-alt)] text-[var(--eiq-blue)] border border-[var(--eiq-border)]">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>{sourceLabel}</span>

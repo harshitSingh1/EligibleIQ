@@ -1,5 +1,6 @@
 'use client';
 
+import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -1055,10 +1056,10 @@ export default function CareerHub({
                             : o.classification;
 
                   return (
-                    <article key={o.id}>
+                    <article key={o.id} data-listing={o.category}>
                       <div>
                         <div className={styles.listingTop}>
-                          <small>{o.organization}</small>
+                          <small><OpportunityBadge category={o.category} /> {o.organization}</small>
                           {tagLabel && <span className={styles.cuePill}>{tagLabel}</span>}
                         </div>
                         <h3 className="mt-2.5">

@@ -1,5 +1,6 @@
 'use client';
 
+import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import React, { useState, useMemo, useId } from 'react';
 import Link from 'next/link';
 import {
@@ -389,9 +390,9 @@ export default function OpportunityDetailDrawer({
       title={opp.title}
       subtitle={opp.summary}
       headerKicker={
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
+        <div data-listing={opp.category} className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-[var(--eiq-primary)]">{opp.category}</span>
+            <OpportunityBadge category={opp.category} />
             <span aria-hidden="true">·</span>
             <span className="font-semibold text-[var(--eiq-ink)]">
               {opp.organization}

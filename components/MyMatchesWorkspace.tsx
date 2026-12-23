@@ -1,5 +1,6 @@
 'use client';
 
+import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -395,13 +396,14 @@ export default function MyMatchesWorkspace({
 
                 return (
                   <article
+                    data-listing={opp.category}
                     className={styles.card}
                     key={opp.id}
                     data-testid={`match-card-${opp.id}`}
                   >
                     <div className={styles.cardTop}>
                       <small>
-                        {opp.category} · {opp.organization}
+                        <OpportunityBadge category={opp.category} /> {opp.organization}
                       </small>
                       <div className={styles.cardActions}>
                         {onHideOpportunity && (

@@ -2665,3 +2665,96 @@ html {
  .eiq-prize::after { animation:eiq-token 4s ease-in-out 2 }
 }
 @keyframes eiq-token { 50% { transform:translateY(-6px) rotate(-8deg) rotateY(28deg) } }
+
+/* Opportunity colour is decorative. Eligibility, trust and urgency keep their own labels. */
+[data-listing] { --tone:#7244ec; --glow:#c476ff; --deep:#4820b2 }
+[data-listing="Jobs"] { --tone:#2062d8; --glow:#49d8ff; --deep:#183ea1 }
+[data-listing="Government"] { --tone:#126485; --glow:#61dfc7; --deep:#114260 }
+[data-listing="Exam-based recruitment"] { --tone:#a74312; --glow:#ffc252; --deep:#872706 }
+[data-listing="Hackathons"] { --tone:#a22ad3; --glow:#ff73cb; --deep:#6812a0 }
+[data-listing="Competitions"],[data-listing="assessment"] { --tone:#cb4f12; --glow:#ffce47; --deep:#923409 }
+[data-listing="Scholarships"],[data-listing="deadline"] { --tone:#da2c69; --glow:#ff9c78; --deep:#a41348 }
+[data-listing="Fellowships"] { --tone:#5542da; --glow:#65adff; --deep:#3526a6 }
+[data-listing="Open source"] { --tone:#007c78; --glow:#39e2bd; --deep:#025855 }
+[data-listing="Student programs"] { --tone:#bb337f; --glow:#ffa4e1; --deep:#811650 }
+[data-listing="Virtual experiences"] { --tone:#4b55d5; --glow:#63e5ff; --deep:#2734a5 }
+[data-listing="Research"] { --tone:#0679aa; --glow:#6ce7ed; --deep:#084d80 }
+[data-listing="Apprenticeships"] { --tone:#bd482b; --glow:#ffb37a; --deep:#963720 }
+
+:is(article,div,th)[data-listing][data-listing] {
+  --mist:color-mix(in srgb,var(--glow) 17%,transparent);
+  --edge:color-mix(in srgb,var(--tone) 24%,var(--eiq-border));
+  --tint:color-mix(in srgb,var(--tone) 7%,var(--eiq-surface));
+  --accent-ink:color-mix(in srgb,var(--tone) 54%,var(--eiq-ink));
+  min-width:0; border:1px solid var(--edge); border-radius:22px;
+  background:
+    linear-gradient(100deg,var(--tone),var(--glow) 62%,transparent) top left/100% 4px no-repeat,
+    radial-gradient(circle at 85% 25%,var(--glow) 0 2px,transparent 2.6px) right top/148px 96px no-repeat,
+    radial-gradient(circle at 16% 42%,var(--mist) 0 4px,transparent 5px) right top/148px 96px no-repeat,
+    repeating-radial-gradient(ellipse at 100% 0%,transparent 0 16px,var(--mist) 17px,transparent 18px) right top/95px 64px no-repeat,
+    radial-gradient(ellipse 220px 126px at 100% 0%,var(--mist),transparent),
+    linear-gradient(168deg,var(--tint),var(--eiq-surface) 44%);
+  box-shadow:inset 0 1px 0 #ffffff42,0 2px 3px #14133106,0 9px 24px -15px color-mix(in srgb,var(--tone) 32%,transparent);
+  overflow-wrap:anywhere;
+}
+div[data-listing][data-listing] { padding:14px; border-radius:16px }
+div.eiq-detail-heading[data-listing] { padding:clamp(18px,3vw,32px); border-radius:24px }
+th[data-listing][data-listing] { border-radius:12px 12px 0 0; box-shadow:none }
+[data-listing] :is(h1,h3,h4) { text-wrap:balance; letter-spacing:-.025em }
+[data-listing] :is(h3,h4) :is(a,button) { overflow-wrap:anywhere; text-align:start }
+[data-listing] .iq-badge.iq-badge {
+  display:inline-flex; align-items:center; gap:10px; max-width:100%; vertical-align:middle;
+  background:none; border:0; padding:0; margin-inline-end:5px; color:var(--accent-ink);
+  font:700 .825rem/1.32 var(--eiq-sans,system-ui); text-transform:none; letter-spacing:.005em;
+}
+.iq-badge .iq-gem {
+  display:inline-grid; place-items:center; flex:none; width:36px; height:36px;
+  border-radius:12px; color:white; transform:rotate(-6deg);
+  background:radial-gradient(ellipse at 23% 0%,#ffffff67,transparent 52%),linear-gradient(145deg,var(--tone) 28%,var(--deep));
+  box-shadow:inset 0 1px 2px #ffffffa6,0 3px 0 var(--deep),0 8px 13px -5px var(--tone);
+}
+.iq-gem svg { filter:drop-shadow(0 1px 1px #10102740) }
+.eiq-detail-heading .iq-gem { width:44px; height:44px; border-radius:14px }
+[data-listing] :is(.iq-facts,.uh-listing-meta) {
+  padding:11px 12px; border:1px solid var(--eiq-border); background:var(--tint);
+  border-radius:14px; gap:10px 16px; font-variant-numeric:tabular-nums;
+}
+[data-listing] .iq-facts .truncate { white-space:normal; overflow-wrap:anywhere }
+[data-listing] .uh-listing-bottom button,[data-listing] .iq-view.iq-view {
+  background:linear-gradient(115deg,var(--deep),color-mix(in srgb,var(--tone) 85%,#101020));
+  color:white; border:0; border-radius:12px; padding:10px 15px; font-weight:650;
+  box-shadow:0 5px 13px -6px var(--tone),inset 0 1px 0 #ffffff40;
+}
+[data-listing] .uh-icon { background:var(--eiq-surface); color:var(--accent-ink); box-shadow:0 2px 8px #18133412; border:1px solid var(--edge) }
+[data-listing] .uh-icon[aria-pressed=true] { background:var(--deep); color:white }
+article[data-listing][data-listing]:focus-within { border-color:var(--tone) }
+@keyframes iq-arrive { from { opacity:.5; translate:0 7px } to { opacity:1; translate:0 0 } }
+@keyframes iq-bookmark { 50% { scale:1.17; rotate:9deg } }
+@media(prefers-reduced-motion:no-preference) {
+  article[data-listing] { animation:iq-arrive .33s ease-out backwards; transition:transform .23s ease,box-shadow .23s ease,border-color .23s ease }
+  article[data-listing]:nth-child(2) { animation-delay:45ms }
+  article[data-listing]:nth-child(3) { animation-delay:90ms }
+  [data-listing] :is(.iq-gem,.iq-view,.uh-listing-bottom button) { transition:transform .33s cubic-bezier(.2,.86,.28,1.45),box-shadow .25s }
+  [data-listing] button[aria-pressed=true] .lucide-bookmark { animation:iq-bookmark .36s ease-out }
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  article[data-listing][data-listing]:hover {
+    transform:translateY(-4px); border-color:color-mix(in srgb,var(--tone) 56%,var(--eiq-border));
+    box-shadow:0 18px 36px -18px color-mix(in srgb,var(--tone) 40%,transparent),0 4px 10px #15153608;
+  }
+  [data-listing]:hover .iq-gem { transform:perspective(180px) rotateY(-18deg) rotate(5deg) translateY(-2px) }
+  [data-listing] :is(.iq-view,.uh-listing-bottom button):hover { transform:translateY(-2px); box-shadow:0 7px 16px -6px var(--tone) }
+}
+@media(prefers-reduced-motion:reduce) {
+  article[data-listing][data-listing]:hover { transform:none }
+  article[data-listing][data-listing] { transition:none }
+}
+@media(max-width:480px) {
+  article[data-listing][data-listing] { padding:16px; border-radius:18px }
+  [data-listing] .iq-facts { padding:10px; gap:9px }
+  .iq-badge .iq-gem { width:31px; height:31px; border-radius:10px }
+}
+@media(forced-colors:active) {
+  [data-listing] .iq-gem,[data-listing] .iq-view { border:1px solid ButtonText; color:ButtonText }
+}
+

@@ -628,7 +628,7 @@ export function StudentDashboardWorkspace({
                 const catMeta = getCategoryVisualMeta(opp.category);
                 const CatIcon = catMeta.icon;
                 return (
-                  <article
+                  <article data-listing={opp.category}
                     key={opp.id}
                     className={`${styles.dashboardSurfaceCard} p-5 flex flex-col justify-between gap-4`}
                   >
@@ -970,7 +970,7 @@ export function StudentDashboardWorkspace({
                   const catMeta = getCategoryVisualMeta(opp.category);
                   const CatIcon = catMeta.icon;
                   return (
-                    <article
+                    <article data-listing={opp.category}
                       key={opp.id}
                       className={`${styles.dashboardSurfaceCard} p-5 flex flex-col justify-between gap-3.5`}
                     >
@@ -1511,7 +1511,7 @@ export function StudentDashboardWorkspace({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {newlyDiscoveredResult.items.map(
                     ({ opp, verifiedTimestampLabel, eligibility, passportState, savedStage }) => (
-                      <article
+                      <article data-listing={opp.category}
                         key={opp.id}
                         className="rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] p-4 flex flex-col justify-between gap-3"
                       >
