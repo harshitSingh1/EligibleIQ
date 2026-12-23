@@ -1469,11 +1469,14 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         void _dropUid;
         void _dropEmail;
         omitUnsetEducation(sanitizedPatch);
+        // JSON drops undefined properties. Only explicitly cleared answers should be removed.
+        const clearPassportFields = (['ageYears','activeBacklogsCount','educationStatus','experienceLevel','willingToRelocate','academicStage'] as const)
+          .filter(key => Object.prototype.hasOwnProperty.call(updates,key) && (String(updates[key] ?? '') === ''));
         const res = await studentApiRequest<{ profile: Partial<StudentProfile> }>(
           canonicalIdentity,
           '/api/v1/users/me',
           'PATCH',
-          { profile: sanitizedPatch }
+          { profile: { ...sanitizedPatch, clearPassportFields } }
         );
         if (
           authEpochRef.current !== writeEpoch ||

@@ -29,7 +29,7 @@ import {
 import { toExamPresetMeta, type PublicExamDefinition } from '@/lib/programs-exams/types';
 import styles from './ExamPassport.module.css';
 
-function usePublishedExamDefinitions(): PublicExamDefinition[] {
+export function usePublishedExamDefinitions(): PublicExamDefinition[] {
   const [definitions, setDefinitions] = useState<PublicExamDefinition[]>([]);
 
   useEffect(() => {

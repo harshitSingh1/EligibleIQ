@@ -2268,7 +2268,7 @@ export default function OpportunityRadarApp({
             {studentSyncStatus.error ? <button type="button" onClick={() => void retryStudentSync()}>Retry loading Passport</button> : 'Loading your Passport…'}
           </div> :
           <EligibilityPassportWorkspace
-            key={`passport-${profile.uid}-${profile.lastUpdatedAt || 'init'}-${focusedPassportSection || 'none'}`}
+            key={`passport-${profile.uid}`}
             profile={profile}
             opportunities={activePublicOpportunities}
             isAuthenticated={canonicalIdentity.authenticated}

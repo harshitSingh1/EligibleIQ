@@ -821,6 +821,13 @@ export async function writeStudentProfile(
 ) {
   const db = checkedDb(user);
   const { core, extended } = partitionStudentPatch(body, user.uid);
+  const clears = body.clearPassportFields;
+  if (Array.isArray(clears)) {
+    for (const field of ['ageYears','activeBacklogsCount','educationStatus','experienceLevel','willingToRelocate']) {
+      if (clears.includes(field)) extended[field] = FieldValue.delete();
+    }
+    if (clears.includes('academicStage')) core.academicStage = FieldValue.delete();
+  }
   await db.runTransaction(async (tx) => {
     const main = db.collection('users').doc(user.uid);
     const extra = db.collection('studentPrivateState').doc(user.uid);

@@ -540,6 +540,7 @@ export function calculatePassportCompleteness(
   // 2. Skills & Experience Section
   const allSkillsCount =
     (profile.skills?.length || 0) +
+    (profile.nonTechnicalSkills?.length || 0) +
     (profile.programmingLanguages?.length || 0) +
     (profile.toolsAndTechnologies?.length || 0);
 

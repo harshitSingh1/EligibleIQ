@@ -318,6 +318,7 @@ export function computeStudentProfileEligibilityVersion(
     ageRangeEligibility: profile.ageRangeEligibility || 'Not provided',
     nationalityEligibility: profile.nationalityEligibility || 'Not provided',
     experienceMonths: profile.experienceMonths ?? 0,
+    nonTechnicalSkills: [...(profile.nonTechnicalSkills || [])].map(s=>s.toLowerCase()).sort(),
     skills: [...(profile.skills || [])].map((s) => s.toLowerCase()).sort(),
     programmingLanguages: [...(profile.programmingLanguages || [])]
       .map((s) => s.toLowerCase())
@@ -492,6 +493,7 @@ function evaluateSingleCompositeCondition(
   if (cond.field === 'skill') {
     const allUserSkills = [
       ...(profile.skills || []),
+      ...(profile.nonTechnicalSkills || []),
       ...(profile.programmingLanguages || []),
       ...(profile.toolsAndTechnologies || []),
     ];
@@ -1511,6 +1513,7 @@ export function evaluateHardOpportunityEligibility(
   const allUserSkills = Array.from(
     new Set([
       ...(profile.skills || []),
+      ...(profile.nonTechnicalSkills || []),
       ...(profile.programmingLanguages || []),
       ...(profile.toolsAndTechnologies || []),
     ])
@@ -2117,6 +2120,7 @@ export function evaluateOpportunityRelevanceAndExplanation(params: {
   const allUserSkills = Array.from(
     new Set([
       ...(profile.skills || []),
+      ...(profile.nonTechnicalSkills || []),
       ...(profile.programmingLanguages || []),
       ...(profile.toolsAndTechnologies || []),
     ])

@@ -87,7 +87,7 @@ test('empty cloud/local merge and local data reset never fall back to demo seed 
   expect(cleared.resetProfile.onboardingCompleted).toBe(false);
 });
 
-test('redesigned EligibilityPassportWorkspace renders onboarding for blank profile and tabbed overview with Start fresh', () => {
+test('redesigned EligibilityPassportWorkspace uses one complete form for new and returning students', () => {
   const blankProfile = normalizeStudentPassport({ uid: 'fresh', displayName: 'Fresh User' });
 
   const onboardingHtml = renderToStaticMarkup(
@@ -102,8 +102,7 @@ test('redesigned EligibilityPassportWorkspace renders onboarding for blank profi
   expect(onboardingHtml).toContain('data-testid="onboarding-intro-screen"');
   expect(onboardingHtml).toContain('Quick Passport Setup');
   expect(onboardingHtml).toContain('0%');
-  expect(onboardingHtml).toContain('Blank slate');
-  expect(onboardingHtml).toContain('Go to Passport overview');
+  expect(onboardingHtml).not.toContain('(Optional)');
 
   const overviewHtml = renderToStaticMarkup(
     React.createElement(EligibilityPassportWorkspace, {
@@ -117,10 +116,15 @@ test('redesigned EligibilityPassportWorkspace renders onboarding for blank profi
   );
   expect(overviewHtml).toContain('data-testid="reset-passport-trigger-btn"');
   expect(overviewHtml).toContain('Start fresh');
-  expect(overviewHtml).toContain('data-testid="passport-tab-education"');
-  expect(overviewHtml).toContain('data-testid="passport-tab-skills"');
-  expect(overviewHtml).toContain('data-testid="passport-tab-goals"');
-  expect(overviewHtml).toContain('data-testid="passport-tab-preferences"');
-  expect(overviewHtml).toContain('No education details added yet');
-  expect(overviewHtml).toContain('0/4 stamps');
+  for (const html of [onboardingHtml, overviewHtml]) {
+    expect(html.match(/<form\b/g)).toHaveLength(1);
+    expect(html).not.toContain('passport-tab-');
+    expect(html).not.toContain('(Optional)');
+    for (const label of ['Main interests', 'Preferred industries', 'Target roles', 'Skills', 'Work mode', 'Exam scorecards']) {
+      expect(html).toContain('aria-label="' + label + '"');
+    }
+    for (const value of ['Remote','Hybrid','On-site','Research','Legal Intern','GATE','LinkedIn','Active backlogs','Save Passport']) {
+      expect(html).toContain(value);
+    }
+  }
 });
