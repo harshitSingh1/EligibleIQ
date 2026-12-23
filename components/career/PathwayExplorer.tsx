@@ -1,5 +1,6 @@
 'use client';
 
+import {useAudienceListings} from '../ListingAudience';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -42,7 +43,7 @@ const GROUP_ICONS: Record<PathwayGroupId, typeof Briefcase> = {
 };
 
 export default function PathwayExplorer({
-  records,
+  records: rawListings,
   unavailable,
   examDefinitions = [],
   programs = [],
@@ -52,6 +53,7 @@ export default function PathwayExplorer({
   examDefinitions?: PublicExamDefinition[];
   programs?: PublicRecurringProgram[];
 }) {
+  const records=useAudienceListings(rawListings);
   const router = useRouter();
   const [degree, setDegree] = useState('');
   const [group, setGroup] = useState<'all' | PathwayGroupId>('all');

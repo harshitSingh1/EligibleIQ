@@ -128,3 +128,20 @@ test('redesigned EligibilityPassportWorkspace uses one complete form for new and
     }
   }
 });
+
+test('both forms simplify graduate questions and combine existing skills',()=>{
+  for(const initialMode of ['overview','onboarding'] as const){
+    const html=renderToStaticMarkup(React.createElement(EligibilityPassportWorkspace,{
+      initialMode,profile:{...EMPTY_STUDENT_PROFILE,educationStatus:'Graduated / Alumni',
+        skills:['Python'],programmingLanguages:['Python','R'],toolsAndTechnologies:['Git'],nonTechnicalSkills:['Leadership'],
+        examQualifications:[{exam:'GATE',year:'2025',month:'03',score:'75 / 100',validity:'36 months'}]},
+      opportunities:[],isAuthenticated:true,onSaveProfile:()=>{},onExploreOpportunities:()=>{}
+    }));
+    for(const label of ['Course name','Semester','Graduation timeline','Programming languages','Skills to learn','Catalogue categories','Deadline reminders','Age range','Age in years','Quiet hours','Experience level']){
+      expect(html).not.toContain('>'+label+'<');
+    }
+    for(const text of ['Skills: Python, R, Git, Leadership','All (Pan-India)','Date of birth','Scored marks','Total marks','2025-03','Validity in months']){
+      expect(html).toContain(text);
+    }
+  }
+});

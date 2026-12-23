@@ -1,3 +1,4 @@
+import {ageAt} from '@/lib/passport/profile-preferences';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import { isTenantId } from '@/lib/backend/auth/organization-access';
@@ -71,7 +72,7 @@ const coreStrings: Record<string, number> = {
 };
 
 const coreArrays: Record<string, [number, number]> = {
-  skills: [20, 50],
+  skills: [100, 50],
   interests: [15, 50],
   preferredLocations: [10, 50],
   preferredWorkModes: [5, 20],
@@ -97,6 +98,7 @@ const extendedStrings = [
   'graduationTimeline',
   'experienceLevel',
   'nationalityEligibility',
+  'dateOfBirth',
   'ageRangeEligibility',
   'genderEligibility',
   'incomeBracketEligibility',
@@ -604,6 +606,7 @@ export function partitionStudentPatch(
     }
     core.onboardingCompleted = body.onboardingCompleted;
   }
+  if (body.dateOfBirth!==undefined && body.dateOfBirth!=='' && (typeof body.dateOfBirth!=='string'||(ageAt(body.dateOfBirth)??121)>120)) reject('Invalid date of birth');
   for (const field of extendedStrings) {
     if (body[field] !== undefined) {
       extended[field] = boundedString(

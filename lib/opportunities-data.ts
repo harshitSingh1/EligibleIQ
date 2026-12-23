@@ -90,6 +90,7 @@ export type ExperienceRequirementStatus =
   | 'unknown';
 
 export interface OpportunityRecord {
+  genderRestriction?: 'female'|'male';
   id: string;
   title: string;
   organization: string;
@@ -229,6 +230,7 @@ export type PassportEligibilityState =
   | 'Not evaluated';
 
 export interface ExamQualificationRecord {
+  month?: string;
   exam: string;
   score?: string;
   paper?: string;
@@ -237,6 +239,7 @@ export interface ExamQualificationRecord {
 }
 
 export interface StudentProfile {
+  dateOfBirth?: string;
   uid: string;
   displayName: string;
   email: string;
@@ -303,6 +306,7 @@ export interface StudentProfile {
     | '29+ years'
     | 'Not provided';
   genderEligibility?:
+    | 'Male'
     | 'Not provided'
     | 'Female / Women-in-STEM eligible'
     | 'All / General'

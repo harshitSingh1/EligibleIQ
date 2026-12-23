@@ -216,6 +216,7 @@ const EXTENDED_PASSPORT_STRING_FIELDS = [
   'highestQualification',
   'courseName',
   'currentSemester',
+  'dateOfBirth',
   'academicScore',
   'academicAchievements',
   'portfolioUrl',
@@ -571,7 +572,7 @@ export function saveGuestProfileToStorage(
     ),
     graduationYear: profile.graduationYear,
     experienceMonths: profile.experienceMonths,
-    skills: sanitizeStringArray(profile.skills, 20, 50),
+    skills: sanitizeStringArray(profile.skills, 100, 50),
     interests: sanitizeStringArray(
       profile.interests,
       15,
@@ -1850,7 +1851,7 @@ export function mergeGuestAndAccountProfile(
       guest.experienceMonths,
       defaults.experienceMonths
     ),
-    skills: mergeLists(account.skills, guest.skills, defaults.skills, 20, 50),
+    skills: mergeLists(account.skills, guest.skills, defaults.skills, 100, 50),
     interests: mergeLists(
       account.interests,
       guest.interests,

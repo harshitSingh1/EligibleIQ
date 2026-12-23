@@ -1,3 +1,4 @@
+import {ageAt} from '@/lib/passport/profile-preferences';
 /**
  * MaukaLoop — Unified Hard Eligibility & Explainable Recommendation Engine (Prompt 24)
  *
@@ -314,7 +315,7 @@ export function computeStudentProfileEligibilityVersion(
     academicScore: (profile.academicScore || '').trim(),
     academicScoreType: profile.academicScoreType || 'Not provided',
     activeBacklogsCount: profile.activeBacklogsCount ?? null,
-    ageYears: profile.ageYears ?? null,
+    ageYears: (ageAt(profile.dateOfBirth) ?? profile.ageYears) ?? null,
     ageRangeEligibility: profile.ageRangeEligibility || 'Not provided',
     nationalityEligibility: profile.nationalityEligibility || 'Not provided',
     experienceMonths: profile.experienceMonths ?? 0,
@@ -1223,7 +1224,7 @@ export function evaluateHardOpportunityEligibility(
         ? `Minimum ${minAge} years`
         : `Maximum ${maxAge} years`;
 
-    const exactAge = profile.ageYears;
+    const exactAge = (ageAt(profile.dateOfBirth) ?? profile.ageYears);
     if (typeof exactAge === 'number' && !Number.isNaN(exactAge)) {
       const passesMin = minAge === undefined || exactAge >= minAge;
       const passesMax = maxAge === undefined || exactAge <= maxAge;

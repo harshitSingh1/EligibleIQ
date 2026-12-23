@@ -1,5 +1,6 @@
 'use client';
 
+import {useAudienceListings} from '../ListingAudience';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -75,7 +76,7 @@ type StatusFilter =
   | 'Not eligible';
 
 export default function EligibilityExplorer({
-  records,
+  records: rawListings,
   unavailable,
   programs = PROGRAMS,
 }: {
@@ -83,6 +84,7 @@ export default function EligibilityExplorer({
   unavailable: boolean;
   programs?: readonly PublicRecurringProgram[];
 }) {
+  const records=useAudienceListings(rawListings);
   const router = useRouter();
   const [degree, setDegree] = useState('');
   const [year, setYear] = useState('');

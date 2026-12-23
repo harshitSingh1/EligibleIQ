@@ -1,14 +1,12 @@
 'use client';
-
 import React, {useDeferredValue, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ChevronDown, GraduationCap, Layers, Compass, SlidersHorizontal, Check, Sparkles, Save, ArrowUpRight, type LucideIcon} from 'lucide-react';
 import {ACADEMIC_STAGES, DEGREE_OPTIONS, OPPORTUNITY_CATEGORIES, EMPTY_STUDENT_PROFILE, type StudentProfile as Profile, type OpportunityRecord} from '@/lib/opportunities-data';
 import * as engine from '@/lib/passport/passport-engine';
-import {EXAM_FIELD_LIMITS, EXAM_PASSPORT_MAX_RECORDS, mergeExamPresetsWithDefinitions, examKey} from '@/lib/passport/exam-passport';
+import {EXAM_PASSPORT_MAX_RECORDS, mergeExamPresetsWithDefinitions, examKey} from '@/lib/passport/exam-passport';
 import {usePublishedExamDefinitions} from '@/components/career/ExamPassportCards';
 import {toExamPresetMeta} from '@/lib/programs-exams/types';
 import s from './PassportForm.module.css';
-
 export interface EligibilityPassportWorkspaceProps {
   profile: Profile;
   opportunities: OpportunityRecord[];
@@ -20,11 +18,9 @@ export interface EligibilityPassportWorkspaceProps {
   onExploreOpportunities: () => void;
   onOpenSignIn?: () => void;
 }
-
 function unique(items: readonly string[]) {
   return [...new Set(items.filter(Boolean))];
 }
-
 function Picker({label, values, choices, change, custom=true, limit=100, length=100}: {
   label:string; values:string[]; choices:readonly string[]; change:(items:string[])=>void;
   custom?:boolean; limit?:number; length?:number;
@@ -74,21 +70,26 @@ function Picker({label, values, choices, change, custom=true, limit=100, length=
     </details>
   </div>
 }
-
 const extras=['Excel','SQL','Python','React','JavaScript','Data Structures','Git','Power BI','Tableau','Figma','Canva','AutoCAD','Financial modelling','Legal research','Writing','Public speaking','Project management','Marketing','UI/UX design','Accounting'];
 const sectors=['Law & Compliance','Consulting','Healthcare','Education','Sustainability','Design','Media & Marketing','Manufacturing','E-commerce','Accounting & Finance','Human Resources','Operations'];
 const roles=['Frontend Developer','Data Analyst','Product Manager','UI/UX Designer','Cybersecurity Analyst','Legal Intern','Financial Analyst','Business Analyst','Marketing Intern','Operations Associate','Content Writer','HR Intern','Consultant'];
 const years=Array.from({length:19},(_,i)=>String(2033-i));
-const ageBand=(n:number):Profile['ageRangeEligibility']=>n<18?'Under 18':n<25?'18–24 years':n<29?'25–28 years':'29+ years';
-
 export function EligibilityPassportWorkspace(props:EligibilityPassportWorkspaceProps) {
   return <Passport key={props.profile.uid} {...props}/>;
 }
-
 function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initialMode,initialFocusedSection,onSaveProfile,onExploreOpportunities,onOpenSignIn}:EligibilityPassportWorkspaceProps) {
   const base=useMemo(()=>engine.normalizeStudentPassport(profile),[profile]);
   const [edits,setEdits]=useState<Partial<Profile>>({});
-  const draft=useMemo(()=>({...base,...edits}),[base,edits]);
+  const draft=useMemo(()=>{
+    const p={...base,...edits};
+    const graduated=p.educationStatus==='Graduated / Alumni';
+    return {...p,
+      academicStage:graduated?engine.deriveAcademicStageFromEducation('Graduated / Alumni',p.academicStage):p.academicStage,
+      skills:unique([...p.skills,...p.programmingLanguages??[],...p.toolsAndTechnologies??[],...p.nonTechnicalSkills??[]]),
+      genderEligibility:p.genderEligibility==='All / General'||p.genderEligibility==='Not provided'?undefined:p.genderEligibility,
+      preferredLocations:p.preferredLocations.some(v=>/pan-india/i.test(v))?['All (Pan-India)']:p.preferredLocations,
+    };
+  },[base,edits]);
   const dirty=Object.keys(edits).length>0;
   const [busy,setBusy]=useState(false);
   const [errors,setErrors]=useState<string[]>([]);
@@ -97,6 +98,7 @@ function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initial
   const form=useRef<HTMLFormElement>(null);
   const fresh=initialMode==='onboarding'||(initialMode!=='overview'&&!base.onboardingCompleted);
   const school=draft.educationStatus==='School / Pre-university';
+  const graduated=draft.educationStatus==='Graduated / Alumni';
   const defs=usePublishedExamDefinitions();
   const exams=draft.examQualifications??[];
   const choices=useMemo(()=>mergeExamPresetsWithDefinitions(defs.map(toExamPresetMeta)).map(p=>p.exam),[defs]);
@@ -145,12 +147,11 @@ function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initial
       </select>
     </label>
   }
-  function number(key:'experienceMonths'|'activeBacklogsCount'|'ageYears',label:string,min:number,max:number){
+  function number(key:'experienceMonths'|'activeBacklogsCount',label:string,min:number,max:number){
     return <label className={s.field}>{label}<input name={key} type="number" min={min} max={max} inputMode="numeric" placeholder="Enter number" value={draft[key]??''}
       onChange={e=>{
         const n=e.target.value===''?undefined:Number(e.target.value);
-        if(key==='ageYears') patch({ageYears:n,ageRangeEligibility:n?ageBand(n):'Not provided'});
-        else patch({[key]:n});
+        patch({[key]:n});
       }}/></label>
   }
   function multi(key:keyof Profile,label:string,items:readonly string[],custom=true,limit=100,length=100){
@@ -166,6 +167,12 @@ function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initial
   }
   async function save(explore=false){
     if(busy||isSavingProfile)return;
+    if(!form.current?.reportValidity())return;
+    for(const exam of exams){
+      if(exam.score?.includes('/') && !/^\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?$/.test(exam.score) && !base.examQualifications?.some(x=>x.exam===exam.exam&&x.score===exam.score)){
+        setErrors(['Enter both marks for '+exam.exam]);return;
+      }
+    }
     form.current?.querySelectorAll('details[open]').forEach(d=>d.removeAttribute('open'));
     const failures={...engine.validatePassportSection('education',draft).errors,...engine.validatePassportSection('skills',draft).errors};
     const first=Object.keys(failures)[0];
@@ -180,7 +187,7 @@ function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initial
     }
     setBusy(true);
     try{
-      await onSaveProfile({...draft,courseName:draft.courseName?.trim()||draft.degree,currentSemester:draft.currentSemester?.trim()||draft.academicStage,experienceMonths:draft.experienceMonths??0,onboardingCompleted:true,lastUpdatedAt:new Date().toISOString()});
+      await onSaveProfile({...draft,programmingLanguages:[],toolsAndTechnologies:[],nonTechnicalSkills:[],courseName:draft.courseName?.trim()||draft.degree,currentSemester:graduated?'':draft.currentSemester?.trim()||draft.academicStage,experienceMonths:draft.experienceMonths??0,onboardingCompleted:true,lastUpdatedAt:new Date().toISOString()});
       setEdits({});
       if(explore) onExploreOpportunities();
     }catch{setErrors(['Save failed. Your answers are still here. Try again.'])}
@@ -199,74 +206,61 @@ function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initial
       {section('education','Education',GraduationCap,<>
         {select('educationStatus','Education status',engine.EDUCATION_STATUS_OPTIONS)}
         {field('degree',school?'Target qualification':'Degree','Choose or type',60,DEGREE_OPTIONS)}
-        {!school && select('academicStage','Academic stage',ACADEMIC_STAGES)}
+        {!school && !graduated && select('academicStage','Academic stage',ACADEMIC_STAGES)}
         {select('graduationYear','Graduation year',years)}
         {field('institution','Institution','School or college',140)}
         {field('branch','Stream or specialisation','Choose or type',80,['Computer Science & Engineering','Information Technology','Electronics','Mechanical Engineering','Civil Engineering','Mathematics','Commerce','Law','Arts','Science','Business',...opportunities.flatMap(o=>o.eligibleBranches??[])])}
-        {select('highestQualification','Highest qualification',engine.HIGHEST_QUALIFICATION_OPTIONS)}
-        {field('courseName','Course name',draft.degree||'Official course title')}
-        {!school && field('currentSemester','Semester','Semester or year')}
+        {!school && !graduated && field('currentSemester','Semester','Semester or year')}
         {select('academicScoreType','Score scale',engine.ACADEMIC_SCORE_TYPES)}
         {field('academicScore','Academic score','e.g. 8.4 or 82%',12)}
         {number('activeBacklogsCount','Active backlogs',0,100)}
-        {field('academicAchievements','Achievements','Awards or distinctions',2000)}
-        {field('graduationTimeline','Graduation timeline','e.g. May 2027')}
       </>)}
       {section('skills','Skills & experience',Layers,<>
-        {multi('skills','Skills',skills,true,20,50)}
+        <Picker label="Skills" choices={skills} values={draft.skills} length={50} change={skills=>patch({skills,programmingLanguages:[],toolsAndTechnologies:[],nonTechnicalSkills:[]})}/>
         {multi('areasOfInterest','Main interests',[...engine.AREAS_OF_INTEREST_OPTIONS,...sectors])}
-        {multi('programmingLanguages','Programming languages',engine.PROGRAMMING_LANGUAGE_OPTIONS)}
-        {multi('toolsAndTechnologies','Tools & technologies',[...engine.TOOLS_AND_TECH_OPTIONS,...extras])}
-        {multi('nonTechnicalSkills','Non-technical skills',engine.NON_TECHNICAL_SKILLS_OPTIONS)}
-        {multi('skillsToLearn','Skills to learn',skills)}
-        {select('experienceLevel','Experience level',['Student / No formal experience','1+ Academic / Open-source projects','Prior internship completed','Early career (0-2 years)'])}
         {number('experienceMonths','Experience in months',0,120)}
-        {field('experienceSummary','Projects & work','What have you built?',2000)}
-        {multi('certifications','Certifications',['AWS Certified Cloud Practitioner','Google Data Analytics','Microsoft Azure Fundamentals','CCNA','ACCA','CFA'])}
         {field('portfolioUrl','Portfolio','https://',500)}
         {field('githubUrl','GitHub','https://github.com/',500)}
         {field('linkedInUrl','LinkedIn','https://linkedin.com/in/',500)}
         <Picker label="Exam scorecards" choices={choices} values={exams.map(x=>x.exam)} limit={EXAM_PASSPORT_MAX_RECORDS} length={40}
           change={names=>patch({qualifiedExams:names,examQualifications:names.map(exam=>exams.find(x=>examKey(x.exam)===examKey(exam))??{exam})})}/>
-        {exams.map((x,i)=><div className={s.exam} key={x.exam}><strong>{x.exam}</strong>
-          {(['score','paper','year','validity'] as const).map(k=><label className={s.field} key={k}>{k}
-            <input name={`exam_${i}_${k}`} maxLength={EXAM_FIELD_LIMITS[k]} value={x[k]??''} onChange={e=>patch({examQualifications:exams.map((r,j)=>j===i?{...r,[k]:e.target.value}:r)})}/>
-          </label>)}
-        </div>)}
+        {exams.map((x,i)=>{
+          const marks=x.score?.match(/^(\d*\.?\d*)\s*\/\s*(\d*\.?\d*)$/);
+          const scored=marks?.[1]??(/^\d+(\.\d+)?$/.test(x.score??'')?x.score:'');
+          const total=marks?.[2]??'';
+          const months=x.validity?.match(/^(\d+)(?: months?)?$/i)?.[1];
+          const update=(fields:Partial<typeof x>)=>patch({examQualifications:exams.map((r,j)=>j===i?{...r,...fields}:r)});
+          return <div className={s.exam} key={x.exam} aria-label={[x.exam,x.score].join(' ')}>
+            <strong>{x.exam} {x.paper} {!marks&&!scored&&x.score} {!x.month&&x.year} {!months&&x.validity}</strong>
+            <label className={s.field}>Scored marks<input type="number" step="any" min="0" max={total||undefined} value={scored??''} onChange={e=>update({score:e.target.value||total?e.target.value+' / '+total:''})}/></label>
+            <label className={s.field}>Total marks<input type="number" min="0.01" step="any" value={total} onChange={e=>update({score:scored||e.target.value?(scored??'')+' / '+e.target.value:''})}/></label>
+            <label className={s.field}>Month and year<input type="month" min="1990-01" max={new Date().toISOString().slice(0,7)} value={x.month?x.year+'-'+x.month:''} onChange={e=>{const [year,month]=e.target.value.split('-');update({year,month})}}/></label>
+            <label className={s.field}>Validity in months<input type="number" min="1" value={months??''} onChange={e=>update({validity:e.target.value?e.target.value+' months':''})}/></label>
+          </div>})}
         {exams.length>0 && <small className={s.full}>Self-reported only. TCS iON NQT is never equated with direct TCS company recruitment.</small>}
       </>)}
       {section('goals','Career goals',Compass,<>
         {multi('preferredIndustries','Preferred industries',[...engine.PREFERRED_INDUSTRIES_OPTIONS,...sectors])}
         {multi('preferredRoles','Target roles',[...engine.PREFERRED_ROLES_OPTIONS,...roles])}
-        {multi('opportunityTypesOfInterest','Opportunity types',engine.OPPORTUNITY_TYPES_OF_INTEREST_OPTIONS,false)}
-        {multi('interests','Catalogue categories',OPPORTUNITY_CATEGORIES,false,15)}
-        {field('careerGoals','Career goals','What do you want to do?',2000)}
+        <Picker label="Opportunity types" custom={false} choices={OPPORTUNITY_CATEGORIES} values={unique([...draft.interests,...engine.mapOpportunityTypesToCategories(draft.opportunityTypesOfInterest??[])])}
+          change={items=>patch({interests:items as Profile['interests'],opportunityTypesOfInterest:[]})}/>
       </>)}
       {section('preferences','Preferences & eligibility',SlidersHorizontal,<>
         {multi('preferredWorkModes','Work mode',['Remote','Hybrid','On-site'],false)}
-        {multi('preferredLocations','Preferred locations',[...engine.INDIAN_LOCATION_OPTIONS,'Noida','Gurugram','Jaipur','Indore','Kochi','Chandigarh','Lucknow','Coimbatore','Bhubaneswar'],true,10,50)}
+        <Picker label="Preferred locations" choices={['All (Pan-India)',...engine.INDIAN_LOCATION_OPTIONS.filter(x=>!/pan-india/i.test(x)),'Noida','Gurugram','Jaipur','Indore','Kochi','Chandigarh','Lucknow','Coimbatore']} values={draft.preferredLocations} limit={10} length={50}
+          change={items=>patch({preferredLocations:items.at(-1)==='All (Pan-India)'?['All (Pan-India)']:items.filter(x=>x!=='All (Pan-India)')})}/>
         {select('willingToRelocate','Relocation',['Yes, open to relocate','Prefer home city / remote','Flexible for funded roles','Not specified'])}
         {select('digestFrequency','Alert frequency',['Daily','Weekly','Closing Soon Only','Paused'])}
-        {multi('deadlineReminderPreferences','Deadline reminders',engine.DEADLINE_REMINDER_OPTIONS,false)}
-        {(['quietHoursStart','quietHoursEnd'] as const).map((key,i)=><label className={s.field} key={key}>{i?'Quiet hours end':'Quiet hours start'} · IST
-          <input type="time" value={draft[key]??draft.quietHours?.match(/\d{2}:\d{2}/g)?.[i]??''} onChange={e=>{
-            const old=draft.quietHours?.match(/\d{2}:\d{2}/g);
-            const start=i?draft.quietHoursStart??old?.[0]??'':e.target.value;
-            const end=i?e.target.value:draft.quietHoursEnd??old?.[1]??'';
-            patch({quietHoursStart:start,quietHoursEnd:end,quietHoursEnabled:!!(start&&end),quietHours:start&&end?start+' - '+end+' IST':''});
-          }}/>
-        </label>)}
         {select('nationalityEligibility','Citizenship',['Indian Citizen / Domestic Applicant','NRI / OCI','International Student','Not provided'])}
-        {number('ageYears','Age in years',13,120)}
-        {!draft.ageYears && select('ageRangeEligibility','Age range',['Under 18','18–24 years','25–28 years','29+ years','Not provided'])}
-        {select('genderEligibility','Gender criteria',['Not provided','Female / Women-in-STEM eligible','All / General','Prefer not to say'])}
+        <label className={s.field}>Date of birth<input type="date" name="dateOfBirth" max={new Date().toISOString().slice(0,10)} value={draft.dateOfBirth??''} onChange={e=>patch({dateOfBirth:e.target.value,ageYears:undefined,ageRangeEligibility:'Not provided'})}/></label>
+        {select('genderEligibility','Gender',['Female / Women-in-STEM eligible','Male','Prefer not to say'])}
         {select('incomeBracketEligibility','Household income',['Not provided','Under ₹2.5L / year','Under ₹5L / year','Under ₹8L / year','Above ₹8L / year'])}
       </>)}
     </fieldset>
     <div className={s.row}><small>Self-reported qualifications. Not an independently verified credential.</small>
       {!isAuthenticated && onOpenSignIn && <button type="button" onClick={onOpenSignIn}>Sign in to sync</button>}
       {reset?<><button type="button" onClick={()=>{
-        setEdits({...engine.normalizeStudentPassport(EMPTY_STUDENT_PROFILE),uid:base.uid,email:base.email,displayName:base.displayName,educationStatus:undefined,highestQualification:'',experienceLevel:undefined,willingToRelocate:undefined,ageYears:undefined,activeBacklogsCount:undefined,graduationTimeline:'',quietHoursEnabled:false,quietHoursStart:'',quietHoursEnd:''});setReset(false);
+        setEdits({...engine.normalizeStudentPassport(EMPTY_STUDENT_PROFILE),uid:base.uid,email:base.email,displayName:base.displayName,educationStatus:undefined,highestQualification:'',experienceLevel:undefined,willingToRelocate:undefined,dateOfBirth:'',ageYears:undefined,activeBacklogsCount:undefined,graduationTimeline:'',quietHoursEnabled:false,quietHoursStart:'',quietHoursEnd:''});setReset(false);
       }}>Clear draft</button><button type="button" onClick={()=>setReset(false)}>Cancel</button></>:<button data-testid="reset-passport-trigger-btn" type="button" onClick={()=>setReset(true)}>Start fresh</button>}
     </div>
     <footer className={s.dock}>

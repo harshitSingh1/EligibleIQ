@@ -1,5 +1,6 @@
 'use client';
 
+import {useAudienceListings} from '../ListingAudience';
 import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -75,7 +76,7 @@ const FRESHER_SEQUENCE = [
 
 export default function CareerHub({
   hub,
-  openings,
+  openings: rawListings,
   unavailable,
   examDefinitions = [],
   hubPrograms = [],
@@ -86,6 +87,7 @@ export default function CareerHub({
   examDefinitions?: PublicExamDefinition[];
   hubPrograms?: PublicRecurringProgram[];
 }) {
+  const openings=useAudienceListings(rawListings);
   const router = useRouter();
   const config = CAREER_HUBS[hub];
   const tabsRef = useRef<HTMLElement | null>(null);

@@ -1,5 +1,6 @@
 'use client';
 
+import {ListingAudience} from './ListingAudience';
 import React, {
   createContext,
   useContext,
@@ -1394,7 +1395,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           120,
           Math.max(0, Number(updates.experienceMonths ?? profile.experienceMonths))
         ),
-        skills: sanitizeStringArray(updates.skills ?? profile.skills, 20, 50),
+        skills: sanitizeStringArray(updates.skills ?? profile.skills, 100, 50),
         interests: sanitizeStringArray(
           updates.interests ?? profile.interests,
           15,
@@ -2208,7 +2209,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
       <FirebaseContext.Provider value={contextValue}>
-        {children}
+        <ListingAudience.Provider value={profile.genderEligibility}>{children}</ListingAudience.Provider>
       </FirebaseContext.Provider>
     </MotionConfig>
   );

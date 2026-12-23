@@ -1,5 +1,6 @@
 'use client';
 
+import {useAudienceListings} from '../ListingAudience';
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -71,12 +72,13 @@ interface OpportunityToolsProps {
 
 export default function OpportunityTools({
   tool,
-  records,
+  records: rawListings,
   unavailable,
   referenceIso,
   initialCollectionId,
   initialCompareIds,
 }: OpportunityToolsProps) {
+  const records=useAudienceListings(rawListings);
   const router = useRouter();
   const todayKey = useMemo(() => getIstCalendarDateKey(referenceIso), [referenceIso]);
   const [month, setMonth] = useState(todayKey.slice(0, 7));

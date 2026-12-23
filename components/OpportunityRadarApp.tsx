@@ -1,5 +1,6 @@
 'use client';
 
+import {fitsAudience} from '@/lib/passport/profile-preferences';
 import type { NotAppliedReason } from '@/lib/tracker/application-feedback';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
 import {createPortal} from 'react-dom';
@@ -1129,9 +1130,14 @@ export default function OpportunityRadarApp({
   const isProfileIncomplete = useMemo(() => !profile.onboardingCompleted || !profile.degree || !profile.branch || !profile.graduationYear || profile.skills.length === 0, [profile]);
 
   // Active Public Opportunities (strictly excludes drafts, pending_review, rejected, archived, expired, demo records, and private reviewer notes)
-  const activePublicOpportunities = useMemo(
+  const publicListings = useMemo(
     () => filterPublicPublishedOpportunities(opportunities),
     [opportunities]
+  );
+
+  const activePublicOpportunities = useMemo(
+    ()=>publicListings.filter(o=>fitsAudience(o,profile.genderEligibility)),
+    [publicListings,profile.genderEligibility]
   );
 
   // A guest can save locally. An authenticated write is confirmed only by the API.
@@ -2203,7 +2209,7 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {activeTab === 'tracker' && (
           <SavedTrackerCalendarWorkspace
-            opportunities={activePublicOpportunities}
+            opportunities={publicListings}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}

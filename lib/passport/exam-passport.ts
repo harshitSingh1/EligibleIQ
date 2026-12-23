@@ -210,6 +210,7 @@ export function sanitizeExamQualifications(
       ...(score ? { score } : {}),
       ...(paper ? { paper } : {}),
       ...(year ? { year } : {}),
+      ...(year && typeof obj.month==='string' && /^(0[1-9]|1[0-2])$/.test(obj.month) ? {month:obj.month}:{}),
       ...(validity ? { validity } : {}),
     };
 
@@ -219,6 +220,8 @@ export function sanitizeExamQualifications(
         exam: existing.exam,
         ...(existing.score || record.score ? { score: record.score ?? existing.score } : {}),
         ...(existing.paper || record.paper ? { paper: record.paper ?? existing.paper } : {}),
+        ...(record.month ? {month:record.month} :
+          existing.month && (!record.year || existing.year===record.year) ? {month:existing.month} : {}),
         ...(existing.year || record.year ? { year: record.year ?? existing.year } : {}),
         ...(existing.validity || record.validity
           ? { validity: record.validity ?? existing.validity }
@@ -310,6 +313,7 @@ export function parseStrictExamQualifications(
 
     const score = checkOptional('score');
     const paper = checkOptional('paper');
+    if(obj.month!==undefined && (typeof obj.month!=='string'|| !/^(0[1-9]|1[0-2])$/.test(obj.month)||!obj.year))onError('Invalid examQualifications.month');
     const year = checkOptional('year');
     const validity = checkOptional('validity');
 
@@ -318,6 +322,7 @@ export function parseStrictExamQualifications(
       ...(score ? { score } : {}),
       ...(paper ? { paper } : {}),
       ...(year ? { year } : {}),
+      ...(year && typeof obj.month==='string' && /^(0[1-9]|1[0-2])$/.test(obj.month) ? {month:obj.month}:{}),
       ...(validity ? { validity } : {}),
     });
   }
@@ -387,6 +392,8 @@ export function mergeExamQualifications(
         exam: rec.exam,
         ...(rec.score || existing.score ? { score: rec.score ?? existing.score } : {}),
         ...(rec.paper || existing.paper ? { paper: rec.paper ?? existing.paper } : {}),
+        ...(rec.month ? {month:rec.month} :
+          existing.month && (!rec.year || existing.year===rec.year) ? {month:existing.month} : {}),
         ...(rec.year || existing.year ? { year: rec.year ?? existing.year } : {}),
         ...(rec.validity || existing.validity
           ? { validity: rec.validity ?? existing.validity }
