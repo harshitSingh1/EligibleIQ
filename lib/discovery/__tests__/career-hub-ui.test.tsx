@@ -179,7 +179,7 @@ describe('CareerHub UI states, links, and isolation', () => {
     for (const hub of ['freshers', 'exam-to-career', 'government-tech'] as const) {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={false} />);
       expect(html).toContain('No verified openings right now');
-      expect(html.toLowerCase()).toContain('we never invent openings or deadlines');
+      expect(html).toContain('Check the official sites below for new dates.');
       expect(html).not.toContain('/opportunities/');
     }
   });
@@ -188,7 +188,7 @@ describe('CareerHub UI states, links, and isolation', () => {
     for (const hub of ['freshers', 'exam-to-career', 'government-tech'] as const) {
       const html = renderToStaticMarkup(<CareerHub hub={hub} openings={[]} unavailable={true} />);
       expect(html).toContain('Catalogue temporarily unavailable');
-      expect(html).toContain('Official career portals above remain available while we reconnect.');
+      expect(html).toContain('Check the official sites below while we reconnect.');
       expect(html).toContain('https://');
       expect(html).not.toContain('No verified openings right now');
     }
@@ -631,4 +631,40 @@ describe('D02.10–11 Scholarships & Apprenticeships route presentation', () => 
       expect(unavailable).toContain('Catalogue temporarily unavailable');
     });
   }
+});
+
+import {prepareRoutes,stageRank,uniqueListings} from '@/lib/discovery/hub-planner';
+import {PROGRAMS} from '@/lib/discovery/program-directory';
+import type {PublicExamDefinition} from '@/lib/programs-exams/types';
+import {ListingAudience} from '@/components/ListingAudience';
+import {EMPTY_STUDENT_PROFILE} from '@/lib/opportunities-data';
+
+test('exam definitions, guides and portals share one card per route',()=>{
+  const defs=[{officialName:'TCS iON NQT',aliases:[],shortTitle:'NQT'},{officialName:'GATE',shortTitle:'GATE',aliases:[]},{officialName:'TCS NQT',shortTitle:'Direct drive',aliases:[]}] as PublicExamDefinition[];
+  const cards=prepareRoutes('exam-to-career',PROGRAMS.filter(p=>p.hub==='exam-to-career'),defs);
+  expect(cards.map(c=>c.key)).toEqual(['tcs-ion-nqt','tcs-direct-nqt','gate-psu-research','drdo-scientist-b','barc-oces-dgfs']);
+  expect(cards[0].program?.slug).toBe('tcs-ion-nqt');
+  expect(cards[0].exam?.officialName).toBe('TCS iON NQT');
+  expect(cards[1].exam?.officialName).toBe('TCS NQT');
+  expect(cards[2].exam?.officialName).toBe('GATE');
+});
+
+test('deduplicate identical openings while retaining distinct application windows',()=>{
+  const job=SAMPLE_OPENINGS.freshers[0];
+  expect(uniqueListings([job,{...job,id:'copy'},{...job,id:'next',deadline:'2027-03-01'}])).toHaveLength(2);
+});
+
+test('third-year Passport prioritises explicit stages, preserves unknowns and offers other years',()=>{
+  const job=SAMPLE_OPENINGS.freshers[0];
+  const third:OpportunityRecord={...job,id:'third',title:'Third year role',eligibleStages:['Third Year']};
+  const unknown={...job,id:'unknown',title:'Unknown year role',eligibleStages:[]};
+  expect(stageRank(unknown,'Third Year')).toBe(1);
+  const html=renderToStaticMarkup(<ListingAudience.Provider value={{...EMPTY_STUDENT_PROFILE,academicStage:'Third Year'}}>
+    <CareerHub hub="freshers" openings={[job,unknown,third,third]} unavailable={false}/>
+  </ListingAudience.Provider>);
+  expect(html.indexOf(third.title)).toBeGreaterThan(-1);
+  expect(html.indexOf(unknown.title)).toBeGreaterThan(html.indexOf(third.title));
+  expect(html).not.toContain(job.title);
+  expect(html).toContain('Show other years (1)');
+  expect(html).toContain('Year unspecified');
 });

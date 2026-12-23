@@ -25,12 +25,12 @@ export default async function CareerHubPage({ params }: { params: Promise<{ hub:
   if (!isHub(hub)) notFound();
   const [catalogue, examDefinitions, allPrograms] = await Promise.all([
     loadPublishedOpportunityCatalogue({ strictVerifiedOnly: true }).catch(() => null),
-    loadPublishedExamDefinitionsServer().catch(() => []),
+    hub==='exam-to-career' ? loadPublishedExamDefinitionsServer().catch(() => []) : [],
     loadPublishedProgramsDirectoryServer().catch(() => []),
   ]);
   const hubPrograms = allPrograms.filter((program) => program.hub === hub);
   return (
-    <CareerHub
+    <CareerHub key={hub}
       hub={hub}
       openings={catalogue ? selectCareerHubOpenings(catalogue, hub) : []}
       unavailable={catalogue === null}

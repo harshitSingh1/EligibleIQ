@@ -2209,7 +2209,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
       <FirebaseContext.Provider value={contextValue}>
-        <ListingAudience.Provider value={profile.genderEligibility}>{children}</ListingAudience.Provider>
+        <ListingAudience.Provider value={profile}>{children}</ListingAudience.Provider>
       </FirebaseContext.Provider>
     </MotionConfig>
   );
