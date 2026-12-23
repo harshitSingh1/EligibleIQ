@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { syncExamPassportFields } from '@/lib/passport/exam-passport';
 import {
   ExamPassportEditor,
@@ -25,13 +25,16 @@ import {
   Plus,
   X,
   Clock,
-  Info,
   Lock,
   ChevronDown,
   Laptop,
   Building2,
   Globe2,
   Check,
+  Award,
+  RotateCcw,
+  Target,
+  Zap,
 } from 'lucide-react';
 import {
   EMPTY_STUDENT_PROFILE,
@@ -187,103 +190,279 @@ function toggleItem<T>(list: T[] = [], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
-function QuickPassport({ draft, update, save, busy, percent, advanced, explore, error }: {
+function getPassportMilestone(percent: number): { title: string; subtitle: string } {
+  if (percent <= 0) return { title: 'Blank slate', subtitle: 'Add your degree to unlock tailored checks' };
+  if (percent < 40) return { title: 'Getting started', subtitle: 'A few taps reveal more matches' };
+  if (percent < 75) return { title: 'Building momentum', subtitle: 'Your profile is taking shape' };
+  if (percent < 100) return { title: 'Almost complete', subtitle: 'Just a couple of details left' };
+  return { title: 'Passport complete', subtitle: 'All core matching attributes filled' };
+}
+
+function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalCount, advanced, explore, skipToOverview, error }: {
   draft: StudentProfile;
   update: (patch: Partial<StudentProfile>) => void;
   save: () => void;
   busy: boolean;
   percent: number;
+  likelyCount: number;
+  totalCount: number;
   advanced: () => void;
   explore: () => void;
+  skipToOverview: () => void;
   error?: string;
 }) {
   const [step, setStep] = useState(0);
+  const [direction, setDirection] = useState(1);
   const reduced = useReducedMotion();
   const titles = ['Where are you now?', 'What are you studying?', 'What draws you in?', 'What can you do?'];
-  const labels = ['Stage','Education','Interests','Skills'];
+  const labels = ['Stage', 'Education', 'Interests', 'Skills'];
+  const milestone = getPassportMilestone(percent);
   const school = draft.educationStatus === 'School / Pre-university';
   const graduate = draft.educationStatus === 'Graduated / Alumni';
   const stages = ACADEMIC_STAGES.filter(s => graduate === (s === 'Recent Graduate' || s === 'Early Career (0-3 Yrs)'));
-  const valid = [Boolean(draft.educationStatus && (school || stages.includes(draft.academicStage))),
-    validatePassportSection('education',draft).valid && draft.graduationYear <= 2032,true,Number.isInteger(draft.experienceMonths) && draft.experienceMonths >= 0 && draft.experienceMonths <= 120][step];
-  const field = 'block w-full min-w-0 mt-2 p-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-base font-normal focus:ring-2 focus:ring-violet-400';
-  const chip = 'rounded-2xl border border-[var(--eiq-border)] px-4 py-3 text-sm font-semibold cursor-pointer motion-safe:transition-all motion-safe:hover:-translate-y-0.5 hover:shadow-md hover:border-violet-400 aria-pressed:bg-violet-600 aria-pressed:border-violet-600 aria-pressed:text-white';
-  const go = (next:number) => {
+  const valid = [
+    Boolean(draft.educationStatus && (school || stages.includes(draft.academicStage))),
+    validatePassportSection('education', draft).valid && draft.graduationYear <= 2032,
+    true,
+    Number.isInteger(draft.experienceMonths) && draft.experienceMonths >= 0 && draft.experienceMonths <= 120,
+  ][step];
+  const field = 'block w-full min-w-0 mt-2 p-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-base font-normal text-[var(--eiq-ink)] focus:border-[var(--eiq-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]/25';
+  const chip = 'rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] px-4 py-3 text-sm font-semibold cursor-pointer motion-safe:transition-all motion-safe:hover:-translate-y-0.5 hover:border-[var(--eiq-primary)] aria-pressed:bg-[var(--eiq-action)] aria-pressed:border-[var(--eiq-action)] aria-pressed:text-white aria-pressed:shadow-md';
+  const go = (next: number) => {
+    setDirection(next >= step ? 1 : -1);
     setStep(next);
     requestAnimationFrame(() => document.getElementById('passport-question')?.focus());
   };
-  return <div data-testid="onboarding-intro-screen" className="mx-auto max-w-2xl overflow-hidden rounded-[2rem] border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-[var(--eiq-ink)] shadow-[0_24px_70px_-25px_#6746ce55]">
-    <div className="relative overflow-hidden bg-[radial-gradient(circle_at_78%_20%,#9167fa,transparent_42%),linear-gradient(120deg,#242052,#5431ca)] text-white p-6 sm:p-8">
-      <motion.div aria-hidden="true" className="absolute top-3 right-0 w-32 sm:w-44" animate={reduced ? {} : {y:[0,-5,0],rotate:[0,3,0]}} transition={{duration:4,repeat:Infinity}}>
-        <svg viewBox="0 0 280 180" aria-hidden="true">
-              <ellipse cx="145" cy="156" rx="100" ry="13" fill="#643CFF" opacity="0.16" />
-              <g transform="rotate(-9 115 95)">
-                <rect x="48" y="22" width="110" height="130" rx="16" fill="#5030D5" />
-                <rect x="42" y="15" width="110" height="130" rx="16" fill="#FFFFFF" stroke="#643CFF" strokeWidth="2.5" />
-                <path d="M65 51L97 33L129 51L97 69Z" fill="#643CFF" />
-                <path d="M77 61V78Q97 89 117 78V61" fill="#7955FF" />
-                <rect x="65" y="98" width="64" height="7" rx="3" fill="#7955FF" />
-                <rect x="65" y="115" width="44" height="7" rx="3" fill="#A78BFF" />
-              </g>
-              <g transform="rotate(12 190 96)">
-                <rect x="150" y="47" width="90" height="106" rx="14" fill="#4263FF" />
-                <rect x="144" y="40" width="90" height="106" rx="14" fill="#DCEBFF" stroke="#4263FF" strokeWidth="2.5" />
-                <path d="M176 74L163 87L176 100M202 74L215 87L202 100" stroke="#4263FF" strokeWidth="6" fill="none" strokeLinecap="round" />
-                <rect x="163" y="119" width="52" height="7" rx="3" fill="#4263FF" />
-              </g>
-              <circle cx="220" cy="29" r="13" fill="#FFC857" />
-              <path d="M215 29L219 33L226 25" fill="none" stroke="#18152C" strokeWidth="3" strokeLinecap="round" />
-            </svg>
-      </motion.div>
-      <p className="text-xs tracking-[.18em] font-bold uppercase">My Passport</p>
-      <p className="mt-3 mb-5 text-sm" aria-live="polite"><strong className="text-4xl tracking-tight">{percent}%</strong> complete</p>
-      <div className="h-2 rounded-full bg-white/20 overflow-hidden"><motion.div className="h-full rounded-full bg-amber-300" initial={false} animate={{width:percent+'%'}} transition={{duration:reduced?0:0.4}} /></div>
-      <ol className="mt-5 flex justify-between text-xs sm:text-sm">
-        {labels.map((label,i)=><li key={label} aria-current={i===step?'step':undefined} className={i===step?'font-bold text-amber-200':'text-white/85'}>{i<step?'✓ ':''}{label}</li>)}
-      </ol>
-    </div>
-    <div className="p-5 sm:p-8">
-      <motion.div key={step} initial={reduced?false:{opacity:0,x:14}} animate={{opacity:1,x:0}} transition={{duration:0.22}}>
-        <h1 id="passport-question" tabIndex={-1} className="scroll-mt-32 outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-5">{step===1 && graduate ? 'What did you study?' : titles[step]}</h1>
-        {step===0 && <>
-          <div className="grid sm:grid-cols-2 gap-3">{EDUCATION_STATUS_OPTIONS.map(status=>
-            <button key={status} type="button" className={chip+' text-left'} aria-pressed={draft.educationStatus===status}
-              onClick={()=>update({educationStatus:status,academicStage:status===draft.educationStatus?draft.academicStage:EMPTY_STUDENT_PROFILE.academicStage,currentSemester:''})}>
-              {status}<span className="block text-xs font-normal opacity-80 mt-1">{EDUCATION_STATUS_DESCRIPTORS[status]}</span>
-            </button>)}</div>
-          {draft.educationStatus && !school && <label className="block text-sm font-semibold mt-5">Academic stage
-            <select className={field} value={draft.academicStage} onChange={e=>update({academicStage:e.target.value as AcademicStage,currentSemester:e.target.value})}>
-              <option value="">Choose stage</option>{stages.map(s=><option key={s}>{s}</option>)}
-            </select></label>}
-        </>}
-        {step===1 && <div className="grid sm:grid-cols-2 gap-4 text-sm font-semibold">
-          <label>{school?'Target program':'Degree'}<select className={field} value={draft.degree} onChange={e=>update({degree:e.target.value,courseName:e.target.value})}>
-            <option value="">Choose a degree</option>{DEGREE_OPTIONS.map(d=><option key={d}>{d}</option>)}
-          </select></label>
-          <label>Graduation year<select className={field} value={draft.graduationYear||''} onChange={e=>update({graduationYear:Number(e.target.value)})}>
-            <option value="">Choose year</option>{Array.from({length:18},(_,i)=><option key={i}>{2032-i}</option>)}
-          </select></label>
-          {!school && <label>Branch or specialization<input className={field} value={draft.branch} maxLength={80} onChange={e=>update({branch:e.target.value})}/></label>}
-          <label>Institution (optional)<input className={field} value={draft.institution} maxLength={140} onChange={e=>update({institution:e.target.value})}/></label>
-        </div>}
-        {step===2 && <div className="flex flex-wrap gap-2">{OPPORTUNITY_CATEGORIES.map(c=>
-          <button type="button" className={chip} aria-pressed={draft.interests.includes(c)} key={c} onClick={()=>update({interests:toggleItem(draft.interests,c)})}>{c}</button>)}</div>}
-        {step===3 && <>
-          <div className="flex flex-wrap gap-2">{Array.from(new Set([...draft.skills,...PROGRAMMING_LANGUAGE_OPTIONS.slice(0,6),...TOOLS_AND_TECH_OPTIONS.slice(0,4),...NON_TECHNICAL_SKILLS_OPTIONS.slice(0,5)])).map(s=>
-            <button type="button" className={chip} aria-pressed={draft.skills.includes(s)} key={s} onClick={()=>update({skills:toggleItem(draft.skills,s)})}>{s}</button>)}</div>
-          <label className="block mt-5 text-sm font-semibold">Professional experience in months
-            <input className={field} type="number" min={0} max={120} value={draft.experienceMonths} onChange={e=>update({experienceMonths:Number(e.target.value)})}/>
-          </label>
-        </>}
-      </motion.div>
-      {error && <p role="alert" className="mt-3 text-sm">{error}</p>}
-      <div className="flex items-center justify-between gap-2 mt-7">
-        <button type="button" className="text-sm font-semibold cursor-pointer hover:underline" data-testid={step===0?'explore-opportunities-first-btn':undefined} onClick={()=>step?go(step-1):explore()}>{step?'Back':'Explore first'}</button>
-        <button type="button" data-testid={step===0?'start-passport-onboarding-btn':undefined} disabled={!valid||busy} className="rounded-2xl px-6 py-3 text-white bg-violet-600 font-semibold shadow-lg shadow-violet-600/20 hover:bg-violet-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" onClick={()=>step===3?save():go(step+1)}>{busy?'Saving…':step===3?'Save Passport ✓':step===2&&!draft.interests.length?'Skip for now':'Continue →'}</button>
+  return (
+    <div
+      data-testid="onboarding-intro-screen"
+      className="mx-auto max-w-2xl overflow-hidden rounded-[28px] border border-[var(--eiq-border)] bg-[var(--eiq-surface)] text-[var(--eiq-ink)] shadow-[var(--eiq-shadow)]"
+    >
+      <div className="relative overflow-hidden bg-[radial-gradient(circle_at_84%_16%,rgba(167,139,250,0.42),transparent_44%),linear-gradient(125deg,#1d1942,#4f2dc2)] text-white p-6 sm:p-8">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold tracking-wide text-violet-200">Quick Passport Setup</p>
+            <p className="mt-2 flex items-baseline gap-2.5" aria-live="polite">
+              <strong className="text-4xl sm:text-5xl font-display font-bold tracking-tight tabular-nums">{percent}%</strong>
+              <span className="text-sm font-medium text-violet-100">{milestone.title}</span>
+            </p>
+            {totalCount > 0 && (
+              <p className="mt-1.5 text-xs text-violet-200 tabular-nums">
+                {likelyCount > 0
+                  ? `${likelyCount} of ${totalCount} verified listings already match your criteria`
+                  : `${totalCount} verified listings ready to check as you fill this in`}
+              </p>
+            )}
+          </div>
+          <motion.div
+            aria-hidden="true"
+            className="hidden sm:flex w-16 h-16 rounded-2xl bg-white/12 border border-white/20 items-center justify-center shrink-0"
+            animate={reduced ? undefined : { y: [0, -5, 0], rotate: [0, 3, 0] }}
+            transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut' }}
+          >
+            <ShieldCheck className="w-8 h-8 text-amber-300" />
+          </motion.div>
+        </div>
+
+        <div className="mt-5 h-2.5 rounded-full bg-white/15 overflow-hidden">
+          <motion.div
+            className="h-full rounded-full bg-amber-300"
+            initial={false}
+            animate={{ width: `${Math.max(4, percent)}%` }}
+            transition={{ duration: reduced ? 0 : 0.4, ease: [0.16, 1, 0.3, 1] }}
+          />
+        </div>
+
+        <ol className="mt-4 grid grid-cols-4 gap-2 text-xs">
+          {labels.map((label, i) => {
+            const done = i < step;
+            const active = i === step;
+            return (
+              <li key={label} aria-current={active ? 'step' : undefined}>
+                <button
+                  type="button"
+                  onClick={() => { if (i <= step || valid) go(i); }}
+                  className={`w-full flex items-center gap-1.5 py-1 text-left transition-colors cursor-pointer ${
+                    active ? 'font-bold text-amber-200' : done ? 'text-white' : 'text-white/65'
+                  }`}
+                >
+                  <span className={`w-5 h-5 rounded-full grid place-items-center text-[11px] font-mono shrink-0 ${
+                    done ? 'bg-amber-300 text-[#1d1942]' : active ? 'bg-white text-[#1d1942]' : 'bg-white/15 text-white'
+                  }`}>
+                    {done ? <Check className="w-3 h-3" /> : i + 1}
+                  </span>
+                  <span className="truncate">{label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
       </div>
-      <button type="button" className="block mt-5 mx-auto text-xs underline underline-offset-4 cursor-pointer text-[var(--eiq-muted)]" onClick={advanced}>Open detailed setup</button>
+
+      <div className="p-5 sm:p-8">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={step}
+            initial={reduced ? false : { opacity: 0, x: direction * 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={reduced ? undefined : { opacity: 0, x: direction * -18 }}
+            transition={{ duration: reduced ? 0 : 0.2, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <h1 id="passport-question" tabIndex={-1} className="scroll-mt-32 outline-none text-2xl sm:text-3xl font-display font-bold tracking-tight text-balance mb-5">
+              {step === 1 && graduate ? 'What did you study?' : titles[step]}
+            </h1>
+
+            {step === 0 && (
+              <>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {EDUCATION_STATUS_OPTIONS.map((status) => {
+                    const selected = draft.educationStatus === status;
+                    return (
+                      <motion.button
+                        key={status}
+                        type="button"
+                        whileTap={reduced ? undefined : { scale: 0.98 }}
+                        className={`${chip} text-left flex items-start justify-between gap-2`}
+                        aria-pressed={selected}
+                        onClick={() => update({
+                          educationStatus: status,
+                          academicStage: status === draft.educationStatus ? draft.academicStage : EMPTY_STUDENT_PROFILE.academicStage,
+                          currentSemester: '',
+                        })}
+                      >
+                        <div>
+                          <span className="block">{status}</span>
+                          <span className={`block text-xs font-normal mt-1 ${selected ? 'text-white/85' : 'text-[var(--eiq-muted)]'}`}>
+                            {EDUCATION_STATUS_DESCRIPTORS[status]}
+                          </span>
+                        </div>
+                        {selected && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-amber-200" />}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+                {draft.educationStatus && !school && (
+                  <label className="block text-sm font-semibold mt-5">
+                    Academic stage
+                    <select className={field} value={draft.academicStage} onChange={e => update({ academicStage: e.target.value as AcademicStage, currentSemester: e.target.value })}>
+                      <option value="">Choose stage</option>
+                      {stages.map(s => <option key={s}>{s}</option>)}
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
+
+            {step === 1 && (
+              <div className="grid sm:grid-cols-2 gap-4 text-sm font-semibold">
+                <label>
+                  {school ? 'Target program' : 'Degree'}
+                  <select className={field} value={draft.degree} onChange={e => update({ degree: e.target.value, courseName: e.target.value })}>
+                    <option value="">Choose a degree</option>
+                    {DEGREE_OPTIONS.map(d => <option key={d}>{d}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Graduation year
+                  <select className={field} value={draft.graduationYear || ''} onChange={e => update({ graduationYear: Number(e.target.value) })}>
+                    <option value="">Choose year</option>
+                    {Array.from({ length: 18 }, (_, i) => <option key={i}>{2032 - i}</option>)}
+                  </select>
+                </label>
+                {!school && (
+                  <label>
+                    Branch or specialization
+                    <input className={field} value={draft.branch} maxLength={80} placeholder="e.g. Computer Science" onChange={e => update({ branch: e.target.value })} />
+                  </label>
+                )}
+                <label>
+                  Institution (optional)
+                  <input className={field} value={draft.institution} maxLength={140} placeholder="Your college or school" onChange={e => update({ institution: e.target.value })} />
+                </label>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-3">
+                <p className="text-sm text-[var(--eiq-muted)]">Pick everything you want to hear about. You can change these anytime.</p>
+                <div className="flex flex-wrap gap-2">
+                  {OPPORTUNITY_CATEGORIES.map((c) => (
+                    <motion.button
+                      key={c}
+                      type="button"
+                      whileTap={reduced ? undefined : { scale: 0.96 }}
+                      className={chip}
+                      aria-pressed={draft.interests.includes(c)}
+                      onClick={() => update({ interests: toggleItem(draft.interests, c) })}
+                    >
+                      {draft.interests.includes(c) ? `✓ ${c}` : c}
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {step === 3 && (
+              <>
+                <p className="text-sm text-[var(--eiq-muted)] mb-3">Tap the skills you already feel comfortable with.</p>
+                <div className="flex flex-wrap gap-2">
+                  {Array.from(new Set([...draft.skills, ...PROGRAMMING_LANGUAGE_OPTIONS.slice(0, 6), ...TOOLS_AND_TECH_OPTIONS.slice(0, 4), ...NON_TECHNICAL_SKILLS_OPTIONS.slice(0, 5)])).map((s) => (
+                    <motion.button
+                      key={s}
+                      type="button"
+                      whileTap={reduced ? undefined : { scale: 0.96 }}
+                      className={chip}
+                      aria-pressed={draft.skills.includes(s)}
+                      onClick={() => update({ skills: toggleItem(draft.skills, s) })}
+                    >
+                      {draft.skills.includes(s) ? `✓ ${s}` : s}
+                    </motion.button>
+                  ))}
+                </div>
+                <label className="block mt-5 text-sm font-semibold">
+                  Prior formal experience (months)
+                  <input className={field} type="number" min={0} max={120} value={draft.experienceMonths} onChange={e => update({ experienceMonths: Number(e.target.value) })} />
+                </label>
+              </>
+            )}
+          </motion.div>
+        </AnimatePresence>
+
+        {error && <p role="alert" className="mt-3 text-sm font-medium text-[var(--color-error)]">{error}</p>}
+
+        <div className="flex items-center justify-between gap-2 mt-7 pt-5 border-t border-[var(--eiq-border)]">
+          <button
+            type="button"
+            className="text-sm font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] cursor-pointer hover:underline whitespace-nowrap shrink-0"
+            data-testid={step === 0 ? 'explore-opportunities-first-btn' : undefined}
+            onClick={() => step ? go(step - 1) : explore()}
+          >
+            {step ? 'Back' : 'Explore first'}
+          </button>
+          <motion.button
+            type="button"
+            whileTap={reduced ? undefined : { scale: 0.98 }}
+            data-testid={step === 0 ? 'start-passport-onboarding-btn' : undefined}
+            disabled={!valid || busy}
+            className="rounded-xl px-6 py-3 text-white bg-[var(--eiq-action)] font-semibold shadow-[var(--eiq-shadow-glow)] hover:bg-[var(--eiq-action-hover)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+            onClick={() => step === 3 ? save() : go(step + 1)}
+          >
+            <span>{busy ? 'Saving…' : step === 3 ? 'Save Passport' : step === 2 && !draft.interests.length ? 'Skip for now' : 'Continue'}</span>
+            {!busy && (step === 3 ? <CheckCircle2 className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />)}
+          </motion.button>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-5 text-xs text-[var(--eiq-muted)]">
+          <button type="button" className="underline underline-offset-4 cursor-pointer hover:text-[var(--eiq-ink)]" onClick={advanced}>
+            Open detailed setup
+          </button>
+          <button type="button" className="underline underline-offset-4 cursor-pointer hover:text-[var(--eiq-ink)]" onClick={skipToOverview}>
+            Go to Passport overview
+          </button>
+        </div>
+      </div>
     </div>
-  </div>;
+  );
 }
 
 export function EligibilityPassportWorkspace({
@@ -307,7 +486,9 @@ export function EligibilityPassportWorkspace({
 
   const [onboardingStage, setOnboardingStage] = useState<'intro' | OnboardingStepId | 'complete'>('intro');
   const [draft, setDraft] = useState<StudentProfile>(() => normalizeStudentPassport(profile));
+  const [activeTab, setActiveTab] = useState<PassportSectionId>(initialFocusedSection || 'education');
   const [editingSection, setEditingSection] = useState<PassportSectionId | null>(initialFocusedSection);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(
     null
@@ -324,9 +505,35 @@ export function EligibilityPassportWorkspace({
     [draft, opportunities]
   );
 
+  const normalizedJson = useMemo(() => JSON.stringify(normalizedProfile), [normalizedProfile]);
   const isDraftDirty = useMemo(() => {
-    return JSON.stringify(normalizeStudentPassport(profile)) !== JSON.stringify(normalizeStudentPassport(draft));
-  }, [profile, draft]);
+    return normalizedJson !== JSON.stringify(normalizeStudentPassport(draft));
+  }, [normalizedJson, draft]);
+
+  const prevProfileUidRef = useRef<string>(normalizedProfile.uid);
+  const prevNormalizedJsonRef = useRef<string>(normalizedJson);
+
+  useEffect(() => {
+    const uidChanged = prevProfileUidRef.current !== normalizedProfile.uid;
+    const dataChanged = prevNormalizedJsonRef.current !== normalizedJson;
+    if (uidChanged || (dataChanged && !isDraftDirty && !editingSection)) {
+      prevProfileUidRef.current = normalizedProfile.uid;
+      prevNormalizedJsonRef.current = normalizedJson;
+      setDraft(normalizedProfile);
+      if (uidChanged) {
+        setShowResetConfirm(false);
+        setValidationErrors({});
+        setEditingSection(initialFocusedSection);
+        if (!initialMode && !initialFocusedSection) {
+          setMode(
+            !normalizedProfile.onboardingCompleted || !normalizedProfile.degree || !normalizedProfile.graduationYear
+              ? 'onboarding'
+              : 'overview'
+          );
+        }
+      }
+    }
+  }, [normalizedProfile, normalizedJson, isDraftDirty, editingSection, initialMode, initialFocusedSection]);
 
   const handleFieldChange = <K extends keyof StudentProfile>(key: K, value: StudentProfile[K]) => {
     setDraft((prev) => {
@@ -513,6 +720,7 @@ export function EligibilityPassportWorkspace({
       setPendingCancelConfirm('switch');
       return;
     }
+    setActiveTab(target);
     setValidationErrors({});
     setStatusBanner(null);
     setPendingCancelConfirm(null);
@@ -526,6 +734,20 @@ export function EligibilityPassportWorkspace({
         }
       });
     }
+  };
+
+  const requestSelectTab = (target: PassportSectionId) => {
+    if (editingSection && editingSection !== target && isDraftDirty) {
+      setNextTargetSection(target);
+      setPendingCancelConfirm('switch');
+      return;
+    }
+    if (editingSection && editingSection !== target) {
+      setEditingSection(null);
+    }
+    setActiveTab(target);
+    setValidationErrors({});
+    setPendingCancelConfirm(null);
   };
 
   const requestCancelSection = (section: PassportSectionId) => {
@@ -542,12 +764,41 @@ export function EligibilityPassportWorkspace({
     setDraft(normalizedProfile);
     setValidationErrors({});
     if (pendingCancelConfirm === 'switch' && nextTargetSection) {
+      setActiveTab(nextTargetSection);
       setEditingSection(nextTargetSection);
     } else {
       setEditingSection(null);
     }
     setPendingCancelConfirm(null);
     setNextTargetSection(null);
+  };
+
+  const handleResetPassport = async () => {
+    if (isSavingProfile) return;
+    const cleared: StudentProfile = normalizeStudentPassport({
+      ...EMPTY_STUDENT_PROFILE,
+      uid: normalizedProfile.uid,
+      displayName: normalizedProfile.displayName,
+      email: normalizedProfile.email,
+      onboardingCompleted: false,
+      lastUpdatedAt: new Date().toISOString(),
+    });
+    try {
+      await onSaveProfile(cleared);
+      setDraft(cleared);
+      setEditingSection(null);
+      setShowResetConfirm(false);
+      setValidationErrors({});
+      setStatusBanner(null);
+      setOnboardingStage('intro');
+      setMode('onboarding');
+    } catch {
+      setStatusBanner({
+        type: 'error',
+        message: 'Could not clear your Passport right now. Please try again.',
+      });
+      setShowResetConfirm(false);
+    }
   };
 
   // ============================================================================
@@ -1729,9 +1980,21 @@ export function EligibilityPassportWorkspace({
   // ============================================================================
   if (mode === 'onboarding') {
     if (onboardingStage === 'intro') {
-      return <QuickPassport draft={draft} update={patch=>setDraft(prev=>({...prev,...patch}))}
-        save={handleFinishOnboarding} busy={Boolean(isSavingProfile)} percent={completeness.overallPercentage}
-        advanced={()=>setOnboardingStage('education')} explore={onExploreOpportunities} error={statusBanner?.message} />;
+      return (
+        <QuickPassport
+          draft={draft}
+          update={patch => setDraft(prev => ({ ...prev, ...patch }))}
+          save={handleFinishOnboarding}
+          busy={Boolean(isSavingProfile)}
+          percent={completeness.overallPercentage}
+          likelyCount={catalogImpact.likelyEligibleCount}
+          totalCount={opportunities.length}
+          advanced={() => setOnboardingStage('education')}
+          explore={onExploreOpportunities}
+          skipToOverview={() => setMode('overview')}
+          error={statusBanner?.message}
+        />
+      );
     }
 
     if (onboardingStage === 'complete') {
@@ -2145,27 +2408,106 @@ export function EligibilityPassportWorkspace({
   }
 
   // ============================================================================
-  // MODE 2: ELIGIBILITY PASSPORT OVERVIEW & INDEPENDENT SECTION EDITING
+  // MODE 2: MODERN GAMIFIED PASSPORT OVERVIEW & TABBED SECTION HUB
   // ============================================================================
+  const milestone = getPassportMilestone(completeness.overallPercentage);
+  const ringRadius = 39;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - completeness.overallPercentage / 100);
+  const totalEvaluated = Math.max(1, opportunities.length);
+  const examCount = normalizedProfile.examQualifications?.length || normalizedProfile.qualifiedExams.length;
+  const tracksCount = (normalizedProfile.opportunityTypesOfInterest || []).length || normalizedProfile.interests.length;
+  const hasCoreEducation = Boolean(normalizedProfile.degree && normalizedProfile.graduationYear);
+  const hasSkillsOrExams = normalizedProfile.skills.length > 0 || examCount > 0;
+  const hasGoals = tracksCount > 0 || Boolean(normalizedProfile.careerGoals);
+  const hasPrefs = normalizedProfile.preferredWorkModes.length > 0 || normalizedProfile.preferredLocations.length > 0;
+  const unlockedStamps = [hasCoreEducation, hasSkillsOrExams, hasGoals, hasPrefs].filter(Boolean).length;
+
+  const passportTabs: {
+    id: PassportSectionId;
+    label: string;
+    shortBadge: string;
+    unlocked: boolean;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    {
+      id: 'education',
+      label: 'Education',
+      shortBadge: hasCoreEducation ? String(normalizedProfile.graduationYear) : 'Add',
+      unlocked: hasCoreEducation,
+      icon: GraduationCap,
+    },
+    {
+      id: 'skills',
+      label: 'Skills & Exams',
+      shortBadge: String(normalizedProfile.skills.length + examCount),
+      unlocked: hasSkillsOrExams,
+      icon: Code2,
+    },
+    {
+      id: 'goals',
+      label: 'Career Goals',
+      shortBadge: tracksCount > 0 ? String(tracksCount) : 'Add',
+      unlocked: hasGoals,
+      icon: Compass,
+    },
+    {
+      id: 'preferences',
+      label: 'Preferences',
+      shortBadge: hasPrefs ? `${normalizedProfile.preferredWorkModes.length}` : 'Add',
+      unlocked: hasPrefs,
+      icon: SlidersHorizontal,
+    },
+  ];
+
   return (
-    <div className="student-journey space-y-6" data-testid="eligibility-passport-overview">
-      {/* Top Passport Overview Header */}
+    <div className="student-journey space-y-5" data-testid="eligibility-passport-overview">
+      {/* Compact Header */}
       <div className="student-page-heading">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[var(--eiq-border)]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--eiq-primary)] mb-1.5">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--eiq-primary)] mb-1">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               <span>Your opportunity profile</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-bold font-display text-[var(--eiq-ink)]">
+            </p>
+            <h1 className="text-2xl sm:text-4xl font-bold font-display text-[var(--eiq-ink)] tracking-tight text-balance">
               Eligibility <em className="sj-serif-accent text-[var(--eiq-primary)]">Passport</em>
             </h1>
-            <p className="text-sm text-[var(--eiq-muted)] mt-1 max-w-2xl">
-              Add details anytime to refine your matches.
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {!showResetConfirm ? (
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(true)}
+                data-testid="reset-passport-trigger-btn"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-transparent hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Start fresh</span>
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--color-error-bg)] border border-[var(--color-error-border)] text-xs">
+                <span className="font-semibold text-[var(--color-error)] whitespace-nowrap">Clear all fields?</span>
+                <button
+                  type="button"
+                  disabled={isSavingProfile}
+                  onClick={handleResetPassport}
+                  data-testid="confirm-reset-passport-btn"
+                  className="px-2.5 py-1 rounded-lg bg-[var(--color-error)] text-white font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  {isSavingProfile ? 'Clearing…' : 'Yes, clear'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(false)}
+                  className="px-2 py-1 rounded-lg text-[var(--eiq-ink)] font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -2173,196 +2515,261 @@ export function EligibilityPassportWorkspace({
                 setOnboardingStage('intro');
               }}
               data-testid="launch-guided-onboarding-btn"
-              className="px-4 py-2.5 rounded-xl bg-[var(--eiq-surface)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--eiq-surface)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--eiq-primary)]" aria-hidden="true" />
               <span>Guided setup</span>
             </button>
 
             <button
               type="button"
               onClick={onExploreOpportunities}
-              className="px-4 py-2.5 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-[var(--eiq-shadow-glow)] cursor-pointer"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-[var(--eiq-shadow-glow)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <span>Explore matches</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
+      </div>
 
-        <section
-          className={walletStyles.wallet}
-          aria-label="Qualification wallet"
-          data-testid="qualification-wallet"
-        >
-          <div className={walletStyles.walletLead}>
-            <div className={walletStyles.walletLeadIcon} aria-hidden="true">
-              <ShieldCheck size={28} />
+      {/* Gamified Qualification Wallet Hero */}
+      <section
+        className={walletStyles.passportHeroShell}
+        aria-label="Qualification wallet"
+        data-testid="qualification-wallet"
+      >
+        <div className={walletStyles.passportHeroTop}>
+          {/* Animated Ring + Core Identity */}
+          <div className={walletStyles.passportIdentityCard}>
+            <div className={walletStyles.passportRingWrap}>
+              <svg viewBox="0 0 92 92" className="w-full h-full -rotate-90" aria-hidden="true">
+                <circle
+                  cx="46"
+                  cy="46"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-[var(--eiq-primary)]/15"
+                  strokeWidth="8"
+                />
+                <motion.circle
+                  cx="46"
+                  cy="46"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-[var(--eiq-primary)]"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  initial={prefersReducedMotion ? false : { strokeDashoffset: ringCircumference }}
+                  animate={{ strokeDashoffset: ringOffset }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.7, ease: [0.16, 1, 0.3, 1] }}
+                />
+              </svg>
+              <div className={walletStyles.passportRingCenter}>
+                <span
+                  className="text-xl font-display font-bold tabular-nums text-[#17132d] dark:text-[#f7f4ff]"
+                  data-testid="passport-completion-percentage"
+                >
+                  {completeness.overallPercentage}%
+                </span>
+                <span className="text-[11px] font-medium text-[#5030d5] dark:text-[#c4b5fd] tabular-nums">
+                  {unlockedStamps}/4 stamps
+                </span>
+              </div>
             </div>
-            <div className={walletStyles.walletLeadBody}>
-              <small>My qualification wallet</small>
-              <h2>{normalizedProfile.degree || 'Add your degree'}</h2>
-              <p className={walletStyles.walletLeadSub}>
-                {normalizedProfile.branch || 'Specialization not specified'}
-                {normalizedProfile.graduationYear
-                  ? ` · Class of ${normalizedProfile.graduationYear}`
-                  : ''}
-                {normalizedProfile.institution ? ` · ${normalizedProfile.institution}` : ''}
+
+            <div className={walletStyles.passportIdentityMeta}>
+              <div className="flex items-center gap-2 text-xs">
+                <span className={walletStyles.passportIdentityKicker}>{milestone.title}</span>
+                <span aria-hidden="true" className="text-[#463f62]/60 dark:text-[#d6ccef]/60">·</span>
+                <span className="text-[#463f62] dark:text-[#d6ccef] font-mono tabular-nums">
+                  {profile.lastUpdatedAt
+                    ? new Date(profile.lastUpdatedAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                      })
+                    : 'Not saved yet'}
+                </span>
+              </div>
+              <h2 className={walletStyles.passportIdentityName}>
+                {normalizedProfile.degree || 'Add your degree'}
+              </h2>
+              <p className={walletStyles.passportIdentitySub}>
+                {hasCoreEducation
+                  ? [
+                      normalizedProfile.branch || 'Specialization not added',
+                      `Class of ${normalizedProfile.graduationYear}`,
+                      normalizedProfile.institution,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : milestone.subtitle}
+              </p>
+              <p className="text-xs text-[#463f62]/85 dark:text-[#d6ccef]/80 mt-2">
+                Self-reported qualifications. Not an independently verified credential.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => requestStartEditSection('education')}
-              aria-label="Edit education"
-              title="Edit education"
-            >
-              <Edit3 size={18} aria-hidden="true" />
-            </button>
           </div>
 
-          <div className={walletStyles.walletTiles}>
+          {/* 4 Interactive Passport Stamps */}
+          <div className={walletStyles.stampGrid}>
             <button
               type="button"
-              onClick={() => requestStartEditSection('skills')}
+              onClick={() => requestSelectTab('skills')}
               data-testid="wallet-tile-skills"
+              data-unlocked={hasSkillsOrExams ? 'true' : 'false'}
+              data-active={activeTab === 'skills' ? 'true' : 'false'}
+              className={walletStyles.stampCard}
             >
-              <Code2 size={21} aria-hidden="true" />
-              <strong>
-                {normalizedProfile.skills.length}{' '}
-                {normalizedProfile.skills.length === 1 ? 'skill' : 'skills'}
-              </strong>
-              <span>Manage skills ↗</span>
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={walletStyles.stampIconBox} aria-hidden="true">
+                  <Code2 className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-sm font-display font-bold tabular-nums truncate">
+                    {normalizedProfile.skills.length}{' '}
+                    {normalizedProfile.skills.length === 1 ? 'skill' : 'skills'}
+                  </strong>
+                  <span className="block text-xs text-[var(--eiq-muted)] truncate">
+                    {normalizedProfile.skills.length > 0 ? 'Skills unlocked' : 'Add skills'}
+                  </span>
+                </div>
+              </div>
+              {hasSkillsOrExams && <CheckCircle2 className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" />}
             </button>
+
             <button
               type="button"
               onClick={() => requestStartEditSection('skills')}
               data-testid="wallet-tile-exams"
+              data-unlocked={examCount > 0 ? 'true' : 'false'}
+              className={walletStyles.stampCard}
             >
-              <GraduationCap size={21} aria-hidden="true" />
-              <strong>
-                {(normalizedProfile.examQualifications?.length ||
-                  normalizedProfile.qualifiedExams.length)}{' '}
-                {(normalizedProfile.examQualifications?.length ||
-                  normalizedProfile.qualifiedExams.length) === 1
-                  ? 'exam'
-                  : 'exams'}
-              </strong>
-              <span>Exam Passport ↗</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => requestStartEditSection('goals')}
-              data-testid="wallet-tile-goals"
-            >
-              <Compass size={21} aria-hidden="true" />
-              <strong>Career goals</strong>
-              <span>
-                {(normalizedProfile.opportunityTypesOfInterest || []).length > 0
-                  ? `${normalizedProfile.opportunityTypesOfInterest?.length} tracks selected ↗`
-                  : 'Manage interests ↗'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => requestStartEditSection('preferences')}
-              data-testid="wallet-tile-preferences"
-            >
-              <SlidersHorizontal size={21} aria-hidden="true" />
-              <strong>Preferences</strong>
-              <span>
-                {normalizedProfile.preferredWorkModes.slice(0, 2).join(' · ') || 'Manage settings'} ↗
-              </span>
-            </button>
-          </div>
-
-          <div className={walletStyles.walletFooter}>
-            <div className={walletStyles.walletProgress}>
-              <span className="text-xs font-semibold text-[var(--eiq-ink)] whitespace-nowrap">
-                Passport completeness
-              </span>
-              <div className={walletStyles.walletProgressTrack} aria-hidden="true">
-                <div
-                  className={walletStyles.walletProgressFill}
-                  style={{ width: `${completeness.overallPercentage}%` }}
-                />
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={walletStyles.stampIconBox} aria-hidden="true">
+                  <Award className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-sm font-display font-bold tabular-nums truncate">
+                    {examCount} {examCount === 1 ? 'exam' : 'exams'}
+                  </strong>
+                  <span className="block text-xs text-[var(--eiq-muted)] truncate">
+                    {examCount > 0 ? 'Exam Passport' : 'Optional bonus'}
+                  </span>
+                </div>
               </div>
-              <span
-                className="text-sm font-mono font-bold text-[var(--eiq-primary)] tabular-nums"
-                data-testid="passport-completion-percentage"
-              >
-                {completeness.overallPercentage}%
-              </span>
-              <span className="text-xs text-[var(--eiq-muted)] hidden sm:inline font-mono">
-                · Updated{' '}
-                {profile.lastUpdatedAt
-                  ? new Date(profile.lastUpdatedAt).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })
-                  : 'Active session'}
-              </span>
-            </div>
-            <p className={walletStyles.walletDisclaimer}>
-              Self-reported qualifications. Not an independently verified credential.
-            </p>
-          </div>
-        </section>
+              {examCount > 0 && <CheckCircle2 className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" />}
+            </button>
 
-        {/* Compact Progressive-Disclosure Live Eligibility Summary */}
-        <details
-          className={walletStyles.impactDisclosure}
-          
+            <button
+              type="button"
+              onClick={() => requestSelectTab('goals')}
+              data-testid="wallet-tile-goals"
+              data-unlocked={hasGoals ? 'true' : 'false'}
+              data-active={activeTab === 'goals' ? 'true' : 'false'}
+              className={walletStyles.stampCard}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={walletStyles.stampIconBox} aria-hidden="true">
+                  <Target className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-sm font-display font-bold truncate">
+                    Career goals
+                  </strong>
+                  <span className="block text-xs text-[var(--eiq-muted)] tabular-nums truncate">
+                    {tracksCount > 0 ? `${tracksCount} selected` : 'Pick tracks'}
+                  </span>
+                </div>
+              </div>
+              {hasGoals && <CheckCircle2 className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => requestSelectTab('preferences')}
+              data-testid="wallet-tile-preferences"
+              data-unlocked={hasPrefs ? 'true' : 'false'}
+              data-active={activeTab === 'preferences' ? 'true' : 'false'}
+              className={walletStyles.stampCard}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={walletStyles.stampIconBox} aria-hidden="true">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-sm font-display font-bold truncate">
+                    Preferences
+                  </strong>
+                  <span className="block text-xs text-[var(--eiq-muted)] truncate">
+                    {normalizedProfile.preferredWorkModes.slice(0, 2).join(' · ') || 'Set mode'}
+                  </span>
+                </div>
+              </div>
+              {hasPrefs && <CheckCircle2 className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Catalogue Impact Bar */}
+        <div
+          className={walletStyles.impactBarWrap}
           data-testid="passport-eligibility-breakdown"
         >
-          <summary>
-            <span>
-              Live catalogue eligibility summary ({opportunities.length} verified{' '}
-              {opportunities.length === 1 ? 'listing' : 'listings'})
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--eiq-ink)]">
+              Live fit across <span className="font-mono tabular-nums">{opportunities.length}</span> verified listings
             </span>
-            <span className="text-xs font-mono text-[var(--eiq-muted)] tabular-nums">
-              {catalogImpact.likelyEligibleCount} likely eligible ·{' '}
-              {catalogImpact.moreInfoNeededCount} needs info ·{' '}
-              {catalogImpact.potentialMismatchCount} mismatch
-            </span>
-          </summary>
-          <div className="pt-3 mt-3 border-t border-[var(--eiq-border)] space-y-3">
-            <p className="text-xs text-[var(--eiq-muted)] leading-relaxed">
-              {completeness.calculationExplanation}
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
-                <div className="text-xs font-semibold text-[var(--eiq-primary)]">Likely eligible</div>
-                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
-                  {catalogImpact.likelyEligibleCount}
-                </div>
-                <div className="text-xs text-[var(--eiq-muted)]">Stated rules pass</div>
-              </div>
-              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
-                <div className="text-xs font-semibold text-[var(--color-warning-text)]">More info needed</div>
-                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
-                  {catalogImpact.moreInfoNeededCount}
-                </div>
-                <div className="text-xs text-[var(--eiq-muted)]">Confirm score/skills</div>
-              </div>
-              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
-                <div className="text-xs font-semibold text-[var(--color-error)]">Potential mismatch</div>
-                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
-                  {catalogImpact.potentialMismatchCount}
-                </div>
-                <div className="text-xs text-[var(--eiq-muted)]">Batch/degree gap</div>
-              </div>
-              <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-3">
-                <div className="text-xs font-semibold text-[var(--eiq-muted)]">Not evaluated</div>
-                <div className="text-xl font-bold font-mono text-[var(--eiq-ink)] mt-0.5 tabular-nums">
-                  {catalogImpact.notEvaluatedCount}
-                </div>
-                <div className="text-xs text-[var(--eiq-muted)]">Needs core degree</div>
-              </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-[var(--eiq-muted)]">
+              <span className="text-[var(--color-success)] font-semibold">
+                {catalogImpact.likelyEligibleCount} eligible
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-[var(--color-warning-text)] font-semibold">
+                {catalogImpact.moreInfoNeededCount} needs info
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{catalogImpact.potentialMismatchCount} mismatch</span>
+              {catalogImpact.notEvaluatedCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{catalogImpact.notEvaluatedCount} pending degree</span>
+                </>
+              )}
             </div>
           </div>
-        </details>
-      </div>
+
+          <div className={walletStyles.impactBarTrack} role="img" aria-label={`Eligibility breakdown: ${catalogImpact.likelyEligibleCount} likely eligible, ${catalogImpact.moreInfoNeededCount} needs info, ${catalogImpact.potentialMismatchCount} mismatch, ${catalogImpact.notEvaluatedCount} not evaluated`}>
+            <motion.div
+              className="h-full bg-[var(--color-success)]"
+              initial={false}
+              animate={{ width: `${(catalogImpact.likelyEligibleCount / totalEvaluated) * 100}%` }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+            />
+            <motion.div
+              className="h-full bg-amber-400"
+              initial={false}
+              animate={{ width: `${(catalogImpact.moreInfoNeededCount / totalEvaluated) * 100}%` }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+            />
+            <motion.div
+              className="h-full bg-rose-400/75"
+              initial={false}
+              animate={{ width: `${(catalogImpact.potentialMismatchCount / totalEvaluated) * 100}%` }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+            />
+            <motion.div
+              className="h-full bg-[var(--eiq-border-strong)]"
+              initial={false}
+              animate={{ width: `${(catalogImpact.notEvaluatedCount / totalEvaluated) * 100}%` }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+            />
+          </div>
+        </div>
+      </section>
 
       {/* Status Banner */}
       {statusBanner && (
@@ -2390,9 +2797,7 @@ export function EligibilityPassportWorkspace({
         >
           <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-warning-text)]">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>
-              You have unsaved changes in this section. Discard edits?
-            </span>
+            <span>You have unsaved changes in this section. Discard edits?</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -2413,285 +2818,260 @@ export function EligibilityPassportWorkspace({
         </div>
       )}
 
-      {/* Missing Optional Information */}
+      {/* Quick-Win Missions Strip */}
       {completeness.missingRecommendations.length > 0 && (
-        <details
-          className="bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] rounded-2xl p-5"
-          data-testid="missing-optional-suggestions"
-        >
-          <summary className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--eiq-primary)] mb-3">
-            <Info className="w-4 h-4" aria-hidden="true" />
-            <span>Improve my matches</span>
-          </summary>
-          <div
-            className={`grid grid-cols-1 gap-3 ${
-              completeness.missingRecommendations.length === 1
-                ? 'md:grid-cols-1'
-                : completeness.missingRecommendations.length === 2
-                  ? 'md:grid-cols-2'
-                  : 'md:grid-cols-3'
-            }`}
-          >
+        <div className="space-y-2.5" data-testid="missing-optional-suggestions">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--eiq-muted)]">
+            <Zap className="w-3.5 h-3.5 text-[var(--eiq-primary)]" aria-hidden="true" />
+            <span>Quick wins to sharpen matches</span>
+          </div>
+          <div className={walletStyles.questStrip}>
             {completeness.missingRecommendations.slice(0, 3).map((item) => (
-              <div
+              <button
                 key={item.id}
-                className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-4 flex flex-col justify-between gap-2"
+                type="button"
+                onClick={() => requestStartEditSection(item.sectionId)}
+                className={walletStyles.questCard}
               >
-                <div>
-                  <div className="text-xs font-bold text-[var(--eiq-ink)]">{item.fieldLabel}</div>
-                  <p className="text-xs text-[var(--eiq-muted)] mt-1 leading-relaxed">{item.whyItHelps}</p>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[var(--eiq-ink)] truncate">{item.fieldLabel}</div>
+                  <p className="text-xs text-[var(--eiq-muted)] mt-0.5 line-clamp-1">{item.whyItHelps}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => requestStartEditSection(item.sectionId)}
-                  className="self-start text-xs font-semibold text-[var(--eiq-primary)] hover:underline inline-flex items-center gap-1 mt-1 cursor-pointer"
-                >
-                  <span>Add in {item.sectionId}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              </div>
+                <ArrowRight className="w-4 h-4 text-[var(--eiq-primary)] shrink-0" aria-hidden="true" />
+              </button>
             ))}
           </div>
-        </details>
+        </div>
       )}
 
-      {/* 4 Independent Editable Section Cards */}
-      <div className="space-y-5">
-        {/* SECTION 1: EDUCATION SUMMARY */}
-        <section
-          className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-6 shadow-[var(--eiq-shadow-sm)]"
-          data-testid="passport-section-education"
+      {/* Interactive Segmented Tab Rail */}
+      <div className={walletStyles.passportTabBar} role="tablist" aria-label="Passport sections">
+        {passportTabs.map((tab) => {
+          const Icon = tab.icon;
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => requestSelectTab(tab.id)}
+              data-testid={`passport-tab-${tab.id}`}
+              className={walletStyles.passportTabBtn}
+            >
+              {selected && (
+                <motion.span
+                  layoutId="passport-active-tab"
+                  className={walletStyles.passportTabHighlight}
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                />
+              )}
+              <span className={walletStyles.passportTabLabel}>
+                <Icon className="w-4 h-4" aria-hidden="true" />
+                <span>{tab.label}</span>
+                <span className={`text-xs font-mono tabular-nums ${selected ? 'text-white/80' : 'text-[var(--eiq-muted)]'}`}>
+                  {tab.shortBadge}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Focused Single-Section Content Panel */}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={`${activeTab}-${editingSection === activeTab ? 'edit' : 'view'}`}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--eiq-border)]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] flex items-center justify-center text-[var(--eiq-primary)]">
-                <GraduationCap className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">
-                  1. Education Summary
-                </h2>
-                <p className="text-xs text-[var(--eiq-muted)]">
-                  Degree track, specialization, academic stage, and cutoff checks.
-                </p>
-              </div>
-            </div>
-
-            {editingSection !== 'education' ? (
-              <button
-                type="button"
-                onClick={() => requestStartEditSection('education')}
-                data-testid="edit-section-education-btn"
-                className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
-                <span>Edit Education</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => requestCancelSection('education')}
-                  className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingProfile}
-                  onClick={() => handleSaveSection('education')}
-                  data-testid="save-section-education-btn"
-                  className="px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer"
-                >
-                  {isSavingProfile ? 'Saving...' : 'Save Education'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <details className="pt-3" open={editingSection === 'education' || undefined}>
-            {editingSection !== 'education' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
-            {editingSection === 'education' ? (
-              renderEducationForm()
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Status &amp; Stage
+          {activeTab === 'education' && (
+            <section
+              className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-[24px] p-5 sm:p-6 shadow-[var(--eiq-shadow-sm)]"
+              data-testid="passport-section-education"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[var(--eiq-border)]">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] flex items-center justify-center text-[var(--eiq-primary)]">
+                    <GraduationCap className="w-5 h-5" />
                   </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.educationStatus} · {normalizedProfile.academicStage}
+                  <div>
+                    <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">Education</h2>
+                    <p className="text-xs text-[var(--eiq-muted)]">Degree, branch, graduation batch, and optional score.</p>
                   </div>
                 </div>
+                {editingSection !== 'education' ? (
+                  <button
+                    type="button"
+                    onClick={() => requestStartEditSection('education')}
+                    data-testid="edit-section-education-btn"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
+                    <span>{hasCoreEducation ? 'Edit Education' : 'Add Education'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => requestCancelSection('education')}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer whitespace-nowrap"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingProfile}
+                      onClick={() => handleSaveSection('education')}
+                      data-testid="save-section-education-btn"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {isSavingProfile ? 'Saving…' : 'Save Education'}
+                    </button>
+                  </div>
+                )}
+              </div>
 
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Degree &amp; Stream
-                  </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.degree} · {normalizedProfile.branch || 'Not specified'}
-                  </div>
+              {editingSection === 'education' ? (
+                renderEducationForm()
+              ) : !hasCoreEducation ? (
+                <div className="rounded-2xl border border-dashed border-[var(--eiq-border-strong)] bg-[var(--eiq-canvas)] p-8 text-center space-y-3">
+                  <p className="text-sm font-semibold text-[var(--eiq-ink)]">No education details added yet</p>
+                  <p className="text-xs text-[var(--eiq-muted)] max-w-md mx-auto">
+                    Add your current stage, degree, and graduation year so EligibleIQ can check real batch and degree rules for you.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => requestStartEditSection('education')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold px-5 py-2.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add my education</span>
+                  </button>
                 </div>
-
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Institution &amp; Batch
-                  </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.institution || 'Not listed'} (Class of{' '}
-                    <span className="font-mono">{normalizedProfile.graduationYear}</span>)
-                  </div>
-                </div>
-
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Academic Score
-                  </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.academicScore
-                      ? `${normalizedProfile.academicScore} (${normalizedProfile.academicScoreType})`
-                      : 'Optional, not provided'}
-                  </div>
-                </div>
-              </div>
-            )}
-          </details>
-        </section>
-
-        {/* SECTION 2: SKILLS & EXPERIENCE */}
-        <section
-          className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-6 shadow-[var(--eiq-shadow-sm)]"
-          data-testid="passport-section-skills"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--eiq-border)]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--eiq-ice)] border border-[var(--eiq-blue)]/30 flex items-center justify-center text-[var(--eiq-blue)]">
-                <Code2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">
-                  2. Skills &amp; Experience
-                </h2>
-                <p className="text-xs text-[var(--eiq-muted)]">
-                  Current skills, growth goals, exam scorecards, and optional links.
-                </p>
-              </div>
-            </div>
-
-            {editingSection !== 'skills' ? (
-              <button
-                type="button"
-                onClick={() => requestStartEditSection('skills')}
-                data-testid="edit-section-skills-btn"
-                className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[var(--eiq-blue)]" />
-                <span>Edit Skills</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => requestCancelSection('skills')}
-                  className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingProfile}
-                  onClick={() => handleSaveSection('skills')}
-                  data-testid="save-section-skills-btn"
-                  className="px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer"
-                >
-                  {isSavingProfile ? 'Saving...' : 'Save Skills'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <details className="pt-3" open={editingSection === 'skills' || undefined}>
-            {editingSection !== 'skills' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
-            {editingSection === 'skills' ? (
-              renderSkillsForm()
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                    <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono mb-2">
-                      Skills You Have ({normalizedProfile.skills.length})
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {normalizedProfile.skills.length > 0 ? (
-                        normalizedProfile.skills.map((skill) => (
-                          <span
-                            key={skill}
-                            className="text-xs px-2.5 py-1 rounded-lg bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border border-[var(--eiq-border-strong)] font-medium"
-                          >
-                            {skill}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-xs text-[var(--eiq-muted)]">No current skills listed yet</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                    <div className="text-xs text-[var(--eiq-blue)] uppercase font-mono mb-2">
-                      Skills to Learn Next
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(normalizedProfile.skillsToLearn || []).length > 0 ? (
-                        normalizedProfile.skillsToLearn?.map((skill) => (
-                          <span
-                            key={skill}
-                            className="text-xs px-2.5 py-1 rounded-lg bg-[var(--eiq-ice)] text-[var(--eiq-blue)] border border-[var(--eiq-blue)]/30 font-medium"
-                          >
-                            {skill}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-xs text-[var(--eiq-muted)]">
-                          Optional, none listed
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                    <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                      Prior Experience
-                    </div>
+                    <div className="text-xs text-[var(--eiq-muted)]">Status &amp; Stage</div>
                     <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                      {normalizedProfile.experienceMonths} months formal experience
+                      {[normalizedProfile.educationStatus, normalizedProfile.academicStage].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-
                   <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                    <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                      Portfolio &amp; Proof Links
+                    <div className="text-xs text-[var(--eiq-muted)]">Degree &amp; Stream</div>
+                    <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
+                      {normalizedProfile.degree}{normalizedProfile.branch ? ` · ${normalizedProfile.branch}` : ''}
                     </div>
-                    <div className="text-xs text-[var(--eiq-muted)] mt-1 space-x-2">
-                      {normalizedProfile.githubUrl && (
-                        <span className="font-semibold text-[var(--eiq-blue)]">GitHub ✓</span>
-                      )}
-                      {normalizedProfile.portfolioUrl && (
-                        <span className="font-semibold text-[var(--eiq-blue)]">Portfolio ✓</span>
-                      )}
-                      {normalizedProfile.linkedInUrl && (
-                        <span className="font-semibold text-[var(--eiq-blue)]">LinkedIn ✓</span>
-                      )}
-                      {!normalizedProfile.githubUrl &&
-                        !normalizedProfile.portfolioUrl &&
-                        !normalizedProfile.linkedInUrl && <span>Optional, not provided</span>}
+                  </div>
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)]">Institution &amp; Batch</div>
+                    <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
+                      {normalizedProfile.institution || 'Not listed'}{' '}
+                      <span className="font-mono text-[var(--eiq-muted)]">({normalizedProfile.graduationYear})</span>
+                    </div>
+                  </div>
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)]">Academic Score</div>
+                    <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1 font-mono tabular-nums">
+                      {normalizedProfile.academicScore
+                        ? `${normalizedProfile.academicScore} (${normalizedProfile.academicScoreType})`
+                        : 'Optional'}
                     </div>
                   </div>
                 </div>
+              )}
+            </section>
+          )}
 
-                <div className="pt-2">
+          {activeTab === 'skills' && (
+            <section
+              className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-[24px] p-5 sm:p-6 shadow-[var(--eiq-shadow-sm)]"
+              data-testid="passport-section-skills"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[var(--eiq-border)]">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--eiq-ice)] border border-[var(--eiq-blue)]/30 flex items-center justify-center text-[var(--eiq-blue)]">
+                    <Code2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">Skills &amp; Exam Passport</h2>
+                    <p className="text-xs text-[var(--eiq-muted)]">Core skills, experience, proof links, and exam scorecards.</p>
+                  </div>
+                </div>
+                {editingSection !== 'skills' ? (
+                  <button
+                    type="button"
+                    onClick={() => requestStartEditSection('skills')}
+                    data-testid="edit-section-skills-btn"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[var(--eiq-blue)]" />
+                    <span>{hasSkillsOrExams ? 'Edit Skills' : 'Add Skills'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => requestCancelSection('skills')}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer whitespace-nowrap"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingProfile}
+                      onClick={() => handleSaveSection('skills')}
+                      data-testid="save-section-skills-btn"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {isSavingProfile ? 'Saving…' : 'Save Skills'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {editingSection === 'skills' ? (
+                renderSkillsForm()
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                      <div className="text-xs text-[var(--eiq-muted)] mb-2 tabular-nums">
+                        Skills you have ({normalizedProfile.skills.length})
+                      </div>
+                      {normalizedProfile.skills.length > 0 ? (
+                        <p className="text-sm font-medium text-[var(--eiq-ink)] leading-relaxed">
+                          {normalizedProfile.skills.join(' · ')}
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => requestStartEditSection('skills')}
+                          className="text-xs font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
+                        >
+                          + Tap to add your first skill
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                      <div className="text-xs text-[var(--eiq-muted)] mb-2">Experience &amp; links</div>
+                      <div className="text-sm font-semibold text-[var(--eiq-ink)] tabular-nums">
+                        {normalizedProfile.experienceMonths} months formal experience
+                      </div>
+                      <div className="text-xs text-[var(--eiq-muted)] mt-1 flex flex-wrap gap-2">
+                        {normalizedProfile.githubUrl && <span className="text-[var(--eiq-blue)] font-semibold">GitHub added</span>}
+                        {normalizedProfile.portfolioUrl && <span className="text-[var(--eiq-blue)] font-semibold">Portfolio added</span>}
+                        {normalizedProfile.linkedInUrl && <span className="text-[var(--eiq-blue)] font-semibold">LinkedIn added</span>}
+                        {!normalizedProfile.githubUrl && !normalizedProfile.portfolioUrl && !normalizedProfile.linkedInUrl && (
+                          <span>No links added yet</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <ExamPassportOverview
                     examQualifications={normalizedProfile.examQualifications}
                     qualifiedExams={normalizedProfile.qualifiedExams}
@@ -2699,226 +3079,189 @@ export function EligibilityPassportWorkspace({
                     onManageExams={() => requestStartEditSection('skills')}
                   />
                 </div>
-              </div>
-            )}
-          </details>
-        </section>
+              )}
+            </section>
+          )}
 
-        {/* SECTION 3: CAREER INTERESTS & GOALS */}
-        <section
-          className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-6 shadow-[var(--eiq-shadow-sm)]"
-          data-testid="passport-section-goals"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--eiq-border)]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] flex items-center justify-center text-[var(--eiq-primary)]">
-                <Compass className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">
-                  3. Career Interests &amp; Goals
-                </h2>
-                <p className="text-xs text-[var(--eiq-muted)]">
-                  Target opportunity tracks, preferred roles, domains, and focus.
-                </p>
-              </div>
-            </div>
-
-            {editingSection !== 'goals' ? (
-              <button
-                type="button"
-                onClick={() => requestStartEditSection('goals')}
-                data-testid="edit-section-goals-btn"
-                className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
-                <span>Edit Goals</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => requestCancelSection('goals')}
-                  className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingProfile}
-                  onClick={() => handleSaveSection('goals')}
-                  data-testid="save-section-goals-btn"
-                  className="px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer"
-                >
-                  {isSavingProfile ? 'Saving...' : 'Save Goals'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <details className="pt-3" open={editingSection === 'goals' || undefined}>
-            {editingSection !== 'goals' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
-            {editingSection === 'goals' ? (
-              renderGoalsForm()
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono mb-2">
-                    Target Tracks
+          {activeTab === 'goals' && (
+            <section
+              className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-[24px] p-5 sm:p-6 shadow-[var(--eiq-shadow-sm)]"
+              data-testid="passport-section-goals"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[var(--eiq-border)]">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--eiq-soft)] border border-[var(--eiq-border-strong)] flex items-center justify-center text-[var(--eiq-primary)]">
+                    <Compass className="w-5 h-5" />
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(normalizedProfile.opportunityTypesOfInterest || []).map((t) => (
-                      <span
-                        key={t}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-[var(--eiq-soft-alt)] text-[var(--eiq-ink)] border border-[var(--eiq-border)]"
-                      >
-                        {t}
-                      </span>
-                    ))}
+                  <div>
+                    <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">Career Interests &amp; Goals</h2>
+                    <p className="text-xs text-[var(--eiq-muted)]">Target tracks, categories, roles, and focus statement.</p>
                   </div>
                 </div>
+                {editingSection !== 'goals' ? (
+                  <button
+                    type="button"
+                    onClick={() => requestStartEditSection('goals')}
+                    data-testid="edit-section-goals-btn"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[var(--eiq-primary)]" />
+                    <span>{hasGoals ? 'Edit Goals' : 'Add Goals'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => requestCancelSection('goals')}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer whitespace-nowrap"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingProfile}
+                      onClick={() => handleSaveSection('goals')}
+                      data-testid="save-section-goals-btn"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {isSavingProfile ? 'Saving…' : 'Save Goals'}
+                    </button>
+                  </div>
+                )}
+              </div>
 
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono mb-2">
-                    Catalog Categories
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {normalizedProfile.interests.map((cat) => (
-                      <span
-                        key={cat}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-[var(--eiq-ice)] text-[var(--eiq-blue)] border border-[var(--eiq-blue)]/30"
-                      >
-                        {cat}
-                      </span>
-                    ))}
-                  </div>
+              {editingSection === 'goals' ? (
+                renderGoalsForm()
+              ) : !hasGoals ? (
+                <div className="rounded-2xl border border-dashed border-[var(--eiq-border-strong)] bg-[var(--eiq-canvas)] p-8 text-center space-y-3">
+                  <p className="text-sm font-semibold text-[var(--eiq-ink)]">No career goals selected yet</p>
+                  <p className="text-xs text-[var(--eiq-muted)] max-w-md mx-auto">
+                    Tell us whether you are chasing internships, scholarships, hackathons, or research roles.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => requestStartEditSection('goals')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold px-5 py-2.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Pick my goals</span>
+                  </button>
                 </div>
-
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono mb-2">
-                    Roles &amp; Career Focus
-                  </div>
-                  <div className="text-xs text-[var(--eiq-muted)]">
-                    {(normalizedProfile.preferredRoles || []).length > 0
-                      ? normalizedProfile.preferredRoles?.join(', ')
-                      : 'Open to matching STEM & fresher roles'}
-                  </div>
-                  {normalizedProfile.careerGoals && (
-                    <p className="text-xs text-[var(--eiq-ink)] mt-2 italic">
-                      &ldquo;{normalizedProfile.careerGoals}&rdquo;
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)] mb-1.5">Target tracks</div>
+                    <p className="text-sm font-medium text-[var(--eiq-ink)] leading-relaxed">
+                      {(normalizedProfile.opportunityTypesOfInterest || []).join(' · ') || 'None selected'}
                     </p>
-                  )}
-                </div>
-              </div>
-            )}
-          </details>
-        </section>
-
-        {/* SECTION 4: OPPORTUNITY PREFERENCES & ELIGIBILITY DETAILS */}
-        <section
-          className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-2xl p-6 shadow-[var(--eiq-shadow-sm)]"
-          data-testid="passport-section-preferences"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--eiq-border)]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] flex items-center justify-center text-[var(--color-warning-text)]">
-                <SlidersHorizontal className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">
-                  4. Preferences &amp; Optional Eligibility Details
-                </h2>
-                <p className="text-xs text-[var(--eiq-muted)]">
-                  Work modes, preferred cities, alert cadence, and optional context.
-                </p>
-              </div>
-            </div>
-
-            {editingSection !== 'preferences' ? (
-              <button
-                type="button"
-                onClick={() => requestStartEditSection('preferences')}
-                data-testid="edit-section-preferences-btn"
-                className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[var(--color-warning-text)]" />
-                <span>Edit Preferences</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => requestCancelSection('preferences')}
-                  className="px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingProfile}
-                  onClick={() => handleSaveSection('preferences')}
-                  data-testid="save-section-preferences-btn"
-                  className="px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer"
-                >
-                  {isSavingProfile ? 'Saving...' : 'Save Preferences'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <details className="pt-3" open={editingSection === 'preferences' || undefined}>
-            {editingSection !== 'preferences' && <summary className="cursor-pointer text-sm font-semibold text-[var(--eiq-primary)] mb-2">View details</summary>}
-            {editingSection === 'preferences' ? (
-              renderPreferencesForm()
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Work Modes
                   </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.preferredWorkModes.join(', ') || 'Any mode'}
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)] mb-1.5">Catalogue categories</div>
+                    <p className="text-sm font-medium text-[var(--eiq-ink)] leading-relaxed">
+                      {normalizedProfile.interests.join(' · ') || 'None selected'}
+                    </p>
                   </div>
-                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5">
-                    {normalizedProfile.willingToRelocate}
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)] mb-1.5">Roles &amp; focus</div>
+                    <p className="text-sm text-[var(--eiq-ink)] leading-relaxed">
+                      {(normalizedProfile.preferredRoles || []).join(', ') || 'Open to matching roles'}
+                    </p>
+                    {normalizedProfile.careerGoals && (
+                      <p className="text-xs text-[var(--eiq-muted)] mt-2">&ldquo;{normalizedProfile.careerGoals}&rdquo;</p>
+                    )}
                   </div>
                 </div>
+              )}
+            </section>
+          )}
 
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Preferred Locations
+          {activeTab === 'preferences' && (
+            <section
+              className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-[24px] p-5 sm:p-6 shadow-[var(--eiq-shadow-sm)]"
+              data-testid="passport-section-preferences"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[var(--eiq-border)]">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] flex items-center justify-center text-[var(--color-warning-text)]">
+                    <SlidersHorizontal className="w-5 h-5" />
                   </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.preferredLocations.join(', ') || 'Pan-India / Remote'}
+                  <div>
+                    <h2 className="text-base font-bold font-display text-[var(--eiq-ink)]">Preferences &amp; Context</h2>
+                    <p className="text-xs text-[var(--eiq-muted)]">Work modes, cities, alert cadence, and optional scholarship context.</p>
                   </div>
                 </div>
-
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Alert Cadence
+                {editingSection !== 'preferences' ? (
+                  <button
+                    type="button"
+                    onClick={() => requestStartEditSection('preferences')}
+                    data-testid="edit-section-preferences-btn"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-ink)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[var(--color-warning-text)]" />
+                    <span>{hasPrefs ? 'Edit Preferences' : 'Add Preferences'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => requestCancelSection('preferences')}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] text-xs font-semibold text-[var(--eiq-muted)] cursor-pointer whitespace-nowrap"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingProfile}
+                      onClick={() => handleSaveSection('preferences')}
+                      data-testid="save-section-preferences-btn"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--eiq-action)] hover:bg-[var(--eiq-action-hover)] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {isSavingProfile ? 'Saving…' : 'Save Preferences'}
+                    </button>
                   </div>
-                  <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
-                    {normalizedProfile.digestFrequency} Digest
-                  </div>
-                  <div className="text-xs text-[var(--eiq-muted)] mt-0.5">
-                    Quiet hours: {normalizedProfile.quietHours}
-                  </div>
-                </div>
-
-                <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
-                  <div className="text-xs text-[var(--eiq-muted)] uppercase font-mono">
-                    Optional Context
-                  </div>
-                  <div className="text-xs text-[var(--eiq-muted)] mt-1 space-y-0.5">
-                    <div>Citizenship: {normalizedProfile.nationalityEligibility}</div>
-                    <div>Income: {normalizedProfile.incomeBracketEligibility}</div>
-                  </div>
-                </div>
+                )}
               </div>
-            )}
-          </details>
-        </section>
-      </div>
+
+              {editingSection === 'preferences' ? (
+                renderPreferencesForm()
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)]">Work modes</div>
+                    <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
+                      {normalizedProfile.preferredWorkModes.join(' · ') || 'Not set'}
+                    </div>
+                  </div>
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)]">Preferred cities</div>
+                    <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
+                      {normalizedProfile.preferredLocations.join(', ') || 'Anywhere / Remote'}
+                    </div>
+                  </div>
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)]">Alert cadence</div>
+                    <div className="text-sm font-semibold text-[var(--eiq-ink)] mt-1">
+                      {normalizedProfile.digestFrequency}
+                    </div>
+                    {normalizedProfile.quietHours && (
+                      <div className="text-xs text-[var(--eiq-muted)] mt-0.5 font-mono">
+                        Quiet: {normalizedProfile.quietHours}
+                      </div>
+                    )}
+                  </div>
+                  <div className="bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl p-4">
+                    <div className="text-xs text-[var(--eiq-muted)]">Optional context</div>
+                    <div className="text-xs text-[var(--eiq-muted)] mt-1 space-y-0.5">
+                      <div>Citizenship: {normalizedProfile.nationalityEligibility}</div>
+                      <div>Income: {normalizedProfile.incomeBracketEligibility}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

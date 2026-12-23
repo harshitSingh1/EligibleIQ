@@ -19,7 +19,7 @@
 import {
   StudentProfile,
   TrackedApplication,
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE,
   OpportunityCategory,
   WorkMode,
 } from '@/lib/opportunities-data';
@@ -1184,7 +1184,7 @@ export function clearMaukaLoopLocalData(
 
   return {
     clearedKeys,
-    resetProfile: { ...DEFAULT_STUDENT_PROFILE },
+    resetProfile: { ...EMPTY_STUDENT_PROFILE },
   };
 }
 

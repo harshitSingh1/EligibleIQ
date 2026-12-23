@@ -526,6 +526,20 @@ export function withoutDemoPassport(p: StudentProfile): StudentProfile {
   const clean = {...p, degree:'', branch:'', academicStage:EMPTY_STUDENT_PROFILE.academicStage,
     institution:'', graduationYear:0, skills:[], interests:[], preferredLocations:[],
     preferredWorkModes:[], onboardingCompleted:false};
+  if (clean.courseName === seed.degree) clean.courseName = '';
+  if (clean.currentSemester === seed.academicStage) clean.currentSemester = '';
+  if (
+    JSON.stringify(clean.opportunityTypesOfInterest) ===
+    JSON.stringify(['Internships', 'Scholarships', 'Hackathons', 'Research opportunities'])
+  ) {
+    clean.opportunityTypesOfInterest = [];
+  }
+  if (
+    JSON.stringify(clean.preferredRoles) ===
+    JSON.stringify(['Software Engineering Intern', 'Research Intern / Fellow'])
+  ) {
+    clean.preferredRoles = [];
+  }
   if (p.digestFrequency === seed.digestFrequency && p.quietHours === seed.quietHours) {
     clean.digestFrequency = 'Paused';
     clean.quietHours = '';

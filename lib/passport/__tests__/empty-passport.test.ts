@@ -1,4 +1,9 @@
 import { expect, test } from 'bun:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { EligibilityPassportWorkspace } from '../../../components/EligibilityPassportWorkspace';
+import { mergeCloudAndLocalProfile } from '../../dashboard/dashboard-selectors';
+import { clearMaukaLoopLocalData } from '../../settings/settings-engine';
 import { DEFAULT_STUDENT_PROFILE, EMPTY_STUDENT_PROFILE, omitUnsetEducation, withoutDemoPassport } from '../../opportunities-data';
 import { calculatePassportCompleteness, normalizeStudentPassport } from '../passport-engine';
 
@@ -18,12 +23,76 @@ test('a new account gets no invented education, skills, goals or progress', () =
 });
 
 test('discard only the old example, preserving identity and custom data', () => {
-  const old = {...DEFAULT_STUDENT_PROFILE, uid:'member', displayName:'User'};
+  const old = {
+    ...DEFAULT_STUDENT_PROFILE,
+    uid: 'member',
+    displayName: 'User',
+    courseName: DEFAULT_STUDENT_PROFILE.degree,
+    currentSemester: DEFAULT_STUDENT_PROFILE.academicStage,
+    opportunityTypesOfInterest: ['Internships', 'Scholarships', 'Hackathons', 'Research opportunities'],
+    preferredRoles: ['Software Engineering Intern', 'Research Intern / Fellow'],
+  };
   const cleaned = withoutDemoPassport(old);
   expect(cleaned.uid).toBe('member');
   expect(cleaned.degree).toBe('');
+  expect(cleaned.courseName).toBe('');
+  expect(cleaned.currentSemester).toBe('');
+  expect(cleaned.opportunityTypesOfInterest).toEqual([]);
+  expect(cleaned.preferredRoles).toEqual([]);
   expect(calculatePassportCompleteness(cleaned).overallPercentage).toBe(0);
   const changed = {...old, institution:'My university'};
   expect(withoutDemoPassport(changed)).toEqual(changed);
   expect(calculatePassportCompleteness({...EMPTY_STUDENT_PROFILE, skills:['SQL']}).overallPercentage).toBeGreaterThan(0);
 });
+
+test('empty cloud/local merge and local data reset never fall back to demo seed data', () => {
+  const merged = mergeCloudAndLocalProfile(null, null, 'new-uid');
+  expect(merged.uid).toBe('new-uid');
+  expect(merged.degree).toBe('');
+  expect(merged.skills).toEqual([]);
+  expect(merged.onboardingCompleted).toBe(false);
+
+  const cleared = clearMaukaLoopLocalData(null);
+  expect(cleared.resetProfile.degree).toBe('');
+  expect(cleared.resetProfile.skills).toEqual([]);
+  expect(cleared.resetProfile.onboardingCompleted).toBe(false);
+});
+
+test('redesigned EligibilityPassportWorkspace renders onboarding for blank profile and tabbed overview with Start fresh', () => {
+  const blankProfile = normalizeStudentPassport({ uid: 'fresh', displayName: 'Fresh User' });
+
+  const onboardingHtml = renderToStaticMarkup(
+    React.createElement(EligibilityPassportWorkspace, {
+      profile: blankProfile,
+      opportunities: [],
+      isAuthenticated: true,
+      onSaveProfile: () => {},
+      onExploreOpportunities: () => {},
+    })
+  );
+  expect(onboardingHtml).toContain('data-testid="onboarding-intro-screen"');
+  expect(onboardingHtml).toContain('Quick Passport Setup');
+  expect(onboardingHtml).toContain('0%');
+  expect(onboardingHtml).toContain('Blank slate');
+  expect(onboardingHtml).toContain('Go to Passport overview');
+
+  const overviewHtml = renderToStaticMarkup(
+    React.createElement(EligibilityPassportWorkspace, {
+      profile: blankProfile,
+      opportunities: [],
+      isAuthenticated: true,
+      initialMode: 'overview',
+      onSaveProfile: () => {},
+      onExploreOpportunities: () => {},
+    })
+  );
+  expect(overviewHtml).toContain('data-testid="reset-passport-trigger-btn"');
+  expect(overviewHtml).toContain('Start fresh');
+  expect(overviewHtml).toContain('data-testid="passport-tab-education"');
+  expect(overviewHtml).toContain('data-testid="passport-tab-skills"');
+  expect(overviewHtml).toContain('data-testid="passport-tab-goals"');
+  expect(overviewHtml).toContain('data-testid="passport-tab-preferences"');
+  expect(overviewHtml).toContain('No education details added yet');
+  expect(overviewHtml).toContain('0/4 stamps');
+});
+

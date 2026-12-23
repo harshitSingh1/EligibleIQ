@@ -23,7 +23,7 @@ import {
   PassportEligibilityState,
   ApplicationStage,
   OpportunityCategory,
-  DEFAULT_STUDENT_PROFILE,
+  EMPTY_STUDENT_PROFILE,
   RECURRING_PROGRAMS,
   evaluateEligibility,
   getDeadlineMetrics,
@@ -140,7 +140,7 @@ export function mergeCloudAndLocalProfile(
   authenticatedUid: string
 ): StudentProfile {
   if (!cloudData && !localProfile) {
-    return { ...DEFAULT_STUDENT_PROFILE, uid: authenticatedUid };
+    return { ...EMPTY_STUDENT_PROFILE, uid: authenticatedUid };
   }
 
   // Guard: If localProfile belongs to a DIFFERENT authenticated user (not 'guest' and not authenticatedUid),
@@ -155,7 +155,7 @@ export function mergeCloudAndLocalProfile(
 
   if (!cloudData) {
     return normalizeStudentPassport({
-      ...(safeLocal || DEFAULT_STUDENT_PROFILE),
+      ...(safeLocal || EMPTY_STUDENT_PROFILE),
       uid: authenticatedUid,
     });
   }

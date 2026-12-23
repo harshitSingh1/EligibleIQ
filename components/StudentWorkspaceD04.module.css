@@ -1191,8 +1191,296 @@
   .trackerStatBtn,
   .stageGroupNode,
   .stageChip,
-  .kanbanCard {
+  .kanbanCard,
+  .questCard,
+  .stampCard,
+  .passportTabBtn {
     transition: none;
     transform: none;
+  }
+}
+
+/* Gamified Eligibility Passport Hub */
+.passportHeroShell {
+  display: grid;
+  gap: 18px;
+  padding: clamp(18px, 3vw, 28px);
+  border-radius: 26px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+  box-shadow: var(--eiq-shadow-sm);
+}
+
+.passportHeroTop {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.passportIdentityCard {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 22px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #f3eeff 0%, #e7efff 100%);
+  border: 1px solid #d5c9fa;
+  color: #17132d;
+  min-width: 0;
+}
+
+:global(.dark) .passportIdentityCard {
+  background: linear-gradient(135deg, #271e4c 0%, #16223e 100%);
+  border-color: #463b78;
+  color: #f7f4ff;
+}
+
+.passportRingWrap {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.passportRingCenter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  text-align: center;
+}
+
+.passportIdentityMeta {
+  min-width: 0;
+  flex: 1;
+}
+
+.passportIdentityKicker {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #5030d5;
+}
+
+:global(.dark) .passportIdentityKicker {
+  color: #c4b5fd;
+}
+
+.passportIdentityName {
+  font-family: var(--eiq-display);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: #17132d;
+  margin-top: 2px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+:global(.dark) .passportIdentityName {
+  color: #f7f4ff;
+}
+
+.passportIdentitySub {
+  font-size: 0.9rem;
+  color: #463f62;
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+:global(.dark) .passportIdentitySub {
+  color: #d6ccef;
+}
+
+.stampGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stampCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-canvas);
+  color: var(--eiq-ink);
+  text-align: left;
+  cursor: pointer;
+  min-height: 68px;
+  min-width: 0;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+.stampCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--eiq-primary);
+  background: var(--eiq-soft-alt);
+}
+
+.stampCard[data-unlocked='true'] {
+  background: var(--eiq-soft);
+  border-color: var(--eiq-border-strong);
+}
+
+.stampCard[data-active='true'] {
+  border-color: var(--eiq-primary);
+  box-shadow: 0 0 0 1px var(--eiq-primary);
+}
+
+.stampIconBox {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--eiq-surface);
+  color: var(--eiq-muted);
+  border: 1px solid var(--eiq-border);
+}
+
+.stampCard[data-unlocked='true'] .stampIconBox {
+  background: var(--eiq-action);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.impactBarWrap {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--eiq-border);
+}
+
+.impactBarTrack {
+  display: flex;
+  height: 9px;
+  width: 100%;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--eiq-soft-alt);
+  gap: 2px;
+}
+
+.passportTabBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 16px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+}
+
+.passportTabBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--eiq-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.passportTabBtn:hover {
+  color: var(--eiq-ink);
+}
+
+.passportTabBtn[aria-selected='true'] {
+  color: #ffffff;
+}
+
+.passportTabHighlight {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--eiq-action);
+  z-index: 0;
+}
+
+.passportTabLabel {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.questStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+}
+
+.questCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--eiq-border);
+  background: var(--eiq-surface);
+  color: var(--eiq-ink);
+  text-align: left;
+  cursor: pointer;
+  min-height: 58px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+.questCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--eiq-primary);
+  background: var(--eiq-soft-alt);
+}
+
+.stampCard:focus-visible,
+.passportTabBtn:focus-visible,
+.questCard:focus-visible {
+  outline: 2px solid var(--eiq-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 960px) {
+  .passportHeroTop {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .passportIdentityCard {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .stampGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .passportTabBar {
+    overflow-x: auto;
+    flex-wrap: nowrap;
   }
 }
