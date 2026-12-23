@@ -7,6 +7,16 @@ import { clearMaukaLoopLocalData } from '../../settings/settings-engine';
 import { DEFAULT_STUDENT_PROFILE, EMPTY_STUDENT_PROFILE, omitUnsetEducation, withoutDemoPassport } from '../../opportunities-data';
 import { calculatePassportCompleteness, normalizeStudentPassport } from '../passport-engine';
 
+test('quick setup can reach full completion with no experience or alerts', () => {
+  const profile = normalizeStudentPassport({ ...EMPTY_STUDENT_PROFILE, educationStatus: 'Undergraduate',
+    degree: 'LLB', branch: 'Law', institution: 'College', graduationYear: 2027, academicStage: 'Third Year',
+    interests: ['Internships'], skills: ['Research'], areasOfInterest: ['Research'], preferredIndustries: ['Law'],
+    preferredRoles: ['Intern'], preferredLocations: ['Delhi'], preferredWorkModes: ['Remote'], onboardingCompleted: true });
+  expect(calculatePassportCompleteness(profile).overallPercentage).toBe(100);
+  expect(calculatePassportCompleteness({ ...profile, educationStatus: 'School / Pre-university',
+    academicStage: EMPTY_STUDENT_PROFILE.academicStage, branch: '' }).overallPercentage).toBe(100);
+});
+
 test('a new account gets no invented education, skills, goals or progress', () => {
   const p = normalizeStudentPassport({ uid: 'new', displayName: 'New member' });
   expect(p.degree).toBe('');

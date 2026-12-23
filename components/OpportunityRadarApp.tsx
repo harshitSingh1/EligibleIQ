@@ -1033,6 +1033,11 @@ export default function OpportunityRadarApp({
     }
 
     const uid = canonicalIdentity.canonicalUid;
+    if (contextProfile.uid === uid) {
+      queueMicrotask(() => {
+        if (liveIdentityRef.current.canonicalUid === uid) setProfile(contextProfile);
+      });
+    }
     if (studentSyncStatus.syncing || studentSyncStatus.syncedUid !== uid) {
       return;
     }
@@ -1059,7 +1064,7 @@ export default function OpportunityRadarApp({
           initialOwnedCacheRef.current?.uid === uid
             ? initialOwnedCacheRef.current
             : null;
-        if (ownCache?.profile) {
+        if (contextProfile.uid !== uid && ownCache?.profile) {
           setProfile(withoutDemoPassport(ownCache.profile));
         }
         if (ownCache?.applications.length) {

@@ -228,6 +228,18 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
   ][step];
   const field = 'block w-full min-w-0 mt-2 p-3 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-base font-normal text-[var(--eiq-ink)] focus:border-[var(--eiq-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--eiq-primary)]/25';
   const chip = 'rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] px-4 py-3 text-sm font-semibold cursor-pointer motion-safe:transition-all motion-safe:hover:-translate-y-0.5 hover:border-[var(--eiq-primary)] aria-pressed:bg-[var(--eiq-action)] aria-pressed:border-[var(--eiq-action)] aria-pressed:text-white aria-pressed:shadow-md';
+  const choice = (label: string, key: 'areasOfInterest' | 'preferredIndustries' | 'preferredRoles' | 'preferredLocations' | 'preferredWorkModes', options: readonly string[]) => {
+    const values = draft[key] ?? [];
+    return <label className="block text-sm font-semibold mt-4">{label}
+      <select className={field} value={values[0] ?? ''} onChange={e => {
+        const selected = e.target.value;
+        update({ [key]: Array.from(new Set([selected, ...values.slice(1)].filter(Boolean))) });
+      }}>
+        <option value="">Choose later</option>
+        {Array.from(new Set([...values, ...options])).map(v => <option key={v}>{v}</option>)}
+      </select>
+    </label>;
+  };
   const go = (next: number) => {
     setDirection(next >= step ? 1 : -1);
     setStep(next);
@@ -405,6 +417,9 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
                     </motion.button>
                   ))}
                 </div>
+                {choice('Main interest', 'areasOfInterest', AREAS_OF_INTEREST_OPTIONS)}
+                {choice('Preferred industry', 'preferredIndustries', PREFERRED_INDUSTRIES_OPTIONS)}
+                {choice('Target role', 'preferredRoles', PREFERRED_ROLES_OPTIONS)}
               </div>
             )}
 
@@ -428,6 +443,15 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
                 <label className="block mt-5 text-sm font-semibold">
                   Prior formal experience (months)
                   <input className={field} type="number" min={0} max={120} value={draft.experienceMonths} onChange={e => update({ experienceMonths: Number(e.target.value) })} />
+                </label>
+                <div className="grid gap-x-3 sm:grid-cols-2">
+                  {choice('Work mode', 'preferredWorkModes', ['Remote', 'Hybrid', 'On-site'])}
+                  {choice('Preferred location', 'preferredLocations', INDIAN_LOCATION_OPTIONS)}
+                </div>
+                <label className="block text-sm font-semibold mt-4">Deadline reminders
+                  <select className={field} value={draft.digestFrequency} onChange={e => update({ digestFrequency: e.target.value as StudentProfile['digestFrequency'] })}>
+                    {['Paused', 'Daily', 'Weekly', 'Closing Soon Only'].map(v => <option key={v}>{v}</option>)}
+                  </select>
                 </label>
               </>
             )}
@@ -453,7 +477,7 @@ function QuickPassport({ draft, update, save, busy, percent, likelyCount, totalC
             className="rounded-xl px-3 sm:px-6 py-3 text-sm sm:text-base text-white bg-[var(--eiq-action)] font-semibold shadow-[var(--eiq-shadow-glow)] hover:bg-[var(--eiq-action-hover)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 inline-flex items-center gap-2"
             onClick={() => step === 3 ? save() : go(step + 1)}
           >
-            <span>{busy ? 'Saving…' : step === 3 ? 'Save Passport' : step === 2 && !draft.interests.length ? 'Skip for now' : 'Continue'}</span>
+            <span>{busy ? 'Saving…' : step === 3 ? 'Save Passport' : step === 2 && !draft.interests.length && !draft.preferredRoles?.length && !draft.preferredIndustries?.length && !draft.areasOfInterest?.length ? 'Skip for now' : 'Continue'}</span>
             {!busy && (step === 3 ? <CheckCircle2 className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />)}
           </motion.button>
         </div>

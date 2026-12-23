@@ -591,7 +591,7 @@ export function partitionStudentPatch(
     reject('Invalid preferred work mode');
   }
   for (const [key, min, max] of [
-    ['graduationYear', 2015, 2032],
+    ['graduationYear', 2015, 2033],
     ['experienceMonths', 0, 120],
   ] as const) {
     if (body[key] !== undefined) {

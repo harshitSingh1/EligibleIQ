@@ -500,6 +500,10 @@ export function calculatePassportCompleteness(
     },
   ];
 
+  if (isSchoolStudent) {
+    // Quick setup does not ask school students for a university year.
+    eduChecks.splice(2, 1);
+  }
   if (!isSchoolStudent) {
     eduChecks.push({
       label: 'Stream / specialization',
@@ -792,4 +796,3 @@ export function deriveAcademicStageFromEducation(
 }
 
 export * from '@/lib/passport/eligibility-recommendation-engine';
-

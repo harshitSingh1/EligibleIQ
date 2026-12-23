@@ -1,5 +1,6 @@
 'use client';
 import {useRef,useEffect} from 'react';
+import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {Menu,X,ChevronDown,Bell,Search} from 'lucide-react';
 import BrandLogo from './BrandLogo';
@@ -39,18 +40,18 @@ export default function SiteNavigation(){
  [['Passport','/?tab=passport'],['For organizations','/organizations']];
  const more=user?explore:explore.slice(0,-1);
  const account=[['Saved','/?tab=saved'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
- const links=(items:string[][])=>items.map(([name,url])=><a key={url} href={url} onClick={close}>{name}</a>);
- const actions=user?<>{links(account)}<button onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><a href="/sign-in">Sign in</a><a className={styles.cta} href="/sign-up">Sign up</a></>:null;
+ const links=(items:string[][])=>items.map(([name,url])=><Link prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
+ const actions=user?<>{links(account)}<button onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
  return <div className={styles.space}>
    <header ref={bar} className={styles.bar} data-testid="global-navbar">
     <nav aria-label="Main" onClick={event=>{
       const summary=(event.target as Element).closest('summary');
       if(summary)bar.current?.querySelectorAll('details').forEach(d=>{if(!d.contains(summary))d.open=false});
     }}>
-      <a href="/" aria-label="EligibleIQ - Return to Homepage"><BrandLogo size="sm" showWordmark /></a>
+      <Link prefetch={false} href="/" aria-label="EligibleIQ - Return to Homepage"><BrandLogo size="sm" showWordmark /></Link>
       <div className={styles.desktop}><details><summary>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details>{links(primary)}</div>
       <div className={styles.end}>
-       {path==='/'||path==='/settings'?<div className="flex" id="eligibleiq-notifications"/>:<><a href="/?search=1" aria-label="Search opportunities"><Search size={18}/></a>{user&&<a href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></a>}</>}
+       {path==='/'||path==='/settings'?<div className="flex" id="eligibleiq-notifications"/>:<><Link prefetch={false} href="/?search=1" aria-label="Search opportunities"><Search size={18}/></Link>{user&&<Link prefetch={false} href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></Link>}</>}
        <ThemeToggle/>
        <div className={styles.desktop}>{user?<details><summary>Profile <ChevronDown size={15}/></summary><div>{actions}</div></details>:actions}</div>
        <button className={styles.hamburger} aria-label="Open navigation" aria-haspopup="dialog" onClick={()=>drawer.current?.showModal()}><Menu/></button>

@@ -816,6 +816,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     setStudentSyncNonce((n) => n + 1);
   }, []);
 
+  const passportRevision = useRef(0);
   // 3. Authoritative Student API Synchronization & Safe Guest-to-Account Migration (01B.04)
   useEffect(() => {
     if (!authReady || !canonicalIdentity.authenticated || !authenticatedUserSummary) {
@@ -875,14 +876,24 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const revision = passportRevision.current;
+    const cached = loadGuestDomainsForMigration(targetUid).profile;
+    const restorePassport = (remote: Partial<StudentProfile> | null) => {
+      if (isStaleRun() || revision !== passportRevision.current) return;
+      const owned = cached.uid === targetUid ? cached : null;
+      const newer = owned && (!remote || parseMigrationTimestampMs(owned.lastUpdatedAt) > parseMigrationTimestampMs(remote.lastUpdatedAt));
+      const source = newer ? owned : remote;
+      if (source) setProfile(withoutDemoPassport({ ...EMPTY_STUDENT_PROFILE, ...source, uid: targetUid }));
+    };
     const summary = authenticatedUserSummary;
 
     const runAuthoritativeSyncAndMigration = async () => {
       await Promise.resolve();
       if (isStaleRun()) return;
+      restorePassport(null);
       setStudentSyncStatus({ syncedUid: null, syncing: true, error: null });
       try {
-        const [accountRes, trackerRes] = await Promise.all([
+        const accountRequest =
           studentApiRequest<{
             identity: { uid: string; email: string | null };
             exists: boolean;
@@ -894,7 +905,12 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             'GET',
             undefined,
             controller.signal
-          ),
+          ).then(result => {
+            if (result.identity.uid === targetUid && result.exists) restorePassport(result.profile);
+            return result;
+          });
+        const [accountRes, trackerRes] = await Promise.all([
+          accountRequest,
           studentApiRequest<{
             uid: string;
             applications: TrackedApplication[];
@@ -1180,7 +1196,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
                 serverReturnedApps.has(app.opportunityId))
           );
 
-        setProfile(withoutDemoPassport(migrationOutcome.mergedProfile));
+        restorePassport(migrationOutcome.mergedProfile);
         setApplications(finalApps);
         setWorkspace({
           personalReminders: migrationOutcome.mergedPersonalReminders,
@@ -1353,6 +1369,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       const merged: StudentProfile = {
         ...profile,
         ...updates,
+        uid: canonicalIdentity.canonicalUid || 'guest',
         displayName: sanitizeString(
           updates.displayName ?? profile.displayName,
           100,
@@ -1369,8 +1386,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           140,
           ''
         ),
-        graduationYear: Math.min(
-          2032,
+        graduationYear: !(updates.graduationYear ?? profile.graduationYear) ? 0 : Math.min(
+          2033,
           Math.max(2015, Number(updates.graduationYear ?? profile.graduationYear))
         ),
         experienceMonths: Math.min(
@@ -1423,7 +1440,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         lastUpdatedAt: new Date().toISOString(),
       };
 
+      const revision = ++passportRevision.current;
       setProfile(merged);
+      if (canonicalIdentity.authenticated && canonicalIdentity.emailVerified && canonicalIdentity.canonicalUid) {
+        saveGuestProfileToStorage(merged, { ownerType: 'authenticated_cache', ownerUid: canonicalIdentity.canonicalUid });
+      }
 
       if (!canonicalIdentity.authenticated || !canonicalIdentity.emailVerified) {
         saveGuestProfileToStorage(merged, {
@@ -1460,6 +1481,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         ) {
           return;
         }
+        if (revision !== passportRevision.current) return;
         setProfile((prev) => ({
           ...prev,
           ...res.profile,
@@ -1473,6 +1495,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         ) {
           return;
         }
+        if (revision !== passportRevision.current) return;
         saveGuestProfileToStorage(merged, {
           ownerType: 'authenticated_cache',
           ownerUid: targetUid,
