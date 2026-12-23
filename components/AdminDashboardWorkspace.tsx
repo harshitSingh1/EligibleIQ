@@ -64,7 +64,6 @@ const AdminPanelFallback = () => (
   />
 );
 
-const AuthenticationModal = dynamic(() => import('./AuthenticationModal'), { ssr: false });
 const DurableSourceWorkspace = dynamic(() => import('./DurableSourceWorkspace'), {
   ssr: false,
   loading: AdminPanelFallback,
@@ -267,20 +266,27 @@ export function AdminDashboardWorkspace({
     db,
     isAuthReady,
     opportunities: contextOpportunities,
-    applications: contextApplications,
     reports: contextReports,
-    openAuthModal,
-    isAuthModalOpen,
-    closeAuthModal,
-    authController,
     authenticatedUserSummary,
-    providerCapabilities,
-    migrationReport,
-    isProfileIncomplete,
-    authModalOptions,
-    signOutUser,
+    signInWithGoogle,
+    authError,
     isOffline,
   } = useFirebase();
+
+  const [choosingAccount, setChoosingAccount] = useState(false);
+  const [popupFailed, setPopupFailed] = useState(false);
+  async function chooseAdminAccount() {
+    if (choosingAccount) return;
+    setChoosingAccount(true);
+    setPopupFailed(false);
+    try {
+      await signInWithGoogle();
+    } catch {
+      setPopupFailed(true);
+    } finally {
+      setChoosingAccount(false);
+    }
+  }
 
   const [activeSection, setActiveSection] =
     useState<AdminSectionId>(initialSection);
@@ -2022,14 +2028,14 @@ export function AdminDashboardWorkspace({
             eyebrow={
               isUnavailableAccessCheck
                 ? 'Authorization Registry Check'
-                : 'HTTP 403 · Access Restricted'
+                : user ? 'HTTP 403 · Access Restricted' : 'EligibleIQ Operations'
             }
             title={
               isUnavailableAccessCheck
                 ? isOffline
                   ? 'Offline connection'
                   : 'Administrative authorization unavailable'
-                : 'Administrative Privileges Required'
+                : user ? 'Administrative Privileges Required' : 'Admin sign-in'
             }
             description={
               isUnavailableAccessCheck
@@ -2037,62 +2043,41 @@ export function AdminDashboardWorkspace({
                     roleRegistryError,
                     'Authoritative administrative role verification could not be completed.'
                   )
-                : 'The Admin console, Opportunity CMS, and Moderation Queue are restricted to verified administrative accounts (Super Admin, Admin, Moderator, or Viewer). Ordinary student and guest sessions cannot access internal moderation records or administrative tools.'
+                : user
+                  ? 'We could not confirm admin access for this Google account. Retry verification or choose another account.'
+                  : 'Choose the Google account linked to your admin role. Email and password sign-in only opens your student account.'
             }
-            actionHref="/"
-            actionLabel="Return to Public Homepage"
-            secondaryActionLabel={
-              !user ? 'Sign In with Authorized Account' : undefined
-            }
-            onSecondaryAction={
-              !user
-                ? () =>
-                    openAuthModal({
-                      mode: 'login',
-                      method: 'google',
-                    })
-                : undefined
-            }
+            secondaryActionLabel="Return to homepage"
+            secondaryActionHref="/"
             onRetry={
-              isUnavailableAccessCheck ? () => window.location.reload() : undefined
+              user || isUnavailableAccessCheck ? () => window.location.reload() : undefined
             }
             retryLabel="Retry verification"
           >
+            <button
+              type="button"
+              disabled={choosingAccount}
+              onClick={chooseAdminAccount}
+              className="rounded-full bg-violet-700 px-5 py-3 font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
+            >
+              {choosingAccount ? 'Opening Google…' : user ? 'Switch Google account' : 'Continue with Google'}
+            </button>
             <div className="support-soft-panel p-4 text-xs text-[var(--sw-muted)] space-y-1.5 text-left">
               <div>
                 <strong className="text-[var(--sw-ink)]">Current Session:</strong>{' '}
                 {user
                   ? `${user.email} (${user.emailVerified ? 'Verified Firebase Account' : 'Unverified Email'})`
                   : authenticatedUserSummary
-                    ? `${authenticatedUserSummary.email} (Supabase Session · Firebase Admin Token Required)`
+                    ? `${authenticatedUserSummary.email} (student session)`
                     : 'Unauthenticated Guest Session'}
               </div>
-              <div>
-                <strong className="text-[var(--sw-ink)]">Resolved Admin Role:</strong>{' '}
-                {ADMIN_ROLE_LABELS[actor.role]}
-              </div>
+              {user && <div>Account ID · <code className="break-all">{user.uid}</code></div>}
+              {(authError || popupFailed) && (
+                <p role="alert">{authError || 'Google sign-in failed. Allow pop-ups and try again.'}</p>
+              )}
             </div>
           </ExperienceState>
         </div>
-        <AuthenticationModal
-          isOpen={isAuthModalOpen}
-          onClose={closeAuthModal}
-          controller={authController}
-          authenticatedUser={authenticatedUserSummary}
-          providerCapabilities={providerCapabilities}
-          migrationReport={migrationReport}
-          isProfileIncomplete={isProfileIncomplete}
-          trackedAppsCount={contextApplications.length}
-          initialMode={authModalOptions.mode}
-          initialMethod={authModalOptions.method}
-          onSignOut={signOutUser}
-          onNavigateToPassport={() => {
-            window.location.href = '/?view=passport';
-          }}
-          onNavigateToTracker={() => {
-            window.location.href = '/?view=tracker';
-          }}
-        />
       </div>
     );
   }
