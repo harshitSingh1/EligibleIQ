@@ -2,6 +2,9 @@
   "name": "eligibleiq",
   "version": "0.1.0",
   "private": true,
+  "patchedDependencies": {
+    "jwks-rsa@4.1.0": "patches/jwks-rsa@4.1.0.patch"
+  },
   "scripts": {
     "dev": "node scripts/run-with-env.mjs --default NEXT_TELEMETRY_DISABLED=1 --default ELIGIBLEIQ_LOW_MEMORY_DEV=true --dev-heap-mb 1664 -- next dev --port 3000 --hostname 0.0.0.0",
     "build": "node scripts/run-with-env.mjs --default NEXT_TELEMETRY_DISABLED=1 --set NODE_ENV=production --heap-mb 1536 -- next build",
