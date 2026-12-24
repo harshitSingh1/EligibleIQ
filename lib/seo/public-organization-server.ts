@@ -285,14 +285,14 @@ export async function loadPublicOrganizationForOpportunity(
   return mapOrganizationProfileDoc(doc.id, doc.data(), [opp]);
 }
 
-export async function loadPublicOrganizationsDirectory(): Promise<PublicOrganizationsDirectoryResult> {
+export async function loadPublicOrganizationsDirectory(sharedCatalogue?: Promise<OpportunityRecord[] | null>): Promise<PublicOrganizationsDirectoryResult> {
   try {
     const db = getFirebaseAdminFirestore();
     if (!db) return { available: false, organizations: [], campaigns: [] };
     const [orgSnap, campSnap, catalogue] = await Promise.all([
       db.collection('organizationPublicProfiles').where('status', '==', 'Verified').limit(200).get(),
       db.collection('campaigns').where('status', '==', 'Published').limit(200).get(),
-      loadPublishedOpportunityCatalogue().catch(() => [] as OpportunityRecord[]),
+      sharedCatalogue ? sharedCatalogue.then(rows => rows ?? []) : loadPublishedOpportunityCatalogue().catch(() => [] as OpportunityRecord[]),
     ]);
 
     const organizations = orgSnap.docs

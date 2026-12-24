@@ -138,26 +138,27 @@ describe('D02.12–13 Program Library, Program Details, and Companies & Institut
   test('InstitutionsDirectoryClient strictly separates editorial providers from verified organization profiles', () => {
     const providers = getEditorialProviders();
 
+    const google = providers.find(p=>p.programs.some(g=>g.slug==='gsoc'))!;
     const populatedHtml = renderToStaticMarkup(
-      <InstitutionsDirectoryClient
-        providers={providers}
-        organizations={[sampleOrg]}
-        organizationsAvailable={true}
-      />
+      <InstitutionsDirectoryClient providers={[google]} organizations={[sampleOrg]} organizationsAvailable />
     );
     expect(populatedHtml).toContain('Editorial directory');
-    expect(populatedHtml).toContain('Clear editorial vs. partner boundary');
-    expect(populatedHtml).toContain('Registered partner');
-    expect(populatedHtml).toContain('Acme Research Labs');
-    expect(populatedHtml).toContain('/organizations/acme-labs');
+    expect(populatedHtml).toContain('Inclusion does not imply a partnership');
+    expect(populatedHtml).not.toContain('Registered partner');
     expect(populatedHtml).toContain('/programs/gsoc');
+    expect(populatedHtml).toContain('Official site for Google Summer of Code');
+    expect(populatedHtml).toContain('Open now');
+
+    const partnerHtml = renderToStaticMarkup(
+      <InstitutionsDirectoryClient providers={[]} organizations={[sampleOrg]} organizationsAvailable />
+    );
+    expect(partnerHtml).toContain('Registered partner');
+    expect(partnerHtml).toContain('Acme Research Labs');
+    expect(partnerHtml).toContain('/organizations/acme-labs');
+    expect(partnerHtml).not.toContain('Editorial directory');
 
     const emptyHtml = renderToStaticMarkup(
-      <InstitutionsDirectoryClient
-        providers={providers}
-        organizations={[]}
-        organizationsAvailable={true}
-      />
+      <InstitutionsDirectoryClient providers={[]} organizations={[]} organizationsAvailable />
     );
     expect(emptyHtml).toContain('No verified organization profiles are available yet');
     expect(emptyHtml).not.toContain('Registered partner');

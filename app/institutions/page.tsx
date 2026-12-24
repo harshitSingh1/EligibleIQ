@@ -1,77 +1,45 @@
 import PublicSiteFooter from '@/components/PublicSiteFooter';
-import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, Menu } from 'lucide-react';
-import BrandLogo from '@/components/BrandLogo';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import { DirectoryHeroVector } from '@/components/career/DirectoryIllustrations';
-import InstitutionsDirectoryClient from '@/components/career/InstitutionsDirectoryClient';
-import { getEditorialProviders } from '@/lib/discovery/program-directory';
-import { loadPublicOrganizationsDirectory } from '@/lib/seo/public-organization-server';
-import styles from '@/components/career/Directory.module.css';
+import InstitutionsDirectoryClient, {type Provider} from '@/components/career/InstitutionsDirectoryClient';
+import {loadPublicOrganizationsDirectory} from '@/lib/seo/public-organization-server';
+import {loadPublishedOpportunityCatalogue} from '@/lib/catalogue/server';
+import {loadPublishedProgramsDirectoryServer} from '@/lib/programs-exams/server';
+import {selectProgramCycles} from '@/lib/discovery/program-directory';
+import {getIstCalendarDateKey} from '@/lib/opportunities-data';
 
 export const dynamic = 'force-dynamic';
-
 export const metadata = {
   title: 'Companies & Institutions | EligibleIQ',
-  description:
-    'Search editorial student program providers and verified EligibleIQ organization profiles with a clear partner boundary.',
+  description: 'Find student programs, check open application windows and explore verified organization profiles.',
 };
 
-export default async function InstitutionsPage() {
-  const directory = await loadPublicOrganizationsDirectory().catch(() => ({
-    available: false,
-    organizations: [],
-    campaigns: [],
-  }));
-  const providers = getEditorialProviders();
-
-  return (
-    <div className={styles.shell} data-surface="institutions">
-      <a href="#main-content" className="eiq-skip-link">
-        Skip to main content
-      </a>
-      
-
-      <main id="main-content" tabIndex={-1} className={styles.main}>
-        
-
-        <section className={styles.hero} aria-labelledby="institutions-hero-title">
-          <div className={styles.heroCopy}>
-            <p className={styles.kicker}>
-              <span className={styles.kickerDot} aria-hidden="true" />
-              Companies &amp; institutions
-            </p>
-            <h1 id="institutions-hero-title">Find a <span className={styles.heroAccent}>provider.</span>
-            </h1>
-            <p className={styles.heroIntro}>Search program providers and see which organizations EligibleIQ has verified.</p>
-            <div className={styles.heroActions}>
-              <a className={styles.primary} href="#directory-search">
-                Search directory
-                <ArrowRight size={18} aria-hidden="true" />
-              </a>
-              <Link className={styles.secondary} href="/programs">
-                Explore program library
-                <ArrowUpRight size={17} aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
-
-          <div className={styles.stage} aria-hidden="true">
-            <div className={styles.stageVector}>
-              <DirectoryHeroVector variant="institutions" />
-            </div>
-            <span className={styles.stageCaption}>Editorial providers · Verified partners</span>
-          </div>
-        </section>
-
-        <InstitutionsDirectoryClient
-          providers={providers}
-          organizations={directory.organizations}
-          organizationsAvailable={directory.available}
-        />
-      </main>
-
-      <PublicSiteFooter />
-    </div>
-  );
+export default async function InstitutionsPage(){
+  const catalogue=loadPublishedOpportunityCatalogue({strictVerifiedOnly:true}).catch(()=>null);
+  const [directory,programs,records]=await Promise.all([
+    loadPublicOrganizationsDirectory(catalogue),
+    loadPublishedProgramsDirectoryServer(),
+    catalogue,
+  ]);
+  const grouped=new Map<string,Provider>();
+  const now=new Date();
+  const today=getIstCalendarDateKey(now);
+  for(const program of programs){
+    const name=program.organization.trim();
+    const key=name.toLowerCase();
+    const provider=grouped.get(key)??{name,programs:[] as Provider['programs']};
+    const {slug,hub,categoryLabel,aliases,url,geography}=program;
+    const open=!!program.explicitCycles?.some(c=>c.openingDate<=today&&today<=c.deadline)
+      || !!(records && selectProgramCycles(program,records,now).length);
+    provider.programs.push({slug,name:program.name,hub,categoryLabel,aliases,url,geography,open});
+    grouped.set(key,provider);
+  }
+  const organizations=directory.organizations.map(({id,displayName,slug,organizationType,industryDomain,publicLocation,description})=>
+    ({id,displayName,slug,organizationType,industryDomain,publicLocation,description}));
+  return <>
+    <a className="eiq-skip-link" href="#main-content">Skip to main content</a>
+    <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8">
+      <InstitutionsDirectoryClient providers={[...grouped.values()]} organizations={organizations}
+        organizationsAvailable={directory.available} catalogueAvailable={records!==null}/>
+    </main>
+    <PublicSiteFooter/>
+  </>;
 }
