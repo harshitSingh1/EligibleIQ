@@ -2,7 +2,7 @@
 
 import brief from '@/components/OpportunityBrief.module.css';
 import { OpportunityFacts } from '@/components/OpportunityFacts';
-import OpportunityBadge from '@/components/ui/OpportunityBadge';
+import { Identity, Tags } from './ListingIdentity';
 import React, { useState, useMemo, useId } from 'react';
 import Link from 'next/link';
 import {
@@ -17,8 +17,8 @@ import {
   ListChecks,
   Flag,
   Share2,
-  Maximize2,
-  Minimize2,
+
+
   Bell,
   HelpCircle,
   ChevronRight,
@@ -140,7 +140,7 @@ export default function OpportunityDetailDrawer({
   onToggleScheduledReminderOffset,
 }: OpportunityDetailDrawerProps) {
   const trackerFormId = useId();
-  const [isExpandedWidth, setIsExpandedWidth] = useState(false);
+
   const [externalClickPromptOppId, setExternalClickPromptOppId] = useState<
     string | null
   >(null);
@@ -373,22 +373,13 @@ const reason = outcome==='potential_mismatch'
     <AccessibleModal
       isOpen={true}
       onClose={onClose}
-      maxWidthClass={isExpandedWidth ? 'max-w-6xl' : 'max-w-4xl'}
-      title={opp.title}
-      headerKicker={
-        <div data-listing={opp.category} className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--eiq-muted)]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <OpportunityBadge category={opp.category} />
-            <span aria-hidden="true">·</span>
-            <span className="font-semibold text-[var(--eiq-ink)]">
-              {opp.organization}
-            </span>
-          </div>
-        </div>
-      }
-    >
 
-<div className={brief.stack} key={opp.id}>
+      key={opp.id}
+      maxWidthClass={brief.screen}
+      title={opp.title}
+      headerKicker={<Identity record={opp}/>}
+    >
+    <div className={brief.stack}>
         {opp.isDemoData && (
           <InlineAlert
             variant="warning"
@@ -429,10 +420,11 @@ const reason = outcome==='potential_mismatch'
           )}
 
 
+<div className={brief.layout}>
 <section className={brief.hero}>
 <span data-testid="detail-passport-state-badge" className={brief.status} data-state={outcome}><UserCheck size={16}/>{verdict}</span>
 <p>{reason || eligibilityBreakdown.plainSummary}</p>
-<OpportunityFacts deadline={canonicalDeadline?.istDisplayLabel || deadlineStatus.deadlineDateLabel} reward={benefitsOverview.monetaryHeadline} opportunity={opp}/>
+<OpportunityFacts deadline={canonicalDeadline?.istDisplayLabel || deadlineStatus.deadlineDateLabel} opportunity={opp}/>
           {!deadlineStatus.isExpiredOrClosed && deadlineStatus.warningBanner && (
             <div className="text-[11px] text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl px-3 py-2 flex items-center gap-2">
               <AlertTriangle
@@ -442,7 +434,7 @@ const reason = outcome==='potential_mismatch'
               <span>{deadlineStatus.warningBanner}</span>
             </div>
           )}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col gap-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 {primaryAction.disabled || !primaryAction.targetUrl ? (
@@ -733,7 +725,33 @@ const reason = outcome==='potential_mismatch'
           )}
         </section>
 
-<details className={brief.fold} data-testid="detail-eligibility-section">
+<div className={brief.story}>
+<section className={brief.chapter}>
+  <h3><Sparkles/>Overview</h3>
+  <p>{opp.summary}</p>
+  <Tags record={opp}/>
+  {opp.selectionProcess && opp.selectionProcess !== opp.summary && <p><strong>Selection</strong> · {opp.selectionProcess}</p>}
+          {benefitsOverview.nonMonetaryHighlights.length > 0 && (
+            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5">
+              <div className="font-semibold text-[var(--eiq-ink)] mb-1.5">
+                Highlights
+              </div>
+              <ul className="space-y-1 text-[var(--eiq-muted)]">
+                {benefitsOverview.nonMonetaryHighlights.map((item, idx) => (
+                  <li key={idx} className="flex items-center gap-2">
+                    <CheckCircle2
+                      className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+</section>
+<details open className={brief.fold} data-testid="detail-eligibility-section">
 <summary><UserCheck/>Eligibility checks{outcome!=='not_evaluated' && rules.length>0 && <small>{rules.length} {rules.length===1?'rule':'rules'}</small>}</summary>
 <div>
 {outcome==='not_evaluated' || !rules.length ? <>
@@ -768,29 +786,7 @@ const reason = outcome==='potential_mismatch'
 </React.Fragment>)}
 <p className="text-xs">{eligibilityBreakdown.disclaimer}</p>
 </div></details>
-<details className={brief.fold}><summary><Sparkles/>About &amp; benefits</summary>
-<div><p>{opp.summary}</p>
-          {benefitsOverview.nonMonetaryHighlights.length > 0 && (
-            <div className="bg-[var(--eiq-surface)] border border-[var(--eiq-border)] rounded-xl p-3.5">
-              <div className="font-semibold text-[var(--eiq-ink)] mb-1.5">
-                Highlights
-              </div>
-              <ul className="space-y-1 text-[var(--eiq-muted)]">
-                {benefitsOverview.nonMonetaryHighlights.map((item, idx) => (
-                  <li key={idx} className="flex items-center gap-2">
-                    <CheckCircle2
-                      className="w-3.5 h-3.5 text-[var(--color-success)] shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-</div></details>
-<details className={brief.fold}><summary><FileText/>How to apply
+<details open className={brief.fold}><summary><FileText/>How to apply
 {documentChecklist.isSupportedBySource && <small>{readyDocsCount}/{documentChecklist.items.length} ready</small>}</summary>
 <div>
 <strong>{applicationSteps.isSourceSpecific ? 'Application steps' : 'Suggested steps'}</strong>
@@ -1166,28 +1162,6 @@ Check the official notice for the documents you need.
               <Share2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" aria-hidden="true" />
               <span>Share link</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setIsExpandedWidth((prev) => !prev)}
-              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-soft-alt)] hover:bg-[var(--eiq-soft)] border border-[var(--eiq-border)] rounded-lg transition-colors cursor-pointer"
-              title={
-                isExpandedWidth
-                  ? 'Switch to standard drawer width'
-                  : 'Expand to wide preparation workspace'
-              }
-            >
-              {isExpandedWidth ? (
-                <>
-                  <Minimize2 className="w-3 h-3" aria-hidden="true" />
-                  <span>Standard View</span>
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                  <span>Wide View</span>
-                </>
-              )}
-            </button>
           </div>
           <Button
             variant="ghost"
@@ -1202,6 +1176,8 @@ Check the official notice for the documents you need.
             Report a problem
           </Button>
 </div>
+
+</div></div>
       </div>
     </AccessibleModal>
   );

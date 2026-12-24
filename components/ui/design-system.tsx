@@ -1,5 +1,7 @@
 'use client';
 
+import { EmployerLogo } from '@/components/ListingIdentity';
+import { rewardFor, closingFor } from '@/lib/detail/listing-display';
 import OpportunityBadge from '@/components/ui/OpportunityBadge';
 import React, { useId, useEffect, useRef } from 'react';
 import Link from 'next/link';
@@ -921,7 +923,7 @@ export function OpportunityCard({
 }: OpportunityCardProps) {
   const record = (opportunity ?? opp)!;
 
-  const deadlineMetrics = getDeadlineMetrics(record.deadline);
+  const deadlineMetrics = closingFor(record);
   const resolvedSavedStage = savedStage ?? savedRecord?.stage;
 
   const handleSave = (oppId: string, stage: ApplicationStage | 'Remove') => {
@@ -934,13 +936,7 @@ export function OpportunityCard({
     }
   };
 
-  const hasKnownCompensation = Boolean(
-    record.compensation &&
-      record.compensation.trim().length > 0 &&
-      record.compensation.toLowerCase() !== 'unknown' &&
-      record.compensation.toLowerCase() !== 'not specified'
-  );
-
+  const amount = rewardFor(record);
   return (
     <article
       data-listing={record.category}
@@ -954,7 +950,7 @@ export function OpportunityCard({
         {/* TOP ROW: Category, Organization, Save/Bookmark */}
         <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-            <OpportunityBadge category={record.category} />
+            <EmployerLogo record={record}/><OpportunityBadge category={record.category} />
 
             <span className="text-sm font-medium text-[var(--eiq-muted)] truncate max-w-full sm:max-w-[220px]">
               {record.organization}
@@ -1045,7 +1041,7 @@ export function OpportunityCard({
           />
 
           <div className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)]">
-            <DeadlineIndicator deadline={record.deadline} />
+            <span className="inline-flex items-center gap-2 text-sm"><Clock size={15}/>{deadlineMetrics.label}</span>
           </div>
 
           <span className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)]">
@@ -1060,14 +1056,14 @@ export function OpportunityCard({
             </span>
           </span>
 
-          {hasKnownCompensation && (
+          {amount && (
             <span className="inline-flex items-center gap-1.5 text-sm font-mono text-[var(--eiq-ink)]">
               <Wallet
                 className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0"
                 aria-hidden="true"
               />
-              <span className="truncate max-w-[200px]">
-                {record.compensation}
+              <span className="font-bold">
+                {amount}
               </span>
             </span>
           )}
@@ -1167,3 +1163,4 @@ export function OpportunityCard({
     </article>
   );
 }
+

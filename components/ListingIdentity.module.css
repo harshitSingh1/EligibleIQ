@@ -1,0 +1,57 @@
+.grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));
+  gap:20px;
+}
+.card,.identity {--accent:#6d4aeb;--end:#c855ef}
+.card[data-tone="Scholarships"] {--accent:#a73592;--end:#fa8068}
+.card[data-tone="Internships"] {--accent:#1266d4;--end:#16b7be}
+.card[data-tone="Hackathons"] {--accent:#c4501a;--end:#f4ad26}
+.card {
+  --wash:color-mix(in srgb,var(--accent) 9%,var(--eiq-surface));
+  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:13px;
+  padding:22px;border:1px solid var(--eiq-border);border-radius:23px;overflow:hidden;
+  background:linear-gradient(158deg,var(--wash),transparent 31%),var(--eiq-surface);
+  box-shadow:0 5px 19px #1e18420a,0 1px 3px #18153b08;
+  overflow-wrap:anywhere;
+}
+.card:before {content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(100deg,var(--accent),var(--end))}
+.card header,.card footer,.tags,.labels,.labels b,.terms div,.card p,.card footer span,.identity,.inspect {display:flex;align-items:center;gap:8px}
+.card header {justify-content:space-between;align-items:flex-start}
+.identity {gap:13px;min-width:0;--accent:inherit}
+.identity strong {font-size:1rem;font-weight:720;line-height:1.35;display:block}
+.labels,.tags,.terms div,.card footer {flex-wrap:wrap}
+.labels {margin-top:5px;font-size:.78rem;font-weight:680}
+.labels span {padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--accent,#7151de) 11%,transparent);color:color-mix(in srgb,var(--accent,#7151de) 68%,var(--eiq-ink))}
+.labels b,.card footer span[data-rank="0"] {color:color-mix(in srgb,#009672 68%,var(--eiq-ink));gap:4px}
+.logo {width:52px;height:52px;display:grid;place-items:center;background:white;color:#6643de;position:relative;flex:none;border-radius:15px;box-shadow:0 3px 10px #35249114,0 0 0 1px #8673ab30}
+.logo img {position:absolute;inset:4px;width:44px;height:44px;background:white;object-fit:contain;border-radius:11px}
+.card button {cursor:pointer}
+.card .save {display:grid;place-items:center;min-width:36px;height:36px;border-radius:12px;color:var(--eiq-muted)}
+.card .save:hover,.card .save[aria-pressed=true] {background:var(--wash);color:var(--eiq-primary)}
+.card h2 button {font:inherit;text-align:left;letter-spacing:inherit}
+.card h2 {font:750 clamp(1.24rem,1.48vw,1.52rem)/1.24 var(--eiq-body,sans-serif);letter-spacing:-.035em;margin:4px 0 0}
+.card h2 button:hover {color:var(--eiq-primary)}
+.card p,.terms div,.terms>span {font-size:.9rem;line-height:1.45;color:var(--eiq-muted)}
+.card svg {flex:none}
+.card p svg,.terms svg {color:var(--accent)}
+.tags {gap:6px;font-size:.79rem;font-weight:600;line-height:1.35}
+.tags span {border:1px solid var(--eiq-border);background:var(--eiq-soft);padding:5px 9px;border-radius:9px}
+.tags small {font-size:inherit;color:var(--eiq-muted)}
+.terms {margin-top:auto;border-top:1px solid var(--eiq-border);padding-top:14px}
+.terms strong {font-size:1.3rem;font-weight:780;letter-spacing:-.025em;line-height:1.23}
+.terms div {margin-top:6px;font-variant-numeric:tabular-nums}
+.terms b {color:#a12544;background:#ffe5e9;padding:3px 7px;border-radius:7px;font-size:.78rem}
+.card footer {justify-content:space-between;font-size:.8rem;font-weight:650}
+.card .inspect {border-radius:13px;background:#30235e;color:white;padding:12px 16px;font-size:.91rem;font-weight:700;box-shadow:0 4px 10px #28146520}
+.card .inspect:hover {background:#5837cd}
+@media(max-width:460px){.card{padding:17px;gap:11px}.grid{gap:14px}.card .inspect{padding:12px}}
+@media(prefers-reduced-motion:no-preference){
+  .card,.card .inspect,.logo {transition:transform .22s ease,box-shadow .22s ease,background-color .22s ease}
+  .card:hover {transform:translateY(-3px);box-shadow:0 14px 32px #38258c16}
+  .card:hover .logo {transform:rotate(-4deg) scale(1.04)}
+  @supports(animation-timeline:view()){
+    .card {animation:lift linear both;animation-timeline:view();animation-range:entry 0% entry 25%}
+    @keyframes lift {from{opacity:.45;translate:0 16px}to{opacity:1;translate:0 0}}
+  }
+}

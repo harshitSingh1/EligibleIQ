@@ -2,8 +2,11 @@
 
 import Link from 'next/link';
 import {useState,useMemo} from 'react';
+import { Identity, Tags } from './ListingIdentity';
+import ui from './ListingIdentity.module.css';
+import { closingFor, rewardFor, placeFor } from '@/lib/detail/listing-display';
 import {Bookmark,CalendarDays,Search,Sparkles,ArrowUpRight,EyeOff,Compass,MapPin,CheckCircle2,Clock3} from 'lucide-react';
-import {getDeadlineMetrics,type OpportunityRecord,type StudentProfile,type TrackedApplication} from '@/lib/opportunities-data';
+import {type OpportunityRecord,type StudentProfile,type TrackedApplication} from '@/lib/opportunities-data';
 import {type PassportSectionId,calculatePassportCompleteness,evaluateHardOpportunityEligibility} from '@/lib/passport/passport-engine';
 import {getCanonicalPublishedOpportunities,selectPriorityActions} from '@/lib/dashboard/dashboard-selectors';
 import type {PersonalReminder} from '@/lib/tracker/tracker-calendar-engine';
@@ -56,9 +59,9 @@ export function StudentDashboardWorkspace({
   const top=useMemo(()=>selectPriorityActions({opportunities:published,applications,profile,maxActions:1})[0],[published,applications,profile]);
   const data=useMemo(()=>published.map(o=>{
     const check=evaluateHardOpportunityEligibility(o,profile);
-    const deadline=getDeadlineMetrics(o.deadline);
+    const deadline=closingFor(o);
     const rank={eligible:0,more_information_needed:1,not_evaluated:2,potential_mismatch:3}[check.outcome];
-    const date=Date.parse(o.deadline);
+    const date=deadline.date;
     return {o,check,deadline,rank,date:Number.isFinite(date)?date:Infinity};
   }),[published,profile]);
   const categories=[...new Set(published.map(o=>o.category))].sort();
@@ -112,25 +115,35 @@ export function StudentDashboardWorkspace({
     </div>
     {(isOffline||catalogueError)&&<div role="status">Catalogue updates unavailable. <button onClick={onRetryCatalogue}>Retry</button></div>}
     {eligibleOnly&&<p>Based on your Passport and published requirements. Confirm eligibility in the official notice.</p>}
-    <section className={s.grid} aria-label="Opportunities" aria-busy={isCatalogueLoading||isCatalogueRefreshing}>
-      {rows.slice(0,limit).map(({o,check,deadline,rank})=>{
-        const marked=saved.has(o.id);
-        const label=deadline.isExpired?'Closed':['Likely eligible','Check details','Add profile details','Possible mismatch'][rank];
-        return <article key={o.id} className={s.card} data-tone={categories.indexOf(o.category)%4}>
-          <div className={s.row}><span className={s.tile} aria-hidden="true">{o.organization.slice(0,2).toUpperCase()}</span>
-            <div className={s.org}><strong>{o.organization}</strong><small>{o.category}</small></div>
-            <button aria-label={(marked?'Unsave ':'Save ')+o.title} aria-pressed={marked} onClick={()=>onBookmark(o,marked)}><Bookmark size={20} fill={marked?'currentColor':'none'}/></button>
+    <section className={ui.grid} aria-label="Opportunities" aria-busy={isCatalogueLoading||isCatalogueRefreshing}>
+
+    {rows.slice(0,limit).map(({o,check,deadline,rank})=>{
+      const marked=saved.has(o.id);
+      const reward=rewardFor(o);
+      const days=deadline.daysRemaining;
+      const urgent=!deadline.isExpired && days!==null && days>=0 && days<=7;
+      return <article key={o.id} className={ui.card} data-tone={o.category}>
+        <header><Identity record={o}/>
+          <button className={ui.save} aria-label={(marked?'Unsave ':'Save ')+o.title} aria-pressed={marked} onClick={()=>onBookmark(o,marked)}><Bookmark size={20} fill={marked?'currentColor':'none'}/></button>
+        </header>
+        <h2><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}</button></h2>
+        {placeFor(o) && <p><MapPin size={16}/>{placeFor(o)}</p>}
+        <Tags record={o} compact/>
+        <div className={ui.terms}>
+          {reward ? <strong>{reward}</strong> : <span>{o.category==='Scholarships'?'See award guidelines':o.compensationType==='Salary'?'Salary not listed':'Amount not listed'}</span>}
+          <div><CalendarDays size={16}/>{deadline.label}
+            {urgent && <b>{days===0?'Today':days===1?'1 day left':days+' days left'}</b>}
           </div>
-          <h2><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}<ArrowUpRight size={17}/></button></h2>
-          <p><MapPin size={15}/> {[...new Set([o.location?.toLowerCase().includes(o.workMode?.toLowerCase())?'':o.workMode,o.location].filter(Boolean))].join(' · ')}</p>
-          {o.compensation&&o.compensation!=='Not specified'&&<strong>{o.compensation}</strong>}
-          <div className={s.bottom}>
-            <button className={s.badge} title={check.headlineReason} onClick={()=>onInspectOpportunity(o.id)}>{rank===0&&!deadline.isExpired&&<CheckCircle2 size={14}/>}{label}</button>
-            <small><CalendarDays size={14}/>{o.deadline}</small>
-            {eligibleOnly&&<button aria-label={'Hide '+o.title} onClick={()=>onHide(o.id)}><EyeOff size={16}/></button>}
-          </div>
-        </article>
-      })}
+        </div>
+        <footer>
+          <button className={ui.inspect} onClick={()=>onInspectOpportunity(o.id)}>Check details<ArrowUpRight size={17}/></button>
+          {!deadline.isExpired && rank!==2 && <span title={check.headlineReason} data-rank={rank}>
+            {rank===0&&<CheckCircle2 size={15}/>}{['Likely eligible','Confirm fit','','Possible mismatch'][rank]}
+          </span>}
+          {eligibleOnly&&<button aria-label={'Hide '+o.title} onClick={()=>onHide(o.id)}><EyeOff size={16}/></button>}
+        </footer>
+      </article>
+    })}
     </section>
     {!rows.length&&!isCatalogueLoading&&!catalogueError&&<div className={s.empty}>
       <h2>{eligibleOnly?'No confirmed matches with these filters':'No opportunities found'}</h2>

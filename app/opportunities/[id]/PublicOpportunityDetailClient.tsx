@@ -2,7 +2,7 @@
 
 import brief from '@/components/OpportunityBrief.module.css';
 import { OpportunityFacts } from '@/components/OpportunityFacts';
-import OpportunityBadge from '@/components/ui/OpportunityBadge';
+import { Identity, Tags } from '@/components/ListingIdentity';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
@@ -59,35 +59,57 @@ export function PublicOpportunityDetailClient({
 
 return <>
 <a href="#main-content" className="eiq-skip-link">Skip to details</a>
-<main id="main-content" className="mx-auto max-w-3xl px-4 py-6">
+<main id="main-content" className="mx-auto max-w-6xl px-4 py-6">
 <div className={brief.stack}>
 <nav className={brief.tools}>
-<Link href="/?tab=discover"><ArrowLeft/>Dashboard</Link>
+<Link href="/?tab=dashboard"><ArrowLeft/>Dashboard</Link>
 <Link               href={`/opportunity-comparison?compare=${encodeURIComponent(opportunity.id)}`}
 ><Columns3/>Compare</Link>
 <button onClick={handleCopyLink}><Share2/>{copiedLink?'Copied':'Share'}</button>
 </nav>
-<section data-listing={opportunity.category} className={brief.hero}>
-<div className="flex flex-wrap items-center gap-2"><OpportunityBadge category={opportunity.category}/>
-{organizationProfile?<Link href={'/organizations/'+organizationProfile.slug}>{opportunity.organization} ↗</Link>:opportunity.organization}</div>
-<h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{opportunity.title}</h1>
+
+<header className={brief.heading}>
+  <Identity record={opportunity} logo={organizationProfile?.logoUrl}/>
+  <h1>{opportunity.title}</h1>
+</header>
+<div className={brief.layout}>
+<section className={brief.hero}>
 {!dl.isApplicationsOpen && !dl.hasUncertainty && <strong>Applications closed</strong>}
 {dl.hasUncertainty && <strong>Confirm dates with the organizer</strong>}
 {dl.state==='closing_soon' && <strong>{dl.countdownLabel}</strong>}
-<OpportunityFacts opportunity={opportunity} reward={opportunity.compensation} deadline={dl.istDisplayLabel}/>
+<OpportunityFacts opportunity={opportunity} deadline={dl.istDisplayLabel}/>
 <div className={brief.actions}>
 {(opportunity.applicationUrl || opportunity.officialUrl) && <a href={opportunity.applicationUrl || opportunity.officialUrl} target="_blank" rel="noopener noreferrer">{applyLabel}<ExternalLink/></a>}
 <Link                 href={`/?tab=discover&opp=${encodeURIComponent(opportunity.id)}`}
 >Check my Passport &amp; track<ChevronRight/></Link>
 </div>
 </section>
-<details className={brief.fold}><summary><Building2/>Who can apply?</summary><div>
-{[['Stage',opportunity.eligibleStages.join(', ')],['Degree',opportunity.eligibleDegrees?.join(', ')],['Batch',opportunity.eligibleBatches?.join(', ')],['Exam',opportunity.requiredExam],['Skills',opportunity.requiredSkills?.join(', ')]].map(([label,value])=>value && value!=='None' && <p key={label}><strong>{label}</strong> · {value}</p>)}
+
+<div className={brief.story}>
+<section className={brief.chapter}>
+  <h2><Sparkles/>Overview</h2>
+  <p>{opportunity.summary}</p>
+  <Tags record={opportunity}/>
+  {opportunity.selectionProcess && <p><strong>Selection</strong> · {opportunity.selectionProcess}</p>}
+</section>
+<details open className={brief.fold}><summary><Building2/>Who can apply?</summary><div>
+{[['Stage',opportunity.eligibleStages.join(', ')],['Degree',opportunity.eligibleDegrees?.join(', ')],['Batch',opportunity.eligibleBatches?.join(', ')],['Exam',opportunity.requiredExam]].map(([label,value])=>value && value!=='None' && <p key={label}><strong>{label}</strong> · {value}</p>)}
 <p>Confirm all requirements in the official notice.</p></div></details>
-<details className={brief.fold}><summary><ExternalLink/>Overview &amp; source<small>{sourceLabel}</small></summary>
-<div><p>{opportunity.summary}</p><p>{opportunity.sourceName} · Last checked {opportunity.lastChecked?.split('T')[0] || 'date unknown'}</p></div></details>
-{relatedOpportunities.length>0 && <details className={brief.fold}><summary><Sparkles/>Similar opportunities</summary>
+
+{(opportunity.applicationInstructions || opportunity.requiredDocuments?.length) ?
+<section className={brief.chapter}>
+  <h2>How to apply</h2>
+  <p>{opportunity.applicationInstructions}</p>
+  {opportunity.requiredDocuments?.length ? <ul>{opportunity.requiredDocuments.map(doc=><li key={doc}>{doc}</li>)}</ul> : null}
+</section> : null}
+<section className={brief.chapter}>
+  <h2><ExternalLink/>{sourceLabel}</h2>
+  <p>{opportunity.sourceName} · Last checked {opportunity.lastChecked?.split('T')[0] || 'date unknown'}</p>
+  {organizationProfile && <Link href={'/organizations/'+organizationProfile.slug}>About {opportunity.organization} ↗</Link>}
+</section>
+{relatedOpportunities.length>0 && <details open className={brief.fold}><summary><Sparkles/>Similar opportunities</summary>
 <div>{relatedOpportunities.map(rel=><Link key={rel.id} href={'/opportunities/'+encodeURIComponent(rel.slug||rel.id)} className={brief.related}>{rel.title} · {rel.organization}<ChevronRight/></Link>)}</div></details>}
+</div></div>
 </div></main>
 <PublicSiteFooter/>
 </>

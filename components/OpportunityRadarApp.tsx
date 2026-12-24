@@ -2518,7 +2518,9 @@ export default function OpportunityRadarApp({
           OPPORTUNITY DETAIL DRAWER
          ===================================================================== */}
       <OpportunityDetailDrawer
-        inspectedOppId={inspectedOppId}
+        inspectedOppId={isCatalogueLoading || !isAuthReady || !hasHydratedClient ||
+            (canonicalIdentity.authenticated && studentSyncStatus.syncing && profile.uid !== canonicalIdentity.canonicalUid)
+            ? null : inspectedOppId}
         opportunities={
           activeTab === 'pipeline' || activeTab === 'admin'
             ? opportunities
