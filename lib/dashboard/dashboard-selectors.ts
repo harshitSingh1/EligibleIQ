@@ -36,6 +36,7 @@ import { parseVerificationTimestampScore } from '@/lib/discovery/sorting';
 import {
   PassportSectionId,
   calculatePassportCompleteness,
+  evaluateHardOpportunityEligibility,
   mapOpportunityTypesToCategories,
   normalizeStudentPassport,
   buildUnifiedOpportunityRecommendations,
@@ -408,6 +409,7 @@ export function selectPersonalizedRecommendations(params: {
   referenceDate?: Date | string;
 }): PersonalizedRecommendationsResult {
   const { opportunities, profile, applications, limit = 6, referenceDate } = params;
+  const incomplete = calculatePassportCompleteness(profile).overallPercentage < 100;
   const published = getCanonicalPublishedOpportunities(opportunities);
 
   const hasCoreEducation = Boolean(
@@ -581,45 +583,15 @@ export function selectPersonalizedRecommendations(params: {
       }
     }
 
-    // G. Missing Passport field check (when passportState === 'More information needed' or 'Not evaluated')
-    let missingFieldPrompt: PersonalizedRecommendationItem['missingFieldPrompt'];
-    const confirmReason = eligibility.reasons.find((r) => r.passed === 'confirm');
-    if (confirmReason) {
-      let sectionId: PassportSectionId = 'education';
-      let conciseMissingMsg = confirmReason.explanation;
-
-      if (confirmReason.fieldKey === 'academicScore') {
-        sectionId = 'education';
-        conciseMissingMsg =
-          'Could be relevant, but your academic score is missing.';
-      } else if (confirmReason.fieldKey === 'academicStage') {
-        sectionId = 'education';
-        conciseMissingMsg =
-          'Could be relevant, but your academic year is missing.';
-      } else if (confirmReason.fieldKey === 'graduationYear') {
-        sectionId = 'education';
-        conciseMissingMsg =
-          'Could be relevant, but your graduation year is missing.';
-      } else if (confirmReason.fieldKey === 'degree' || confirmReason.fieldKey === 'branch') {
-        sectionId = 'education';
-        conciseMissingMsg =
-          'Could be relevant, but your degree or branch is missing.';
-      } else if (
-        confirmReason.fieldKey === 'skills' ||
-        confirmReason.fieldKey === 'qualifiedExams' ||
-        confirmReason.fieldKey === 'experienceMonths'
-      ) {
-        sectionId = 'skills';
-        conciseMissingMsg = confirmReason.explanation;
-      }
-
-      missingFieldPrompt = {
-        message: conciseMissingMsg,
-        sectionId,
-      };
-      if (!whyRecommended.includes(conciseMissingMsg)) {
-        whyRecommended.push(conciseMissingMsg);
-      }
+    // An unknown listing rule is not a missing student answer.
+    const missing = incomplete
+      ? evaluateHardOpportunityEligibility(opp, profile).missingInformation[0]
+      : undefined;
+    const missingFieldPrompt = missing
+      ? { message: missing.explanation, sectionId: missing.sectionId }
+      : undefined;
+    if (missing && !whyRecommended.includes(missing.explanation)) {
+      whyRecommended.push(missing.explanation);
     }
 
     if (whyRecommended.length === 0) {
@@ -990,44 +962,25 @@ export function selectPriorityActions(params: {
     });
   }
 
-  // 4. Missing Passport field that prevents an eligibility assessment on an active opportunity
-  const completeness = calculatePassportCompleteness(profile);
-  const oppNeedingInfo = published
-    .filter((o) => !getDeadlineMetrics(o.deadline, referenceDate).isExpired)
-    .map((opp) => ({ opp, elig: evaluateEligibility(opp, profile) }))
-    .find(
-      (x) =>
-        x.elig.passportState === 'More information needed' ||
-        x.elig.passportState === 'Not evaluated'
-    );
-
-  if (oppNeedingInfo) {
-    const confirmReason = oppNeedingInfo.elig.reasons.find(
-      (r) => r.passed === 'confirm'
-    );
-    const targetSection: PassportSectionId =
-      confirmReason?.fieldKey === 'skills' ||
-      confirmReason?.fieldKey === 'qualifiedExams' ||
-      confirmReason?.fieldKey === 'experienceMonths'
-        ? 'skills'
-        : 'education';
-
-    actions.push({
-      id: `prio-missing-passport-${targetSection}`,
-      type: 'missing_passport_field',
-      urgency: 'normal',
-      title:
-        oppNeedingInfo.elig.passportState === 'Not evaluated'
-          ? 'Complete your Eligibility Passport'
-          : `Add missing detail to check "${oppNeedingInfo.opp.organization}"`,
-      description:
-        confirmReason?.explanation ||
-        completeness.missingRecommendations[0]?.whyItHelps ||
-        'Update your Passport to unlock rule-by-rule eligibility checks.',
-      ctaLabel: 'Update Passport',
-      targetPassportSection: targetSection,
-      targetNavTab: 'passport',
-    });
+  // Only suggest updates the student can actually make.
+  if (actions.length < maxActions && calculatePassportCompleteness(profile).overallPercentage < 100) {
+    for (const opp of published) {
+      if (getDeadlineMetrics(opp.deadline, referenceDate).isExpired) continue;
+      const assessment = evaluateHardOpportunityEligibility(opp, profile);
+      const missing = assessment.missingInformation[0];
+      if (!missing || assessment.outcome === 'potential_mismatch') continue;
+      actions.push({
+        id: 'prio-missing-passport-' + missing.sectionId,
+        type: 'missing_passport_field',
+        urgency: 'normal',
+        title: 'Complete your Eligibility Passport',
+        description: missing.explanation,
+        ctaLabel: 'Update Passport',
+        targetPassportSection: missing.sectionId,
+        targetNavTab: 'passport',
+      });
+      break;
+    }
   }
 
   // 5. Application whose status may require an update (e.g., in Applied / Assessment / Interview stage)

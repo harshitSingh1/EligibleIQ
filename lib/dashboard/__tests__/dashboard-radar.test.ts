@@ -1,3 +1,4 @@
+import { calculatePassportCompleteness } from '@/lib/passport/passport-engine';
 import { describe, expect, test } from 'bun:test';
 import {
   INITIAL_OPPORTUNITIES,
@@ -494,4 +495,27 @@ describe('Prompt 12 — Student Dashboard & Opportunity Radar Selectors', () => 
       expect(merged.preferredRoles).not.toContain('Quant Researcher');
     });
   });
+});
+
+test('a complete Passport never gets a missing-detail action for unpublished batch rules', () => {
+  const profile: StudentProfile = {
+    ...DEFAULT_STUDENT_PROFILE, educationStatus: 'Undergraduate', areasOfInterest: ['Research'],
+    preferredIndustries: ['Software'], preferredRoles: ['Developer'], preferredWorkModes: ['Remote'],
+    preferredLocations: ['Delhi'], interests: ['Internships'], onboardingCompleted: true,
+  };
+  expect(calculatePassportCompleteness(profile).overallPercentage).toBe(100);
+  const opp: OpportunityRecord = {
+    ...INITIAL_OPPORTUNITIES[0], id: 'celonis-batch', organization: 'Celonis',
+    eligibleBatches: [], unknownEligibilityFields: ['batches'], eligibleStages: [profile.academicStage],
+    eligibleDegrees: [profile.degree], requiredExam: 'None', requiredSkills: [], deadline: '2027-05-01',
+  };
+  const params = {profile, opportunities: [opp], applications: [], referenceDate: '2027-01-01'};
+  expect(selectPriorityActions(params).some(a => a.type === 'missing_passport_field')).toBe(false);
+  expect(selectPersonalizedRecommendations(params).items.some(i => i.missingFieldPrompt)).toBe(false);
+  const withMissingLocation = {...params, profile: {...profile, preferredLocations: []}};
+  expect(selectPriorityActions(withMissingLocation).some(a => a.type === 'missing_passport_field')).toBe(false);
+  const withMissingDegree = {...params, profile: {...profile, degree: ''}};
+  expect(selectPriorityActions(withMissingDegree)).toContainEqual(expect.objectContaining({
+    type: 'missing_passport_field', targetPassportSection: 'education',
+  }));
 });

@@ -381,7 +381,7 @@ export function StudentDashboardWorkspace({
       {/* =====================================================================
           B. PRIORITY 1 — ONE USEFUL NEXT ACTION
          ===================================================================== */}
-      {priorityActions.length === 0 ? (
+      {priorityActions.length === 0 ? completeness.overallPercentage < 100 && (
         <section
           className="eiq-dashboard-focus eiq-dashboard-start"
           aria-labelledby="dashboard-start-heading"
