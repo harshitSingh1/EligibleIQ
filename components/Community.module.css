@@ -28,7 +28,8 @@
 .section{scroll-margin-top:80px;margin:36px 0}
 .section progress{width:90px;height:9px;accent-color:var(--eiq-primary)}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px;align-items:start}
-.wrap .card{position:relative;text-align:left;overflow:hidden;isolation:isolate;border-radius:22px;padding:20px;background:linear-gradient(130deg,var(--tone),color-mix(in srgb,var(--tone),black 27%));box-shadow:0 8px 18px color-mix(in srgb,var(--tone) 16%,transparent);color:white;align-self:stretch}
+.wrap .card{display:block;position:relative;text-align:left;overflow:hidden;isolation:isolate;border-radius:22px;padding:20px;background:linear-gradient(130deg,var(--tone),color-mix(in srgb,var(--tone),black 27%));box-shadow:0 8px 18px color-mix(in srgb,var(--tone) 16%,transparent);color:white;align-self:stretch}
+.wrap a.card:hover{text-decoration:none}
 .card:before,.card:after{content:"";position:absolute;z-index:-1;width:160px;height:160px;right:-48px;top:-62px;transform:rotate(38deg);border-radius:40%;background:#ffffff15;border:1px solid #ffffff38}
 .card:after{right:-20px;top:-84px;transform:rotate(75deg)}
 .card span{font-size:.83rem}
