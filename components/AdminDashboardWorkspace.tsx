@@ -92,6 +92,7 @@ const AdminSettingsWorkspace = dynamic(() => import('./AdminSettingsWorkspace'),
   ssr: false,
   loading: AdminPanelFallback,
 });
+const CommunityInbox = dynamic(() => import('./Community').then(m=>m.CommunityInbox));
 const AdminSupportInboxWorkspace = dynamic(() => import('./AdminSupportInboxWorkspace'), {
   ssr: false,
   loading: AdminPanelFallback,
@@ -2469,6 +2470,7 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 1: OVERVIEW (D06.01 ACTION-FIRST ADMIN CONSOLE)
              ================================================================= */}
+          {activeSection === 'overview' && hasAdminPermission(actor.role,'publish_opportunity') && <CommunityInbox/>}
           {activeSection === 'overview' && (
             <AdminOverviewConsole
               actorRole={actor.role}

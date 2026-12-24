@@ -38,6 +38,7 @@ export default function SiteNavigation(){
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
  const primary=user?[['Dashboard','/?tab=dashboard'],['Tracker','/?tab=tracker'],['Passport · '+pct+'%','/?tab=passport']]:
  [['Dashboard','/?tab=dashboard'],['Tracker','/?tab=tracker'],['Passport','/?tab=passport'],['For organizations','/organizations']];
+ primary.push(['Community','/community']);
  const more=user?explore:explore.slice(0,-1);
  const account=[['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
  const links=(items:string[][])=>items.map(([name,url])=><Link prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);

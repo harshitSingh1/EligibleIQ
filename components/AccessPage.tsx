@@ -18,7 +18,7 @@ export default function AccessPage({ mode }: { mode: 'login' | 'signup' }) {
       authenticatedUser={authenticatedUserSummary}
       migrationReport={migrationReport}
       onSignOut={signOutUser}
-      onUserAuthenticated={() => router.replace(mode==='signup'?'/?tab=passport':'/?tab=dashboard')}
+      onUserAuthenticated={() => router.replace(mode==='signup'?'/?tab=passport':new URLSearchParams(window.location.search).get('next')==='/community'?'/community':'/?tab=dashboard')}
     />
   );
 }
