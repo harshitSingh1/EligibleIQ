@@ -368,7 +368,7 @@ const blocker = rules.find(rule=>rule.result==='Fail' && rule.importance==='mand
 const reason = outcome==='potential_mismatch'
  ? (blocker ? blocker.requirement+' requires '+blocker.requiredValue+'. Your Passport shows '+blocker.studentValue+'.' : eligibilityBreakdown.mismatchReasons?.[0])
  : outcome==='eligible' ? 'You meet the listed requirements. The organizer makes the final decision.'
- : eligibilityBreakdown.missingInformationReasons?.[0];
+ : outcome==='not_evaluated' && eligibilityBreakdown.isProfileIncomplete ? 'Complete your education details to check your eligibility.' : eligibilityBreakdown.missingInformationReasons?.[0];
   return (
     <AccessibleModal
       isOpen={true}
@@ -734,15 +734,17 @@ const reason = outcome==='potential_mismatch'
         </section>
 
 <details className={brief.fold} data-testid="detail-eligibility-section">
-<summary><UserCheck/>Eligibility checks<small>{rules.length} rules</small></summary>
+<summary><UserCheck/>Eligibility checks{outcome!=='not_evaluated' && rules.length>0 && <small>{rules.length} {rules.length===1?'rule':'rules'}</small>}</summary>
 <div>
-{rules.map(ev=><div className={brief.row} key={ev.id}>
+{outcome==='not_evaluated' || !rules.length ? <>
+{[['Stage',opp.eligibleStages.join(', ')],['Degree',opp.eligibleDegrees?.join(', ')],['Batch',opp.eligibleBatches?.join(', ')],['Exam',opp.requiredExam],['Skills',opp.requiredSkills?.join(', ')]].map(([label,value])=>value && value!=='None' && <p key={label}><strong>{label}</strong> · {value}</p>)}
+<p>Confirm requirements in the official notice.</p>
+</> : rules.map(ev=><div className={brief.row} key={ev.id}>
 <strong>{ev.requirement} {ev.importance !== 'mandatory' && '· Preferred'}</strong>
 <b data-result={ev.result}>{ev.result}</b>
 <p>Required · {ev.requiredValue}</p><p>Yours · {ev.studentValue}</p>
 </div>)}
-{!rules.length && <p>Check the official notice for eligibility requirements.</p>}
-{eligibilityBreakdown.rows.filter(row=>row.missingProfileAction && eligibilityBreakdown.isProfileIncomplete).map(row=><React.Fragment key={row.id}>
+{eligibilityBreakdown.rows.filter(row=>row.missingProfileAction && eligibilityBreakdown.isProfileIncomplete).slice(0,1).map(row=><React.Fragment key={row.id}>
                   {row.missingProfileAction && (
                     <button
                       type="button"
@@ -758,7 +760,7 @@ const reason = outcome==='potential_mismatch'
                       }}
                       className="min-h-[38px] inline-flex items-center gap-1 text-xs font-semibold text-[var(--eiq-primary)] hover:underline cursor-pointer"
                     >
-                      <span>{row.missingProfileAction.label}</span>
+                      <span>Update Passport</span>
                       <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   )}
