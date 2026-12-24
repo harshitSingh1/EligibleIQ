@@ -52,7 +52,7 @@ const SAMPLE_VERIFIED_OPPORTUNITY: OpportunityRecord = {
 } as OpportunityRecord;
 
 describe('D03.01–D03.03 Student Tools SSR UI', () => {
-  test('PathwayExplorer renders interactive dimensional map linking all 11 career hubs', () => {
+  test('PathwayExplorer renders three routes linking each guide once', () => {
     const html = renderToStaticMarkup(
       React.createElement(PathwayExplorer, {
         records: [SAMPLE_VERIFIED_OPPORTUNITY],
@@ -60,12 +60,12 @@ describe('D03.01–D03.03 Student Tools SSR UI', () => {
       })
     );
 
-    expect(html).toContain('Career Pathways Map');
-    expect(html).toContain('One degree.');
+    expect(html).toContain('Career pathways');
+    expect(html).toContain('Study stage');
     for (const hubId of Object.keys(CAREER_HUBS)) {
-      expect(html).toContain(`/careers/${hubId}`);
+      expect(html.split(`/programs?hub=${hubId}"`)).toHaveLength(2);
     }
-    expect(html).toContain('Exploration guide, not eligibility confirmation.');
+    expect(html).toContain('Check my Passport matches');
   });
 
   test('PathwayExplorer displays truthful unavailable notice when catalogue fails', () => {
@@ -77,7 +77,8 @@ describe('D03.01–D03.03 Student Tools SSR UI', () => {
     );
 
     expect(html).toContain('Catalogue unavailable');
-    expect(html).toContain('Live catalogue status');
+    expect(html).toContain('Retry');
+    expect(html).not.toContain('0 openings');
   });
 
   test('EligibilityExplorer renders compact visual questionnaire and non-overwrite safeguard', () => {

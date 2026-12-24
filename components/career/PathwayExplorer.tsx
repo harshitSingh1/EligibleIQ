@@ -1,461 +1,123 @@
 'use client';
 
-import {useAudienceListings} from '../ListingAudience';
-import { useMemo, useState } from 'react';
+import {useContext, useMemo, useState} from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  BookOpen,
-  Briefcase,
-  Code2,
-  Compass,
-  GraduationCap,
-  Menu,
-  RotateCcw,
-  ShieldAlert,
-  Sparkles,
-} from 'lucide-react';
-import BrandLogo from '@/components/BrandLogo';
-import ExperienceState from '@/components/ExperienceState';
-import PublicSiteFooter from '@/components/PublicSiteFooter';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import { CareerPathwaysHeroVector } from '@/components/career/StudentToolsIllustrations';
-import {
-  PATHWAY_DEGREES,
-  PATHWAY_GROUPS,
-  pathwayOptions,
-  verifiedExplorerRecords,
-  type PathwayGroupId,
-} from '@/lib/discovery/student-pathways';
-import type { OpportunityRecord } from '@/lib/opportunities-data';
-import type {
-  PublicExamDefinition,
-  PublicRecurringProgram,
-} from '@/lib/programs-exams/types';
-import styles from './StudentTools.module.css';
+import {useRouter} from 'next/navigation';
+import {ArrowUpRight, Briefcase, Code2, Compass, GraduationCap, RotateCcw, Sparkles,
+  Trophy, FlaskConical, Laptop, Landmark, ScrollText, Users, GitBranch, Hammer, Wallet, Building2, Backpack} from 'lucide-react';
+import {ListingAudience, useAudienceListings} from '../ListingAudience';
+import PublicSiteFooter from '../PublicSiteFooter';
+import {CareerPathwaysHeroVector} from './StudentToolsIllustrations';
+import {PATHWAY_DEGREES, PATHWAY_GROUPS, verifiedExplorerRecords, type PathwayGroupId} from '@/lib/discovery/student-pathways';
+import {CAREER_HUBS, matchesCareerHub, type CareerHubId} from '@/lib/discovery/career-hubs';
+import type {OpportunityRecord} from '@/lib/opportunities-data';
+import {uniqueListings} from '@/lib/discovery/hub-planner';
+import s from '../StudentBrowse.module.css';
+import p from './Pathways.module.css';
 
-const GROUP_ICONS: Record<PathwayGroupId, typeof Briefcase> = {
-  work: Briefcase,
-  build: Code2,
-  learn: BookOpen,
+const routes = {
+  work: [Briefcase, 'Find your first role'],
+  build: [Code2, 'Build experience'],
+  learn: [GraduationCap, 'Learning & funding'],
+} as const;
+const steps: Record<CareerHubId, [typeof Briefcase, string]> = {
+  freshers: [Building2, 'Check which hiring drives accept your batch.'],
+  'exam-to-career': [ScrollText, 'See where you can use your scorecard.'],
+  'government-tech': [Landmark, 'Check the degree and exam rules for public roles.'],
+  apprenticeships: [Hammer, 'Compare training periods and stipends.'],
+  'open-source': [GitBranch, 'Pick a project and try a beginner issue.'],
+  internships: [Backpack, 'Match the start date to your semester break.'],
+  hackathons: [Trophy, 'Choose a challenge and check team sizes.'],
+  'virtual-experience': [Laptop, 'Try a job simulation before choosing a role.'],
+  'developer-programs': [Users, 'Find a student community or mentorship program.'],
+  'research-fellowships': [FlaskConical, 'Shortlist labs working on a topic you enjoy.'],
+  scholarships: [Wallet, 'Check income and grade cutoffs before applying.'],
 };
+const stages = ['First Year','Second Year','Third Year','Final Year','Recent Graduate','Early Career (0-3 Yrs)'];
 
-export default function PathwayExplorer({
-  records: rawListings,
-  unavailable,
-  examDefinitions = [],
-  programs = [],
-}: {
+export default function PathwayExplorer({records, unavailable}: {
   records: OpportunityRecord[];
   unavailable: boolean;
-  examDefinitions?: PublicExamDefinition[];
-  programs?: PublicRecurringProgram[];
 }) {
-  const records=useAudienceListings(rawListings);
+  const profile = useContext(ListingAudience);
+  const listings = useAudienceListings(records);
   const router = useRouter();
-  const [degree, setDegree] = useState('');
-  const [group, setGroup] = useState<'all' | PathwayGroupId>('all');
-  const [activeBranch, setActiveBranch] = useState<PathwayGroupId | null>(null);
+  const [year, setYear] = useState<string>();
+  const [course, setCourse] = useState<string>();
+  const [goal, setGoal] = useState('');
+  const stage = year ?? (profile?.academicStage || '');
+  const degree = course ?? (profile?.degree || '');
+  const degrees = [...new Set([...PATHWAY_DEGREES, degree].filter(Boolean))];
+  const live = useMemo(() => unavailable ? [] : uniqueListings(verifiedExplorerRecords(listings))
+    .filter(o => (!stage || o.eligibleStages?.some(x => x === stage)) &&
+      (!degree || o.eligibleDegrees?.some(x => x.trim().toLowerCase() === degree.toLowerCase()))),
+    [listings, unavailable, stage, degree]);
+  const first: PathwayGroupId = stages.slice(3).includes(stage) ? 'work' : 'build';
+  const groups = PATHWAY_GROUPS.filter(g => !goal || g.id === goal)
+    .sort((a,b) => Number(b.id === first) - Number(a.id === first));
+  const seen = new Set<string>();
+  const lanes = groups.map(g => {
+    const nodes = g.hubs.map(id => {
+      const openings = live.filter(o => !seen.has(o.id) && matchesCareerHub(o,id));
+      openings.forEach(o => seen.add(o.id));
+      return {id, openings};
+    }).sort((a,b) => b.openings.length - a.openings.length);
+    return {...g, nodes};
+  });
 
-  const liveCount = useMemo(() => verifiedExplorerRecords(records).length, [records]);
-  const options = useMemo(
-    () => pathwayOptions(group, records, degree),
-    [group, records, degree]
-  );
-
-  const visibleGroups = useMemo(
-    () => PATHWAY_GROUPS.filter((g) => group === 'all' || g.id === group),
-    [group]
-  );
-
-  const totalMatchingAcrossShown = useMemo(
-    () => options.reduce((acc, item) => acc + item.count, 0),
-    [options]
-  );
-
-  const hasFilter = degree !== '' || group !== 'all';
-
-  return (
-    <div className={styles.shell} data-surface="pathways">
-      <a href="#main-content" className="eiq-skip-link">
-        Skip to main content
-      </a>
-      
-
-      <main id="main-content" tabIndex={-1} className={styles.main}>
-        <section className={styles.hero} aria-labelledby="pathways-hero-title">
-          <div>
-            <span className={styles.eyebrow}>
-              <Compass size={15} aria-hidden="true" />
-              Career Pathways Map
-            </span>
-            <h1 id="pathways-hero-title" className={styles.heroTitle}>One degree. <em>Many futures.</em>
-            </h1>
-            <p className={styles.heroLead}>See where your degree fits across 11 career hubs, then check the entry requirements.</p>
-            <div className={styles.heroActions}>
-              <a href="#career-map" className={styles.primaryCta}>
-                Explore the career map
-                <ArrowRight size={17} aria-hidden="true" />
-              </a>
-              <Link href="/?tab=matches" className={styles.secondaryCta}>
-                Check requirement fit
-                <ArrowUpRight size={17} aria-hidden="true" />
-              </Link>
-            </div>
-            <div className={styles.heroMetrics}>
-              <div className={styles.metricItem}>
-                <span className={styles.metricValue}>11</span>
-                <span className={styles.metricLabel}>Connected career hubs</span>
-              </div>
-              <div className={styles.metricItem}>
-                <span className={styles.metricValue}>3</span>
-                <span className={styles.metricLabel}>Pathway branches</span>
-              </div>
-              <div className={styles.metricItem}>
-                <span className={styles.metricValue}>
-                  {unavailable ? 'Unavailable' : liveCount}
-                </span>
-                <span className={styles.metricLabel}>
-                  {unavailable ? 'Live catalogue status' : 'Verified open records'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.stage}>
-            <CareerPathwaysHeroVector />
-            <span className={styles.stageCaption}>
-              <Sparkles size={14} aria-hidden="true" />
-              Interactive 11-hub pathway graph
-            </span>
-          </div>
-        </section>
-
-        <section id="career-map" className={styles.section} aria-labelledby="map-heading">
-          <div className={styles.sectionHeader}>
-            <div>
-              <span className={styles.sectionKicker}>Interactive Branch Map</span>
-              <h2 id="map-heading" className={styles.sectionTitle}>
-                Select your degree &amp; <em>direction.</em>
-              </h2>
-              <p className={styles.sectionSub}>
-                Filter by exact published degree label or narrow to a single branch. Every node
-                links directly to its dedicated career hub.
-              </p>
-            </div>
-            {hasFilter && (
-              <button
-                type="button"
-                className={styles.resetBtn}
-                onClick={() => {
-                  setDegree('');
-                  setGroup('all');
-                }}
-              >
-                <RotateCcw size={15} aria-hidden="true" />
-                Reset selection
-              </button>
-            )}
-          </div>
-
-          <div className={styles.controlBoard}>
-            <div className={styles.controlRow}>
-              <div className={styles.controlGroup}>
-                <span className={styles.controlLabel}>
-                  <GraduationCap size={15} aria-hidden="true" />
-                  Your qualification
-                </span>
-                <div
-                  className={styles.selectorGrid}
-                  role="group"
-                  aria-label="Filter by degree qualification"
-                >
-                  <button
-                    type="button"
-                    className={styles.selectorButton}
-                    aria-pressed={degree === ''}
-                    onClick={() => setDegree('')}
-                  >
-                    All degrees
-                  </button>
-                  {PATHWAY_DEGREES.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      className={styles.selectorButton}
-                      aria-pressed={degree === d}
-                      onClick={() => setDegree(d)}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className={styles.controlGroup}>
-                <span className={styles.controlLabel}>
-                  <Compass size={15} aria-hidden="true" />
-                  Career interest branch
-                </span>
-                <div
-                  className={styles.selectorGrid}
-                  role="group"
-                  aria-label="Career interest"
-                >
-                  <button
-                    type="button"
-                    className={styles.selectorButton}
-                    aria-pressed={group === 'all'}
-                    onClick={() => setGroup('all')}
-                  >
-                    All paths (11)
-                  </button>
-                  {PATHWAY_GROUPS.map((g) => {
-                    const Icon = GROUP_ICONS[g.id];
-                    return (
-                      <button
-                        key={g.id}
-                        type="button"
-                        className={styles.selectorButton}
-                        aria-pressed={group === g.id}
-                        onClick={() => setGroup(g.id)}
-                      >
-                        <Icon size={15} aria-hidden="true" />
-                        {g.label} ({g.hubs.length})
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.mapCanvas}>
-            <div className={styles.originHub} data-testid="pathway-origin-node">
-              <div className={styles.originOrb} aria-hidden="true">
-                <span className={styles.originPulse} />
-                <GraduationCap size={28} />
-              </div>
-              <div className={styles.originBody}>
-                <span className={styles.originKicker}>Starting point</span>
-                <h3 className={styles.originTitle}>
-                  {degree || 'Any student or graduate degree'}
-                </h3>
-                <p className={styles.originMeta}>
-                  {unavailable
-                    ? 'Catalogue temporarily unavailable. All 11 pathway hubs remain browsable.'
-                    : `Showing ${options.length} connected ${options.length === 1 ? 'hub' : 'hubs'} · ${totalMatchingAcrossShown} exact-match verified ${totalMatchingAcrossShown === 1 ? 'opening' : 'openings'}`}
-                </p>
-              </div>
-            </div>
-
-            {unavailable ? (
-              <div className="my-4">
-                <ExperienceState
-                  kind="unavailable"
-                  variant="inline"
-                  headingLevel="h3"
-                  compact
-                  title="Live opening counts temporarily unavailable"
-                  description="All eleven career hubs remain open to explore while we reconnect to the live verified catalogue."
-                  onRetry={() => router.refresh()}
-                  retryLabel="Retry counts"
-                />
-              </div>
-            ) : null}
-
-            {group === 'all' && (
-              <svg
-                className={styles.mapCanopy}
-                viewBox="0 0 1200 76"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M 600 0 C 600 44, 200 24, 200 76"
-                  className={`${styles.canopyLine} ${
-                    activeBranch === 'work' ? styles.canopyLineActive : ''
-                  }`}
-                />
-                <path
-                  d="M 600 0 C 600 44, 200 24, 200 76"
-                  className={styles.canopyPulse}
-                />
-                <path
-                  d="M 600 0 L 600 76"
-                  className={`${styles.canopyLine} ${
-                    activeBranch === 'build' ? styles.canopyLineActive : ''
-                  }`}
-                />
-                <path d="M 600 0 L 600 76" className={styles.canopyPulse} />
-                <path
-                  d="M 600 0 C 600 44, 1000 24, 1000 76"
-                  className={`${styles.canopyLine} ${
-                    activeBranch === 'learn' ? styles.canopyLineActive : ''
-                  }`}
-                />
-                <path
-                  d="M 600 0 C 600 44, 1000 24, 1000 76"
-                  className={styles.canopyPulse}
-                />
-              </svg>
-            )}
-
-            <div
-              className={`${styles.branchColumns} ${
-                group !== 'all' ? styles.branchColumnsSingle : ''
-              }`}
-              data-testid="pathway-branch-grid"
-            >
-              {visibleGroups.map((branch) => {
-                const BranchIcon = GROUP_ICONS[branch.id];
-                const branchNodes = options.filter((o) => o.groupId === branch.id);
-                return (
-                  <section
-                    key={branch.id}
-                    className={`${styles.branchColumn} ${styles.reveal}`}
-                    data-branch-accent={branch.accent}
-                    aria-labelledby={`branch-${branch.id}`}
-                    onMouseEnter={() => setActiveBranch(branch.id)}
-                    onMouseLeave={() => setActiveBranch(null)}
-                    onFocus={() => setActiveBranch(branch.id)}
-                  >
-                    <div className={styles.branchHead}>
-                      <div>
-                        <span className={styles.branchBadge}>
-                          <BranchIcon size={14} aria-hidden="true" />
-                          {branch.hubs.length} hubs
-                        </span>
-                        <h3 id={`branch-${branch.id}`} className={styles.branchTitle}>
-                          {branch.label}
-                        </h3>
-                        <p className={styles.branchTagline}>{branch.tagline}</p>
-                      </div>
-                    </div>
-
-                    <div className={styles.branchRail}>
-                      {branchNodes.map((node) => (
-                        <Link
-                          key={node.id}
-                          href={`/careers/${node.id}`}
-                          className={styles.hubNode}
-                        >
-                          <div className={styles.hubNodeTop}>
-                            <h4 className={styles.hubNodeTitle}>{node.title}</h4>
-                            <span className={styles.hubNodeArrow} aria-hidden="true">
-                              <ArrowUpRight size={17} />
-                            </span>
-                          </div>
-                          <p className={styles.hubNodeIntro}>{node.intro}</p>
-                          <div className={styles.hubNodeFooter}>
-                            <span>
-                              {unavailable
-                                ? 'Catalogue unavailable'
-                                : `${node.count} verified ${node.count === 1 ? 'opening' : 'openings'}${degree ? ' with exact degree label' : ''}`}
-                            </span>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-          </div>
-
-          {(programs.length > 0 || examDefinitions.length > 0) && (
-            <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {programs.length > 0 && (
-                <div className={styles.controlBoard}>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div>
-                      <span className={styles.sectionKicker}>Recurring Programs</span>
-                      <h3 className="text-base font-bold mt-1">
-                        Prepare ahead for established cycles
-                      </h3>
-                    </div>
-                    <Link href="/programs" className={styles.cardLink}>
-                      All {programs.length} guides
-                    </Link>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {programs.slice(0, 4).map((prog) => (
-                      <Link
-                        key={prog.slug}
-                        href={`/programs/${prog.slug}`}
-                        className={styles.hubNode}
-                      >
-                        <div className={styles.hubNodeTop}>
-                          <h4 className={styles.hubNodeTitle}>{prog.name}</h4>
-                          <span className={styles.hubNodeArrow} aria-hidden="true">
-                            <ArrowUpRight size={15} />
-                          </span>
-                        </div>
-                        <p className={styles.hubNodeIntro}>
-                          {prog.organization} · {prog.categoryLabel}
-                        </p>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {examDefinitions.length > 0 && (
-                <div className={styles.controlBoard}>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div>
-                      <span className={styles.sectionKicker}>Exam-to-Career Routes</span>
-                      <h3 className="text-base font-bold mt-1">
-                        Authoritative examination definitions
-                      </h3>
-                    </div>
-                    <Link href="/careers/exam-to-career" className={styles.cardLink}>
-                      Open hub
-                    </Link>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {examDefinitions.slice(0, 4).map((examDef) => (
-                      <Link
-                        key={examDef.id}
-                        href="/careers/exam-to-career"
-                        className={styles.hubNode}
-                      >
-                        <div className={styles.hubNodeTop}>
-                          <h4 className={styles.hubNodeTitle}>{examDef.shortTitle}</h4>
-                          <span className={styles.hubNodeArrow} aria-hidden="true">
-                            <ArrowUpRight size={15} />
-                          </span>
-                        </div>
-                        <p className={styles.hubNodeIntro}>
-                          {examDef.conductingBody} · {examDef.validityPeriod}
-                        </p>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className={styles.noticeBox} role="note">
-            <ShieldAlert size={20} className={styles.noticeIcon} aria-hidden="true" />
-            <div>
-              <strong>Exploration guide, not eligibility confirmation.</strong> Paths show
-              possibilities to investigate across all eleven career hubs. Degree counts use
-              exact published labels and may omit equivalent qualifications. Always verify
-              detailed criteria in the{' '}
-              <Link href="/?tab=matches" className={styles.cardLink}>
-                Eligible opportunities
-              </Link>{' '}
-              and official notice.
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <PublicSiteFooter />
-    </div>
-  );
+  return <>
+    <main className={s.page+' mx-auto w-full max-w-7xl px-4 py-6 sm:px-8'} id="main-content">
+      <header className={s.hero}>
+        <div>
+          <span className={s.kicker}><Compass size={16}/>Career pathways</span>
+          <h1>Where can I start?</h1>
+          <Link href="/?tab=matches"><Sparkles size={16}/>Check my Passport matches <ArrowUpRight size={16}/></Link>
+        </div>
+        <div className={s.art} aria-hidden="true"><CareerPathwaysHeroVector/></div>
+      </header>
+      <div className={p.filters}>
+        <label>Study stage<select value={stage} onChange={e=>setYear(e.target.value)}>
+          <option value="">All stages</option>{stages.map(x=><option key={x}>{x}</option>)}
+        </select></label>
+        <label>Degree<select value={degree} onChange={e=>setCourse(e.target.value)}>
+          <option value="">All degrees</option>{degrees.map(x=><option key={x}>{x}</option>)}
+        </select></label>
+        <label>My goal<select value={goal} onChange={e=>setGoal(e.target.value)}>
+          <option value="">Explore all paths</option>
+          {PATHWAY_GROUPS.map(g=><option key={g.id} value={g.id}>{routes[g.id][1]}</option>)}
+        </select></label>
+        {(stage || degree || goal) && <button onClick={()=>{setYear('');setCourse('');setGoal('')}}><RotateCcw size={15}/>Reset</button>}
+      </div>
+      <div role="status" className={p.status}>
+        {unavailable ? <>Catalogue unavailable. Guides are still available. <button onClick={()=>router.refresh()}>Retry</button></> :
+          seen.size === 0 ? <>{stage || degree || goal
+            ? 'No verified openings match these filters. Reset them or explore a guide below.'
+            : 'No verified openings right now. Choose a guide below to start preparing.'}</> :
+          <><strong>{seen.size} {seen.size===1?'opening':'openings'}</strong>
+          {stage || degree ? ' with your selection listed. Check the remaining criteria.' : ' across these paths. Choose your stage to narrow the list.'}</>}
+      </div>
+      <div className={p.lanes}>
+        {lanes.map(({id,nodes})=>{
+          const [Symbol,label] = routes[id];
+          return <section key={id} className={p.lane} data-route={id}>
+            <h2><span><Symbol size={21}/></span>{label}</h2>
+            {nodes.map(({id:hub,openings})=>{
+              const [Icon,tip] = steps[hub];
+              return <article className={p.node} key={hub}>
+                <Icon size={18} aria-hidden="true"/>
+                <h3><Link prefetch={false} href={'/programs?hub='+hub}>{CAREER_HUBS[hub].title}<ArrowUpRight size={15}/></Link></h3>
+                <p>{tip}</p>
+                {!!openings.length && <details>
+                  <summary>{openings.length} {openings.length===1?'opening':'openings'}</summary>
+                  {openings.map(o=><Link prefetch={false} key={o.id} href={'/opportunities/'+encodeURIComponent(o.slug||o.id)}>{o.title}<ArrowUpRight size={14}/></Link>)}
+                </details>}
+              </article>;
+            })}
+          </section>;
+        })}
+      </div>
+    </main>
+    <PublicSiteFooter/>
+  </>;
 }
+
