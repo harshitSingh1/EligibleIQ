@@ -312,7 +312,7 @@ export default function OpportunityDetailDrawer({
 
   const handleCopyShareLink = () => {
     if (typeof window === 'undefined') return;
-    const shareUrl = `${window.location.origin}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
+    const shareUrl = opp.id.startsWith("feed-") ? window.location.origin+"/?tab=dashboard&opp="+encodeURIComponent(opp.id) : `${window.location.origin}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).catch(() => {});
     }
@@ -728,7 +728,9 @@ const reason = outcome==='potential_mismatch'
 <div className={brief.story}>
 <section className={brief.chapter}>
   <h3><Sparkles/>Overview</h3>
+  {opp.id.startsWith('feed-') && <p>Imported from {opp.sourceName}. Check the employer’s posting for full requirements.</p>}
   <p>{opp.summary}</p>
+  {opp.id.startsWith('feed-') && opp.minExperienceMonths!==undefined && <p>Minimum experience · {opp.minExperienceMonths} months</p>}
   <Tags record={opp}/>
   {opp.selectionProcess && opp.selectionProcess !== opp.summary && <p><strong>Selection</strong> · {opp.selectionProcess}</p>}
           {benefitsOverview.nonMonetaryHighlights.length > 0 && (

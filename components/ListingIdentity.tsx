@@ -38,6 +38,7 @@ export function Identity({record:o,logo}:{record:OpportunityRecord;logo?:string}
     <div><strong>{o.organization}</strong>
       <div className={s.labels}><span>{o.category}</span>
       {o.verificationStatus==='officially_verified' && <b><BadgeCheck size={15}/>Verified</b>}
+      {o.id.startsWith('feed-') && <span>Employer feed</span>}
       {o.isDemoData && <b>Demo</b>}</div>
     </div>
   </div>;

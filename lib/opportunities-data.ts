@@ -99,6 +99,7 @@ export interface OpportunityRecord {
   summary: string;
   location: string;
   workMode: WorkMode;
+  workModeUnspecified?: boolean;
   compensation: string;
   compensationType: 'Stipend' | 'Salary' | 'Grant / Scholarship' | 'Prize Pool' | 'Unpaid / Academic';
   deadline: string; // YYYY-MM-DD, 'Rolling', 'Unspecified', 'Upcoming', or 'Closed'

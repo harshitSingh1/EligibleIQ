@@ -13,10 +13,12 @@ import type {PersonalReminder} from '@/lib/tracker/tracker-calendar-engine';
 import {CAREER_HUBS,matchesCareerHub,type CareerHubId} from '@/lib/discovery/career-hubs';
 import {uniqueListings} from '@/lib/discovery/hub-planner';
 import {CareerHubHeroVector} from './career/CareerHubIllustrations';
+import { OtherBoards } from './EmployerFeed';
 import s from './StudentBrowse.module.css';
 
 export interface StudentDashboardWorkspaceProps {
   opportunities: OpportunityRecord[];
+  feedLoading?: boolean;
   isCatalogueLoading?: boolean;
   isCatalogueRefreshing?: boolean;
   catalogueLastUpdatedAt?: string | null;
@@ -43,7 +45,7 @@ export interface StudentDashboardWorkspaceProps {
 
 
 export function StudentDashboardWorkspace({
-  profile,opportunities,applications,eligibleOnly,onToggleEligible,onOpenPassport,onOpenTracker,
+  feedLoading,profile,opportunities,applications,eligibleOnly,onToggleEligible,onOpenPassport,onOpenTracker,
   onInspectOpportunity,onBookmark,onHide,onRestore,initialHub,isCatalogueLoading,isCatalogueRefreshing,
   catalogueError,isOffline,onRetryCatalogue,onOpenRadar
 }:StudentDashboardWorkspaceProps){
@@ -52,6 +54,7 @@ export function StudentDashboardWorkspace({
   const [mode,chooseMode]=useState('');
   const [order,sort]=useState('fit');
   const [soon,toggleSoon]=useState(false);
+  const [direct,setDirect]=useState(false);
   const [limit,show]=useState(12);
   const hub=initialHub && Object.hasOwn(CAREER_HUBS,initialHub)?initialHub as CareerHubId:null;
   const pct=calculatePassportCompleteness(profile).overallPercentage;
@@ -64,13 +67,14 @@ export function StudentDashboardWorkspace({
     const date=deadline.date;
     return {o,check,deadline,rank,date:Number.isFinite(date)?date:Infinity};
   }),[published,profile]);
+  const feedCount=data.filter(({o})=>o.id.startsWith('feed-')).length;
   const categories=[...new Set(published.map(o=>o.category))].sort();
   const saved=new Set(applications.filter(a=>a.isSavedBookmark!==false).map(a=>a.opportunityId));
   const hidden=new Set(profile.hiddenOpportunityIds??[]);
   const text=query.trim().toLowerCase();
   const matches=data.filter(x=>x.rank===0&&!x.deadline.isExpired&&!hidden.has(x.o.id));
   const filtered=data.filter(({o,deadline,date})=>
-    (!hub||matchesCareerHub(o,hub))&&(!category||o.category===category)&&(!mode||o.workMode===mode)&&
+    (!direct||o.id.startsWith('feed-'))&&(!hub||matchesCareerHub(o,hub))&&(!category||o.category===category)&&(!mode||(!o.workModeUnspecified&&o.workMode===mode))&&
     (!soon||Number.isFinite(date)&&!deadline.isExpired&&deadline.daysRemaining!==null&&deadline.daysRemaining<=7)&&
     (!text||[o.title,o.organization,o.location,o.category,o.requiredExam,...o.requiredSkills??[]].join(' ').toLowerCase().includes(text)));
   const eligibleIds=new Set(matches.map(x=>x.o.id));
@@ -79,7 +83,7 @@ export function StudentDashboardWorkspace({
     .sort((a,b)=>Number(a.deadline.isExpired)-Number(b.deadline.isExpired)||
       (order==='az'?a.o.title.localeCompare(b.o.title):order==='fit'?a.rank-b.rank:0)||a.date-b.date);
   function reset(){
-    search('');chooseCategory('');chooseMode('');sort('fit');toggleSoon(false);show(12);
+    setDirect(false);search('');chooseCategory('');chooseMode('');sort('fit');toggleSoon(false);show(12);
     if(hub)window.location.assign('/?tab=dashboard');
     else if(eligibleOnly)onToggleEligible();
   }
@@ -102,17 +106,20 @@ export function StudentDashboardWorkspace({
     <section aria-label="Filter opportunities" className={s.toolbar} onChangeCapture={()=>show(12)}>
       <label><Search size={18}/><input type="search" aria-label="Search opportunities" placeholder="Role, company, city or skill" value={query} onChange={e=>search(e.target.value)}/></label>
       <select aria-label="Category" value={category} onChange={e=>chooseCategory(e.target.value)}><option value="">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}</select>
-      <select aria-label="Work mode" value={mode} onChange={e=>chooseMode(e.target.value)}><option value="">All work modes</option>{[...new Set(published.map(o=>o.workMode).filter(Boolean))].map(m=><option key={m}>{m}</option>)}</select>
+      <select aria-label="Work mode" value={mode} onChange={e=>chooseMode(e.target.value)}><option value="">All work modes</option>{[...new Set(published.filter(o=>!o.workModeUnspecified).map(o=>o.workMode).filter(Boolean))].map(m=><option key={m}>{m}</option>)}</select>
       <select aria-label="Sort opportunities" value={order} onChange={e=>sort(e.target.value)}><option value="fit">Best fit first</option><option value="date">Deadline first</option><option value="az">Title A–Z</option></select>
     </section>
     <div className={s.row}>
       <button className={s.pill} aria-pressed={eligibleOnly} onClick={()=>{show(12);onToggleEligible()}}><Sparkles size={16}/>Eligible only · {eligibleRows.length}</button>
       <button className={s.pill} aria-pressed={soon} onClick={()=>{show(12);toggleSoon(!soon)}}><CalendarDays size={16}/>Closing in 7 days</button>
-      {(eligibleOnly||soon||mode||category||text||order!=='fit'||hub)&&<button onClick={reset}>Clear filters</button>}
+      {(feedCount>0 || direct)&&<button className={s.pill} aria-pressed={direct} onClick={()=>{show(12);setDirect(!direct)}}>Employer feed · {feedCount}</button>}
+      {(direct||eligibleOnly||soon||mode||category||text||order!=='fit'||hub)&&<button onClick={reset}>Clear filters</button>}
       {eligibleOnly&&hidden.size>0&&<button onClick={onRestore}>Restore hidden ({hidden.size})</button>}
       <button onClick={()=>onOpenRadar()}>Advanced filters</button>
       <small aria-live="polite">{isCatalogueLoading?'Loading…':rows.length+' of '+data.length}</small>
     </div>
+    {feedLoading&&<small role="status">Checking employer boards…</small>}
+    {direct&&<p className="text-sm">Student roles and jobs requiring up to 2 years of experience. Automatically imported. Confirm the details on the employer’s site.</p>}
     {(isOffline||catalogueError)&&<div role="status">Catalogue updates unavailable. <button onClick={onRetryCatalogue}>Retry</button></div>}
     {eligibleOnly&&<p>Based on your Passport and published requirements. Confirm eligibility in the official notice.</p>}
     <section className={ui.grid} aria-label="Opportunities" aria-busy={isCatalogueLoading||isCatalogueRefreshing}>
@@ -129,6 +136,7 @@ export function StudentDashboardWorkspace({
         <h2><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}</button></h2>
         {placeFor(o) && <p><MapPin size={16}/>{placeFor(o)}</p>}
         <Tags record={o} compact/>
+        {o.id.startsWith('feed-') && o.minExperienceMonths!==undefined && <small>{o.minExperienceMonths===0?'Open to freshers':'Minimum experience · '+o.minExperienceMonths+' months'}</small>}
         <div className={ui.terms}>
           {reward ? <strong>{reward}</strong> : <span>{o.category==='Scholarships'?'See award guidelines':o.compensationType==='Salary'?'Salary not listed':'Amount not listed'}</span>}
           <div><CalendarDays size={16}/>{deadline.label}
@@ -145,11 +153,12 @@ export function StudentDashboardWorkspace({
       </article>
     })}
     </section>
-    {!rows.length&&!isCatalogueLoading&&!catalogueError&&<div className={s.empty}>
+    {!rows.length&&!feedLoading&&!isCatalogueLoading&&!catalogueError&&<div className={s.empty}>
       <h2>{eligibleOnly?'No confirmed matches with these filters':'No opportunities found'}</h2>
       {eligibleOnly&&pct<100&&<button onClick={()=>onOpenPassport()}>Complete Passport</button>}
       <button onClick={reset}>Show all opportunities</button>
     </div>}
     {rows.length>limit&&<button className={s.more} onClick={()=>show(limit+12)}>Show more · {rows.length-limit} left</button>}
+    <OtherBoards/>
   </div>
 }

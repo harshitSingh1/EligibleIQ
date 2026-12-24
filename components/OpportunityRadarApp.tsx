@@ -35,6 +35,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import { mergeEmployerFeed, useEmployerFeed } from './EmployerFeed';
 import { useFirebase } from './FirebaseProvider';
 import { auth } from '@/lib/firebase';
 import { fetchSupabaseServerSessionDetailed } from '@/lib/auth/firebase-auth-adapter';
@@ -1141,6 +1142,9 @@ export default function OpportunityRadarApp({
   const isProfileIncomplete = useMemo(() => !profile.onboardingCompleted || !profile.degree || !profile.branch || !profile.graduationYear || profile.skills.length === 0, [profile]);
 
   // Active Public Opportunities (strictly excludes drafts, pending_review, rejected, archived, expired, demo records, and private reviewer notes)
+  const {rows:employerRows,loading:feedLoading,now:feedTime}=useEmployerFeed(
+    ['dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-')
+  );
   const publicListings = useMemo(
     () => filterPublicPublishedOpportunities(opportunities),
     [opportunities]
@@ -1151,6 +1155,9 @@ export default function OpportunityRadarApp({
     [publicListings,profile.genderEligibility]
   );
 
+  const dashboardListings=useMemo(()=>mergeEmployerFeed(activePublicOpportunities,
+    employerRows.filter(o=>fitsAudience(o,profile.genderEligibility)),feedTime),
+    [activePublicOpportunities,employerRows,feedTime,profile.genderEligibility]);
   // A guest can save locally. An authenticated write is confirmed only by the API.
   const persistApplicationToCloud = useCallback(async (updatedApp:TrackedApplication):Promise<boolean>=>{
     const identity=canonicalIdentity;
@@ -2078,7 +2085,8 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {(activeTab === 'dashboard' || activeTab === 'matches') && (
           <StudentDashboardWorkspace
-            opportunities={activePublicOpportunities}
+            opportunities={dashboardListings}
+            feedLoading={feedLoading}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
@@ -2148,7 +2156,7 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {(activeTab === 'tracker' || activeTab === 'collections') && (
           <SavedTrackerCalendarWorkspace
-            opportunities={publicListings}
+            opportunities={dashboardListings}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
@@ -2518,13 +2526,13 @@ export default function OpportunityRadarApp({
           OPPORTUNITY DETAIL DRAWER
          ===================================================================== */}
       <OpportunityDetailDrawer
-        inspectedOppId={isCatalogueLoading || !isAuthReady || !hasHydratedClient ||
+        inspectedOppId={(inspectedOppId?.startsWith("feed-") && feedLoading) || isCatalogueLoading || !isAuthReady || !hasHydratedClient ||
             (canonicalIdentity.authenticated && studentSyncStatus.syncing && profile.uid !== canonicalIdentity.canonicalUid)
             ? null : inspectedOppId}
         opportunities={
           activeTab === 'pipeline' || activeTab === 'admin'
             ? opportunities
-            : activePublicOpportunities
+            : dashboardListings
         }
         profile={profile}
         applications={applications}

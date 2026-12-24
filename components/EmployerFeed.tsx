@@ -1,0 +1,75 @@
+'use client';
+import { useEffect,useState } from 'react';
+import type { OpportunityRecord } from '@/lib/opportunities-data';
+import { getOpportunityDeadlineEndMs } from '@/lib/opportunities-data';
+
+export function useEmployerFeed(enabled:boolean) {
+  const [rows,setRows]=useState<OpportunityRecord[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [now,setNow]=useState(0);
+  useEffect(()=>{
+    if(!enabled) return;
+    let stopped=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const controller=new AbortController();
+    async function read() {
+      let delay=30*60_000;
+      try {
+        const res=await fetch('/api/v1/employer-feed',{signal:controller.signal});
+        if(!res.ok) throw Error();
+        const data=await res.json();
+        if(stopped) return;
+        if(data.refreshing) delay=15000;
+        if(Array.isArray(data.rows)) setRows(data.rows);
+        if(data.refreshing && !data.checked) return;
+      } catch {
+        delay=5*60_000;
+      } finally {
+        if(!stopped) {
+          setNow(Date.now());
+          timer=setTimeout(read,delay);
+        }
+      }
+      if(!stopped) setLoading(false);
+    }
+    void read();
+    const clock=setInterval(()=>setNow(Date.now()),60000);
+    return ()=>{stopped=true;controller.abort();clearInterval(clock);clearTimeout(timer)};
+  },[enabled]);
+  return {rows,loading,now};
+}
+
+export function mergeEmployerFeed(catalogue:OpportunityRecord[], feed:OpportunityRecord[], now:number) {
+  const used=new Set<string>();
+  const output:OpportunityRecord[]=[];
+  for(const o of [...catalogue,...feed]) {
+    if((getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)<=now) continue;
+    if(o.id.startsWith('feed-') && !(Date.parse(o.lastChecked)>now-48*3600000)) continue;
+    const key=[o.organization,o.title,o.location].join('|').toLowerCase().replace(/\s+/g,' ');
+    const url=o.officialUrl.split(/[?#]/)[0].replace(/\/$/,'');
+    if(o.id.startsWith('feed-') && (used.has(key)||used.has(url))) continue;
+    used.add(key); used.add(url);
+    output.push(o);
+  }
+  return output;
+}
+
+const portals = [
+  ['AICTE','https://internship.aicte-india.org/'],['Unstop','https://unstop.com/jobs'],
+  ['YC startups','https://www.ycombinator.com/jobs'],['Wellfound','https://wellfound.com/jobs'],
+  ['LinkedIn','https://www.linkedin.com/jobs/search/?location=India&f_E=1%2C2'],
+  ['Naukri','https://www.naukri.com/fresher-jobs'],['Freshersworld','https://www.freshersworld.com/'],
+  ['Cutshort','https://cutshort.io/profile/all-jobs'],['Instahyre','https://www.instahyre.com/candidate/opportunities/?matching=true'],
+  ['Jobaaj','https://www.jobaaj.com/jobs'],['GoodSpace','https://goodspace.ai/jobs'],
+  ['Carrerlift','https://www.carrerlift.in/jobs'],['Rozgar Jobs','https://www.rozgarjobs.in/'],
+  ['HireDoor','https://hiredoor.in/'],['JobFound','https://jobfound.org/']
+];
+
+export function OtherBoards() {
+  return <details className="text-sm">
+    <summary className="cursor-pointer font-semibold text-[var(--eiq-primary)]">Explore other job boards</summary>
+    <p className="my-2 text-[var(--eiq-muted)]">External listings may require sign-in. Check the employer’s requirements before applying.</p>
+    <div className="flex gap-2 flex-wrap">{portals.map(([name,url])=>
+      <a key={name} className="border border-[var(--eiq-border)] rounded-xl px-3 py-2" href={url} target="_blank" rel="noopener noreferrer">{name} ↗</a>)}</div>
+  </details>;
+}

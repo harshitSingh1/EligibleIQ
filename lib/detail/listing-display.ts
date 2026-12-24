@@ -30,6 +30,7 @@ export function closingFor(o: Pick<OpportunityRecord,'deadline'|'deadlineExactAt
   return {...metrics, label, isExpired:closed || metrics.isExpired, date:date ?? Infinity};
 }
 
-export function placeFor(o: Pick<OpportunityRecord,'location'|'workMode'>) {
+export function placeFor(o: Pick<OpportunityRecord,'location'|'workMode'|'workModeUnspecified'>) {
+  if(o.workModeUnspecified) return o.location;
   return [o.location, o.location?.toLowerCase().includes(o.workMode?.toLowerCase()) ? '' : o.workMode].filter(Boolean).join(' · ');
 }
