@@ -69,12 +69,12 @@ export const labs:Record<string,Lab>={
     ['Hours 20–24 · Submit with a buffer','Upload the repository, demo and credits early. Check permissions from a signed-out browser. Save the submission receipt. Use remaining time to practise answers about cost, limitations and what you built during the event.'],
     ['Judge’s lens · What earns confidence?','Impact — show the user’s old pain point. Originality — compare one choice with an existing alternative. Execution — run the hard part live and label any simulation. Feasibility — name the biggest constraint. Clarity — finish with one measurable outcome.']
   ],
-  gallery:'Three Omnikon build ideas',
-  cue:'Original demo concepts based on Omnikon’s 2026 Software Edition. Use the IDs to find the full statements in the problem book.',
+  gallery:'Three ideas for a weekend hackathon',
+  cue:'Pick one problem, build the smallest working version and try the demo test.',
   samples:[
-    ['Accessible lessons','Omni_EdTech_6 · Lesson switcher\n\nPair a short lesson with a synchronised transcript, keyboard navigation and text descriptions of diagrams. Let the learner jump from a sentence to the relevant moment.','Demo with sound muted, then use only the keyboard. Can someone reach the same answer?'],
-    ['Streetlights','Omni_SmartCity_8 · Night walk simulator\n\nReplay fictional pedestrian counts along one street. Compare fixed brightness with a simulated schedule that varies within a stated minimum.','Show estimated energy use and what happens if a sensor fails. Keep it a simulation.'],
-    ['E-waste','Omni_CleanTech_8 · Repair relay\n\nA student lists a broken headset. Match it to a fictional repair club by fault and location, then track the handoff through to repair or reuse.','Show a failed match too. Count confirmed repairs separately from listings.']
+    ['Team finder','Find the missing teammate\n\nA designer and a developer need someone to test their app. Match fictional volunteers by skill and overlapping free hours. Show why each match works.','Change the team’s availability. Does the shortlist update, even when nobody fits?'],
+    ['Pitch coach','Beat the buzzer\n\nGive a team 60 seconds to explain a problem, show their build and close the pitch. Let them tap once at each transition to see where their time went.','Run two rehearsals. Show how a shorter introduction leaves more time for the demo.'],
+    ['Room rescue','Save a campus workshop\n\nA projector breaks ten minutes before a workshop. Use a sample timetable to find the closest available room with a working projector and enough seats.','Double the audience size. Can the app explain why the nearest room no longer works?']
   ],
   links:[['Example event judging rules','https://mlh-signodes.devpost.com/rules']]
  },
