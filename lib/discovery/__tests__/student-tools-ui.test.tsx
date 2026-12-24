@@ -61,6 +61,9 @@ describe('D03.01–D03.03 Student Tools SSR UI', () => {
     );
 
     expect(html).toContain('Career pathways');
+    expect(html).toContain('Your starting point');
+    expect(html.split('Why it matters. ')).toHaveLength(12);
+    expect(html).toContain('A merged contribution');
     expect(html).toContain('Study stage');
     for (const hubId of Object.keys(CAREER_HUBS)) {
       expect(html.split(`/programs?hub=${hubId}"`)).toHaveLength(2);

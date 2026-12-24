@@ -33,6 +33,19 @@ const steps: Record<CareerHubId, [typeof Briefcase, string]> = {
   'research-fellowships': [FlaskConical, 'Shortlist labs working on a topic you enjoy.'],
   scholarships: [Wallet, 'Check income and grade cutoffs before applying.'],
 };
+const benefits: Record<CareerHubId, string> = {
+  freshers: 'Graduate hiring gives you a way into a first role without a long work history.',
+  'exam-to-career': 'One score may unlock several shortlists where employers accept the same exam.',
+  'government-tech': 'Public labs let you apply technical skills to problems like energy and transport.',
+  apprenticeships: 'Supervised work helps you learn a trade while earning a stipend.',
+  'open-source': 'A merged contribution shows employers how you handle code review.',
+  internships: 'A supervisor can vouch for your work when you apply for a full-time role.',
+  hackathons: 'A working demo gives you a concrete teamwork story for interviews.',
+  'virtual-experience': 'Sample tasks help you test a role before committing to an internship.',
+  'developer-programs': 'Mentors and peers can give you feedback on your first projects.',
+  'research-fellowships': 'Lab work can strengthen a graduate application with evidence of research skills.',
+  scholarships: 'Funding can free up time for study, projects or an internship.',
+};
 const stages = ['First Year','Second Year','Third Year','Final Year','Recent Graduate','Early Career (0-3 Yrs)'];
 
 export default function PathwayExplorer({records, unavailable}: {
@@ -96,7 +109,12 @@ export default function PathwayExplorer({records, unavailable}: {
           <><strong>{seen.size} {seen.size===1?'opening':'openings'}</strong>
           {stage || degree ? ' with your selection listed. Check the remaining criteria.' : ' across these paths. Choose your stage to narrow the list.'}</>}
       </div>
-      <div className={p.lanes}>
+      <section className={p.tree} aria-label="Career tree">
+        <div className={p.root}>
+          <GitBranch size={19} aria-hidden="true"/>
+          {[degree,stage].filter(Boolean).join(' · ') || 'Your starting point'}
+        </div>
+        <div className={p.lanes}>
         {lanes.map(({id,nodes})=>{
           const [Symbol,label] = routes[id];
           return <section key={id} className={p.lane} data-route={id}>
@@ -107,6 +125,10 @@ export default function PathwayExplorer({records, unavailable}: {
                 <Icon size={18} aria-hidden="true"/>
                 <h3><Link prefetch={false} href={'/programs?hub='+hub}>{CAREER_HUBS[hub].title}<ArrowUpRight size={15}/></Link></h3>
                 <p>{tip}</p>
+                <div className={p.benefit}>
+                  <Sparkles size={15} aria-hidden="true"/>
+                  <span><span className="sr-only">Why it matters. </span>{benefits[hub]}</span>
+                </div>
                 {!!openings.length && <details>
                   <summary>{openings.length} {openings.length===1?'opening':'openings'}</summary>
                   {openings.map(o=><Link prefetch={false} key={o.id} href={'/opportunities/'+encodeURIComponent(o.slug||o.id)}>{o.title}<ArrowUpRight size={14}/></Link>)}
@@ -115,7 +137,8 @@ export default function PathwayExplorer({records, unavailable}: {
             })}
           </section>;
         })}
-      </div>
+        </div>
+      </section>
     </main>
     <PublicSiteFooter/>
   </>;
