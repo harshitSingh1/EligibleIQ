@@ -4,6 +4,7 @@ import { boards, boardKey, endpoint, readBoard, type Board } from './employer-fe
 import {feedCachePath,decodeFeed,currentFeedRows} from './employer-cache';
 import { getOpportunityDeadlineEndMs } from '../opportunities-data';
 
+const parserVersion=2;
 const hour=3600_000;
 const maxBytes=8*1024*1024;
 
@@ -38,7 +39,7 @@ export async function employerFeed() {
   const start=Date.now();
   const state=await db.runTransaction(async tx=>{
     const current=(await tx.get(doc)).data() || {};
-    const refresh=!((current.boardCount===boards.length && current.nextCheck>start) || current.leaseUntil>start);
+    const refresh=!((current.parserVersion===parserVersion && current.boardCount===boards.length && current.nextCheck>start) || current.leaseUntil>start);
     if(refresh) tx.set(doc,{leaseUntil:start+120000},{merge:true});
     return {current,refresh};
   });
@@ -75,7 +76,7 @@ export async function employerFeed() {
     }
     const payload=gzipSync(JSON.stringify(store)).toString('base64');
     if(payload.length>960000) throw Error('Cache exceeds document limit');
-    await doc.set({payload,attempted,boardCount:boards.length,checked,refreshed,failed,leaseUntil:0,nextCheck:checked+(refreshed?18:1)*hour});
+    await doc.set({parserVersion,payload,attempted,boardCount:boards.length,checked,refreshed,failed,leaseUntil:0,nextCheck:checked+(refreshed?18:1)*hour});
   }
   const now=Date.now();
   const rows=currentFeedRows(store,now);

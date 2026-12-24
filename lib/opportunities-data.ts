@@ -123,6 +123,9 @@ export interface OpportunityRecord {
   maxExperienceMonths: number | null;
   /** Explicitly distinguishes confirmed zero-experience eligibility from explicit ranges and unknown requirements. */
   experienceRequirementStatus?: ExperienceRequirementStatus;
+  internshipAlternative?: string;
+  experiencePreferred?: boolean;
+  workConditions?: string[];
   /** Explicit list of eligibility fields omitted or unverified in the official notice (e.g., ['experience', 'degrees', 'batches', 'stages']). */
   unknownEligibilityFields?: string[];
   requiredSkills: string[];

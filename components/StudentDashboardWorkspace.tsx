@@ -13,6 +13,7 @@ import type {PersonalReminder} from '@/lib/tracker/tracker-calendar-engine';
 import {CAREER_HUBS,matchesCareerHub,type CareerHubId} from '@/lib/discovery/career-hubs';
 import {uniqueListings} from '@/lib/discovery/hub-planner';
 import {CareerHubHeroVector} from './career/CareerHubIllustrations';
+import {experienceLabel} from '@/lib/passport/listing-terms';
 import { OtherBoards } from './EmployerFeed';
 import s from './StudentBrowse.module.css';
 
@@ -114,7 +115,7 @@ export function StudentDashboardWorkspace({
       <select aria-label="Sort opportunities" value={order} onChange={e=>sort(e.target.value)}><option value="fit">Best fit first</option><option value="date">Deadline first</option><option value="az">Title A–Z</option></select>
     </section>
     <div className={s.row}>
-      <button className={s.pill} aria-pressed={eligibleOnly} onClick={()=>{show(12);onToggleEligible()}}><Sparkles size={16}/>Eligible only · {eligibleRows.length}</button>
+      <button className={s.pill} aria-pressed={eligibleOnly} onClick={()=>{show(12);onToggleEligible()}}><Sparkles size={16}/>Eligible only · {profile.academicStage || profile.degree?.trim() || profile.graduationYear ? eligibleRows.length : 'Set up Passport'}</button>
       <button className={s.pill} aria-pressed={soon} onClick={()=>{show(12);toggleSoon(!soon)}}><CalendarDays size={16}/>Closing in 7 days</button>
       <select className={s.pill} aria-label="Experience required" value={experience} onChange={e=>{setExperience(e.target.value);show(12)}}>
         <option value="all">All experience</option>
@@ -131,12 +132,13 @@ export function StudentDashboardWorkspace({
     {feedLoading&&<small role="status">Checking employer boards…</small>}
     {direct&&<p className="text-sm">Student roles and jobs requiring up to 2 years of experience. Automatically imported. Confirm the details on the employer’s site.</p>}
     {(isOffline||catalogueError)&&<div role="status">Catalogue updates unavailable. <button onClick={onRetryCatalogue}>Retry</button></div>}
-    {eligibleOnly&&<p>Based on your Passport and published requirements. Confirm eligibility in the official notice.</p>}
+    {eligibleOnly&&<p>You match the requirements we could check. Confirm any unlisted conditions with the employer.</p>}
     <section className={ui.grid} aria-label="Opportunities" aria-busy={isCatalogueLoading||isCatalogueRefreshing}>
 
     {rows.slice(0,limit).map(({o,check,deadline,rank})=>{
       const marked=saved.has(o.id);
       const reward=rewardFor(o);
+      const experienceText=experienceLabel(o);
       const days=deadline.daysRemaining;
       const urgent=!deadline.isExpired && days!==null && days>=0 && days<=7;
       return <article key={o.id} className={ui.card} data-tone={o.category}>
@@ -146,9 +148,9 @@ export function StudentDashboardWorkspace({
         <h2><button onClick={()=>onInspectOpportunity(o.id)}>{o.title}</button></h2>
         {placeFor(o) && <p><MapPin size={16}/>{placeFor(o)}</p>}
         <Tags record={o} compact/>
-        {o.id.startsWith('feed-') && o.minExperienceMonths!==undefined && <small>{o.minExperienceMonths===0?'Open to freshers':'Minimum experience · '+o.minExperienceMonths+' months'}</small>}
+        {experienceText && <p><Clock3 size={16}/><span><strong>Experience</strong> · {experienceText}</span></p>}
         <div className={ui.terms}>
-          {reward ? <strong>{reward}</strong> : <span>{o.category==='Scholarships'?'See award guidelines':o.compensationType==='Salary'?'Salary not listed':'Amount not listed'}</span>}
+          {reward ? <strong>{reward}</strong> : o.category==='Scholarships' ? <span>See award guidelines</span> : null}
           <div><CalendarDays size={16}/>{deadline.label}
             {urgent && <b>{days===0?'Today':days===1?'1 day left':days+' days left'}</b>}
           </div>

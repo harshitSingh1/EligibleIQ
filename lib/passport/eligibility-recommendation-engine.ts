@@ -1,3 +1,4 @@
+import {withListingTerms,experienceLabel} from './listing-terms';
 import {ageAt} from '@/lib/passport/profile-preferences';
 /**
  * MaukaLoop — Unified Hard Eligibility & Explainable Recommendation Engine (Prompt 24)
@@ -75,6 +76,7 @@ export type PassportSectionLinkId =
 
 export interface ExplainableRequirementEvaluation {
   id: string;
+  sourceGap?: boolean;
   requirement: string;
   importance: RequirementImportance;
   studentValue: string;
@@ -318,7 +320,7 @@ export function computeStudentProfileEligibilityVersion(
     ageYears: (ageAt(profile.dateOfBirth) ?? profile.ageYears) ?? null,
     ageRangeEligibility: profile.ageRangeEligibility || 'Not provided',
     nationalityEligibility: profile.nationalityEligibility || 'Not provided',
-    experienceMonths: profile.experienceMonths ?? 0,
+    experienceMonths: Number.isFinite(profile.experienceMonths) ? profile.experienceMonths : null,
     nonTechnicalSkills: [...(profile.nonTechnicalSkills || [])].map(s=>s.toLowerCase()).sort(),
     skills: [...(profile.skills || [])].map((s) => s.toLowerCase()).sort(),
     programmingLanguages: [...(profile.programmingLanguages || [])]
@@ -373,6 +375,10 @@ export function computeOpportunityEligibilityVersion(
     eligibleBranches: opp.eligibleBranches || [],
     eligibleBatches: opp.eligibleBatches || [],
     graduationYearRange: opp.graduationYearRange || null,
+    experienceRequirementStatus:opp.experienceRequirementStatus,
+    experiencePreferred:opp.experiencePreferred,
+    internshipAlternative:opp.internshipAlternative,
+    unknownEligibilityFields:opp.unknownEligibilityFields,
     minExperienceMonths: opp.minExperienceMonths ?? null,
     maxExperienceMonths: opp.maxExperienceMonths ?? null,
     minCgpa: opp.minCgpa ?? null,
@@ -565,6 +571,7 @@ export function evaluateHardOpportunityEligibility(
   profile: StudentProfile,
   options?: { bypassCache?: boolean }
 ): HardEligibilityEvaluationResult {
+  opp=withListingTerms(opp);
   const profileVersionHash = computeStudentProfileEligibilityVersion(profile);
   const opportunityVersionHash = computeOpportunityEligibilityVersion(opp);
   const cacheKey = `${profile.uid || 'guest'}::${opp.id}`;
@@ -795,6 +802,7 @@ export function evaluateHardOpportunityEligibility(
       requirement: 'Degree & Education Level',
       importance: 'mandatory',
       studentValue: (profile.degree || '').trim() || 'Not provided in Passport',
+      sourceGap: true,
       requiredValue: 'Not specified in official notice',
       result: 'Unknown',
       explanation:
@@ -1293,6 +1301,7 @@ export function evaluateHardOpportunityEligibility(
         typeof profile.experienceMonths === 'number' && Number.isFinite(profile.experienceMonths)
           ? `${profile.experienceMonths} months`
           : 'Not specified',
+      sourceGap: true,
       requiredValue: 'Not specified in official notice',
       result: 'Unknown',
       explanation:
@@ -1303,16 +1312,15 @@ export function evaluateHardOpportunityEligibility(
     });
   } else {
     const minExp = resolvedExperience.minMonths ?? 0;
-    const maxExp = resolvedExperience.maxMonths ?? 120;
+    const maxExp = resolvedExperience.maxMonths ?? Infinity;
     const isExperienceUnspecified =
-      typeof profile.experienceMonths === 'number' &&
-      !Number.isFinite(profile.experienceMonths);
+      !Number.isFinite(profile.experienceMonths) || profile.experienceMonths < 0;
     const userExp =
       typeof profile.experienceMonths === 'number' &&
       Number.isFinite(profile.experienceMonths)
         ? profile.experienceMonths
         : 0;
-    const reqExpText = resolvedExperience.displayLabel;
+    const reqExpText = opp.internshipAlternative ? experienceLabel(opp) : resolvedExperience.displayLabel;
 
     if (isExperienceUnspecified) {
       evaluations.push({
@@ -1332,6 +1340,13 @@ export function evaluateHardOpportunityEligibility(
         label: 'Work Experience (Months)',
         sectionId: 'skills',
         explanation: `Add your formal experience in months to confirm the ${reqExpText} rule.`,
+      });
+    } else if (opp.internshipAlternative && (userExp < minExp || userExp > maxExp)) {
+      evaluations.push({
+        id:'req-experience',requirement:'Experience Requirement',importance:'mandatory',
+        studentValue:userExp+' months',requiredValue:reqExpText,result:'Unknown',
+        explanation:'The full-time range is '+minExp+'–'+maxExp+' months. You may also qualify through '+opp.internshipAlternative+'. Confirm this with the employer.',
+        missingInformation:null,fieldKey:'experienceMonths',passportSectionId:'skills'
       });
     } else if (userExp >= minExp && userExp <= maxExp) {
       evaluations.push({
@@ -1375,6 +1390,7 @@ export function evaluateHardOpportunityEligibility(
       requirement: 'Graduation Batch',
       importance: 'mandatory',
       studentValue: profile.graduationYear ? String(profile.graduationYear) : 'Not provided',
+      sourceGap: true,
       requiredValue: 'Not specified in official notice',
       result: 'Unknown',
       explanation:
@@ -1390,6 +1406,7 @@ export function evaluateHardOpportunityEligibility(
       requirement: 'Academic Stage',
       importance: 'mandatory',
       studentValue: profile.academicStage || 'Not provided',
+      sourceGap: true,
       requiredValue: 'Not specified in official notice',
       result: 'Unknown',
       explanation:
@@ -1545,7 +1562,7 @@ export function evaluateHardOpportunityEligibility(
       evaluations.push({
         id: 'req-skills',
         requirement: 'Skills Alignment',
-        importance: 'mandatory',
+        importance: skillImportance,
         studentValue: 'No skills listed in Passport',
         requiredValue: opp.requiredSkills.join(', '),
         result: 'Unknown',
@@ -1554,7 +1571,7 @@ export function evaluateHardOpportunityEligibility(
         fieldKey: 'skills',
         passportSectionId: 'skills',
       });
-      addMissingInfo({
+      if (isHardMandatorySkills) addMissingInfo({
         fieldKey: 'skills',
         label: 'Technical & Domain Skills',
         sectionId: 'skills',
@@ -1577,7 +1594,7 @@ export function evaluateHardOpportunityEligibility(
       evaluations.push({
         id: 'req-skills',
         requirement: 'Skills Alignment',
-        importance: 'mandatory',
+        importance: 'preferred',
         studentValue: allUserSkills.join(', '),
         requiredValue: opp.requiredSkills.join(', '),
         result: 'Unknown',
@@ -1585,12 +1602,6 @@ export function evaluateHardOpportunityEligibility(
         missingInformation: `Confirmation of familiarity with ${opp.requiredSkills.slice(0, 2).join(', ')}`,
         fieldKey: 'skills',
         passportSectionId: 'skills',
-      });
-      addMissingInfo({
-        fieldKey: 'skills',
-        label: 'Skill Overlap Confirmation',
-        sectionId: 'skills',
-        explanation: `Opportunity lists ${opp.requiredSkills.slice(0, 3).join(', ')}; update your Passport if you have these skills.`,
       });
     }
   } else {
@@ -1707,7 +1718,12 @@ export function evaluateHardOpportunityEligibility(
   // ---------------------------------------------------------------------------
   // Aggregate Mandatory vs Preferred Outcomes
   // ---------------------------------------------------------------------------
-  const mandatoryEvals = evaluations.filter((e) => e.importance === 'mandatory');
+  // Only published requirements can block a match. Keep omissions visible for transparency.
+  if (opp.experiencePreferred) {
+    const experience=evaluations.find(e=>e.id==='req-experience');
+    if(experience) experience.importance='preferred';
+  }
+  const mandatoryEvals = evaluations.filter((e) => e.importance === 'mandatory' && !e.sourceGap);
   const preferredEvals = evaluations.filter((e) => e.importance === 'preferred');
 
   const failedMandatoryRequirements = mandatoryEvals.filter(
@@ -1734,11 +1750,11 @@ export function evaluateHardOpportunityEligibility(
     passportState = 'Potential mismatch';
     legacyStatus = 'Not eligible';
     headlineReason = failedMandatoryRequirements[0].explanation;
-  } else if (unknownMandatoryRequirements.length > 0) {
+  } else if (unknownMandatoryRequirements.length > 0 || passedMandatoryRequirements.length === 0) {
     outcome = 'more_information_needed';
     passportState = 'More information needed';
     legacyStatus = 'Potential match / Needs confirmation';
-    headlineReason = unknownMandatoryRequirements[0].explanation;
+    headlineReason = unknownMandatoryRequirements[0]?.explanation ?? 'No mandatory requirements could be confirmed. Check the employer’s notice.';
   } else {
     outcome = 'eligible';
     passportState = 'Likely eligible';
@@ -2046,13 +2062,9 @@ export function evaluateOpportunityRelevanceAndExplanation(params: {
 
   // Record missing-information explanations when outcome is `more_information_needed` or `not_evaluated`
   for (const unk of eligibilityResult.requirementEvaluations.filter(
-    (e) => e.importance === 'mandatory' && e.result === 'Unknown'
+    (e) => e.importance === 'mandatory' && !e.sourceGap && e.result === 'Unknown'
   )) {
-    missingInformationReasons.push(
-      `Eligibility could not be determined because ${
-        unk.missingInformation || unk.requirement.toLowerCase()
-      } is missing.`
-    );
+    missingInformationReasons.push(unk.explanation);
   }
 
   // ---------------------------------------------------------------------------

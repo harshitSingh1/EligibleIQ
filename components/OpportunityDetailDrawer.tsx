@@ -361,14 +361,16 @@ const verdict = {
  eligible:'Likely eligible', potential_mismatch:'Potential mismatch',
  more_information_needed:'Needs confirmation', not_evaluated:'Not evaluated'
 }[outcome];
-const rules = [...(eligibilityBreakdown.explainableEvaluations ?? [])];
+const checks=eligibilityBreakdown.explainableEvaluations ?? [];
+const gaps=checks.filter(ev=>ev.sourceGap).map(ev=>ev.requirement);
+const rules=checks.filter(ev=>!ev.sourceGap && ev.result!=='Not Applicable');
 const priority = (result:string) => result === 'Fail' ? 0 : result === 'Unknown' ? 1 : 2;
 rules.sort((a,b)=>priority(a.result)-priority(b.result));
 const blocker = rules.find(rule=>rule.result==='Fail' && rule.importance==='mandatory');
 const reason = outcome==='potential_mismatch'
  ? (blocker ? blocker.requirement+' requires '+blocker.requiredValue+'. Your Passport shows '+blocker.studentValue+'.' : eligibilityBreakdown.mismatchReasons?.[0])
- : outcome==='eligible' ? 'You meet the listed requirements. The organizer makes the final decision.'
- : outcome==='not_evaluated' && eligibilityBreakdown.isProfileIncomplete ? 'Complete your education details to check your eligibility.' : eligibilityBreakdown.missingInformationReasons?.[0];
+ : outcome==='eligible' ? 'Your Passport matches the requirements we could check. Confirm the full notice before applying.'
+ : outcome==='not_evaluated' && eligibilityBreakdown.isProfileIncomplete ? 'Complete your education details to check your eligibility.' : rules.find(e=>e.importance==='mandatory' && e.result==='Unknown')?.explanation || eligibilityBreakdown.missingInformationReasons?.[0] || 'No mandatory criteria could be confirmed. Check the official notice.';
   return (
     <AccessibleModal
       isOpen={true}
@@ -730,7 +732,6 @@ const reason = outcome==='potential_mismatch'
   <h3><Sparkles/>Overview</h3>
   {opp.id.startsWith('feed-') && <p>Imported from {opp.sourceName}. Check the employer’s posting for full requirements.</p>}
   <p>{opp.summary}</p>
-  {opp.id.startsWith('feed-') && opp.minExperienceMonths!==undefined && <p>Minimum experience · {opp.minExperienceMonths} months</p>}
   <Tags record={opp}/>
   {opp.selectionProcess && opp.selectionProcess !== opp.summary && <p><strong>Selection</strong> · {opp.selectionProcess}</p>}
           {benefitsOverview.nonMonetaryHighlights.length > 0 && (
@@ -762,9 +763,10 @@ const reason = outcome==='potential_mismatch'
 </> : rules.map(ev=><div className={brief.row} key={ev.id}>
 <strong>{ev.requirement} {ev.importance !== 'mandatory' && '· Preferred'}</strong>
 <b data-result={ev.result}>{ev.result}</b>
-<p>Required · {ev.requiredValue}</p><p>Yours · {ev.studentValue}</p>
+<p>{ev.importance==='mandatory'?'Required':'Preferred'} · {ev.requiredValue}</p><p>Yours · {ev.studentValue}</p>
 </div>)}
-{eligibilityBreakdown.rows.filter(row=>row.missingProfileAction && eligibilityBreakdown.isProfileIncomplete).slice(0,1).map(row=><React.Fragment key={row.id}>
+{gaps.length>0 && <p className="text-sm">Not specified by the employer · {gaps.join(', ')}</p>}
+{eligibilityBreakdown.rows.filter(row=>row.missingProfileAction && eligibilityBreakdown.isProfileIncomplete && (outcome==='not_evaluated'||rules.some(e=>e.id===row.id && e.missingInformation))).slice(0,1).map(row=><React.Fragment key={row.id}>
                   {row.missingProfileAction && (
                     <button
                       type="button"

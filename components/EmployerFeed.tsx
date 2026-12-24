@@ -1,4 +1,5 @@
 'use client';
+import {vacancyKey,withListingTerms} from '@/lib/passport/listing-terms';
 import { useEffect,useState } from 'react';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import { getOpportunityDeadlineEndMs } from '@/lib/opportunities-data';
@@ -42,13 +43,18 @@ export function useEmployerFeed(enabled:boolean) {
 export function mergeEmployerFeed(catalogue:OpportunityRecord[], feed:OpportunityRecord[], now:number) {
   const used=new Set<string>();
   const output:OpportunityRecord[]=[];
-  for(const o of [...catalogue,...feed]) {
+  const current=feed.filter(o=>Date.parse(o.lastChecked)>now-48*3600000);
+  const byKey=new Map(current.map(o=>[vacancyKey(o),o]));
+  for(const original of [...catalogue,...current]) {
+    const source=vacancyKey(original);
+    const update=source && !original.id.startsWith('feed-') ? byKey.get(source) : undefined;
+    const o=withListingTerms(original,update);
     if((getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)<=now) continue;
-    if(o.id.startsWith('feed-') && !(Date.parse(o.lastChecked)>now-48*3600000)) continue;
+    if(update && (getOpportunityDeadlineEndMs(update.deadline,update.deadlineExactAt)??Infinity)<=now) continue;
     const key=[o.organization,o.title,o.location].join('|').toLowerCase().replace(/\s+/g,' ');
     const url=o.officialUrl.split(/[?#]/)[0].replace(/\/$/,'');
-    if(o.id.startsWith('feed-') && (used.has(key)||used.has(url))) continue;
-    used.add(key); used.add(url);
+    if(o.id.startsWith('feed-') && (used.has(key)||used.has(url)||(source && used.has(source)))) continue;
+    used.add(key); used.add(url); if(source) used.add(source);
     output.push(o);
   }
   return output;
