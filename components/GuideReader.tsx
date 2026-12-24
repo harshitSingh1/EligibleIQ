@@ -2,8 +2,9 @@
 
 import {useState} from 'react';
 import Link from 'next/link';
-import {ArrowLeft,ArrowRight,Check,Clipboard,Flag,Lightbulb,PenLine,Trophy} from 'lucide-react';
+import {ArrowLeft,ArrowRight,Check,Clipboard,Lightbulb,PenLine,Trophy} from 'lucide-react';
 import {guides,draft} from '@/lib/guides';
+import GuideLab from './GuideLab';
 import GuideArt from './GuideArt';
 import s from './Guide.module.css';
 
@@ -36,12 +37,7 @@ export default function GuideReader({index}:{index:number}){
       </div>
       <GuideArt index={index}/>
     </header>
-    <section>
-      <h2><Flag/> Your three moves</h2>
-      <div className={s.moves}>{g.steps.map((step,i)=><article key={step}>
-        <b>0{i+1}</b><h3>{g.headings[i]}</h3><p>{step}</p>
-      </article>)}</div>
-    </section>
+    <GuideLab slug={g.slug}/>
     <section>
       <h2><Lightbulb/> See the difference</h2>
       <div className={s.compare}>
