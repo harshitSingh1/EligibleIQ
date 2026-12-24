@@ -12,8 +12,8 @@ const FOOTER_GROUPS: readonly FooterGroup[] = [
     title: 'Discovery',
     links: [
       ['Dashboard', '/?tab=dashboard'],
-      ['Program library', '/programs'],
-      ['Institutions', '/institutions'],
+      ['Opportunities', '/programs'],
+      ['Company Programs', '/institutions'],
     ],
   },
   {

@@ -1256,7 +1256,7 @@ export const PROGRAMS: readonly RecurringProgram[] = [
     hub: 'research-fellowships',
     categoryLabel: 'DST autonomous institute fellowship',
     formatNote: 'Jawaharlal Nehru Centre for Advanced Scientific Research',
-    url: 'https://www.jncasr.ac.in/academic/fellowships-and-scholarships/summer-research-fellowships-programme',
+    url: 'https://srfp.aitchnu.tech/landing',
     overview:
       'Long-running national summer research fellowship placing undergraduate and M.Sc. students with research supervisors across India.',
     aliases: ['JNCASR SRFP', 'JNCASR Summer Research Fellowship'],
@@ -3799,7 +3799,7 @@ export function selectProgramCycles(
       const sourceHost = source.hostname.replace(/^www\./, '');
       if (
         source.protocol !== 'https:' ||
-        sourceHost !== host ||
+        (sourceHost !== host && !(program.slug === 'jncasr-srfp' && sourceHost === 'jncasr.ac.in')) ||
         r.verificationStatus !== 'officially_verified'
       )
         return false;

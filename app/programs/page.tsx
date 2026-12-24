@@ -9,7 +9,7 @@ import {loadPublishedExamDefinitionsServer} from '@/lib/programs-exams/server';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Program Library | EligibleIQ',
+  title: 'Opportunities | EligibleIQ',
   description:
     'Search established student programs, explore preparation journeys, and inspect verified open cycles without fabricated dates.',
 };

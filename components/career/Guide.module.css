@@ -1,0 +1,55 @@
+.guide{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;font:1rem/1.55 var(--eiq-body,sans-serif);color:var(--eiq-ink);overflow-wrap:anywhere}
+.guide a,.impact summary,.badge,.guide h2{display:flex;align-items:center;gap:9px}
+.guide a,.impact summary{color:var(--eiq-primary);font-weight:730;text-decoration:none;font-size:.93rem}
+.guide a:hover{text-decoration:underline;text-underline-offset:4px}
+.guide svg{flex-shrink:0}
+.guide h1,.guide h2{font-family:var(--eiq-display,sans-serif);line-height:1.16;letter-spacing:-.035em;font-weight:800;margin:0}
+.guide h1{font-size:clamp(1.9rem,4vw,3.25rem);margin-top:15px;text-wrap:balance}
+.guide h2{font-size:1.26rem;margin-bottom:14px}
+.guide p,.impact p{margin:10px 0;line-height:1.55;color:var(--eiq-ink);font-size:.96rem}
+.guide small{display:block;font-size:.84rem;font-weight:500;color:var(--eiq-ink);opacity:.82;line-height:1.5}
+.mark{position:relative;display:inline-grid;place-items:center;width:42px;height:42px;flex:none;border-radius:14px;background:linear-gradient(135deg,#8c69ff,#4329be);color:white;box-shadow:0 5px 14px #36168324}
+.mark img{position:absolute;inset:0;background:white;object-fit:contain;border-radius:inherit;padding:6px;width:100%;height:100%}
+.badge{font-size:.88rem;font-weight:700}
+.banner,.grid>div>section,.related a{border-radius:22px;border:1px solid var(--eiq-border);padding:clamp(17px,2.3vw,28px);background:var(--eiq-surface);box-shadow:0 9px 26px #2b146009}
+.banner{isolation:isolate;position:relative;padding-right:32%;background:radial-gradient(circle at 90% 10%,#9e7aff44,transparent 55%),linear-gradient(120deg,var(--eiq-surface),var(--eiq-soft-alt))}
+.art{position:absolute;right:3%;top:8%;width:26%;height:84%;z-index:-1;filter:drop-shadow(0 12px 10px #4015a528)}
+.art svg{width:100%;height:100%}
+.guide .cta,.impact summary{display:inline-flex;border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer;margin:6px 9px 0 0;line-height:1.3}
+.guide .cta{background:linear-gradient(120deg,#6744e8,#4023b1);color:white;box-shadow:0 5px 14px #4828ae29}
+.impact{display:inline-block;vertical-align:middle}
+.impact[open]{display:block}
+.impact summary{background:var(--eiq-surface);border:1px solid var(--eiq-border);list-style:none}
+.impact summary::-webkit-details-marker{display:none}
+.impact[open] summary svg:last-child{transform:rotate(180deg)}
+.impact>div,.grid,.related{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.impact>div{margin:16px 0}
+.impact section{padding:2px 14px;border-left:3px solid #9366ff}
+.impact section+section{border-color:#12b4aa}
+.impact section p{display:block;margin:4px 0 0}
+.grid>div{display:grid;gap:16px;align-content:start}
+.grid>div>section:first-child{border-top:3px solid #20b5a0}
+.grid>div>.plan:first-child{border-color:#9065fc}
+.tags{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.tags span{background:#8261fd1a;border-radius:9px;padding:4px 10px;font-size:.83rem;font-weight:650}
+.line,.plan button{justify-content:space-between;border-top:1px solid var(--eiq-border);padding:14px 0;width:100%}
+.plan h2{justify-content:space-between;flex-wrap:wrap}
+.plan progress{width:100%;height:8px;accent-color:#7652ed;margin-bottom:12px}
+.plan button{display:flex;gap:13px;text-align:left;justify-content:flex-start;cursor:pointer;line-height:1.55;font-size:.92rem;color:inherit}
+.plan button b{display:block;font-size:1rem}
+.plan button span:first-child{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#8863fd24;color:var(--eiq-primary);font-weight:bold;flex:none}
+.plan button[aria-pressed=true] span:first-child{background:#087766;color:white}
+.plan button:hover b{color:var(--eiq-primary)}
+.related{grid-template-columns:repeat(3,minmax(0,1fr))}
+.related a{padding:15px}
+.related svg:last-child{margin-left:auto}
+@media(max-width:760px){.grid,.related,.impact>div{grid-template-columns:1fr}.banner{padding:18px}.art{display:none}.guide .cta,.impact summary{font-size:.85rem;padding:9px 11px}}
+@keyframes lift{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+.impact[open] section,.banner,.plan button[aria-pressed=true] span:first-child{animation:lift .35s ease-out both}
+.impact[open] section+section{animation-delay:.11s}
+.related a,.guide .cta,.impact summary{transition:transform .2s}
+.related a:hover,.guide .cta:hover,.impact summary:hover{transform:translateY(-3px)}
+@supports(animation-timeline:view()){.grid>div>section,.related{animation:lift linear both;animation-timeline:view();animation-range:entry 0% entry 22%}}
+}
+.source summary{cursor:pointer;color:var(--eiq-primary);font-weight:700}

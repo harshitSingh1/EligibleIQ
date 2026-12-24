@@ -9,6 +9,7 @@ import {CAREER_HUBS} from '@/lib/discovery/career-hubs';
 import type {RecurringProgram} from '@/lib/discovery/program-directory';
 import type {PublicOrganizationProfileView} from '@/lib/organizations/organization-engine';
 import s from '../StudentBrowse.module.css';
+import {Mark,Impact} from './GuideTools';
 import p from './Institutions.module.css';
 
 type Guide=Pick<RecurringProgram,'slug'|'hub'|'categoryLabel'|'aliases'|'name'|'url'|'geography'>&{open?:boolean};
@@ -63,7 +64,8 @@ export default function InstitutionsDirectoryClient({providers,organizations,org
     <header className={s.hero}>
       <div>
         <span className={s.kicker}><Building2 size={17}/> Student directory</span>
-        <h1>Companies &amp; institutions</h1>
+        <h1>Company Programs</h1>
+        <Impact hub="all"/>
         <div className={s.row}>
           <button aria-pressed={!verified} className={s.pill} onClick={()=>switchView(false)}><BookOpen size={16}/>Program providers · {providers.length}</button>
           <button aria-pressed={verified} className={s.pill} onClick={()=>switchView(true)}><BadgeCheck size={16}/>Verified partners{organizationsAvailable?' · '+organizations.length:''}</button>
@@ -112,7 +114,7 @@ export default function InstitutionsDirectoryClient({providers,organizations,org
         const categories=[...new Set(guides.map(g=>CAREER_HUBS[g.hub].title))];
         return <article key={name} className={s.card} data-tone={name.charCodeAt(0)%4}>
           <div className={s.row}>
-            <span className={s.tile} aria-hidden="true">{name.slice(0,2).toUpperCase()}</span>
+            <span className={s.tile} aria-hidden="true"><Mark url={guides[0].url} hub={guides[0].hub}/></span>
             <div className={s.org}><h2>{name}</h2><small>{categories.join(' · ')}</small></div>
           </div>
           <div>

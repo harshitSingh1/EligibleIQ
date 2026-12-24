@@ -1218,7 +1218,13 @@ export async function loadPublishedProgramsDirectoryServer(): Promise<
       };
       if (!isVerifiedForPublication(rec.verificationStatus)) continue;
       const pub = toPublicRecurringProgram(rec);
-      baselineBySlug.set(pub.slug, pub);
+      const baseline = baselineBySlug.get(pub.slug);
+      if (pub.slug === 'jncasr-srfp' && baseline) {
+        const migrate = (url:string) => url.replace(/\/$/,'') === 'https://www.jncasr.ac.in/academic/fellowships-and-scholarships/summer-research-fellowships-programme' ? baseline.url : url;
+        baselineBySlug.set(pub.slug, {...pub, url:migrate(pub.url),
+          resources:pub.resources.map(r=>({...r,url:migrate(r.url)})),
+          explicitCycles:pub.explicitCycles?.map(c=>({...c,applicationUrl:migrate(c.applicationUrl)}))});
+      } else baselineBySlug.set(pub.slug, pub);
     }
   } catch {
     // Graceful fallback to canonical directory baseline when Firestore is unavailable

@@ -8,7 +8,7 @@ import {getIstCalendarDateKey} from '@/lib/opportunities-data';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'Companies & Institutions | EligibleIQ',
+  title: 'Company Programs | EligibleIQ',
   description: 'Find student programs, check open application windows and explore verified organization profiles.',
 };
 

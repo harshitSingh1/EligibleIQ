@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {ArrowUpRight,Search,BookOpen,Code2,Trophy,GraduationCap,FlaskConical,BriefcaseBusiness,Globe2,Layers,Landmark,Rocket,Laptop,ScrollText} from 'lucide-react';
+import {ArrowUpRight,Search,BookOpen,Globe2} from 'lucide-react';
 import ExperienceState from '@/components/ExperienceState';
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import {
@@ -17,16 +17,13 @@ import {
   type ProgramCondition,
   type RecurringProgram,
 } from '@/lib/discovery/program-directory';
+import {Mark,Impact} from './GuideTools';
 import styles from '../StudentBrowse.module.css';
 import {prepareRoutes} from '@/lib/discovery/hub-planner';
 import type {PublicExamDefinition} from '@/lib/programs-exams/types';
 import {CareerHubHeroVector} from './CareerHubIllustrations';
 
-const icons={
-  'open-source':Code2,hackathons:Trophy,scholarships:GraduationCap,'research-fellowships':FlaskConical,
-  freshers:BriefcaseBusiness,'developer-programs':Rocket,'virtual-experience':Laptop,'government-tech':Landmark,
-  'exam-to-career':ScrollText,internships:Globe2,apprenticeships:Layers,
-};
+
 
 interface ProgramsDirectoryClientProps {
   initialHub?:CareerHubId|'all';
@@ -98,7 +95,8 @@ export default function ProgramsDirectoryClient({
     <header className={styles.hero}>
       <div>
         <span className={styles.kicker}><BookOpen size={16}/> Preparation guides</span>
-        <h1 id="library-title">{selectedHub==='all'?'Programs':CAREER_HUBS[selectedHub].title}</h1>
+        <h1 id="library-title">{selectedHub==='all'?'Opportunities':CAREER_HUBS[selectedHub].title}</h1>
+        <Impact key={selectedHub} hub={selectedHub}/>
         <Link href={'/?tab=dashboard'+(selectedHub==='all'?'':'&hub='+selectedHub)}>Find openings <ArrowUpRight size={16}/></Link>
       </div>
       <div className={styles.art} aria-hidden="true"><CareerHubHeroVector hub={selectedHub==='all'?'developer-programs':selectedHub}/></div>
@@ -122,20 +120,20 @@ export default function ProgramsDirectoryClient({
       </select>
     </div>
     <div className={styles.row}>
-      <strong aria-live="polite">{filtered.length} programs</strong>
+      <strong aria-live="polite">{filtered.length} opportunities</strong>
       {hasFilter&&<button onClick={()=>{resetFilters();setLimit(12);window.history.replaceState(null,'','/programs')}}>Clear filters</button>}
     </div>
     {catalogueUnavailable&&<ExperienceState kind="unavailable" title="Catalogue reconnecting" description="Guides are available while we check application dates." onRetry={()=>router.refresh()}/>}
     {!filtered.length&&!extras.length&&<p>No programs match these filters.</p>}
     <div className={styles.grid}>
       {filtered.slice(0,limit).map(program=>{
-        const Icon=icons[program.hub]??BookOpen;
+
         const count=openCycleCounts[program.slug]??0;
         const category=program.hub==='virtual-experience'?getProgramOutcomeLabel(program):program.categoryLabel;
         const org=program.name.toLowerCase().includes(program.organization.toLowerCase())?'':program.organization;
         return <Link key={program.slug} prefetch={false} className={styles.card} href={'/programs/'+program.slug} data-tone={availableHubs.indexOf(program.hub)%4}>
           <div className={styles.row}>
-            <span className={styles.tile}><Icon size={22}/></span>
+            <span className={styles.tile}><Mark url={program.url} hub={program.hub}/></span>
             <div className={styles.org}><strong>{category}</strong>{org&&<small>{org}</small>}</div>
             <ArrowUpRight size={19}/>
           </div>

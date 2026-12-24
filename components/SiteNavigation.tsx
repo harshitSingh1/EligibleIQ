@@ -11,7 +11,7 @@ import styles from './SiteNavigation.module.css';
 
 const explore=[
  ['Career paths','/career-pathways'],
- ['Programs','/programs'],['Institutions','/institutions'],
+ ['Opportunities','/programs'],['Company Programs','/institutions'],
  ['Compare','/opportunity-comparison'],
  ['Calendar','/opportunity-calendar'],['For organizations','/organizations']
 ];
