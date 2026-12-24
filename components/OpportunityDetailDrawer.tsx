@@ -755,7 +755,7 @@ const reason = outcome==='potential_mismatch'
 <summary><UserCheck/>Eligibility checks{outcome!=='not_evaluated' && rules.length>0 && <small>{rules.length} {rules.length===1?'rule':'rules'}</small>}</summary>
 <div>
 {outcome==='not_evaluated' || !rules.length ? <>
-{[['Stage',opp.eligibleStages.join(', ')],['Degree',opp.eligibleDegrees?.join(', ')],['Batch',opp.eligibleBatches?.join(', ')],['Exam',opp.requiredExam],['Skills',opp.requiredSkills?.join(', ')]].map(([label,value])=>value && value!=='None' && <p key={label}><strong>{label}</strong> · {value}</p>)}
+{[['Stage',opp.eligibleStages.join(', ')],['Degree',opp.eligibleDegrees?.join(', ')],['Batch',opp.eligibleBatches?.join(', ')]].map(([label,value])=>value && value!=='None' && <p key={label}><strong>{label}</strong> · {value}</p>)}
 <p>Confirm requirements in the official notice.</p>
 </> : rules.map(ev=><div className={brief.row} key={ev.id}>
 <strong>{ev.requirement} {ev.importance !== 'mandatory' && '· Preferred'}</strong>

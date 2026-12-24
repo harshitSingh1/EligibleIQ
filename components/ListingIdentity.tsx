@@ -7,6 +7,7 @@ import s from './ListingIdentity.module.css';
 
 // Keep job boards and external application processors out of employer branding.
 const brands: Record<string,string> = {
+  Paytm:'paytm.com', 'Sarvam AI':'sarvam.ai',
   Celonis:'celonis.com', 'Hevo Data':'hevodata.com', 'Fam (FamPay)':'famapp.in',
   Zscaler:'zscaler.com', Stripe:'stripe.com', Rubrik:'rubrik.com', Meesho:'meesho.com',
   AICTE:'aicte-india.org', UGC:'ugc.gov.in', ICAR:'icar.gov.in', MNRE:'mnre.gov.in',
@@ -18,7 +19,8 @@ const brands: Record<string,string> = {
 export function EmployerLogo({record:o,logo}:{record:OpportunityRecord;logo?:string}) {
   const [failed,setFailed] = useState('');
   const name = Object.keys(brands).find(n=>o.organization===n || o.organization.includes('('+n+')') || o.organization.startsWith(n+' (') || o.organization.startsWith(n+','));
-  const url = logo?.startsWith('https://') ? logo : name ? 'https://www.google.com/s2/favicons?sz=128&domain='+brands[name] : '';
+  const local = name==='AICTE' ? '/assets/aicte.png' : name==='ICAR' ? '/assets/icar.png' : '';
+  const url = logo?.startsWith('https://') ? logo : local || (name ? 'https://www.google.com/s2/favicons?sz=128&domain='+brands[name] : '');
   const Icon = o.category==='Scholarships' ? GraduationCap : /Ministry|Department/.test(o.organization) ? Landmark : Building2;
   return <span aria-hidden="true" className={s.logo}>
     <Icon size={25}/>
@@ -43,7 +45,7 @@ export function Identity({record:o,logo}:{record:OpportunityRecord;logo?:string}
 
 export function Tags({record:o,compact=false}:{record:OpportunityRecord;compact?:boolean}) {
   const skills = [...new Set([o.requiredExam,...o.requiredSkills || []].filter(v=>v && !/^(none|unknown|not specified|n\/a)$/i.test(v)))];
-  const tags = skills.length ? skills : [...o.eligibleStages || [],...o.eligibleDegrees || []];
+  const tags = skills.length || !compact ? skills : [...o.eligibleStages || [],...o.eligibleDegrees || []];
   if (!tags.length) return null;
   return <div className={s.tags}>
     {tags.slice(0,compact?2:undefined).map(t=><span key={t}>{t}</span>)}
