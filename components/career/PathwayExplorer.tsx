@@ -99,7 +99,7 @@ export default function PathwayExplorer({
                 Explore the career map
                 <ArrowRight size={17} aria-hidden="true" />
               </a>
-              <Link href="/eligibility-explorer" className={styles.secondaryCta}>
+              <Link href="/?tab=matches" className={styles.secondaryCta}>
                 Check requirement fit
                 <ArrowUpRight size={17} aria-hidden="true" />
               </Link>
@@ -446,8 +446,8 @@ export default function PathwayExplorer({
               possibilities to investigate across all eleven career hubs. Degree counts use
               exact published labels and may omit equivalent qualifications. Always verify
               detailed criteria in the{' '}
-              <Link href="/eligibility-explorer" className={styles.cardLink}>
-                Eligibility Explorer
+              <Link href="/?tab=matches" className={styles.cardLink}>
+                Eligible opportunities
               </Link>{' '}
               and official notice.
             </div>

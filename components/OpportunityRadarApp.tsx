@@ -113,7 +113,6 @@ const EligibilityPassportWorkspace = dynamic(
   { loading: WorkspaceLoadingFallback }
 );
 import { PassportSectionId } from '@/lib/passport/passport-engine';
-const MyMatchesWorkspace = dynamic(() => import('./MyMatchesWorkspace'), { loading: WorkspaceLoadingFallback });
 const StudentDashboardWorkspace = dynamic(
   () => import('./StudentDashboardWorkspace').then((mod) => mod.StudentDashboardWorkspace),
   { loading: WorkspaceLoadingFallback }
@@ -274,6 +273,8 @@ export default function OpportunityRadarApp({
 
   // Navigation & Primary View State — Defaults to 'home' (Homepage at `/`)
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [collectionId,setCollectionId]=useState<string|null>(null);
+  const [dashboardHub,setDashboardHub]=useState<string|null>(null);
   const [showStudioNav, setShowStudioNav] = useState(false);
 
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
@@ -495,6 +496,8 @@ export default function OpportunityRadarApp({
         if(params.get('search')==='1')setIsGlobalSearchOpen(true);
         if(params.get('notifications')==='1')setIsNotificationCenterOpen(true);
         const viewParam = params.get('view') || params.get('tab');
+        setCollectionId(params.get('collection'));
+        setDashboardHub(params.get('hub'));
         if (
           initialTab === 'settings' ||
           window.location.pathname === '/settings' ||
@@ -688,7 +691,7 @@ export default function OpportunityRadarApp({
       const v = params.get(k);
       return Boolean(v && v.trim().length > 0);
     });
-    return `${pathname}|${viewParam}|${sectionParam}|${pillarParam}|${qParam}|${hasDiscoveryFilter ? '1' : '0'}`;
+    return `${pathname}|${viewParam}|${sectionParam}|${pillarParam}|${qParam}|${params.get('hub')}|${params.get('collection')}|${hasDiscoveryFilter ? '1' : '0'}`;
   }, []);
 
   const selectWorkspaceTab = useCallback(
@@ -706,6 +709,12 @@ export default function OpportunityRadarApp({
         window.location.pathname === '/settings' ? '/' : window.location.pathname;
       const params = new URLSearchParams(window.location.search);
       params.delete('view');
+      params.delete('collection');
+      setCollectionId(null);
+      if (nextTab !== 'dashboard' && nextTab !== 'matches') {
+        params.delete('hub');
+        setDashboardHub(null);
+      }
       params.delete('q');
       params.delete('pillar');
       params.delete('saved');
@@ -742,6 +751,8 @@ export default function OpportunityRadarApp({
       lastAppliedQueryKeyRef.current = viewKey;
 
       const viewParam = params.get('view') || params.get('tab');
+        setCollectionId(params.get('collection'));
+        setDashboardHub(params.get('hub'));
       const hasDiscoveryFilter = viewKey.endsWith('|1');
 
       if (pathname === '/settings' || initialTab === 'settings' && pathname === '/settings' || viewParam === 'settings') {
@@ -2065,8 +2076,7 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 0.5: PERSONALIZED STUDENT DASHBOARD
            =================================================================== */}
-        {activeTab === 'dashboard' && <div className="eiq-personal-shortcuts"><button type="button" onClick={()=>setActiveTab('matches')}>My Matches ↗</button><button type="button" onClick={()=>{setTrackerSubTab('saved');setActiveTab('tracker');}}>Saved opportunities ↗</button></div>}
-        {activeTab === 'dashboard' && (
+        {(activeTab === 'dashboard' || activeTab === 'matches') && (
           <StudentDashboardWorkspace
             opportunities={activePublicOpportunities}
             isCatalogueLoading={isCatalogueLoading}
@@ -2079,67 +2089,23 @@ export default function OpportunityRadarApp({
             applications={applications}
             reminders={reminders}
             isAuthenticated={canonicalIdentity.authenticated}
-            onUpdateStage={(oppId, stage) => {
-              if (stage === 'Remove') {
-                handleRemoveApplication(oppId);
-              } else {
-                const target = activePublicOpportunities.find((o) => o.id === oppId);
-                if (target) handleSaveOrUpdateApplication(target, stage);
-              }
-            }}
-            onInspectOpportunity={(id) => setInspectedOppId(id)}
-            onOpenRadar={(options) => {
-              setInitialPillarForRadar('all');
-              setInitialRadarOnlySaved(options?.onlySaved);
-              setInitialRadarSortBy(
-                options?.sortBy as DiscoverySortOption | undefined
-              );
-              setActiveTab('discover');
-              scrollWindowTop();
-            }}
-            onOpenPassport={(section) => {
+            eligibleOnly={activeTab==='matches'}
+            onOpenRadar={()=>selectWorkspaceTab('discover')}
+            onHide={id=>void handleHideOpportunity(id)}
+            onRestore={()=>void handleRestoreHiddenOpportunities()}
+            initialHub={dashboardHub}
+            onToggleEligible={()=>selectWorkspaceTab(activeTab==='matches'?'dashboard':'matches')}
+            onBookmark={(opp,saved)=>saved ? void handleUnsaveFromSavedList(opp.id) : void handleUpdateApplication({opportunity:opp,isSavedBookmark:true})}
+            onInspectOpportunity={setInspectedOppId}
+            onOpenPassport={(section)=>{
               setFocusedPassportSection(section || null);
-              setActiveTab('passport');
+              selectWorkspaceTab('passport');
               scrollWindowTop();
             }}
-            onOpenTracker={(subTab) => {
-              setTrackerSubTab(subTab || 'applications');
-              setActiveTab('tracker');
-              scrollWindowTop();
-            }}
-            onOpenCollections={() => {
-              setActiveTab('collections');
-              scrollWindowTop();
-            }}
+            onOpenTracker={(tab)=>{selectWorkspaceTab('tracker',tab || 'applications');scrollWindowTop()}}
           />
         )}
 
-        {/* ===================================================================
-            TAB 1: OPPORTUNITY RADAR (DISCOVERY WORKSPACE)
-           =================================================================== */}
-        {activeTab === 'matches' && (
-          <MyMatchesWorkspace
-            opportunities={activePublicOpportunities}
-            profile={profile}
-            applications={applications}
-            loading={isCatalogueLoading}
-            isRefreshing={isCatalogueRefreshing}
-            lastUpdatedAt={catalogueLastUpdatedAt}
-            error={catalogueError}
-            isOffline={isOffline}
-            onRetry={refreshCatalogue}
-            onInspect={setInspectedOppId}
-            onPassport={() => setActiveTab('passport')}
-            onDiscover={() => setActiveTab('discover')}
-            onBookmark={(id) => {
-              const opp = activePublicOpportunities.find((x) => x.id === id);
-              if (opp) void handleUpdateApplication({ opportunity: opp, isSavedBookmark: true });
-            }}
-            onUnsave={(id) => void handleUnsaveFromSavedList(id)}
-            onHideOpportunity={(id) => void handleHideOpportunity(id)}
-            onRestoreHiddenOpportunities={() => void handleRestoreHiddenOpportunities()}
-          />
-        )}
         {activeTab === 'discover' && (
           <OpportunityDiscoveryWorkspace
             opportunities={activePublicOpportunities}
@@ -2180,34 +2146,7 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 2: UNIFIED EDITORIAL COLLECTIONS (D03.05)
            =================================================================== */}
-        {activeTab === 'collections' && (
-          <div className="student-journey space-y-6">
-            <EditorialCollectionsShowcase
-              records={activePublicOpportunities}
-              referenceIso={new Date().toISOString()}
-              embedded={true}
-              isLoading={isCatalogueLoading}
-              isRefreshing={isCatalogueRefreshing}
-              lastUpdatedAt={catalogueLastUpdatedAt}
-              error={catalogueError}
-              isOffline={isOffline}
-              onRetry={refreshCatalogue}
-              onInspectOpportunity={(id) => setInspectedOppId(id)}
-              personalBookmarkCount={
-                applications.filter((a) => a.isSavedBookmark !== false).length
-              }
-              onOpenSavedBookmarks={() => {
-                setTrackerSubTab('saved');
-                setActiveTab('tracker');
-              }}
-            />
-          </div>
-        )}
-
-        {/* ===================================================================
-            TAB 3: SAVED OPPORTUNITIES, APPLICATION TRACKER, REMINDERS & CALENDAR
-           =================================================================== */}
-        {activeTab === 'tracker' && (
+        {(activeTab === 'tracker' || activeTab === 'collections') && (
           <SavedTrackerCalendarWorkspace
             opportunities={publicListings}
             isCatalogueLoading={isCatalogueLoading}
@@ -2220,11 +2159,27 @@ export default function OpportunityRadarApp({
             applications={applications}
             reminders={reminders}
             isAuthenticated={canonicalIdentity.authenticated}
-            activeSubTab={trackerSubTab}
-            onChangeSubTab={(nextTab) => setTrackerSubTab(nextTab)}
+            activeSubTab={activeTab==='collections'?'collections':trackerSubTab}
+            onChangeSubTab={nextTab=>nextTab==='collections'?selectWorkspaceTab('collections'):selectWorkspaceTab('tracker',nextTab)}
+            collections={
+            <EditorialCollectionsShowcase
+              records={activePublicOpportunities}
+              referenceIso={new Date().toISOString()}
+              embedded={true}
+              isLoading={isCatalogueLoading}
+              isRefreshing={isCatalogueRefreshing}
+              lastUpdatedAt={catalogueLastUpdatedAt}
+              error={catalogueError}
+              isOffline={isOffline}
+              onRetry={refreshCatalogue}
+              onInspectOpportunity={(id) => setInspectedOppId(id)}
+              key={collectionId}
+              initialCollectionId={collectionId}
+            />}
+
             onInspectOpportunity={(id) => setInspectedOppId(id)}
             onExploreRadar={() => {
-              setActiveTab('discover');
+              selectWorkspaceTab('dashboard');
               scrollWindowTop();
             }}
             onOpenSignIn={() =>
@@ -2288,7 +2243,7 @@ export default function OpportunityRadarApp({
             }}
             onExploreOpportunities={() => {
               setFocusedPassportSection(null);
-              setActiveTab('matches');
+              selectWorkspaceTab('matches');
               scrollWindowTop();
             }}
             onOpenSignIn={() =>

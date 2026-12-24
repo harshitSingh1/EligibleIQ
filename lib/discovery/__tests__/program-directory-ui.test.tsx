@@ -76,13 +76,13 @@ describe('D02.12–13 Program Library, Program Details, and Companies & Institut
     );
     expect(html).toContain('Google Summer of Code');
     expect(html).toContain('1 verified open cycle');
-    expect(html).toContain('No verified open cycle listed');
-    expect(html).toContain('Upcoming dates are never invented here');
+    expect(html.split('/programs/gsoc')).toHaveLength(2);
+    expect(html).not.toContain('Mentored open-source track');
     expect(html).toContain('/programs/gsoc');
 
     const unavailableHtml = renderToStaticMarkup(
       <ProgramsDirectoryClient
-        programs={PROGRAMS}
+        programs={PROGRAMS} initialHub="virtual-experience"
         openCycleCounts={{}}
         catalogueUnavailable={true}
       />
@@ -175,7 +175,7 @@ describe('D02.12–13 Program Library, Program Details, and Companies & Institut
   test('C02.01 Program Library and Detail UI render pathway filters, availability conditions, dormant notices, and qualification distinctions', () => {
     const dirHtml = renderToStaticMarkup(
       <ProgramsDirectoryClient
-        programs={PROGRAMS}
+        programs={PROGRAMS} initialHub="virtual-experience"
         openCycleCounts={{}}
         catalogueUnavailable={false}
       />

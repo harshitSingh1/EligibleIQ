@@ -443,8 +443,8 @@ describe('D04.06 Saved Opportunities — Stage Preservation & Followed Recurring
       })
     );
 
-    expect(html).toContain('Your next chapter,');
-    expect(html).toContain('bookmarked.');
+    expect(html).toContain('Tracker');
+    expect(html).toContain('journey-subtab-collections');
     expect(html).toContain('data-testid="followed-programs-shelf"');
     expect(html).toContain(RECURRING_PROGRAMS[0].name);
     expect(html).toContain('Check official announcements for confirmed dates.');
@@ -508,7 +508,7 @@ describe('D04.04–D04.06 Account Switching Isolation & Authenticated Navigation
       'utf8'
     );
     const nav = fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8');
-    expect(nav).toContain("['Matches','/?tab=matches']");
+    expect(nav).not.toContain("['Matches','/?tab=matches']");
     expect(nav.match(/links\(primary\)/g)).toHaveLength(2);
     expect(source).toContain('handleHideOpportunity');
     expect(source).toContain('handleRestoreHiddenOpportunities');

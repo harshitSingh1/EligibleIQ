@@ -45,7 +45,7 @@ type Tool = 'calendar' | 'collections' | 'compare';
 
 const HEADER_LINKS = [
   { id: 'calendar', label: 'Calendar', href: '/opportunity-calendar' },
-  { id: 'collections', label: 'Collections', href: '/opportunity-collections' },
+  { id: 'collections', label: 'Collections', href: '/?tab=collections' },
   { id: 'compare', label: 'Compare', href: '/opportunity-comparison' },
 ] as const;
 
@@ -267,11 +267,11 @@ export default function OpportunityTools({
                 </>
               ) : (
                 <>
-                  <Link href="/eligibility-explorer" className={styles.primaryCta}>
+                  <Link href="/?tab=matches" className={styles.primaryCta}>
                     Check your eligibility
                     <ArrowRight size={17} aria-hidden="true" />
                   </Link>
-                  <Link href="/opportunity-collections" className={styles.secondaryCta}>
+                  <Link href="/?tab=collections" className={styles.secondaryCta}>
                     Browse collections
                   </Link>
                 </>
@@ -887,11 +887,11 @@ export default function OpportunityTools({
                 and are never treated as free or unrestricted. Always confirm the official notice.
               </span>
               <div className={styles.noticeLinks}>
-                <Link href="/eligibility-explorer" className={styles.inlineAction}>
+                <Link href="/?tab=matches" className={styles.inlineAction}>
                   Check your eligibility
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </Link>
-                <Link href="/opportunity-collections" className={styles.inlineAction}>
+                <Link href="/?tab=collections" className={styles.inlineAction}>
                   Explore collections
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </Link>

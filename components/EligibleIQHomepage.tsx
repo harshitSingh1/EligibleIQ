@@ -916,22 +916,11 @@ export function EligibleIQHomepage({
         </div>
         <nav aria-label="Career discovery hubs" className="eiq-hub-links">
           <Link href="/opportunity-calendar">Opportunity calendar <ArrowUpRight size={18}/></Link>
-          <Link href="/opportunity-collections">Curated collections <ArrowUpRight size={18}/></Link>
+          <Link href="/?tab=collections">Curated collections <ArrowUpRight size={18}/></Link>
           <Link href="/opportunity-comparison">Compare opportunities <ArrowUpRight size={18}/></Link>
           <Link href="/career-pathways">Career pathways <ArrowUpRight size={18}/></Link>
-          <Link href="/eligibility-explorer">Eligibility explorer <ArrowUpRight size={18}/></Link>
+          <Link href="/?tab=matches">Eligible opportunities <ArrowUpRight size={18}/></Link>
           <Link href="/?tab=passport&amp;section=skills">Exam Passport <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/freshers">Fresher careers <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/exam-to-career">Exam to career <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/government-tech">Government technology <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/open-source">Open source <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/internships">Internships <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/hackathons">Hackathons <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/developer-programs">Developer programs <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/virtual-experience">Virtual experience <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/research-fellowships">Research &amp; fellowships <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/scholarships">Scholarships <ArrowUpRight size={18}/></Link>
-          <Link href="/careers/apprenticeships">Apprenticeships <ArrowUpRight size={18}/></Link>
           <Link href="/programs">Recurring programs <ArrowUpRight size={18}/></Link>
           <Link href="/institutions">Companies &amp; institutions <ArrowUpRight size={18}/></Link>
         </nav>
@@ -1300,7 +1289,7 @@ export function EligibleIQHomepage({
             className="uh-text-button"
             onClick={onOpenCollections}
           >
-            View saved collections
+            Browse curated collections
           </button>
         </div>
         <div className="uh-demo">

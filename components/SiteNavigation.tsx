@@ -10,9 +10,9 @@ import {calculatePassportCompleteness,normalizeStudentPassport} from '@/lib/pass
 import styles from './SiteNavigation.module.css';
 
 const explore=[
- ['Opportunities','/?tab=discover'],['Career paths','/career-pathways'],['Fresher jobs','/careers/freshers'],
- ['Programs','/programs'],['Institutions','/institutions'],['Collections','/opportunity-collections'],
- ['Compare','/opportunity-comparison'],['Eligibility explorer','/eligibility-explorer'],
+ ['Career paths','/career-pathways'],
+ ['Programs','/programs'],['Institutions','/institutions'],
+ ['Compare','/opportunity-comparison'],
  ['Calendar','/opportunity-calendar'],['For organizations','/organizations']
 ];
 
@@ -36,10 +36,10 @@ export default function SiteNavigation(){
  },[path,user?.uid]);
  if(path==='/sign-in'||path==='/sign-up'||path.startsWith('/admin'))return null;
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
- const primary=user?[['Dashboard','/?tab=dashboard'],['Matches','/?tab=matches'],['Tracker','/?tab=tracker'],['Passport · '+pct+'%','/?tab=passport']]:
- [['Passport','/?tab=passport'],['For organizations','/organizations']];
+ const primary=user?[['Dashboard','/?tab=dashboard'],['Tracker','/?tab=tracker'],['Passport · '+pct+'%','/?tab=passport']]:
+ [['Dashboard','/?tab=dashboard'],['Tracker','/?tab=tracker'],['Passport','/?tab=passport'],['For organizations','/organizations']];
  const more=user?explore:explore.slice(0,-1);
- const account=[['Saved','/?tab=saved'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
+ const account=[['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
  const links=(items:string[][])=>items.map(([name,url])=><Link prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
  const actions=user?<>{links(account)}<button onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
  return <div className={styles.space}>

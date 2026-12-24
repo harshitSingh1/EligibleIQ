@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, ArrowUpRight, Globe2, Search, ShieldAlert, X } from 'lucide-react';
+import {ArrowUpRight,Search,BookOpen,Code2,Trophy,GraduationCap,FlaskConical,BriefcaseBusiness,Globe2,Layers,Landmark,Rocket,Laptop,ScrollText} from 'lucide-react';
 import ExperienceState from '@/components/ExperienceState';
 import { CAREER_HUBS, type CareerHubId } from '@/lib/discovery/career-hubs';
 import {
@@ -17,26 +17,39 @@ import {
   type ProgramCondition,
   type RecurringProgram,
 } from '@/lib/discovery/program-directory';
-import styles from './Directory.module.css';
+import styles from '../StudentBrowse.module.css';
+import {prepareRoutes} from '@/lib/discovery/hub-planner';
+import type {PublicExamDefinition} from '@/lib/programs-exams/types';
+import {CareerHubHeroVector} from './CareerHubIllustrations';
+
+const icons={
+  'open-source':Code2,hackathons:Trophy,scholarships:GraduationCap,'research-fellowships':FlaskConical,
+  freshers:BriefcaseBusiness,'developer-programs':Rocket,'virtual-experience':Laptop,'government-tech':Landmark,
+  'exam-to-career':ScrollText,internships:Globe2,apprenticeships:Layers,
+};
 
 interface ProgramsDirectoryClientProps {
+  initialHub?:CareerHubId|'all';
+  exams?:PublicExamDefinition[];
   programs: readonly RecurringProgram[];
   openCycleCounts: Record<string, number>;
   catalogueUnavailable: boolean;
 }
 
 export default function ProgramsDirectoryClient({
+  initialHub='all',exams=[],
   programs,
   openCycleCounts,
   catalogueUnavailable,
 }: ProgramsDirectoryClientProps) {
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const [selectedHub, setSelectedHub] = useState<CareerHubId | 'all'>('all');
+  const [selectedHub, setSelectedHub] = useState<CareerHubId | 'all'>(initialHub);
   const [selectedAudience, setSelectedAudience] = useState<ProgramAudienceFilterId>('all');
   const [selectedCondition, setSelectedCondition] = useState<ProgramCondition | 'all'>('all');
 
-  const availableHubs = Array.from(new Set(programs.map((p) => p.hub)));
+  const availableHubs=Object.keys(CAREER_HUBS) as CareerHubId[];
+  const [limit,setLimit]=useState(12);
   const normalizedQuery = query.trim().toLowerCase();
 
   const filtered = programs.filter((program) => {
@@ -78,237 +91,71 @@ export default function ProgramsDirectoryClient({
     setSelectedCondition('all');
   };
 
-  return (
-    <section className={styles.section} id="program-library" aria-labelledby="library-title">
-      <div className={styles.sectionHead}>
-        <div>
-          <h2 id="library-title">
-            Recurring <em>programs.</em>
-          </h2>
-        </div>
-        <p>
-          Explore established student programs, research schemes, and qualification pathways, and
-          check whether a verified cycle is currently open without invented upcoming dates.
-        </p>
+  const extras=selectedHub==='all'||selectedAudience!=='all'||selectedCondition!=='all'?[]:
+    prepareRoutes(selectedHub,programs.filter(p=>p.hub===selectedHub),exams)
+      .filter(c=>!c.program&&[c.title,c.summary,c.tag].join(' ').toLowerCase().includes(normalizedQuery));
+  return <section className={styles.page} id="program-library" aria-labelledby="library-title">
+    <header className={styles.hero}>
+      <div>
+        <span className={styles.kicker}><BookOpen size={16}/> Preparation guides</span>
+        <h1 id="library-title">{selectedHub==='all'?'Programs':CAREER_HUBS[selectedHub].title}</h1>
+        <Link href={'/?tab=dashboard'+(selectedHub==='all'?'':'&hub='+selectedHub)}>Find openings <ArrowUpRight size={16}/></Link>
       </div>
-
-      <div className={styles.studioPanel}>
-        <div className={styles.toolbar}>
-          <div className={styles.toolbarTop}>
-            <label className={styles.search}>
-              <Search size={19} aria-hidden="true" />
-              <input
-                type="search"
-                placeholder="Search IIT research, ISRO, DRDO, GSoC, GATE, NPTEL, TCS iON NQT, scholarships..."
-                aria-label="Search recurring programs"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && query) {
-                    e.preventDefault();
-                    setQuery('');
-                  }
-                }}
-              />
-              {query.length > 0 && (
-                <button
-                  type="button"
-                  className={styles.searchClear}
-                  aria-label="Clear program search"
-                  onClick={() => setQuery('')}
-                >
-                  <X size={15} aria-hidden="true" />
-                </button>
-              )}
-            </label>
-
-            <select
-              className={styles.filterSelect}
-              value={selectedCondition}
-              onChange={(e) => setSelectedCondition(e.target.value as ProgramCondition | 'all')}
-              aria-label="Filter programs by availability status"
-            >
-              <option value="all">All availability states</option>
-              {(Object.entries(PROGRAM_CONDITION_META) as Array<
-                [ProgramCondition, { label: string }]
-              >).map(([condKey, meta]) => (
-                <option key={condKey} value={condKey}>
-                  {meta.label}
-                </option>
-              ))}
-            </select>
+      <div className={styles.art} aria-hidden="true"><CareerHubHeroVector hub={selectedHub==='all'?'developer-programs':selectedHub}/></div>
+    </header>
+    <div className={styles.toolbar} onChangeCapture={()=>setLimit(12)}>
+      <label><Search size={18}/><input type="search" placeholder="Search programs or organisations" aria-label="Search recurring programs" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <select aria-label="Program category" value={selectedHub} onChange={e=>{
+        const hub=e.target.value as CareerHubId|'all';
+        setSelectedHub(hub);
+        window.history.replaceState(null,'',hub==='all'?'/programs':'/programs?hub='+hub);
+      }}>
+        <option value="all">All categories</option>
+        {availableHubs.map(h=><option key={h} value={h}>{CAREER_HUBS[h].title}</option>)}
+      </select>
+      <select aria-label="Student pathway" value={selectedAudience} onChange={e=>setSelectedAudience(e.target.value as ProgramAudienceFilterId)}>
+        {PROGRAM_AUDIENCE_FILTERS.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
+      </select>
+      <select aria-label="Availability" value={selectedCondition} onChange={e=>setSelectedCondition(e.target.value as ProgramCondition|'all')}>
+        <option value="all">All availability states</option>
+        {Object.entries(PROGRAM_CONDITION_META).map(([key,meta])=><option key={key} value={key}>{meta.label}</option>)}
+      </select>
+    </div>
+    <div className={styles.row}>
+      <strong aria-live="polite">{filtered.length} programs</strong>
+      {hasFilter&&<button onClick={()=>{resetFilters();setLimit(12);window.history.replaceState(null,'','/programs')}}>Clear filters</button>}
+    </div>
+    {catalogueUnavailable&&<ExperienceState kind="unavailable" title="Catalogue reconnecting" description="Guides are available while we check application dates." onRetry={()=>router.refresh()}/>}
+    {!filtered.length&&!extras.length&&<p>No programs match these filters.</p>}
+    <div className={styles.grid}>
+      {filtered.slice(0,limit).map(program=>{
+        const Icon=icons[program.hub]??BookOpen;
+        const count=openCycleCounts[program.slug]??0;
+        const category=program.hub==='virtual-experience'?getProgramOutcomeLabel(program):program.categoryLabel;
+        const org=program.name.toLowerCase().includes(program.organization.toLowerCase())?'':program.organization;
+        return <Link key={program.slug} prefetch={false} className={styles.card} href={'/programs/'+program.slug} data-tone={availableHubs.indexOf(program.hub)%4}>
+          <div className={styles.row}>
+            <span className={styles.tile}><Icon size={22}/></span>
+            <div className={styles.org}><strong>{category}</strong>{org&&<small>{org}</small>}</div>
+            <ArrowUpRight size={19}/>
           </div>
-
-          <p className={styles.filterSectionLabel}>Pathway &amp; student stage</p>
-          <div
-            className={styles.filterGroup}
-            role="group"
-            aria-label="Filter programs by student pathway"
-          >
-            {PROGRAM_AUDIENCE_FILTERS.map((audience) => (
-              <button
-                key={audience.id}
-                type="button"
-                className={styles.filterBtn}
-                aria-pressed={selectedAudience === audience.id}
-                onClick={() =>
-                  setSelectedAudience((prev) =>
-                    prev === audience.id && audience.id !== 'all' ? 'all' : audience.id
-                  )
-                }
-              >
-                {audience.label}
-              </button>
-            ))}
+          <h2>{program.name}</h2>
+          <p>{program.overview}</p>
+          <div className={styles.bottom}>
+            <span className={styles.badge}>{count?count+' verified open '+(count===1?'cycle':'cycles'):getProgramConditionLabel(program)}</span>
+            {program.geography&&<small><Globe2 size={14}/>{program.geography}</small>}
           </div>
-
-          <p className={styles.filterSectionLabel}>Career hubs</p>
-          <div className={styles.filterGroup} role="group" aria-label="Filter programs by career hub">
-            <button
-              type="button"
-              className={styles.filterBtn}
-              aria-pressed={selectedHub === 'all'}
-              onClick={() => setSelectedHub('all')}
-            >
-              All hubs ({programs.length})
-            </button>
-            {availableHubs.map((hubId) => (
-              <button
-                key={hubId}
-                type="button"
-                className={styles.filterBtn}
-                aria-pressed={selectedHub === hubId}
-                onClick={() => setSelectedHub((prev) => (prev === hubId ? 'all' : hubId))}
-              >
-                {CAREER_HUBS[hubId].title}
-              </button>
-            ))}
-          </div>
-
-          <div className={styles.activeRow}>
-            <p className={styles.resultCount} role="status">
-              Showing {filtered.length} of {programs.length} program guides
-            </p>
-            {hasFilter && (
-              <button type="button" className={styles.clearBtn} onClick={resetFilters}>
-                <X size={14} aria-hidden="true" />
-                Reset filters
-              </button>
-            )}
-          </div>
-        </div>
-
-        {catalogueUnavailable ? (
-          <div className="mb-4">
-            <ExperienceState
-              kind="unavailable"
-              variant="inline"
-              headingLevel="h3"
-              compact
-              title="Live cycle counts temporarily unavailable"
-              description="Established program guides remain browsable below while the live verified opportunity catalogue reconnects."
-              onRetry={() => router.refresh()}
-              retryLabel="Retry cycle check"
-            />
-          </div>
-        ) : null}
-
-        {filtered.length === 0 ? (
-          <ExperienceState
-            kind="no-search-results"
-            variant="section"
-            headingLevel="h3"
-            title="No program guides match your filter"
-            description="Try clearing your search query or resetting career hub, pathway, and availability filters to browse every program guide."
-            onRetry={resetFilters}
-            retryLabel="Reset filters"
-          />
-        ) : (
-          <div className={styles.gridThree}>
-            {filtered.map((program, idx) => {
-              const verifiedCount = openCycleCounts[program.slug] ?? 0;
-              const condition = getProgramCondition(program);
-              const conditionLabel = getProgramConditionLabel(program);
-              const outcomeLabel = getProgramOutcomeLabel(program);
-              const isDormantLike =
-                condition === 'dormant' || condition === 'suspended' || condition === 'discontinued';
-
-              return (
-                <article className={styles.card} key={program.slug}>
-                  <div>
-                    <div className={styles.cardTop}>
-                      <span className={styles.indexTag}>
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span className={styles.cuePill}>{program.categoryLabel}</span>
-                    </div>
-                    <span className={styles.cardOrg}>{program.organization}</span>
-                    <h3>
-                      <Link href={`/programs/${program.slug}`}>{program.name}</Link>
-                    </h3>
-                    <p>{program.overview}</p>
-                    <p className={styles.formatLine}>{program.formatNote}</p>
-
-                    <div className={styles.badgeStrip}>
-                      <span className={styles.conditionChip}>{outcomeLabel}</span>
-                      <span
-                        className={`${styles.conditionChip} ${
-                          isDormantLike ? styles.conditionDormant : ''
-                        }`}
-                      >
-                        {conditionLabel}
-                      </span>
-                      {program.geography && program.geography !== 'India' && (
-                        <span className={styles.conditionChip}>
-                          <Globe2 size={12} aria-hidden="true" />
-                          {program.geography}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className={styles.metaRow}>
-                      <span>
-                        {catalogueUnavailable
-                          ? 'Catalogue reconnecting'
-                          : verifiedCount > 0
-                            ? `${verifiedCount} verified open ${verifiedCount === 1 ? 'cycle' : 'cycles'}`
-                            : 'No verified open cycle listed'}
-                      </span>
-                    </div>
-                    <div className={`${styles.cardFoot} ${styles.cardFootSpaced}`}>
-                      <Link
-                        href={`/programs/${program.slug}`}
-                        className="inline-flex items-center gap-1.5"
-                      >
-                        Explore guide
-                        <ArrowRight size={16} aria-hidden="true" />
-                      </Link>
-                      <Link
-                        href={`/careers/${program.hub}`}
-                        className="inline-flex items-center gap-1 text-sm opacity-85"
-                      >
-                        {CAREER_HUBS[program.hub].title}
-                        <ArrowUpRight size={15} aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-
-        <div className={styles.noticeBox} role="note">
-          <ShieldAlert size={20} aria-hidden="true" />
-          <div>
-            <strong>Truthful cycle status:</strong> Program guides help you prepare between
-            editions. Upcoming dates are never invented here. Verified open cycles appear only when
-            published in our live catalogue with an official HTTPS notice.
-          </div>
-        </div>
-      </div>
-    </section>
-  );
+        </Link>
+      })}
+    </div>
+    {limit<filtered.length&&<button className={styles.more} onClick={()=>setLimit(limit+12)}>Show more · {filtered.length-limit} left</button>}
+    {!!extras.length&&<section>
+      <h2>More routes and official sites</h2>
+      <div className={styles.grid}>{extras.map(c=><article className={styles.card} key={c.key}>
+        <h3><a href={c.url} target="_blank" rel="noopener noreferrer">{c.title} <ArrowUpRight size={16}/></a></h3>
+        <p>{c.summary}</p>
+        {!!c.steps?.length&&<details><summary>How to start</summary>{c.steps.map(x=><p key={x.label}><b>{x.label}</b> {x.detail}</p>)}</details>}
+      </article>)}</div>
+    </section>}
+  </section>
 }

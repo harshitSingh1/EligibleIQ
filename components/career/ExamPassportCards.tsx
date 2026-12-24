@@ -456,8 +456,8 @@ export function ExamPassportOverview({
             <Link href="/careers/exam-to-career" className={styles.actionLink}>
               Explore Exam-to-Career Hub <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </Link>
-            <Link href="/eligibility-explorer" className={styles.actionLink}>
-              Open Eligibility Explorer <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            <Link href="/?tab=matches" className={styles.actionLink}>
+              View eligible opportunities <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -571,8 +571,8 @@ export function ExamPassportOverview({
               <Link href="/careers/exam-to-career" className={styles.actionLink}>
                 Explore Exam-to-Career Hub <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
               </Link>
-              <Link href="/eligibility-explorer" className={styles.actionLink}>
-                Test Requirements in Eligibility Explorer{' '}
+              <Link href="/?tab=matches" className={styles.actionLink}>
+                View eligible opportunities{' '}
                 <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>

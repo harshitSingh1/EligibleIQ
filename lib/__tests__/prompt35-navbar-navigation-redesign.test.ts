@@ -45,7 +45,7 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
     expect(css).toContain('body):has(.drawer[open])');
   });
   it('offers guest access and signed-in profile progress',()=>{
-    for(const label of ['Sign in','Sign up','Dashboard','Tracker','Matches','Passport','overallPercentage','Sign out'])expect(nav).toContain(label);
+    for(const label of ['Sign in','Sign up','Dashboard','Tracker','Passport','overallPercentage','Sign out'])expect(nav).toContain(label);
   });
   it('gates admin access on verified admin state',()=>{
     expect(nav).toContain("isAdmin?[['Admin','/admin']]");

@@ -99,8 +99,9 @@ export interface SavedTrackerCalendarWorkspaceProps {
   applications: TrackedApplication[];
   reminders: PersonalReminder[];
   isAuthenticated: boolean;
-  activeSubTab: TrackerWorkspaceSubTab;
-  onChangeSubTab: (tab: TrackerWorkspaceSubTab) => void;
+  collections?: React.ReactNode;
+  activeSubTab: TrackerWorkspaceSubTab | 'collections';
+  onChangeSubTab: (tab: TrackerWorkspaceSubTab | 'collections') => void;
   onInspectOpportunity: (oppId: string) => void;
   onExploreRadar: () => void;
   onOpenSignIn: () => void;
@@ -219,6 +220,7 @@ export function SavedTrackerCalendarWorkspace({
   applications,
   reminders,
   isAuthenticated,
+  collections,
   activeSubTab,
   onChangeSubTab,
   onInspectOpportunity,
@@ -616,30 +618,10 @@ export function SavedTrackerCalendarWorkspace({
               <span>Your journey</span>
             </div>
             <h1 className="font-display font-bold text-2xl sm:text-4xl text-[var(--eiq-ink)] tracking-tight">
-              {activeSubTab === 'saved' ? (
-                <>
-                  Your next chapter,{' '}
-                  <em className={workspaceStyles.savedHeadingAccent}>bookmarked.</em>
-                </>
-              ) : activeSubTab === 'applications' ? (
-                <>
-                  Every application,{' '}
-                  <em className={workspaceStyles.savedHeadingAccent}>one step closer.</em>
-                </>
-              ) : activeSubTab === 'reminders' ? (
-                <>
-                  Personal reminders &amp;{' '}
-                  <em className={workspaceStyles.savedHeadingAccent}>follow-ups.</em>
-                </>
-              ) : (
-                <>
-                  Deadlines &amp;{' '}
-                  <em className={workspaceStyles.savedHeadingAccent}>milestones.</em>
-                </>
-              )}
+              Tracker
             </h1>
             <p className="text-sm text-[var(--eiq-muted)]">
-              {activeSubTab === 'saved'
+              {activeSubTab === 'collections' ? 'Browse curated lists and save opportunities here.' : activeSubTab === 'saved'
                 ? `${savedOverview.totalSavedCount} saved ${savedOverview.totalSavedCount === 1 ? 'opportunity' : 'opportunities'} · ${savedOverview.upcomingDeadlinesCount} upcoming ${savedOverview.upcomingDeadlinesCount === 1 ? 'deadline' : 'deadlines'} · ${profile.followedPrograms.length} followed ${profile.followedPrograms.length === 1 ? 'program' : 'programs'}`
                 : activeSubTab === 'applications'
                 ? `${applications.length} tracked ${applications.length === 1 ? 'application' : 'applications'} · ${(stageCounts['Applied'] || 0) + (stageCounts['Assessment'] || 0) + (stageCounts['Interview'] || 0)} in progress · ${stageCounts['Selected'] || 0} selected`
@@ -673,15 +655,16 @@ export function SavedTrackerCalendarWorkspace({
         {(() => {
           const subTabs = [
             {
+              id: 'applications' as const,
+              label: 'Applications',
+              count: applications.length,
+            },
+            {
               id: 'saved' as const,
               label: 'Saved',
               count: savedOverview.totalSavedCount,
             },
-            {
-              id: 'applications' as const,
-              label: 'Tracker',
-              count: applications.length,
-            },
+            {id:'collections' as const,label:'Collections',count:null},
             {
               id: 'reminders' as const,
               label: 'Reminders',
@@ -756,6 +739,7 @@ export function SavedTrackerCalendarWorkspace({
         })()}
       </section>
 
+      {activeSubTab==='collections' && collections}
       {/* Catalogue freshness / offline status (non-blocking) */}
       {(isCatalogueRefreshing || catalogueError || isOffline) && (
         <RefreshFreshnessBar

@@ -168,7 +168,6 @@ const HELP_FAQS: readonly HelpFaqItem[] = [
     routes: [
       { href: '/?tab=passport', label: 'Update Eligibility Passport' },
       { href: '/?tab=matches', label: 'View personalized matches' },
-      { href: '/eligibility-explorer', label: 'Open Eligibility Explorer' },
     ],
   },
   {

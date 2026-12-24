@@ -139,7 +139,7 @@ const SYSTEM_STEPS: SystemStep[] = [
       'Record your degree, discipline, current academic year, graduation batch, scores, and exam credentials cleanly. Comparison runs against stated criteria to guide preparation, while official organizers make every final selection decision.',
     handoffLabel: 'Powers',
     handoffDetail:
-      'Feeds transparent rule matching across Discovery, Personalized Matches, and Eligibility Explorer without requiring repetitive re-entry.',
+      'Feeds transparent rule matching across Dashboard filters and opportunity details without requiring repetitive re-entry.',
     href: '/?tab=passport',
     cta: 'Set up Eligibility Passport',
   },

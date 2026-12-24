@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, Bookmark, Columns3 } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Columns3 } from 'lucide-react';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import {
   DISCOVERY_COLLECTIONS,
@@ -37,8 +37,6 @@ export default function EditorialCollectionsShowcase({
   initialCollectionId,
   embedded = false,
   onInspectOpportunity,
-  personalBookmarkCount,
-  onOpenSavedBookmarks,
   isLoading = false,
   isRefreshing = false,
   lastUpdatedAt = null,
@@ -70,41 +68,6 @@ export default function EditorialCollectionsShowcase({
 
   return (
     <div className={embedded ? styles.embeddedCollections : undefined}>
-      {embedded && (
-        <div className={styles.sectionHeader}>
-          <div>
-            <span className={styles.sectionKicker}>Curated Collections</span>
-            <h1 className={styles.sectionTitle}>
-              Explore <em>your kind</em> of opportunity.
-            </h1>
-            <p className={styles.sectionSub}>
-              Verified openings grouped by academic stage, public tech track, and funding goal.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {onOpenSavedBookmarks && (
-              <button
-                type="button"
-                onClick={onOpenSavedBookmarks}
-                className={styles.secondaryCta}
-              >
-                <Bookmark size={16} aria-hidden="true" />
-                <span>
-                  Saved Bookmarks
-                  {typeof personalBookmarkCount === 'number' && personalBookmarkCount > 0
-                    ? ` (${personalBookmarkCount})`
-                    : ''}
-                </span>
-              </button>
-            )}
-            <Link href="/opportunity-collections" className={styles.secondaryCta}>
-              <span>Full Editorial View</span>
-              <ArrowUpRight size={16} aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-      )}
-
       {records.length > 0 && (isRefreshing || isOffline || error || lastUpdatedAt) ? (
         <div className="mb-4">
           <RefreshFreshnessBar
@@ -118,43 +81,13 @@ export default function EditorialCollectionsShowcase({
         </div>
       ) : null}
 
-      <div className={styles.collectionsGrid}>
-        {DISCOVERY_COLLECTIONS.map((c) => {
-          const matching = countsById.get(c.id) || [];
-          const isPressed = activeCollection.id === c.id;
-          return (
-            <button
-              type="button"
-              key={c.id}
-              data-tone={c.tone}
-              aria-pressed={isPressed}
-              className={styles.collectionCard}
-              onClick={() => setSelectedId(c.id)}
-            >
-              <div className={styles.collectionCardTop}>
-                <div className="min-w-0">
-                  <span className={styles.collectionCategory}>{c.category}</span>
-                  <h2 className={styles.collectionTitle}>{c.title}</h2>
-                  <p className={styles.collectionSubtitle}>{c.subtitle}</p>
-                </div>
-                <CollectionArtwork kind={c.artwork} />
-              </div>
-
-              <div className={styles.collectionCardFoot}>
-                <span className={styles.collectionCount}>
-                  {showInitialLoading
-                    ? 'Checking verified openings...'
-                    : showUnavailableGate
-                      ? 'Catalogue unavailable'
-                      : `${matching.length} verified ${matching.length === 1 ? 'opening' : 'openings'}`}
-                </span>
-                <span className={styles.collectionAudience}>{c.audience}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
+      <label className="flex items-center gap-3 text-sm font-semibold">
+        <CollectionArtwork kind={activeCollection.artwork}/>
+        <select className="min-w-0 rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-3" aria-label="Choose collection"
+          value={selectedId} onChange={e=>setSelectedId(e.target.value)}>
+          {DISCOVERY_COLLECTIONS.map(c=><option key={c.id} value={c.id}>{c.title} ({countsById.get(c.id)?.length??0})</option>)}
+        </select>
+      </label>
       <section
         className={styles.activeCollectionPanel}
         aria-label={`${activeCollection.title} openings`}
@@ -162,7 +95,7 @@ export default function EditorialCollectionsShowcase({
         <div className={styles.sectionHeader}>
           <div>
             <span className={styles.sectionKicker}>{activeCollection.category}</span>
-            <h2 className={styles.sectionTitle}>{activeCollection.title}</h2>
+
             <p className={styles.sectionSub}>{activeCollection.subtitle}</p>
           </div>
           <Link href={activeCollection.pathwayHref} className={styles.secondaryCta}>

@@ -11,8 +11,7 @@ const FOOTER_GROUPS: readonly FooterGroup[] = [
   {
     title: 'Discovery',
     links: [
-      ['Explore opportunities', '/?tab=discover'],
-      ['Career hubs', '/careers/freshers'],
+      ['Dashboard', '/?tab=dashboard'],
       ['Program library', '/programs'],
       ['Institutions', '/institutions'],
     ],
@@ -21,8 +20,6 @@ const FOOTER_GROUPS: readonly FooterGroup[] = [
     title: 'Tools',
     links: [
       ['Career pathways', '/career-pathways'],
-      ['Eligibility Explorer', '/eligibility-explorer'],
-      ['Collections', '/opportunity-collections'],
       ['Compare openings', '/opportunity-comparison'],
     ],
   },
@@ -31,7 +28,6 @@ const FOOTER_GROUPS: readonly FooterGroup[] = [
     links: [
       ['Eligibility Passport', '/?tab=passport'],
       ['Application tracker', '/?tab=tracker'],
-      ['Saved bookmarks', '/?tab=saved'],
       ['Opportunity calendar', '/opportunity-calendar'],
     ],
   },
