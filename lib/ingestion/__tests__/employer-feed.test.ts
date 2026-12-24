@@ -33,3 +33,13 @@ test('validate Ashby and Lever destinations and posting visibility',()=>{
   expect(toOpening(lever,post,now)?.organization).toBe('Example');
   expect(toOpening(lever,{...post,hostedUrl:'https://untrusted.example/abc'},now)).toBeNull();
 });
+import { gzipSync } from 'node:zlib';
+import {currentFeedRows,decodeFeed} from '../employer-cache';
+test('student saves can only resolve current feed snapshots',()=>{
+  const o=toOpening(b,j,now)!;
+  const data=gzipSync(JSON.stringify({example:{checked:now,rows:[o,{...o,id:'old',deadline:'2026-12-01'}]}})).toString('base64');
+  expect(currentFeedRows(decodeFeed(data),now).map(x=>x.id)).toEqual([o.id]);
+  expect(currentFeedRows(decodeFeed(data),now+48*3600000)).toEqual([]);
+  expect(currentFeedRows(decodeFeed(undefined),now)).toEqual([]);
+  expect(toOpening(b,{...j,title:'Engineering Intern - 3+ years'},now)).toBeNull();
+});

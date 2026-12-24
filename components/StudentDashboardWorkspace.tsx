@@ -54,6 +54,7 @@ export function StudentDashboardWorkspace({
   const [mode,chooseMode]=useState('');
   const [order,sort]=useState('fit');
   const [soon,toggleSoon]=useState(false);
+  const [experience,setExperience]=useState('all');
   const [direct,setDirect]=useState(false);
   const [limit,show]=useState(12);
   const hub=initialHub && Object.hasOwn(CAREER_HUBS,initialHub)?initialHub as CareerHubId:null;
@@ -74,6 +75,9 @@ export function StudentDashboardWorkspace({
   const text=query.trim().toLowerCase();
   const matches=data.filter(x=>x.rank===0&&!x.deadline.isExpired&&!hidden.has(x.o.id));
   const filtered=data.filter(({o,deadline,date})=>
+    (experience==='all'||(experience==='student' ? (o.minExperienceMonths===0 ||
+      (['Internships','Apprenticeships'].includes(o.category) && !o.minExperienceMonths))
+      : (o.minExperienceMonths!==undefined && o.minExperienceMonths>0 && o.minExperienceMonths<=Number(experience))))&&
     (!direct||o.id.startsWith('feed-'))&&(!hub||matchesCareerHub(o,hub))&&(!category||o.category===category)&&(!mode||(!o.workModeUnspecified&&o.workMode===mode))&&
     (!soon||Number.isFinite(date)&&!deadline.isExpired&&deadline.daysRemaining!==null&&deadline.daysRemaining<=7)&&
     (!text||[o.title,o.organization,o.location,o.category,o.requiredExam,...o.requiredSkills??[]].join(' ').toLowerCase().includes(text)));
@@ -83,7 +87,7 @@ export function StudentDashboardWorkspace({
     .sort((a,b)=>Number(a.deadline.isExpired)-Number(b.deadline.isExpired)||
       (order==='az'?a.o.title.localeCompare(b.o.title):order==='fit'?a.rank-b.rank:0)||a.date-b.date);
   function reset(){
-    setDirect(false);search('');chooseCategory('');chooseMode('');sort('fit');toggleSoon(false);show(12);
+    setExperience("all");setDirect(false);search('');chooseCategory('');chooseMode('');sort('fit');toggleSoon(false);show(12);
     if(hub)window.location.assign('/?tab=dashboard');
     else if(eligibleOnly)onToggleEligible();
   }
@@ -112,8 +116,14 @@ export function StudentDashboardWorkspace({
     <div className={s.row}>
       <button className={s.pill} aria-pressed={eligibleOnly} onClick={()=>{show(12);onToggleEligible()}}><Sparkles size={16}/>Eligible only · {eligibleRows.length}</button>
       <button className={s.pill} aria-pressed={soon} onClick={()=>{show(12);toggleSoon(!soon)}}><CalendarDays size={16}/>Closing in 7 days</button>
+      <select className={s.pill} aria-label="Experience required" value={experience} onChange={e=>{setExperience(e.target.value);show(12)}}>
+        <option value="all">All experience</option>
+        <option value="student">Student &amp; fresher roles</option>
+        <option value="12">Requires up to 1 year</option>
+        <option value="24">Requires up to 2 years</option>
+      </select>
       {(feedCount>0 || direct)&&<button className={s.pill} aria-pressed={direct} onClick={()=>{show(12);setDirect(!direct)}}>Employer feed · {feedCount}</button>}
-      {(direct||eligibleOnly||soon||mode||category||text||order!=='fit'||hub)&&<button onClick={reset}>Clear filters</button>}
+      {(experience!=='all'||direct||eligibleOnly||soon||mode||category||text||order!=='fit'||hub)&&<button onClick={reset}>Clear filters</button>}
       {eligibleOnly&&hidden.size>0&&<button onClick={onRestore}>Restore hidden ({hidden.size})</button>}
       <button onClick={()=>onOpenRadar()}>Advanced filters</button>
       <small aria-live="polite">{isCatalogueLoading?'Loading…':rows.length+' of '+data.length}</small>

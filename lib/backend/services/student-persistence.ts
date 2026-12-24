@@ -1,3 +1,4 @@
+import {feedCachePath,decodeFeed,currentFeedRows} from '@/lib/ingestion/employer-cache';
 import {ageAt} from '@/lib/passport/profile-preferences';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
@@ -1159,7 +1160,8 @@ export async function saveStudentApplication(
   return db.runTransaction(async (tx) => {
     const ref = db.collection('applications').doc(id);
     const side = db.collection('studentApplicationDetails').doc(id);
-    const opp = db.collection('opportunities').doc(oppId);
+    const fromFeed = oppId.startsWith('feed-');
+    const opp = fromFeed ? db.doc(feedCachePath) : db.collection('opportunities').doc(oppId);
     const oldLegacy = db
       .collection('users')
       .doc(uid)
@@ -1244,17 +1246,19 @@ export async function saveStudentApplication(
         ? existing.data()
         : legacyData ?? existing.data();
 
-    const sourceRecord = source.exists
-      ? readCatalogueRecord(oppId, source.data() ?? {})
-      : null;
-    if (!previous && (!sourceRecord || !isLivePublicRecord(sourceRecord))) {
+    const canonical = !fromFeed && source.exists ? readCatalogueRecord(oppId, source.data() ?? {}) : null;
+    // Only accept an active ID from the server snapshot. Never use submitted job metadata.
+    const sourceRecord = fromFeed
+      ? currentFeedRows(decodeFeed(source.data()?.payload),Date.now()).find(o=>o.id===oppId)
+      : canonical && isLivePublicRecord(canonical) ? canonical : null;
+    if (!previous && !sourceRecord) {
       throw new StudentPersistenceError(
         'NOT_FOUND',
         'Opportunity is not available in the live catalogue.'
       );
     }
     const metadata =
-      sourceRecord && isLivePublicRecord(sourceRecord)
+      sourceRecord
         ? {
             opportunityTitle: sourceRecord.title,
             organization: sourceRecord.organization,
