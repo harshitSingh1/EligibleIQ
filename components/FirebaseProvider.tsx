@@ -1535,7 +1535,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         ''
       );
 
+      const activity = stage === 'Applied' ? {
+        appliedAt: existingApp?.appliedAt || new Date().toISOString(),
+        ...(cleanReminder && reminderDate ? {nextFollowUpDate:cleanReminder} : {})
+      } : {};
       const record: TrackedApplication = {
+        ...existingApp,
+        ...activity,
         id: appId,
         userId: ownerUid,
         opportunityId: opp.id,
@@ -1580,6 +1586,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         const res = await studentApiRequest<{
           application: TrackedApplication | null;
         }>(canonicalIdentity, '/api/v1/users/me/applications', 'POST', {
+          ...activity,
           opportunityId: opp.id,
           stage,
           notes: cleanNotes,

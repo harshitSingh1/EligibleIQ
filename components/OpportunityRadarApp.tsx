@@ -2584,19 +2584,6 @@ export default function OpportunityRadarApp({
           NOTIFICATION CENTER DRAWER (PROMPT 25 SECTION 5)
          ===================================================================== */}
       {navigationSlot && createPortal(<>
-            <button
-              type="button"
-              className="eiq-nav-search"
-              data-testid="header-global-search-button"
-              aria-label="Search opportunities"
-              aria-expanded={isGlobalSearchOpen}
-              onClick={() => {
-                setGlobalSearchActiveIdx(-1);
-                setIsGlobalSearchOpen(true);
-              }}
-            >
-              <Search size={19} aria-hidden="true" />
-            </button>
 {canonicalIdentity.authenticated && (
                 <button
                   type="button"

@@ -1,8 +1,8 @@
 'use client';
-import {useRef,useEffect} from 'react';
+import {Suspense,useRef,useEffect} from 'react';
 import Link from 'next/link';
-import {usePathname} from 'next/navigation';
-import {Menu,X,ChevronDown,Bell,Search} from 'lucide-react';
+import {usePathname,useSearchParams} from 'next/navigation';
+import {Menu,X,ChevronDown,Bell} from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import {ThemeToggle} from './ThemeToggle';
 import {useFirebase} from './FirebaseProvider';
@@ -17,7 +17,11 @@ const explore=[
 ];
 
 export default function SiteNavigation(){
- const {authenticatedUserSummary:user,profile,authReady,isAdmin,signOutUser}=useFirebase();
+ return <Suspense fallback={<div className={styles.space}/> }><Navigation/></Suspense>;
+}
+function Navigation(){
+ const tab=useSearchParams().get("tab");
+ const {firebaseUser,authenticatedUserSummary:user,profile,authReady,isAdmin,signOutUser}=useFirebase();
  const path=usePathname();
  const drawer=useRef<HTMLDialogElement>(null);
  const bar=useRef<HTMLElement>(null);
@@ -36,13 +40,19 @@ export default function SiteNavigation(){
  },[path,user?.uid]);
  if(path==='/sign-in'||path==='/sign-up'||path.startsWith('/admin'))return null;
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
- const primary=user?[['Dashboard','/?tab=dashboard'],['Tracker','/?tab=tracker'],['Passport · '+pct+'%','/?tab=passport']]:
- [['Dashboard','/?tab=dashboard'],['Tracker','/?tab=tracker'],['Passport','/?tab=passport'],['For organizations','/organizations']];
- primary.push(['Community','/community']);
- const more=user?explore:explore.slice(0,-1);
- const account=[['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
- const links=(items:string[][])=>items.map(([name,url])=><Link prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
- const actions=user?<>{links(account)}<button onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
+ const primary=[['Dashboard','/?tab=dashboard'],['Smart Apply','/smart-apply'],['Community','/community'],['Tracker','/?tab=tracker']];
+ const more=user?explore:[...explore,['Passport','/?tab=passport']];
+ const account=[['Passport · '+pct+'%','/?tab=passport'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
+ const current=path==='/'&&tab?'/?tab='+tab:path;
+ const display=(user?.displayName||(user?.uid===profile.uid&&profile.displayName)||user?.email?.split('@')[0]||'Student').trim();
+ const photo=firebaseUser?.uid===user?.uid && firebaseUser?.photoURL?.startsWith('https://')?firebaseUser.photoURL:null;
+ const identity=<><span className={styles.avatar}>{display.charAt(0).toUpperCase()}
+   {photo&&(
+     // eslint-disable-next-line @next/next/no-img-element
+     <img src={photo} alt="" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
+   )}</span><span className={styles.name}>{display}</span></>;
+ const links=(items:string[][])=>items.map(([name,url])=><Link aria-current={current===url?'page':undefined} prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
+ const actions=user?<>{links(account)}<button className={styles.logout} onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
  return <div className={styles.space}>
    <header ref={bar} className={styles.bar} data-testid="global-navbar">
     <nav aria-label="Main" onClick={event=>{
@@ -50,16 +60,16 @@ export default function SiteNavigation(){
       if(summary)bar.current?.querySelectorAll('details').forEach(d=>{if(!d.contains(summary))d.open=false});
     }}>
       <Link prefetch={false} href="/" aria-label="EligibleIQ - Return to Homepage"><BrandLogo size="sm" showWordmark /></Link>
-      <div className={styles.desktop}><details><summary>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details>{links(primary)}</div>
+      <div className={styles.desktop}><details><summary aria-current={more.some(([,url])=>current===url)?'page':undefined}>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details>{links(primary)}</div>
       <div className={styles.end}>
-       {path==='/'||path==='/settings'?<div className="flex" id="eligibleiq-notifications"/>:<><Link prefetch={false} href="/?search=1" aria-label="Search opportunities"><Search size={18}/></Link>{user&&<Link prefetch={false} href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></Link>}</>}
+       {path==='/'||path==='/settings'?<div className="flex" id="eligibleiq-notifications"/>:<>{user&&<Link prefetch={false} href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></Link>}</>}
        <ThemeToggle/>
-       <div className={styles.desktop}>{user?<details><summary>Profile <ChevronDown size={15}/></summary><div>{actions}</div></details>:actions}</div>
+       <div className={styles.desktop}>{user?<details><summary>{identity} <ChevronDown size={15}/></summary><div>{actions}</div></details>:actions}</div>
        <button className={styles.hamburger} aria-label="Open navigation" aria-haspopup="dialog" onClick={()=>drawer.current?.showModal()}><Menu/></button>
       </div>
     </nav>
     <dialog ref={drawer} className={styles.drawer} aria-label="Navigation" onClick={e=>{if(e.target===drawer.current)close()}}>
-     <div><button aria-label="Close navigation" onClick={close}><X/></button>{links(primary)}<hr/>{links(more)}<hr/>{actions}</div>
+     <div><button aria-label="Close navigation" onClick={close}><X/></button>{user&&<div className={styles.who}>{identity}</div>}{links(primary)}<hr/>{links(more)}<hr/>{actions}</div>
     </dialog>
    </header>
  </div>

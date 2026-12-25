@@ -1,3 +1,4 @@
+import {hiringContact} from './hiring-contact';
 import {descriptionTerms} from '../passport/listing-terms';
 import type { OpportunityRecord } from '../opportunities-data';
 import { getOpportunityDeadlineEndMs } from '../opportunities-data';
@@ -196,6 +197,9 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
   const titleMinimum=title.match(/\b(\d{1,2})(?:\+|\s*(?:-|–|to)\s*\d{1,2})?\s*(?:yrs?|years?)\b/i);
   if(titleMinimum && Number(titleMinimum[1])>2) return null;
   const terms=descriptionTerms(description);
+  const hiringEmail=hiringContact(description);
+  const focus=description.search(/(?:minimum qualifications|what you need|requirements|what we.re looking for|qualifications|who you are)/i);
+  const noticeExcerpt=description.slice(Math.max(0,focus),Math.max(0,focus)+1500).replace(/\S+@\S+/g,'[contact omitted]');
   if(terms.minExperienceMonths!==undefined && terms.minExperienceMonths>24) return null;
   const date=closingDate(str(j.applicationDeadline)||analysis.explicitDeadlineText||'');
   const end=getOpportunityDeadlineEndMs(date);
@@ -213,6 +217,7 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
     eligibleStages:analysis.eligibleStages, eligibleDegrees:analysis.eligibleDegrees, eligibleBatches:analysis.eligibleBatches,
     ...(analysis.minExperienceMonths!==undefined?{minExperienceMonths:analysis.minExperienceMonths}:{}),
     maxExperienceMonths:analysis.maxExperienceMonths, experienceRequirementStatus:analysis.experienceRequirementStatus,
+    ...(hiringEmail?{hiringEmail}:{}),noticeExcerpt,
     ...terms,experiencePreferred:analysis.experienceRequirementLevel==='preferred',
     unknownEligibilityFields:terms.internshipAlternative ? analysis.unknownEligibilityFields.filter(f=>f!=='experience') : analysis.unknownEligibilityFields, requiredSkills:analysis.requiredSkills.slice(0,18),
     skillsAreMandatory:false,requiredExam:'None',officialUrl,applicationUrl:officialUrl,

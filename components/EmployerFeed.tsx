@@ -5,6 +5,7 @@ import type { OpportunityRecord } from '@/lib/opportunities-data';
 import { getOpportunityDeadlineEndMs } from '@/lib/opportunities-data';
 
 export function useEmployerFeed(enabled:boolean) {
+  const [unavailable,setUnavailable]=useState(false);
   const [rows,setRows]=useState<OpportunityRecord[]>([]);
   const [loading,setLoading]=useState(true);
   const [now,setNow]=useState(0);
@@ -20,10 +21,12 @@ export function useEmployerFeed(enabled:boolean) {
         if(!res.ok) throw Error();
         const data=await res.json();
         if(stopped) return;
+        setUnavailable(false);
         if(data.refreshing) delay=15000;
         if(Array.isArray(data.rows)) setRows(data.rows);
         if(data.refreshing && !data.checked) return;
       } catch {
+        if(!stopped)setUnavailable(true);
         delay=5*60_000;
       } finally {
         if(!stopped) {
@@ -37,7 +40,7 @@ export function useEmployerFeed(enabled:boolean) {
     const clock=setInterval(()=>setNow(Date.now()),60000);
     return ()=>{stopped=true;controller.abort();clearInterval(clock);clearTimeout(timer)};
   },[enabled]);
-  return {rows,loading,now};
+  return {rows,loading,now,unavailable};
 }
 
 export function mergeEmployerFeed(catalogue:OpportunityRecord[], feed:OpportunityRecord[], now:number) {
@@ -48,11 +51,12 @@ export function mergeEmployerFeed(catalogue:OpportunityRecord[], feed:Opportunit
   for(const original of [...catalogue,...current]) {
     const source=vacancyKey(original);
     const update=source && !original.id.startsWith('feed-') ? byKey.get(source) : undefined;
-    const o=withListingTerms(original,update);
+    const originalTerms=withListingTerms(original,update);
+    const o=update?{...originalTerms,hiringEmail:update.hiringEmail,noticeExcerpt:update.noticeExcerpt}:originalTerms;
     if((getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)<=now) continue;
     if(update && (getOpportunityDeadlineEndMs(update.deadline,update.deadlineExactAt)??Infinity)<=now) continue;
     const key=[o.organization,o.title,o.location].join('|').toLowerCase().replace(/\s+/g,' ');
-    const url=o.officialUrl.split(/[?#]/)[0].replace(/\/$/,'');
+    const url=o.id.startsWith('feed-direct-')?o.id:o.officialUrl.split(/[?#]/)[0].replace(/\/$/,'');
     if(o.id.startsWith('feed-') && (used.has(key)||used.has(url)||(source && used.has(source)))) continue;
     used.add(key); used.add(url); if(source) used.add(source);
     output.push(o);
