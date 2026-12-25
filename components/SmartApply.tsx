@@ -89,6 +89,7 @@ function Workspace(){
     try{await saveOrUpdateApplication(o,applied?'Applied':'Saved',undefined,applied?followDate():'')}finally{wait('')}
   }
   const loading=feed.loading||isCatalogueLoading;
+  const needsEducation=!profile.academicStage&&!profile.degree?.trim()&&!profile.graduationYear;
   const direct=items.filter(x=>x.o.hiringEmail).length;
   return <main className={s.page}>
     <header className={s.hero}>
@@ -96,18 +97,18 @@ function Workspace(){
         <h1>Smart <em>Apply</em></h1>
         <p>Find a role, tailor your resume and write to the team.</p>
         <div className={s.stats}>
-          {[[items.length,'Openings'],[direct,'Direct email'],[items.filter(x=>x.result.outcome==='eligible').length,'Likely eligible']].map(([value,label],i)=><button key={label} onClick={()=>{search('');pick(filters[[0,1,5][i]]);show(12)}}><b>{loading&&!value?'…':value}</b>{label}</button>)}
+          {[[items.length,'Openings'],[direct,'Direct email'],[items.filter(x=>x.result.outcome==='eligible').length,'Likely eligible']].map(([value,label],i)=>i===2&&needsEducation?<Link key={label} href="/?tab=passport"><Target size={19}/>Set up Passport</Link>:<button key={label} onClick={()=>{search('');pick(filters[[0,1,5][i]]);show(12)}}><b>{loading&&!value?'…':value}</b>{label}</button>)}
         </div>
       </div>
       <div className={s.orbit} aria-hidden="true"><span><Send size={59} strokeWidth={1.6}/></span><i><Mail/></i><i><CheckCheck/></i></div>
     </header>
     <div className={s.toolbar}>
       <label><Search size={17}/><input type="search" placeholder="Role, company or skill" aria-label="Search hiring posts" value={query} onChange={e=>{search(e.target.value);show(12)}}/></label>
-      {filters.map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{pick(f);show(12)}}>{f}</button>)}
+      {filters.filter(f=>!needsEducation||f!=='Eligible').map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{pick(f);show(12)}}>{f}</button>)}
     </div>
     <div className={s.row}><strong aria-live="polite">{rows.length} {rows.length===1?'role':'roles'} {loading?'· Checking sources…':''}</strong><Link href="/?tab=tracker">My Tracker <ArrowRight size={15}/></Link></div>
     {feed.unavailable&&<p role="status">Employer boards are unavailable. Retrying automatically.</p>}
-    {toastMessage&&<p role="status">{toastMessage}</p>}
+    {!selected&&toastMessage&&<p role="status">{toastMessage}</p>}
     {!rows.length&&!loading&&<section className={s.empty}><h2>{filter==='Eligible'?'No confirmed matches yet':'No matching posts right now'}</h2><p>{filter==='Direct email'?'Only roles inviting applications by email appear here.':'Try a broader search or update your Passport.'}</p><button onClick={()=>{search('');pick(filters[0])}}>Show all roles</button> · <Link href="/?tab=passport">Passport</Link></section>}
     <div className={s.grid}>
       {rows.slice(0,limit).map(({o,hits,result})=>{
@@ -164,6 +165,7 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
     <div>
       <div className={s.row}><small><Sparkles size={16}/> Smart Apply</small><button aria-label="Close assistant" onClick={close}><X/></button></div>
       <h2 id="apply-title">{o.title}</h2><div className={s.row}><b>{o.organization}</b>{route(o)}</div>
+      {o.id.startsWith('feed-')&&<small>Source checked {getIstCalendarDateKey(new Date(o.lastChecked))}</small>}
       <nav>{steps.map((x,i)=><button key={x} aria-current={i===step?'step':undefined} onClick={()=>visit(i)}>{i+1} {x}</button>)}</nav>
       {step===0&&<>
         <h3><Target/>{labels[result.outcome]}</h3>
@@ -207,8 +209,14 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
         </>}
         <Link href="/?tab=tracker">Open Tracker →</Link>
       </>}
+      {step===3&&<TrackerNotice/>}
       {status&&<strong role="status">{status}</strong>}
       {step<3&&<button className={s.next} onClick={()=>visit(step+1)}>Next · {steps[step+1]} <ArrowRight size={17}/></button>}
     </div>
   </dialog>
+}
+
+function TrackerNotice(){
+  const {toastMessage}=useFirebase();
+  return toastMessage?<p role="status">{toastMessage}</p>:null;
 }

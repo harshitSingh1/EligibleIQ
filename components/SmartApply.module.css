@@ -11,7 +11,7 @@
 .hero h1{font-size:clamp(2.2rem,4vw,3.55rem);margin:8px 0}
 .hero em{color:var(--eiq-primary);font-style:normal}
 .stats{margin-top:16px;flex-wrap:wrap}
-.stats button{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:6px 13px;box-shadow:0 4px 12px #302d880a;color:var(--eiq-ink)}
+.stats :is(button,a){background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:6px 13px;box-shadow:0 4px 12px #302d880a;color:var(--eiq-ink)}
 .stats b{font-size:1.12rem;color:var(--eiq-primary)}
 .orbit{position:absolute;right:5%;top:50%;width:31%;height:60%;border:1.5px dashed #7352ef99;border-radius:50%;transform:translateY(-50%) rotate(-14deg);display:grid;place-items:center;z-index:-1}
 .orbit:before{content:'';position:absolute;inset:7% -3%;border-radius:50%;border:1px solid #6247cf55;transform:rotate(24deg)}
@@ -61,7 +61,7 @@
 .confirm input{height:20px;width:20px}
 @media(max-width:1040px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.orbit{width:25%}.orbit span{width:80px}.orbit i{width:36px;height:36px}}
 @media(max-width:800px){.orbit{display:none}.toolbar label{flex-basis:100%}}
-@media(max-width:680px){.grid{grid-template-columns:minmax(0,1fr)}.page{margin-top:12px;gap:14px}.toolbar button{padding:7px 10px;font-size:.8rem}.stats button{flex:1;display:grid;gap:0;font-size:.7rem;padding:5px}.hero{padding:18px}.grid article{padding:17px}}
+@media(max-width:680px){.grid{grid-template-columns:minmax(0,1fr)}.page{margin-top:12px;gap:14px}.toolbar button{padding:7px 10px;font-size:.8rem}.stats :is(button,a){flex:1;display:grid;gap:0;font-size:.7rem;padding:5px}.hero{padding:18px}.grid article{padding:17px}}
 @keyframes rise{from{opacity:.2;translate:0 12px}to{opacity:1;translate:0 0}}
 @keyframes drift{50%{translate:0 -6px}}
 @keyframes slide{from{translate:40px 0;opacity:.3}}
@@ -73,3 +73,4 @@
 .page button:active,.sheet button:active{transform:scale(.97)}
 @supports(animation-timeline:view()){.grid article{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 22%}}
 }
+@media(max-width:680px){.stats a{justify-items:center;text-align:center}}

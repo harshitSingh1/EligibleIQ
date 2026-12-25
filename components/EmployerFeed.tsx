@@ -24,7 +24,7 @@ export function useEmployerFeed(enabled:boolean) {
         setUnavailable(false);
         if(data.refreshing) delay=15000;
         if(Array.isArray(data.rows)) setRows(data.rows);
-        if(data.refreshing && !data.checked) return;
+        if(data.refreshing){setLoading(true);return;}
       } catch {
         if(!stopped)setUnavailable(true);
         delay=5*60_000;
