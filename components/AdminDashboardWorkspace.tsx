@@ -30,7 +30,7 @@ import {
   ArrowLeft,
   Flag,
   Building2,
-  Sparkles,
+  Gauge as GuideSymbol,
   CreditCard,
   Check,
   Tag,
@@ -2256,7 +2256,7 @@ export function AdminDashboardWorkspace({
     {
       id: 'org_campaigns',
       label: 'Campaign Review',
-      icon: <Sparkles className="w-4 h-4" />,
+      icon: <GuideSymbol className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
       badge:
         overviewPayload?.domains.campaigns.status === 'available'

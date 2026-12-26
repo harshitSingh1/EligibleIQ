@@ -3,7 +3,7 @@
 import {useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {ListingAudience, useAudienceListings} from '../ListingAudience';
 import Link from 'next/link';
-import {ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Columns3, Search, GraduationCap, Compass, Sparkles} from 'lucide-react';
+import {ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Columns3, Search, GraduationCap, Compass, Route as GuideSymbol} from 'lucide-react';
 import PublicSiteFooter from '@/components/PublicSiteFooter';
 import {CareerHubHeroVector} from './CareerHubIllustrations';
 import {ACADEMIC_STAGES, type AcademicStage} from '@/lib/opportunities-data';
@@ -173,8 +173,8 @@ export default function CareerHub({
                   {ACADEMIC_STAGES.map((x,i)=><option key={x} value={x}>{x}{i<3?' · Sem '+(2*i+1)+'–'+(2*i+2):''}</option>)}
                 </select>
               </label>
-              {!unavailable&&openings.length>0&&<span className={styles.stat}><Sparkles size={16}/>{stage?count+(count===1?' lists your year':' list your year'):openings.length+' open now'}</span>}
-              {!openings.length && stage && <span className={styles.stat}><Sparkles size={16}/>{guideCount?guideCount+' suggested for your year':'Check each guide for year rules'}</span>}
+              {!unavailable&&openings.length>0&&<span className={styles.stat}><GuideSymbol size={16}/>{stage?count+(count===1?' lists your year':' list your year'):openings.length+' open now'}</span>}
+              {!openings.length && stage && <span className={styles.stat}><GuideSymbol size={16}/>{guideCount?guideCount+' suggested for your year':'Check each guide for year rules'}</span>}
               {profile?.academicStage && override!==undefined && <button onClick={()=>{choose(undefined);showOtherYears(false)}}>Use Passport</button>}
             </div>
           </div>

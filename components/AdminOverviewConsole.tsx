@@ -17,7 +17,7 @@ import {
   PlusCircle,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  Gauge as GuideSymbol,
 } from 'lucide-react';
 import {
   ADMIN_ROLE_LABELS,
@@ -71,7 +71,7 @@ function getPriorityIcon(id: AdminPriorityActionId) {
     case 'organization_verification':
       return <Building2 className="w-4 h-4" />;
     case 'campaign_approvals':
-      return <Sparkles className="w-4 h-4" />;
+      return <GuideSymbol className="w-4 h-4" />;
     case 'student_reports':
       return <Flag className="w-4 h-4" />;
     case 'expiring_listings':

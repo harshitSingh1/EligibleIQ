@@ -5,7 +5,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   X,
   Check,
-  Sparkles,
+  Crown as GuideSymbol,
   ShieldCheck,
   ArrowRight,
   Tag,
@@ -258,7 +258,7 @@ export function StudentPlanUpgradeModal({
 
                 <div>
                   <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--eiq-primary)]">
-                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <GuideSymbol className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Scholar Pro</span>
                   </div>
                   <h3 className="text-2xl font-bold text-[var(--eiq-ink)] mt-1">

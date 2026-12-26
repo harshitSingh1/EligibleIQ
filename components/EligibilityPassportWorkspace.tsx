@@ -1,6 +1,6 @@
 'use client';
 import React, {useDeferredValue, useEffect, useId, useMemo, useRef, useState} from 'react';
-import {ChevronDown, GraduationCap, Layers, Compass, SlidersHorizontal, Check, Sparkles, Save, ArrowUpRight, type LucideIcon} from 'lucide-react';
+import {ChevronDown, GraduationCap, Layers, Compass, SlidersHorizontal, Check, Fingerprint as GuideSymbol, Save, ArrowUpRight, type LucideIcon} from 'lucide-react';
 import {ACADEMIC_STAGES, DEGREE_OPTIONS, OPPORTUNITY_CATEGORIES, EMPTY_STUDENT_PROFILE, type StudentProfile as Profile, type OpportunityRecord} from '@/lib/opportunities-data';
 import * as engine from '@/lib/passport/passport-engine';
 import {EXAM_PASSPORT_MAX_RECORDS, mergeExamPresetsWithDefinitions, examKey} from '@/lib/passport/exam-passport';
@@ -196,7 +196,7 @@ function Passport({profile,opportunities,isAuthenticated,isSavingProfile,initial
   return <form className={s.form} ref={form} data-testid={fresh?'onboarding-intro-screen':'passport-overview'}
     onSubmit={e=>{e.preventDefault();void save()}}>
     <header className={s.hero} data-testid="qualification-wallet">
-      <div><span><Sparkles size={15}/> EligibleIQ · {isAuthenticated?'My Passport':'Guest Passport'}</span>
+      <div><span><GuideSymbol size={15}/> EligibleIQ · {isAuthenticated?'My Passport':'Guest Passport'}</span>
         <h1>{fresh?'Quick Passport Setup':'Eligibility Passport'}</h1>
         <p data-testid="passport-eligibility-breakdown">{opportunities.length ? impact.likelyEligibleCount+' likely matches · '+impact.moreInfoNeededCount+' need details' : 'Add your details to check eligibility.'} · {exams.length} exams</p>
       </div>

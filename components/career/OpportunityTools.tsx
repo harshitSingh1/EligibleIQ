@@ -16,7 +16,7 @@ import {
   ListFilter,
   Menu,
   Search,
-  Sparkles,
+  ListChecks as GuideSymbol,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -333,7 +333,7 @@ export default function OpportunityTools({
               <ComparisonHeroVector />
             )}
             <span className={styles.stageCaption}>
-              <Sparkles size={14} aria-hidden="true" />
+              <GuideSymbol size={14} aria-hidden="true" />
               {tool === 'calendar'
                 ? 'Official dates only · IST'
                 : tool === 'collections'

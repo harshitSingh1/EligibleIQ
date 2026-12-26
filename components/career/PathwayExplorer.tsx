@@ -3,7 +3,7 @@
 import {useContext, useMemo, useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {ArrowUpRight, Briefcase, Code2, Compass, GraduationCap, RotateCcw, Sparkles,
+import {ArrowUpRight, Briefcase, Code2, Compass, GraduationCap, RotateCcw, Route as GuideSymbol,
   Trophy, FlaskConical, Laptop, Landmark, ScrollText, Users, GitBranch, Hammer, Wallet, Building2, Backpack} from 'lucide-react';
 import {ListingAudience, useAudienceListings} from '../ListingAudience';
 import PublicSiteFooter from '../PublicSiteFooter';
@@ -84,7 +84,7 @@ export default function PathwayExplorer({records, unavailable}: {
         <div>
           <span className={s.kicker}><Compass size={16}/>Career pathways</span>
           <h1>Where can I start?</h1>
-          <Link href="/?tab=matches"><Sparkles size={16}/>Check my Passport matches <ArrowUpRight size={16}/></Link>
+          <Link href="/?tab=matches"><GuideSymbol size={16}/>Check my Passport matches <ArrowUpRight size={16}/></Link>
         </div>
         <div className={s.art} aria-hidden="true"><CareerPathwaysHeroVector/></div>
       </header>
@@ -126,7 +126,7 @@ export default function PathwayExplorer({records, unavailable}: {
                 <h3><Link prefetch={false} href={'/programs?hub='+hub}>{CAREER_HUBS[hub].title}<ArrowUpRight size={15}/></Link></h3>
                 <p>{tip}</p>
                 <div className={p.benefit}>
-                  <Sparkles size={15} aria-hidden="true"/>
+                  <GuideSymbol size={15} aria-hidden="true"/>
                   <span><span className="sr-only">Why it matters. </span>{benefits[hub]}</span>
                 </div>
                 {!!openings.length && <details>

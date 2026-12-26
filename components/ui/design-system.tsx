@@ -25,7 +25,7 @@ import {
   Code2,
   Landmark,
   GraduationCap,
-  Sparkles,
+  BadgeCheck as GuideSymbol,
   MapPin,
   Wallet,
   Columns3,
@@ -205,7 +205,7 @@ export function getCategoryVisualMeta(category: OpportunityCategory | string) {
       };
     default:
       return {
-        icon: Sparkles,
+        icon: GuideSymbol,
         badgeClass:
           'bg-[var(--eiq-soft)] text-[var(--eiq-primary)] border-[var(--eiq-border)]',
         accentColor: 'var(--eiq-primary)',

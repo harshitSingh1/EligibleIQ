@@ -5,7 +5,7 @@ import {useState,useMemo} from 'react';
 import { Identity, Tags } from './ListingIdentity';
 import ui from './ListingIdentity.module.css';
 import { closingFor, rewardFor, placeFor } from '@/lib/detail/listing-display';
-import {Bookmark,CalendarDays,Search,Sparkles,ArrowUpRight,EyeOff,Compass,MapPin,CheckCircle2,Clock3} from 'lucide-react';
+import {Bookmark,CalendarDays,Search,BadgeCheck as GuideSymbol,ArrowUpRight,EyeOff,Compass,MapPin,CheckCircle2,Clock3} from 'lucide-react';
 import {type OpportunityRecord,type StudentProfile,type TrackedApplication} from '@/lib/opportunities-data';
 import {type PassportSectionId,calculatePassportCompleteness,evaluateHardOpportunityEligibility} from '@/lib/passport/passport-engine';
 import {getCanonicalPublishedOpportunities,selectPriorityActions} from '@/lib/dashboard/dashboard-selectors';
@@ -115,7 +115,7 @@ export function StudentDashboardWorkspace({
       <select aria-label="Sort opportunities" value={order} onChange={e=>sort(e.target.value)}><option value="fit">Best fit first</option><option value="date">Deadline first</option><option value="az">Title A–Z</option></select>
     </section>
     <div className={s.row}>
-      <button className={s.pill} aria-pressed={eligibleOnly} onClick={()=>{show(12);onToggleEligible()}}><Sparkles size={16}/>Eligible only · {profile.academicStage || profile.degree?.trim() || profile.graduationYear ? eligibleRows.length : 'Set up Passport'}</button>
+      <button className={s.pill} aria-pressed={eligibleOnly} onClick={()=>{show(12);onToggleEligible()}}><GuideSymbol size={16}/>Eligible only · {profile.academicStage || profile.degree?.trim() || profile.graduationYear ? eligibleRows.length : 'Set up Passport'}</button>
       <button className={s.pill} aria-pressed={soon} onClick={()=>{show(12);toggleSoon(!soon)}}><CalendarDays size={16}/>Closing in 7 days</button>
       <select className={s.pill} aria-label="Experience required" value={experience} onChange={e=>{setExperience(e.target.value);show(12)}}>
         <option value="all">All experience</option>

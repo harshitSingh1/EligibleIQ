@@ -25,7 +25,7 @@ import {
   FileText,
   History,
   Lock,
-  Sparkles,
+  CalendarCheck as GuideSymbol,
   RotateCcw,
   Check,
   Compass,
@@ -3085,7 +3085,7 @@ export function SavedTrackerCalendarWorkspace({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-display font-bold text-lg text-[#F8FAFC] flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+                  <GuideSymbol className="w-4 h-4 text-[#22D3EE]" />
                   <span>Annual Flagship Program Cycles</span>
                 </h2>
                 <p className="text-xs text-[#A7B4CC]">

@@ -15,7 +15,7 @@ import {
   Building2,
   ExternalLink,
   ArrowLeft,
-  Sparkles,
+  PanelsTopLeft as GuideSymbol,
   Share2,
   ChevronRight,
   Columns3,
@@ -87,7 +87,7 @@ return <>
 
 <div className={brief.story}>
 <section className={brief.chapter}>
-  <h2><Sparkles/>Overview</h2>
+  <h2><GuideSymbol/>Overview</h2>
   <p>{opportunity.summary}</p>
   <Tags record={opportunity}/>
   {opportunity.selectionProcess && <p><strong>Selection</strong> · {opportunity.selectionProcess}</p>}
@@ -107,7 +107,7 @@ return <>
   <p>{opportunity.sourceName} · Last checked {opportunity.lastChecked?.split('T')[0] || 'date unknown'}</p>
   {organizationProfile && <Link href={'/organizations/'+organizationProfile.slug}>About {opportunity.organization} ↗</Link>}
 </section>
-{relatedOpportunities.length>0 && <details open className={brief.fold}><summary><Sparkles/>Similar opportunities</summary>
+{relatedOpportunities.length>0 && <details open className={brief.fold}><summary><GuideSymbol/>Similar opportunities</summary>
 <div>{relatedOpportunities.map(rel=><Link key={rel.id} href={'/opportunities/'+encodeURIComponent(rel.slug||rel.id)} className={brief.related}>{rel.title} · {rel.organization}<ChevronRight/></Link>)}</div></details>}
 </div></div>
 </div></main>

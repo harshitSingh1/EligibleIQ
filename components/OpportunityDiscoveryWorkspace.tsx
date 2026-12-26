@@ -11,7 +11,7 @@ import {
   ArrowUpDown,
   Plus,
   ChevronDown,
-  Sparkles,
+  ListFilter as GuideSymbol,
   UserCheck,
   Briefcase,
   Award,
@@ -991,7 +991,7 @@ export function OpportunityDiscoveryWorkspace({
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--eiq-primary)]">
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <GuideSymbol className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Discover</span>
             </div>
             <h1 className="font-display font-bold text-3xl sm:text-5xl text-[var(--eiq-ink)] tracking-tight">

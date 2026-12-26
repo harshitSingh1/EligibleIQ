@@ -1,7 +1,7 @@
 'use client';
 
 import {useState} from 'react';
-import {ChevronDown,Sparkles,Code2,Trophy,GraduationCap,FlaskConical,BriefcaseBusiness,Globe2,Layers,Landmark,Rocket,Laptop,ScrollText,Check} from 'lucide-react';
+import {ChevronDown,TrendingUp as GuideSymbol,Code2,Trophy,GraduationCap,FlaskConical,BriefcaseBusiness,Globe2,Layers,Landmark,Rocket,Laptop,ScrollText,Check} from 'lucide-react';
 import type {CareerHubId} from '@/lib/discovery/career-hubs';
 import s from './Guide.module.css';
 
@@ -42,7 +42,7 @@ const benefits={
 export function Impact({hub}:{hub:CareerHubId|'all'}) {
   const [title,value,action]=benefits[hub];
   return <details className={s.impact}>
-    <summary><Sparkles size={17}/>How this helps <ChevronDown size={16}/></summary>
+    <summary><GuideSymbol size={17}/>How this helps <ChevronDown size={16}/></summary>
     <div><section><b>{title}</b><p>{value}</p></section><section><b>Try this</b><p>{action}</p></section></div>
   </details>
 }

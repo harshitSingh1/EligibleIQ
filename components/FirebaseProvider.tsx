@@ -1367,6 +1367,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
   const saveProfile = useCallback(
     async (updates: Partial<StudentProfile>) => {
+      const skillsOnly = Object.keys(updates).length === 1 && Array.isArray(updates.skills);
       const merged: StudentProfile = {
         ...profile,
         ...updates,
@@ -1437,7 +1438,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           50,
           128
         ),
-        onboardingCompleted: true,
+        onboardingCompleted: skillsOnly ? profile.onboardingCompleted : true,
         lastUpdatedAt: new Date().toISOString(),
       };
 
@@ -1477,7 +1478,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           canonicalIdentity,
           '/api/v1/users/me',
           'PATCH',
-          { profile: { ...sanitizedPatch, clearPassportFields } }
+          { profile: skillsOnly ? { skills: merged.skills } : { ...sanitizedPatch, clearPassportFields } }
         );
         if (
           authEpochRef.current !== writeEpoch ||

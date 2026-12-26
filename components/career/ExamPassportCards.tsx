@@ -9,7 +9,7 @@ import {
   Edit3,
   Plus,
   ShieldAlert,
-  Sparkles,
+  Award as GuideSymbol,
   Trash2,
 } from 'lucide-react';
 import type { ExamQualificationRecord, OpportunityRecord } from '@/lib/opportunities-data';
@@ -485,7 +485,7 @@ export function ExamPassportOverview({
                       </div>
                       <h4 className={styles.cardTitle}>{rec.exam}</h4>
                     </div>
-                    <Sparkles
+                    <GuideSymbol
                       className={`w-4 h-4 ${styles.cardSparkle}`}
                       aria-hidden="true"
                     />

@@ -7,6 +7,14 @@ import s from './ListingIdentity.module.css';
 
 // Keep job boards and external application processors out of employer branding.
 const brands: Record<string,string> = {
+  'Tanishq IT Services':'tanishqitservices.com','Gyanshu Technologies':'gyanshu.tech',
+  'Lemantus Technologies':'lemantus.tech',SnapVibr:'snapvibr.com', 'Paytm Payments Services':'paytm.com',
+  'Karya':'karya.in','CloudSEK':'cloudsek.com','HackerRank':'hackerrank.com','Razorpay':'razorpay.com',
+  'PhonePe':'phonepe.com','Zepto':'zepto.com','Agoda':'agoda.com','Freshworks':'freshworks.com',
+  'Postman':'postman.com','Databricks':'databricks.com','Atlassian':'atlassian.com','MongoDB':'mongodb.com',
+  'Groww':'groww.in','Coinbase':'coinbase.com','Fresh Prints':'freshprints.com','Sprinto':'sprinto.com',
+  'Coursera':'coursera.org','CleverTap':'clevertap.com','Rippling':'rippling.com','Bureau':'bureau.id',
+  'Zeta Global':'zetaglobal.com','Cloudflare':'cloudflare.com','Myntra':'myntra.com','Dozee':'dozee.health',
   Paytm:'paytm.com', 'Sarvam AI':'sarvam.ai',
   Celonis:'celonis.com', 'Hevo Data':'hevodata.com', 'Fam (FamPay)':'famapp.in',
   Zscaler:'zscaler.com', Stripe:'stripe.com', Rubrik:'rubrik.com', Meesho:'meesho.com',
@@ -18,16 +26,17 @@ const brands: Record<string,string> = {
 
 export function EmployerLogo({record:o,logo}:{record:OpportunityRecord;logo?:string}) {
   const [failed,setFailed] = useState('');
+  const [loaded,setLoaded] = useState('');
   const name = Object.keys(brands).find(n=>o.organization===n || o.organization.includes('('+n+')') || o.organization.startsWith(n+' (') || o.organization.startsWith(n+','));
   const local = name==='AICTE' ? '/assets/aicte.png' : name==='ICAR' ? '/assets/icar.png' : '';
   const url = logo?.startsWith('https://') ? logo : local || (name ? 'https://www.google.com/s2/favicons?sz=128&domain='+brands[name] : '');
   const Icon = o.category==='Scholarships' ? GraduationCap : /Ministry|Department/.test(o.organization) ? Landmark : Building2;
   return <span aria-hidden="true" className={s.logo}>
-    <Icon size={25}/>
+    {(!url||loaded!==url||failed===url)&&<Icon size={25}/>}
     {url && failed!==url && (
       // eslint-disable-next-line @next/next/no-img-element
-      <img alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" width="44" height="44" src={url}
-        onError={()=>setFailed(url)} onLoad={e=>{if(e.currentTarget.naturalWidth<20)setFailed(url)}}/>
+      <img style={{opacity:loaded===url?1:0}} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" width="44" height="44" src={url}
+        onError={()=>setFailed(url)} onLoad={e=>{if(e.currentTarget.naturalWidth<20)setFailed(url);else setLoaded(url)}}/>
     )}
   </span>;
 }

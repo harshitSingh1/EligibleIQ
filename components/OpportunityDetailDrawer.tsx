@@ -25,7 +25,7 @@ import {
   RotateCcw,
   Trash2,
   UserCheck,
-  Sparkles,
+  PanelsTopLeft as GuideSymbol,
   Columns3,
 } from 'lucide-react';
 import {
@@ -729,7 +729,7 @@ const reason = outcome==='potential_mismatch'
 
 <div className={brief.story}>
 <section className={brief.chapter}>
-  <h3><Sparkles/>Overview</h3>
+  <h3><GuideSymbol/>Overview</h3>
   {opp.id.startsWith('feed-') && <p>Imported from {opp.sourceName}. Check the employer’s posting for full requirements.</p>}
   <p>{opp.summary}</p>
   <Tags record={opp}/>
