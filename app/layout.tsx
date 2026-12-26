@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import VisitorAnalytics from '@/components/VisitorAnalytics';
 import SiteNavigation from '@/components/SiteNavigation';
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
@@ -63,6 +65,11 @@ export default function RootLayout({
         className="font-sans bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] antialiased selection:bg-[var(--eiq-soft)] selection:text-[var(--eiq-ink)] transition-colors duration-200"
       >
         <FirebaseProvider><SiteNavigation />{children}</FirebaseProvider>
+        {process.env.VERCEL_ENV === 'production' && (
+          <Suspense fallback={null}>
+            <VisitorAnalytics config={process.env.VERCEL_OBSERVABILITY_CLIENT_CONFIG} />
+          </Suspense>
+        )}
       </body>
     </html>
   );

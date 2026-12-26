@@ -206,9 +206,16 @@ const PRIVACY_SECTIONS: LegalSectionItem[] = [
       <>
         <p>
           EligibleIQ relies on specific technical infrastructure providers to authenticate
-          users, persist records, and optionally deliver notifications:
+          users, persist records, measure visits, and optionally deliver notifications:
         </p>
         <ul>
+          <li>
+            <strong>Vercel Web Analytics:</strong> We use cookie-free traffic statistics to
+            estimate visitor counts, page views and referral sources and understand device and
+            country trends. Page labels exclude search terms, account IDs and URL parameters.
+            We skip admin and authentication pages and respect browser Do Not Track and
+            Global Privacy Control signals.
+          </li>
           <li>
             <strong>Google Firebase (Authentication &amp; Cloud Firestore):</strong>{' '}
             Stores user workspaces, opportunity catalogues, organization submissions,
