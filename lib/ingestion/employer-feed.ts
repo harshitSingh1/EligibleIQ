@@ -8,6 +8,10 @@ import { analyzeAtsPosting, captureAtsNoticeHtml, captureAtsNoticePlain,
 export type Board = { provider:AtsProviderSlug; slug:string; employer:string };
 const providers:Record<AtsProviderSlug,Record<string,string>> = {
   greenhouse: {
+    gleanwork:'Glean', commvault:'Commvault', commerceiq:'CommerceIQ',
+    greenlandinvestmentmanagement:'Greenland Investment Management',
+    galaxydigitalservices:'Galaxy', addepar1:'Addepar', frazierdeeter:'Frazier & Deeter',
+    fictiv:'Fictiv', xometry:'Xometry',
     'karya':'Karya',
     'blenheimchalcotindia':'Blenheim Chalcot India',
     'alphasense':'AlphaSense',
@@ -50,6 +54,7 @@ const providers:Record<AtsProviderSlug,Record<string,string>> = {
     thoughtworks:'Thoughtworks', browserstack:'BrowserStack', elastic:'Elastic',
   },
   lever: {
+    hive:'Hive', brevo:'Brevo', ekimetrics:'Ekimetrics',
     'Wayground':'Wayground',
     'weekdayworks':'Weekday',
     'merklescience':'Merkle Science',
@@ -78,6 +83,9 @@ const providers:Record<AtsProviderSlug,Record<string,string>> = {
     dunzo:'Dunzo', zepto:'Zepto', games24x7:'Games24x7', quizlet:'Quizlet',
   },
   ashby: {
+    litmus:'Litmus', novo:'Novo', atlys:'Atlys', newtonx:'NewtonX',
+    saturnlabs:'Saturn Labs', lyzr:'Lyzr', 'flagright.com':'Flagright',
+    rojointegrations:'Rojo Integrations', evaratus:'Evaratus', emidat:'Emidat',
     'libra':'Libra AI',
     'composio':'Composio',
     'humanarchive':'Human Archive',
@@ -191,7 +199,7 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
   const analysis=analyzeAtsPosting({...input,provider:b.provider,descriptionText:description,
     employmentTypeHint:str(lever?c.commitment:j.employmentType),
     explicitCompensationText: salary || (/(?:₹|INR)/i.test(advertised)?advertised:'')});
-  if(!analysis.eligibleForStudentStaging || analysis.audienceCategory==='experience_unknown' ||
+  if(!analysis.eligibleForStudentStaging || 
     (analysis.minExperienceMonths??0)>24 || !['india_explicit','india_remote_eligible'].includes(analysis.geographicStatus)) return null;
   // Titles can carry stricter requirements than the body returned by a board.
   const titleMinimum=title.match(/\b(\d{1,2})(?:\+|\s*(?:-|–|to)\s*\d{1,2})?\s*(?:yrs?|years?)\b/i);
@@ -226,13 +234,19 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
   };
 }
 
-export function readBoard(b:Board,data:unknown,now:number) {
+export function readBoard(b:Board,data:unknown,now:number, counts?:{raw:number; rejected:number; duplicates:number}) {
   const items=b.provider==='lever'?data:row(data).jobs;
   if(!Array.isArray(items) || items.some(v=>!row(v).id || !str(row(v)[b.provider==='lever'?'text':'title']))) throw Error('Invalid board');
   const found=new Map<string,OpportunityRecord>();
+  let accepted=0;
   for(const item of items) {
     const o=toOpening(b,item,now);
-    if(o) found.set(o.id,o);
+    if(o) {accepted++; found.set(o.id,o);}
   }
-  return [...found.values()].slice(0,80);
+  if(counts) {
+    counts.raw=items.length;
+    counts.rejected=items.length-accepted;
+    counts.duplicates=accepted-found.size;
+  }
+  return [...found.values()];
 }

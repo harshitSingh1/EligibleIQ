@@ -1,4 +1,4 @@
-import {feedCachePath,decodeFeed,currentFeedRows} from '@/lib/ingestion/employer-cache';
+import {feedCachePath,listingForSave} from '@/lib/ingestion/employer-cache';
 import {ageAt} from '@/lib/passport/profile-preferences';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
@@ -1249,7 +1249,8 @@ export async function saveStudentApplication(
     const canonical = !fromFeed && source.exists ? readCatalogueRecord(oppId, source.data() ?? {}) : null;
     // Only accept an active ID from the server snapshot. Never use submitted job metadata.
     const sourceRecord = fromFeed
-      ? currentFeedRows(decodeFeed(source.data()?.payload),Date.now()).find(o=>o.id===oppId)
+      ? await listingForSave(source.data() ?? {},oppId,Date.now(),async path=>
+          (await tx.get(db.doc(path))).data()?.payload)
       : canonical && isLivePublicRecord(canonical) ? canonical : null;
     if (!previous && !sourceRecord) {
       throw new StudentPersistenceError(

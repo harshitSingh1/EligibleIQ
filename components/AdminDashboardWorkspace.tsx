@@ -113,6 +113,7 @@ import {
   isDurableSourceFailing,
   isDurableSourceStale,
 } from '@/lib/admin/admin-overview';
+import type { SourceState } from '@/lib/ingestion/employer-cache';
 import type { CatalogueDiagnosticsPayload } from '@/lib/admin/catalogue-diagnostics-types';
 import {
   filterAndSortAdminOpportunities,
@@ -321,7 +322,9 @@ export function AdminDashboardWorkspace({
   >('idle');
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const [catalogueDiagnostics, setCatalogueDiagnostics] =
-    useState<CatalogueDiagnosticsPayload | null>(null);
+    useState<(CatalogueDiagnosticsPayload & {employerHealth?:{
+      configured:number; checked:number; active:number; rows:(SourceState & {source:string})[]
+    }}) | null>(null);
   const [overviewRefreshCounter, setOverviewRefreshCounter] = useState<number>(0);
   const [moderationTab, setModerationTab] = useState<UnifiedModerationTabId>('all_pending');
   const [stagingCountsState, setStagingCountsState] = useState<StagingCountsSummary | null>(null);
@@ -2471,6 +2474,28 @@ export function AdminDashboardWorkspace({
               SECTION 1: OVERVIEW (D06.01 ACTION-FIRST ADMIN CONSOLE)
              ================================================================= */}
           {activeSection === 'overview' && hasAdminPermission(actor.role,'publish_opportunity') && <CommunityInbox/>}
+          {activeSection==='overview' && catalogueDiagnostics?.employerHealth && (
+            <details className="my-4 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] p-4">
+              <summary className="cursor-pointer font-bold">
+                Employer feeds · {catalogueDiagnostics.employerHealth.active} active listings · {catalogueDiagnostics.employerHealth.configured} sources · {catalogueDiagnostics.employerHealth.rows.filter(r=>r.failures).length} retrying
+              </summary>
+              <p className="my-3 text-sm">Last refresh {new Date(catalogueDiagnostics.employerHealth.checked).toLocaleString()}. Counts show the latest successful scan per source, before combining similar listings.</p>
+              <div className="max-h-80 overflow-auto">
+                <table className="w-full whitespace-nowrap text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                  <thead className="sticky top-0 bg-[var(--eiq-surface)]"><tr>
+                    {['Source','Status','Found','Filtered out','Duplicates','Kept','Last success'].map(h=><th key={h}>{h}</th>)}
+                  </tr></thead>
+                  <tbody>{[...catalogueDiagnostics.employerHealth.rows].sort((a,b)=>b.failures-a.failures || (b.kept??0)-(a.kept??0)).map(r=>
+                    <tr key={r.source} className="border-t border-[var(--eiq-border)]">
+                      <td>{r.source}</td><td>{r.failures?'Retry pending':'Checked'}</td>
+                      <td>{r.raw??'—'}</td><td>{r.rejected??'—'}</td><td>{r.duplicates??'—'}</td>
+                      <td>{r.kept??'—'}</td><td>{r.checked?new Date(r.checked).toLocaleString():'—'}</td>
+                    </tr>
+                  )}</tbody>
+                </table>
+              </div>
+            </details>
+          )}
           {activeSection === 'overview' && (
             <AdminOverviewConsole
               actorRole={actor.role}

@@ -1,3 +1,4 @@
+import {feedCachePath, type FeedIndex} from '@/lib/ingestion/employer-cache';
 import { NextRequest } from 'next/server';
 import { verifyRequestAuthToken } from '@/lib/backend/auth/request-auth';
 import {
@@ -42,7 +43,16 @@ export async function GET(req: NextRequest) {
 
   try {
     const diagnostics = await collectCatalogueDiagnostics({ db });
-    return jsonSuccess(diagnostics, {
+    const cache=await db.doc(feedCachePath).get().catch(()=>null);
+    const data=cache?.data();
+    const index=data?.index as FeedIndex|undefined;
+    const employerHealth=index ? {
+      configured:data?.boardCount,
+      rows:Object.entries(index.sources).map(([source,state])=>({source,...state})),
+      checked:data?.checked,
+      active:data?.active,
+    } : undefined;
+    return jsonSuccess({...diagnostics,employerHealth}, {
       requestId,
       cacheStatus: 'BYPASS',
       headers: { 'Cache-Control': 'no-store' },

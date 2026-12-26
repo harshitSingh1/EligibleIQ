@@ -17,14 +17,28 @@ export function useEmployerFeed(enabled:boolean) {
     async function read() {
       let delay=30*60_000;
       try {
-        const res=await fetch('/api/v1/employer-feed',{signal:controller.signal});
-        if(!res.ok) throw Error();
-        const data=await res.json();
-        if(stopped) return;
+        let url='/api/v1/employer-feed';
+        const next:OpportunityRecord[]=[];
+        let pending=false;
+        let reset=false;
+        for(;;) {
+          const res=await fetch(url,{signal:controller.signal,cache:reset?'reload':'default'});
+          if(res.status===409 && !reset) {
+            reset=true;next.length=0;url='/api/v1/employer-feed';continue;
+          }
+          if(!res.ok) throw Error();
+          const data=await res.json();
+          if(stopped) return;
+          if(!Array.isArray(data.rows)) throw Error();
+          pending ||= Boolean(data.refreshing);
+          next.push(...data.rows);
+          if(!data.nextPage) break;
+          url='/api/v1/employer-feed?page='+data.nextPage+'&generation='+encodeURIComponent(data.generation);
+        }
         setUnavailable(false);
-        if(data.refreshing) delay=15000;
-        if(Array.isArray(data.rows)) setRows(data.rows);
-        if(data.refreshing){setLoading(true);return;}
+        if(pending) delay=15000;
+        if(pending && !next.length) return;
+        setRows(next);
       } catch {
         if(!stopped)setUnavailable(true);
         delay=5*60_000;
