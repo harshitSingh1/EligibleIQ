@@ -2180,20 +2180,6 @@ export function AdminDashboardWorkspace({
     openReportsCount,
   });
 
-  const moderationQueueBadge =
-    overviewPayload &&
-    (overviewPayload.domains.catalogue.status === 'available' ||
-      overviewPayload.domains.reports.status === 'available' ||
-      stagingCountsState !== null)
-      ? (overviewPayload.domains.catalogue.status === 'available'
-          ? pendingModerationOpps.length
-          : 0) +
-        (overviewPayload.domains.reports.status === 'available'
-          ? openReportsCount
-          : 0) +
-        effectivePendingStagingCount
-      : undefined;
-
   const NAV_ITEMS: {
     id: AdminSectionId;
     label: string;
@@ -2238,7 +2224,7 @@ export function AdminDashboardWorkspace({
       label: 'Review inbox',
       icon: <CheckSquare className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
-      badge: moderationQueueBadge,
+
     },
     {
       id: 'org_verification',
@@ -2475,7 +2461,7 @@ export function AdminDashboardWorkspace({
         </aside>
 
         {/* Main Content Workspace */}
-        <main id="main-content" tabIndex={-1} className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0 focus:outline-none">
+        <main key={activeSection} id="main-content" tabIndex={-1} className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0 focus:outline-none">
           {bannerMessage && (
             <div
               role="status"
@@ -2678,7 +2664,7 @@ export function AdminDashboardWorkspace({
           {/* =================================================================
               SECTION 5: AUTHORITATIVE SOURCE MANAGEMENT STUDIO (D06.03)
              ================================================================= */}
-          {activeSection==='sources' && hasAdminPermission(actor.role,'manage_sources') && <AdminEmployerSources key={actor.uid} getToken={adminToken}/>}
+          {activeSection==='sources' && hasAdminPermission(actor.role,'manage_sources') && <AdminEmployerSources key={'feeds-'+actor.uid} getToken={adminToken}/>}
           {activeSection === 'sources' && (
             <DurableSourceWorkspace
               key={actor.uid}
