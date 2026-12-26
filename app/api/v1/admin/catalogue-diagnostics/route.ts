@@ -43,7 +43,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const diagnostics = await collectCatalogueDiagnostics({ db });
-    const cache=await db.doc(feedCachePath).get().catch(()=>null);
+    // Feed health is supplemental. A missing cache must never suppress catalogue health.
+    const cache=await Promise.resolve().then(()=>db.doc(feedCachePath).get()).catch(()=>null);
     const data=cache?.data();
     const index=data?.index as FeedIndex|undefined;
     const employerHealth=index ? {

@@ -490,8 +490,9 @@ describe('D04.09 Settings — Persistence, Account Switching Isolation, Honest C
 
     expect(privacyHtml).toContain('data-testid="settings-workspace"');
     expect(privacyHtml).toContain('data-testid="settings-danger-zone"');
-    expect(privacyHtml).toContain('Storage &amp; synchronization transparency matrix');
-    expect(privacyHtml).toContain('EligibleIQ data');
+    expect(privacyHtml).toContain('Backup · JSON');
+    expect(privacyHtml).toContain('Clear browser data');
+    expect(privacyHtml).toContain('Your account stays active.');
     expect(privacyHtml).not.toContain('MaukaLoop data');
 
     const notifHtml = renderToStaticMarkup(
@@ -516,8 +517,9 @@ describe('D04.09 Settings — Persistence, Account Switching Isolation, Honest C
         onShowToast: NOOP,
       })
     );
-    expect(notifHtml).toContain('Delivery channels &amp; honest capability disclosure');
-    expect(notifHtml).toContain('Web Push Not Configured');
+    expect(notifHtml).toContain('In-app digest');
+    expect(notifHtml).not.toContain('Web Push Not Configured');
+    expect(notifHtml).not.toContain('Send test alert');
 
     const channelCaps = getNotificationChannelCapabilities({
       webPushConfigured: false,
@@ -645,12 +647,13 @@ describe('D04.09 Settings — Persistence, Account Switching Isolation, Honest C
       ).valid
     ).toBe(true);
 
-    // Verify server-mediated deletion safeguard remains intact in SettingsWorkspace.tsx
+    // Self-service deletion is disabled. Only offer the support path.
     const settingsSource = fs.readFileSync(
       path.join(process.cwd(), 'components', 'SettingsWorkspace.tsx'),
       'utf8'
     );
-    expect(settingsSource).toContain('/api/v1/users/me/delete');
+    expect(settingsSource).not.toContain('/api/v1/users/me/delete');
+    expect(settingsSource).toContain('Get help with account deletion');
     expect(settingsSource).not.toContain('deleteDoc(');
   });
 });

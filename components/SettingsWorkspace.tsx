@@ -575,7 +575,7 @@ export function SettingsWorkspace({
     return <button key={label} type="button" aria-pressed={selected} onClick={change} className={selected?primary:secondary}>{selected && <Check size={15}/>}{label}</button>;
   }
 
-  return (<div className="mx-auto max-w-5xl space-y-5 text-[var(--eiq-ink)]">
+  return (<div data-testid="settings-workspace" className="mx-auto max-w-5xl space-y-5 text-[var(--eiq-ink)]">
     <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-gradient-to-br from-indigo-950 via-indigo-800 to-violet-600 p-5 text-white shadow-lg sm:p-7">
       <div className="flex min-w-0 items-center gap-4">
         <span className="grid size-14 shrink-0 place-items-center rounded-2xl border border-white/40 bg-white/15 text-xl font-bold shadow-lg">{initials}</span>
@@ -783,7 +783,7 @@ export function SettingsWorkspace({
               <button className={primary} onClick={handleExportJson}><Download size={16}/> Backup · JSON</button>
               <button className={secondary} onClick={handleExportCsv}><Download size={16}/> Tracker · CSV</button>
             </div>
-            <div className="space-y-3 rounded-2xl bg-rose-400/10 p-4">
+            <div data-testid="settings-danger-zone" className="space-y-3 rounded-2xl bg-rose-400/10 p-4">
               <p className={muted}>Remove saved data from this browser. Your account stays active.</p>
               <button className={button+' bg-rose-700 text-white'} onClick={()=>setShowClearLocalModal(true)}>Clear browser data</button>
             </div>
