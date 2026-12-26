@@ -47,3 +47,11 @@
  .toolbar select{flex:1 1 45%;font-size:.86rem}
  .toolbar select:last-child{flex-basis:100%}
 }
+
+.page .hero{background:radial-gradient(ellipse at 90% 75%,#1ac9bc2e,transparent 44%),linear-gradient(110deg,var(--eiq-surface),var(--eiq-soft));padding:clamp(18px,2.4vw,30px);box-shadow:0 10px 32px #4b2fb911}
+.page .hero h1{font-size:clamp(1.8rem,3.4vw,2.7rem);letter-spacing:-.045em}
+.page .hero .jobGuide{background:linear-gradient(110deg,#4322b9,#6441ed);color:white;box-shadow:0 5px 16px #4923c42e;border-radius:14px;min-height:42px;padding:0 16px;transition:transform .2s,box-shadow .2s}
+.page .hero .jobGuide:hover{transform:translateY(-2px);box-shadow:0 8px 20px #4923c43a}
+.page .hero .jobGuide:active{transform:scale(.97)}
+@media(max-width:640px){.hero .kicker{max-width:77%;letter-spacing:.06em;font-size:.7rem}.hero .row{gap:8px}.page .hero .jobGuide{justify-content:center;width:100%}.hero .art{height:72px}}
+@media(prefers-reduced-motion:reduce){.page .hero .jobGuide{transition:none;transform:none}}

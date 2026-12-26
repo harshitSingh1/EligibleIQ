@@ -1534,31 +1534,10 @@ export function SavedTrackerCalendarWorkspace({
                     >
                       <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                         <div className="space-y-2 min-w-0 flex-1">
-                          {/* Unboxed metadata row */}
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--eiq-muted)]">
-                            <span className="font-semibold text-[var(--eiq-primary)]">
-                              {app.category}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <DeadlineIndicator deadline={app.deadline} />
-                            {app.appliedAt && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono text-[var(--eiq-primary)]">
-                                  Applied {formatHumanCalendarDate(app.appliedAt)}
-                                </span>
-                              </>
-                            )}
-                            {app.updatedAt && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono">
-                                  Updated {formatHumanCalendarDate(app.updatedAt)}
-                                </span>
-                              </>
-                            )}
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="rounded-lg bg-[var(--eiq-soft)] px-2.5 py-1 font-bold text-[var(--eiq-ink)]">{app.category}</span>
+                            {/^\d{4}-\d{2}-\d{2}/.test(app.deadline || '') && <DeadlineIndicator deadline={app.deadline} />}
                           </div>
-
                           <div>
                             <button
                               type="button"
@@ -1573,6 +1552,11 @@ export function SavedTrackerCalendarWorkspace({
                             {isNotAppliedReason(app.notAppliedReason) && <p className="text-xs text-[var(--eiq-muted)] mt-1">Not applied: {NOT_APPLIED_REASONS[app.notAppliedReason]}</p>}
                           </div>
 
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--eiq-muted)]">
+                            {app.appliedAt && <span>Applied <strong>{formatHumanCalendarDate(app.appliedAt)}</strong></span>}
+                            {app.updatedAt && (!app.appliedAt || formatHumanCalendarDate(app.updatedAt)!==formatHumanCalendarDate(app.appliedAt)) &&
+                              <span>Updated <strong>{formatHumanCalendarDate(app.updatedAt)}</strong></span>}
+                          </div>
                           {/* 4-Step Inline Mini Journey Bar */}
                           <div className="flex items-center gap-3 pt-0.5">
                             <div
@@ -1592,14 +1576,12 @@ export function SavedTrackerCalendarWorkspace({
                                 />
                               ))}
                             </div>
-                            <span className="text-xs font-semibold text-[var(--eiq-ink)]">
-                              {app.stage}
-                            </span>
+
                           </div>
                         </div>
 
                         {/* Stage Selector & Primary Actions */}
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 lg:max-w-[49%] lg:justify-end">
                           <div className="flex items-center gap-2 bg-[var(--eiq-canvas)] border border-[var(--eiq-border)] rounded-xl px-3 py-1.5 min-h-[44px] sm:min-h-[38px]">
                             <label
                               htmlFor={`tracker-list-stage-${app.id}`}
@@ -1704,7 +1686,7 @@ export function SavedTrackerCalendarWorkspace({
                               </span>
                             )}
                             {app.nextFollowUpDate && (
-                              <span className="font-mono font-medium text-[var(--eiq-ink)]">
+                              <span className="rounded-lg bg-[var(--eiq-soft)] px-3 py-1.5 font-semibold text-[var(--eiq-ink)]">
                                 Follow-up: {formatHumanCalendarDate(app.nextFollowUpDate)}
                               </span>
                             )}
@@ -1912,7 +1894,7 @@ export function SavedTrackerCalendarWorkspace({
                                     </div>
                                     <div className="text-xs font-mono text-[var(--eiq-muted)]">
                                       {formatHumanCalendarDate(
-                                        h.timestamp.slice(0, 10)
+                                        h.timestamp
                                       )}
                                     </div>
                                   </li>
@@ -2012,7 +1994,7 @@ export function SavedTrackerCalendarWorkspace({
                                   <span className="font-semibold text-[var(--eiq-primary)] truncate">
                                     {app.organization}
                                   </span>
-                                  <DeadlineIndicator deadline={app.deadline} />
+                                  {/^\d{4}-\d{2}-\d{2}/.test(app.deadline || '') && <DeadlineIndicator deadline={app.deadline} />}
                                 </div>
 
                                 <button

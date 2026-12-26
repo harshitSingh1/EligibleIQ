@@ -10,10 +10,9 @@ import {calculatePassportCompleteness,normalizeStudentPassport} from '@/lib/pass
 import styles from './SiteNavigation.module.css';
 
 const explore=[
- ['Career paths','/career-pathways'],
- ['Opportunities','/programs'],['Company Programs','/institutions'],
- ['Compare','/opportunity-comparison'],
- ['Calendar','/opportunity-calendar'],['For organizations','/organizations']
+ ['Company Programs','/institutions'],['Career Paths','/career-pathways'],
+ ['Tracker','/?tab=tracker'],['Compare','/opportunity-comparison'],
+ ['Calendar','/opportunity-calendar'],['For Organizations','/organizations']
 ];
 
 export default function SiteNavigation(){
@@ -40,8 +39,8 @@ function Navigation(){
  },[path,user?.uid]);
  if(path==='/sign-in'||path==='/sign-up'||path.startsWith('/admin'))return null;
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
- const primary=[['Dashboard','/?tab=dashboard'],['Smart Apply','/smart-apply'],['Community','/community'],['Tracker','/?tab=tracker']];
- const more=user?explore:[...explore,['Passport','/?tab=passport']];
+ const primary=[['Dashboard','/?tab=dashboard'],['Smart Apply','/smart-apply'],['Community','/community'],['Opportunities','/programs']];
+ const more=explore;
  const account=[['Passport · '+pct+'%','/?tab=passport'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
  const current=path==='/'&&tab?'/?tab='+tab:path;
  const display=(user?.displayName||(user?.uid===profile.uid&&profile.displayName)||user?.email?.split('@')[0]||'Student').trim();
@@ -51,7 +50,7 @@ function Navigation(){
      // eslint-disable-next-line @next/next/no-img-element
      <img src={photo} alt="" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
    )}</span><span className={styles.name}>{display}</span></>;
- const links=(items:string[][])=>items.map(([name,url])=><Link aria-current={current===url?'page':undefined} prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
+ const links=(items:string[][])=>items.map(([name,url])=><Link aria-current={(current===url || (url==='/programs' && path.startsWith('/programs/')))?'page':undefined} prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
  const actions=user?<>{links(account)}<button className={styles.logout} onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
  return <div className={styles.space}>
    <header ref={bar} className={styles.bar} data-testid="global-navbar">
@@ -69,7 +68,7 @@ function Navigation(){
       </div>
     </nav>
     <dialog ref={drawer} className={styles.drawer} aria-label="Navigation" onClick={e=>{if(e.target===drawer.current)close()}}>
-     <div><button aria-label="Close navigation" onClick={close}><X/></button>{user&&<div className={styles.who}>{identity}</div>}{links(primary)}<hr/>{links(more)}<hr/>{actions}</div>
+     <div><button aria-label="Close navigation" onClick={close}><X/></button>{user&&<div className={styles.who}>{identity}</div>}<details><summary>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details><hr/>{links(primary)}<hr/>{actions}</div>
     </dialog>
    </header>
  </div>

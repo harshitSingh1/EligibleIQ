@@ -96,10 +96,11 @@ export function StudentDashboardWorkspace({
     <header className={s.hero}>
       <div>
         <span className={s.kicker}><Compass size={16}/> Dashboard {profile.academicStage&&' · '+profile.academicStage}</span>
-        <h1>{hub?CAREER_HUBS[hub].title:'Opportunities'}</h1>
+        <h1>{hub?CAREER_HUBS[hub].title:'Your next move'}</h1>
         <div className={s.row}>
           <button className={s.pill} onClick={()=>onOpenPassport()}><span className={s.ring} style={{background:'conic-gradient(var(--eiq-action) '+pct+'%,var(--eiq-border) 0)'}}/>Passport {pct}%</button>
-          <button onClick={()=>onOpenTracker('saved')}><Bookmark size={16}/> {saved.size} saved</button>
+          <button className={s.pill} onClick={()=>onOpenTracker('saved')}><Bookmark size={16}/> {saved.size} saved</button>
+          <Link className={s.jobGuide} href="/job-guide-2027">How to get a job in 2027? <ArrowUpRight size={17}/></Link>
           {hub&&<Link href="/?tab=dashboard">All opportunities</Link>}
         </div>
       </div>

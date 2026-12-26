@@ -9,7 +9,8 @@ import {filterPublicPublishedOpportunities} from '@/lib/admin/admin-engine';
 import {fitsAudience} from '@/lib/passport/profile-preferences';
 import {evaluateHardOpportunityEligibility as evaluate} from '@/lib/passport/eligibility-recommendation-engine';
 import {experienceLabel} from '@/lib/passport/listing-terms';
-import {getIstCalendarDateKey,type OpportunityRecord as Job,type StudentProfile} from '@/lib/opportunities-data';
+import {followDate} from '@/lib/tracker/application-dates';
+import {type OpportunityRecord as Job,type StudentProfile} from '@/lib/opportunities-data';
 import s from './SmartApply.module.css';
 
 const filters=['For you','Direct email','Internships','Jobs','Remote','Eligible','Untracked'];
@@ -39,11 +40,7 @@ function match(o:Job,p:StudentProfile){
   return {o,hits,result};
 }
 type Item=ReturnType<typeof match>;
-function followDate(){
-  const d=new Date(getIstCalendarDateKey(new Date())+'T12:00:00Z');
-  d.setUTCDate(d.getUTCDate()+7);
-  return d.toISOString().slice(0,10);
-}
+
 function route(o:Job){return <a href={o.officialUrl} target="_blank" rel="noopener noreferrer">Original post <ArrowUpRight size={15}/></a>}
 function mail(o:Job,mode:string,proof:string,name:string){
   const intro='Hi '+(mode==='Referral Mail'||mode==='LinkedIn Text'?'[Name]':o.organization+' team')+',';
@@ -218,7 +215,7 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
         <div className={s.options}>{assistants.map(([x,url])=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{x} ↗</a>)}</div>
       </>}
       {step===2&&mode!==modes[0]&&<>
-        {mode===modes[4]&&<p className={s.note}>Send this follow-up 7 days after your application email if you haven’t received a reply.</p>}
+        {mode===modes[4]&&<p className={s.note}>Follow up after 3–4 days if you haven’t heard back. If the employer gave a timeline, wait until it passes. <Link href="/?tab=tracker">Check Tracker</Link></p>}
         {(mode===modes[1]||mode===modes[4])&&(o.hiringEmail?<b>{o.hiringEmail}</b>:<p>This employer uses a portal. Send email only if you have a suitable contact.</p>)}
         {mode!=='Follow-up Mail'&&<label>Your evidence · one specific project or result<textarea rows={2} placeholder="What did you change, and what happened?" value={proof} onChange={e=>write(e.target.value)}/></label>}
         {mode!=='LinkedIn Text'&&<label>Subject {mode==='Follow-up Mail'&&'· Follow-up'}<input value={subject} onChange={e=>title(e.target.value)}/></label>}
@@ -231,7 +228,7 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
       {step===3&&<>
         <h3><Clock3/>{sent?'Tracked · '+stage:'Did you apply?'}</h3>
         {!sent&&<>
-          <p>Confirm only after you submit the application. We’ll set your follow-up for {followDate()}, 7 days from today.</p>
+          <p>Confirm only after you submit the application. We’ll set your follow-up for {new Date(followDate()+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'})}, 4 days from today.</p>
           <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/>I sent my email or applied on the official site.</label>
           <button className={s.primary} disabled={!confirmed||disabled} onClick={apply}><Check size={16}/>Mark as applied</button>
         </>}

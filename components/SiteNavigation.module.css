@@ -33,3 +33,8 @@
 .who{display:flex;align-items:center;gap:8px;padding:12px}
 @media(prefers-reduced-motion:no-preference){.bar :is(button,a,summary):hover{transform:translateY(-1px)}.bar :is(button,a,summary):active{transform:scale(.95)}}
 @media(max-width:1240px){.desktop{display:none}.bar .hamburger{display:flex}}
+
+.bar .drawer details>div{position:static;min-width:0;max-height:none;background:var(--eiq-canvas);box-shadow:none;border-radius:16px}
+.bar .drawer summary{justify-content:space-between}
+.bar .drawer details[open] summary svg{transform:rotate(180deg)}
+@media(min-width:1241px) and (max-width:1350px){.bar nav :is(a,button,summary){padding-inline:8px}.bar nav{padding-inline:2%}}

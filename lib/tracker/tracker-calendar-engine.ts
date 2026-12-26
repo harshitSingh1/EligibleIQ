@@ -1,3 +1,4 @@
+import {trackerDay} from './application-dates';
 /**
  * MaukaLoop — Saved Opportunities, Application Tracker, Reminders & Calendar Engine (Prompt 14)
  *
@@ -290,8 +291,8 @@ export function formatReminderTimeLocal(
  * without timezone drift.
  */
 export function formatHumanCalendarDate(dateKey: string): string {
-  const parsed = parseLocalCalendarDate(dateKey);
-  if (!parsed) return dateKey || 'Date not listed';
+  const parsed = parseLocalCalendarDate(trackerDay(dateKey));
+  if (!parsed) return 'Date not listed';
   const monthNames = [
     'Jan',
     'Feb',
