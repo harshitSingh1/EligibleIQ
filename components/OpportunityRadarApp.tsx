@@ -1659,7 +1659,7 @@ export default function OpportunityRadarApp({
     showToast('Browser notifications paused.');
   }, [showToast]);
 
-  const handleSaveProfile = async (updatedProfile: StudentProfile) => {
+  const handleSaveProfile = async (updatedProfile: StudentProfile, settings = false) => {
     setIsSavingProfile(true);
     const saveEpoch = authEpochRef.current;
     const nextProfile: StudentProfile = {
@@ -1673,7 +1673,7 @@ export default function OpportunityRadarApp({
           ? updatedProfile.lastUpdatedAt
           : new Date().toISOString(),
     };
-    setProfile(nextProfile);
+    if (!settings) setProfile(nextProfile);
 
     try {
       if (typeof window !== 'undefined' && !canonicalIdentity.authenticated) {
@@ -1683,7 +1683,10 @@ export default function OpportunityRadarApp({
         );
       }
     } catch {
-      // Ignore storage quota errors
+      if (settings) {
+        setIsSavingProfile(false);
+        throw new Error('Storage unavailable');
+      }
     }
 
     if(canonicalIdentity.authenticated&&canonicalIdentity.emailVerified){
@@ -1697,8 +1700,10 @@ export default function OpportunityRadarApp({
         if(authEpochRef.current!==saveEpoch||liveIdentityRef.current.canonicalUid!==identity.canonicalUid)return;
         if(result.profile.uid!==identity.canonicalUid)throw new Error('Profile owner mismatch.');
         setProfile(prev=>({...prev,...result.profile}));
+        if (settings) return;
         showToast('Opportunity Passport synced to your account.');
       }catch{
+        if (settings) throw new Error("Save failed");
         if(authEpochRef.current===saveEpoch&&liveIdentityRef.current.canonicalUid===identity.canonicalUid)showToast('Passport changes are local only. Cloud sync failed.');
       }finally{
         if(authEpochRef.current===saveEpoch)setIsSavingProfile(false);
@@ -1706,6 +1711,11 @@ export default function OpportunityRadarApp({
       return;
     }
     setIsSavingProfile(false);
+    if (settings) {
+      if (canonicalIdentity.authenticated) throw new Error('Verification needed');
+      setProfile(nextProfile);
+      return;
+    }
     if(authEpochRef.current===saveEpoch)showToast('Opportunity Passport saved on this device.');
   };
 
@@ -2268,8 +2278,13 @@ export default function OpportunityRadarApp({
             TAB 4.5: SETTINGS, NOTIFICATIONS & ACCOUNT MANAGEMENT WORKSPACE
            =================================================================== */}
         {activeTab === 'settings' && (
+          !isAuthReady || !hasHydratedClient || (canonicalIdentity.authenticated &&
+            (studentSyncStatus.syncing || profile.uid !== canonicalIdentity.canonicalUid)) ?
+          <div role="status" className="text-center p-10">
+            {studentSyncStatus.error ? <button type="button" onClick={() => void retryStudentSync()}>Retry loading settings</button> : 'Loading settings…'}
+          </div> :
           <SettingsWorkspace
-            key={`settings-${profile.lastUpdatedAt || 'init'}-${canonicalIdentity.canonicalUid || 'guest'}`}
+            key={`settings-${canonicalIdentity.canonicalUid || 'guest'}`}
             profile={profile}
             applications={applications}
             reminders={reminders}
@@ -2277,7 +2292,7 @@ export default function OpportunityRadarApp({
             db={db}
             authenticatedUserSummary={authenticatedUserSummary}
             isSavingProfile={isSavingProfile}
-            onSaveProfile={handleSaveProfile}
+            onSaveProfile={(next) => handleSaveProfile(next, true)}
             onOpenPassport={(section) => {
               setFocusedPassportSection(section || null);
               setActiveTab('passport');

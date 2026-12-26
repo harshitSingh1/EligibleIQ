@@ -156,7 +156,7 @@ describe('C02.03B.03 — Firebase Auth Null-Safety & Cross-Platform Runner Regre
     );
     expect(settingsSource).toContain("if (!auth) {");
     expect(settingsSource).toContain(
-      'Password reset is not configured in this environment.'
+      'Try again later to reset your password.'
     );
   });
 

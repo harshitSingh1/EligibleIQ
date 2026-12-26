@@ -1,37 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import {
-  User as UserIcon,
-  Shield,
-  Bell,
-  Sliders,
-  Lock,
-  Database,
-  CheckCircle2,
-  AlertTriangle,
-  Download,
-  Trash2,
-  LogOut,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Sun,
-  Moon,
-  Mail,
-  KeyRound,
-  RefreshCw,
-  FileJson,
-  FileSpreadsheet,
-  Sparkles,
-  Check,
-  BellRing,
-  BellOff,
-  PauseCircle,
-  Globe,
-  Compass,
-  ChevronDown,
-} from 'lucide-react';
+import { User as UserIcon, Bell, Eye, Sliders, Lock, Database, Sun, Moon, Check, Download, LogOut, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
 import {
   User,
   EmailAuthProvider,
@@ -44,11 +15,8 @@ import type { Firestore } from 'firebase/firestore';
 import { auth } from '@/lib/firebase';
 import {
   StudentProfile,
-  TrackedApplication,
+  TrackedApplication, WorkMode, OpportunityCategory,
   OPPORTUNITY_CATEGORIES,
-  DEGREE_OPTIONS,
-  OpportunityCategory,
-  WorkMode,
 } from '@/lib/opportunities-data';
 import { PersonalReminder } from '@/lib/tracker/tracker-calendar-engine';
 import { AuthenticatedUserSummary } from '@/lib/auth/auth-types';
@@ -67,8 +35,6 @@ import {
   SETTINGS_SECTIONS,
   inspectAccountAuthCapabilities,
   validateAccountPersonalInfo,
-  applyAccountPersonalInfoUpdate,
-  NOTIFICATION_CHANNEL_CAPABILITIES,
   isClientWebPushConfigured,
   DEFAULT_NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_META,
@@ -81,22 +47,15 @@ import {
   PublicProfileFieldVisibility,
   buildSafePublicProfileRepresentation,
   validatePasswordChangeInput,
-  DATA_SYNC_TRANSPARENCY_MATRIX,
-  MAUKALOOP_LOCAL_STORAGE_KEYS,
   buildUserDataExportPayload,
   buildApplicationsAndRemindersCsvExport,
-  ACCOUNT_DELETION_CONFIRMATION_PHRASE,
-  validateAccountDeletionConfirmation,
 } from '@/lib/settings/settings-engine';
 import {
   Button,
   AccessibleModal,
   FormField,
-  TextInput,
   SelectInput,
 } from '@/components/ui/design-system';
-import { SettingsControlArtwork } from '@/components/D04Illustrations';
-import workspaceStyles from './StudentWorkspaceD04.module.css';
 
 export interface SettingsWorkspaceProps {
   user: User | null;
@@ -123,6 +82,19 @@ export interface SettingsWorkspaceProps {
 
 const INDIAN_STATES_AND_REGIONS = [
   'Not specified',
+  'Andaman and Nicobar Islands',
+  'Arunachal Pradesh',
+  'Chhattisgarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Ladakh',
+  'Lakshadweep',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Puducherry',
+  'Sikkim',
+  'Tripura',
   'Andhra Pradesh',
   'Assam',
   'Bihar',
@@ -170,10 +142,10 @@ export function SettingsWorkspace({
   browserNotificationPermission,
   onRequestBrowserNotifications,
   onDisableBrowserNotifications,
-  onPauseBrowserNotifications,
-  onSaveProfile,
+
+  onSaveProfile: persist,
   onClearLocalData,
-  onAccountDeleted,
+
   onSignOut,
   onOpenSignIn,
   onOpenPassport,
@@ -202,40 +174,41 @@ export function SettingsWorkspace({
     return () => observer.disconnect();
   }, []);
 
-  // 1. Account & Personal Info Draft State
-  const [accountDraft, setAccountDraft] = useState({
-    displayName: profile.displayName || '',
+
+  const values = {
+    displayName: profile.displayName || authenticatedUserSummary?.displayName || '',
     headline: profile.headline || '',
-    institution: profile.institution || '',
-    degree: profile.degree || 'B.Tech / B.E.',
-    branch: profile.branch || '',
-    graduationYear: String(profile.graduationYear || 2027),
     homeState: profile.homeState || 'Not specified',
     portfolioUrl: profile.portfolioUrl || '',
     githubUrl: profile.githubUrl || '',
     linkedInUrl: profile.linkedInUrl || '',
-  });
-  const [accountErrors, setAccountErrors] = useState<Record<string, string>>(
-    {}
-  );
-  const [accountSavedBanner, setAccountSavedBanner] = useState<string | null>(
-    null
-  );
-
-  const hasUnsavedAccountChanges = useMemo(() => {
-    return (
-      accountDraft.displayName.trim() !== (profile.displayName || '').trim() ||
-      accountDraft.headline.trim() !== (profile.headline || '').trim() ||
-      accountDraft.institution.trim() !== (profile.institution || '').trim() ||
-      accountDraft.degree.trim() !== (profile.degree || '').trim() ||
-      accountDraft.branch.trim() !== (profile.branch || '').trim() ||
-      Number(accountDraft.graduationYear) !== Number(profile.graduationYear) ||
-      accountDraft.homeState !== (profile.homeState || 'Not specified') ||
-      accountDraft.portfolioUrl.trim() !== (profile.portfolioUrl || '').trim() ||
-      accountDraft.githubUrl.trim() !== (profile.githubUrl || '').trim() ||
-      accountDraft.linkedInUrl.trim() !== (profile.linkedInUrl || '').trim()
-    );
-  }, [accountDraft, profile]);
+  };
+  const [edits, setEdits] = useState<Partial<typeof values>>({});
+  const accountDraft = {...values, ...edits};
+  const hasUnsavedAccountChanges = Object.keys(edits).some(k => accountDraft[k as keyof typeof values] !== values[k as keyof typeof values]);
+  const [accountErrors, setAccountErrors] = useState<Record<string,string>>({});
+  const [failure, setFailure] = useState('');
+  const onSaveProfile = async (next: StudentProfile) => {
+    setFailure('');
+    try {
+      await persist(next);
+      onShowToast(authenticatedUserSummary ? 'Settings saved.' : 'Saved on this device.');
+      return true;
+    } catch {
+      setFailure(authenticatedUserSummary && !authenticatedUserSummary.emailVerified
+        ? 'Verify your email before saving changes.'
+        : 'Couldn’t save your changes. Please try again.');
+      return false;
+    }
+  };
+  async function saveAccount(e: React.FormEvent) {
+    e.preventDefault();
+    const result = validateAccountPersonalInfo(accountDraft);
+    setAccountErrors(result.errors);
+    if (!result.valid) return;
+    const clean = Object.fromEntries(Object.entries(accountDraft).map(([key,value])=>[key,value.trim()]));
+    if (await onSaveProfile({...profile,...clean})) setEdits({});
+  }
 
   // 2. Quiet Hours State
   const parsedQuietHours = useMemo(
@@ -278,16 +251,7 @@ export function SettingsWorkspace({
 
   // 4. Modals for Destructive / Significant Actions
   const [showClearLocalModal, setShowClearLocalModal] = useState(false);
-  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [showUnsavedSignOutModal, setShowUnsavedSignOutModal] = useState(false);
-  const [deletePhraseInput, setDeletePhraseInput] = useState('');
-  const [deleteConfirmedCheckbox, setDeleteConfirmedCheckbox] = useState(false);
-  const [deletePasswordReauth, setDeletePasswordReauth] = useState('');
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-  const [exportStatusBanner, setExportStatusBanner] = useState<string | null>(
-    null
-  );
 
   // Derived capabilities and completeness
   const authCapabilities = useMemo(
@@ -328,23 +292,6 @@ export function SettingsWorkspace({
     [activeSection]
   );
 
-  // Handlers
-  const handleSavePersonalInfo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const validation = validateAccountPersonalInfo(accountDraft);
-    if (!validation.valid) {
-      setAccountErrors(validation.errors);
-      return;
-    }
-    setAccountErrors({});
-    const nextProfile = applyAccountPersonalInfoUpdate(profile, accountDraft);
-    await onSaveProfile(nextProfile);
-    setAccountSavedBanner(
-      'Personal information saved and synchronized with your Opportunity Passport.'
-    );
-    setTimeout(() => setAccountSavedBanner(null), 5000);
-  };
-
   const handleToggleNotificationCategory = async (
     key: keyof NotificationCategoryPreferences
   ) => {
@@ -381,13 +328,7 @@ export function SettingsWorkspace({
       quietHoursEnd: quietEnd,
       quietHours: formatted,
     });
-    onShowToast(
-      quietEnabled
-        ? `Quiet Hours saved (${formatted}).`
-        : 'Quiet Hours disabled.'
-    );
   };
-
   const handleSendTestBrowserNotification = () => {
     if (typeof window === 'undefined' || typeof Notification === 'undefined') {
       onShowToast('Browser notifications are not supported in this browser.');
@@ -406,7 +347,7 @@ export function SettingsWorkspace({
       onShowToast('Test browser notification sent.');
     } catch {
       onShowToast(
-        'Test notification verified (in-app fallback used in this preview environment).'
+        'Couldn’t show a test alert. Check your browser permissions.'
       );
     }
   };
@@ -419,13 +360,7 @@ export function SettingsWorkspace({
       profileVisibility: mode,
       publicProfileFields: activePublicFields,
     });
-    onShowToast(
-      mode === 'private'
-        ? 'Student Profile set to Private.'
-        : 'Public Profile Preview enabled.'
-    );
   };
-
   const handleTogglePublicField = async (
     fieldKey: keyof PublicProfileFieldVisibility
   ) => {
@@ -442,13 +377,7 @@ export function SettingsWorkspace({
   const handleThemeSelection = (nextTheme: AppTheme) => {
     setThemePreference(nextTheme);
     setCurrentTheme(nextTheme);
-    onShowToast(
-      nextTheme === 'light'
-        ? 'Switched to Light Mode (Default).'
-        : 'Switched to Dark Mode.'
-    );
   };
-
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordFeedback(null);
@@ -515,7 +444,7 @@ export function SettingsWorkspace({
       return;
     }
     if (!auth) {
-      const msg = 'Password reset is not configured in this environment.';
+      const msg = 'Try again later to reset your password.';
       setPasswordFeedback({
         type: 'error',
         message: msg,
@@ -582,7 +511,6 @@ export function SettingsWorkspace({
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
       }
-      setExportStatusBanner(`Downloaded structured backup: ${filename}`);
       onShowToast(`Exported ${filename}`);
     } catch {
       onShowToast('Failed to generate JSON export. Please try again.');
@@ -609,53 +537,15 @@ export function SettingsWorkspace({
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
       }
-      setExportStatusBanner(`Downloaded CSV table: ${filename}`);
       onShowToast(`Exported ${filename}`);
     } catch {
       onShowToast('Failed to generate CSV export. Please try again.');
     }
   };
 
-  const handleExecuteAccountDeletion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setDeleteError(null);
-    const confirmation = validateAccountDeletionConfirmation(deletePhraseInput, deleteConfirmedCheckbox);
-    if (!confirmation.valid) {
-      setDeleteError(confirmation.error || 'Please confirm account deletion.');
-      return;
-    }
-    if (!user && !authenticatedUserSummary) {
-      setDeleteError('No authenticated account is currently signed in.');
-      return;
-    }
-    setIsDeletingAccount(true);
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
-      const response = await fetch('/api/v1/users/me/delete', {
-        method: 'POST', headers, credentials: 'same-origin', cache: 'no-store',
-        body: JSON.stringify({ confirmationText: deletePhraseInput }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || payload?.success !== true ||
-          payload?.data?.deletionJob?.status !== 'completed' ||
-          payload?.data?.firestorePurge?.executed !== true ||
-          payload?.data?.providerDeletion?.completed !== true) {
-        setDeleteError(payload?.error?.message || 'Account deletion has not been confirmed by the server.');
-        return;
-      }
-      setShowDeleteAccountModal(false);
-      await onAccountDeleted();
-    } catch {
-      setDeleteError('Account deletion could not be confirmed. No client-side removal was attempted.');
-    } finally {
-      setIsDeletingAccount(false);
-    }
-  };
-
   const initials = useMemo(() => {
     const name =
-      authenticatedUserSummary?.displayName || profile.displayName || 'Student';
+      profile.displayName || authenticatedUserSummary?.displayName || 'Student';
     return (
       name
         .split(/\s+/)
@@ -666,685 +556,83 @@ export function SettingsWorkspace({
     );
   }, [authenticatedUserSummary?.displayName, profile.displayName]);
 
-  const hasOptionalLinkErrors = Boolean(
-    accountErrors.portfolioUrl ||
-      accountErrors.githubUrl ||
-      accountErrors.linkedInUrl
-  );
-  const hasPasswordActivity = Boolean(
-    passwordFeedback || Object.keys(passwordErrors).length > 0
-  );
+  const preview = publicProfilePreview;
+  const guest = !authenticatedUserSummary;
+  const percent = passportCompleteness.overallPercentage;
+  const panel = "rounded-3xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] shadow-sm";
+  const muted = "text-sm text-[var(--eiq-muted)]";
+  const input = "mt-1.5 w-full rounded-xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] px-3 py-2.5 font-normal focus:outline-2 focus:outline-indigo-500";
+  const button = "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold motion-safe:transition hover:shadow-md motion-safe:active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed";
+  const primary = button+" bg-indigo-700 text-white hover:bg-indigo-800";
+  const secondary = button+" border border-[var(--eiq-border)] hover:bg-indigo-400/10";
+  function toggle(label:string, checked:boolean, change:()=>void) {
+    return <button type="button" role="switch" aria-checked={checked} onClick={change} className="flex w-full items-center justify-between gap-3 py-3 text-left text-sm font-semibold">
+      {label}<span className={"flex h-6 w-11 shrink-0 items-center rounded-full p-1 transition-colors "+(checked?'bg-indigo-600':'bg-slate-500')}>
+      <span className={"size-4 rounded-full bg-white shadow motion-safe:transition-transform "+(checked?'translate-x-5':'')}/></span>
+    </button>;
+  }
+  function choice(label:string, selected:boolean, change:()=>void) {
+    return <button key={label} type="button" aria-pressed={selected} onClick={change} className={selected?primary:secondary}>{selected && <Check size={15}/>}{label}</button>;
+  }
 
-  return (
-    <div className="support-workspace space-y-8" data-testid="settings-workspace">
-      {/* Top Page Header with Dimensional Control Illustration */}
-      <header className="support-page-heading flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6">
-        <div className="space-y-2.5 max-w-2xl">
-          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--sw-accent)]">
-            Workspace settings
-          </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-5xl text-[var(--sw-ink)] tracking-tight leading-[1.06]">
-            Settings &amp;{' '}
-            <em
-              className="font-normal italic text-[var(--sw-accent)]"
-              style={{ fontFamily: 'var(--eiq-serif)' }}
-            >
-              control.
-            </em>
-          </h1>
-          <p className="text-sm sm:text-base text-[var(--sw-muted)] leading-relaxed">
-            Your account, appearance, alerts, and data ownership - organized clearly with advanced options tucked away until you need them.
-          </p>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-xs text-[var(--sw-muted)]">
-            <span className="font-semibold text-[var(--sw-ink)]">
-              {authCapabilities.accountType === 'registered'
-                ? 'Registered account'
-                : 'Guest session'}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {authCapabilities.primaryEmail || 'Local browser workspace'}
-            </span>
-            {hasUnsavedAccountChanges && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-[var(--sw-amber)]">
-                  Unsaved account edits
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className={`${workspaceStyles.settingsArtCard} hidden md:flex items-center gap-4 shrink-0`}>
-          <div className="w-28 lg:w-32 shrink-0">
-            <SettingsControlArtwork />
-          </div>
-          <div className="space-y-1 pr-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sw-accent)]">
-              Passport readiness
-            </div>
-            <div className="font-display font-extrabold text-2xl text-[var(--sw-ink)] tabular-nums">
-              {passportCompleteness.overallPercentage}%
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenPassport()}
-              className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
-            >
-              Open Opportunity Passport &rarr;
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Mobile Horizontal Section Switcher */}
-      <nav
-        aria-label="Settings sections mobile navigation"
-        className="support-mobile-nav lg:hidden flex items-center gap-2 overflow-x-auto py-2.5 px-1 max-w-full"
-        onKeyDown={(e) => {
-          const idx = SETTINGS_SECTIONS.findIndex((s) => s.id === activeSection);
-          if (idx < 0) return;
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            setActiveSection(
-              SETTINGS_SECTIONS[(idx + 1) % SETTINGS_SECTIONS.length].id
-            );
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            setActiveSection(
-              SETTINGS_SECTIONS[
-                (idx - 1 + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length
-              ].id
-            );
-          }
-        }}
-      >
-        {SETTINGS_SECTIONS.map((sec) => {
-          const active = activeSection === sec.id;
-          return (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => setActiveSection(sec.id)}
-              aria-current={active ? 'page' : undefined}
-              data-testid={`settings-mobile-nav-${sec.id}`}
-              className={`px-3.5 py-2 min-h-[44px] rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sw-accent)] ${
-                active
-                  ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                  : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
-              }`}
-            >
-              {SECTION_ICONS[sec.id]}
-              <span>{sec.shortLabel}</span>
-            </button>
-          );
-        })}
+  return (<div className="mx-auto max-w-5xl space-y-5 text-[var(--eiq-ink)]">
+    <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-gradient-to-br from-indigo-950 via-indigo-800 to-violet-600 p-5 text-white shadow-lg sm:p-7">
+      <div className="flex min-w-0 items-center gap-4">
+        <span className="grid size-14 shrink-0 place-items-center rounded-2xl border border-white/40 bg-white/15 text-xl font-bold shadow-lg">{initials}</span>
+        <div className="min-w-0"><h1 className="font-display text-3xl font-extrabold tracking-tight">Settings</h1>
+        <p className="mt-1 break-all text-sm text-indigo-100">{authenticatedUserSummary?.email || 'Guest · This device only'}</p></div>
+      </div>
+      <button onClick={()=>onOpenPassport()} className={button+" border border-white/25 bg-white/10 hover:bg-white/20"}>
+        <span className="rounded-full p-1" style={{background:'conic-gradient(#5eead4 '+percent+'%, #ffffff33 0)'}}>
+          <span className="grid size-10 place-items-center rounded-full bg-indigo-950 text-xs">{percent}%</span>
+        </span> Edit Passport <ArrowUpRight size={16}/>
+      </button>
+    </header>
+    <div className="grid items-start gap-4 md:grid-cols-[215px_minmax(0,1fr)]">
+      <nav aria-label="Settings" className={panel+" grid grid-cols-3 gap-1 p-2 md:grid-cols-1"}>
+        {SETTINGS_SECTIONS.map(({id,shortLabel})=><button type="button" key={id} aria-current={activeSection===id?'page':undefined}
+          onClick={()=>setActiveSection(id)}
+          className={"flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-xs font-bold motion-safe:transition motion-safe:active:scale-95 md:flex-row md:px-4 md:text-sm "+(activeSection===id?'bg-indigo-700 text-white shadow-md':'hover:bg-indigo-400/10')}>
+          {SECTION_ICONS[id]}{shortLabel}</button>)}
       </nav>
-
-      {/* Main 2-Column Settings Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Desktop Left Sidebar */}
-        <aside
-          aria-label="Settings sections"
-          className="support-sidebar hidden lg:block lg:col-span-3 space-y-1.5 sticky top-20"
-          onKeyDown={(e) => {
-            const idx = SETTINGS_SECTIONS.findIndex((s) => s.id === activeSection);
-            if (idx < 0) return;
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setActiveSection(
-                SETTINGS_SECTIONS[(idx + 1) % SETTINGS_SECTIONS.length].id
-              );
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setActiveSection(
-                SETTINGS_SECTIONS[
-                  (idx - 1 + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length
-                ].id
-              );
-            }
-          }}
-        >
-          {SETTINGS_SECTIONS.map((sec) => {
-            const active = activeSection === sec.id;
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                onClick={() => setActiveSection(sec.id)}
-                aria-current={active ? 'page' : undefined}
-                data-testid={`settings-nav-${sec.id}`}
-                className={`w-full text-left px-4 py-3 min-h-[46px] rounded-xl text-sm font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sw-accent)] ${
-                  active
-                    ? 'bg-[var(--sw-action)] text-white'
-                    : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)] hover:bg-[var(--sw-soft)]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  {SECTION_ICONS[sec.id]}
-                  <span>{sec.label}</span>
-                </span>
-                {sec.id === 'account' && hasUnsavedAccountChanges && (
-                  <span
-                    className={`text-xs font-semibold ${
-                      active ? 'text-white/90' : 'text-[var(--sw-amber)]'
-                    }`}
-                  >
-                    Unsaved
-                  </span>
-                )}
-              </button>
-            );
-          })}
-
-          <div className="pt-4 mt-4 border-t border-[var(--sw-border)] px-3 space-y-2.5">
-            <div className="text-xs font-medium text-[var(--sw-muted)]">
-              Passport Completeness
-            </div>
-            <div className="flex items-center justify-between text-xs font-mono font-bold text-[var(--sw-ink)] tabular-nums">
-              <span>{passportCompleteness.overallPercentage}%</span>
-              <button
-                type="button"
-                onClick={() => onOpenPassport()}
-                className="text-[var(--sw-accent)] hover:underline font-sans font-semibold cursor-pointer"
-              >
-                Edit Passport
-              </button>
-            </div>
-            <div className="w-full h-2 rounded-full bg-[var(--sw-soft)] overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-[#643CFF] to-[#4263FF]"
-                style={{ width: `${passportCompleteness.overallPercentage}%` }}
-              />
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Section Content */}
-        <div className="lg:col-span-9 space-y-6 min-w-0">
-          <div className="space-y-1 pb-2 border-b border-[var(--sw-border)]">
-            <h2 className="font-display font-bold text-2xl text-[var(--sw-ink)] tracking-tight">
-              {activeSectionMeta.title}
-            </h2>
-            <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-              {activeSectionMeta.description}
-            </p>
-          </div>
-
-          {/* SECTION 1: ACCOUNT */}
-          {activeSection === 'account' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 sm:p-7 space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[var(--sw-border)]">
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div
-                      className="w-14 h-14 rounded-2xl bg-[var(--sw-action)] text-white flex items-center justify-center font-display font-extrabold text-lg shrink-0 shadow-sm"
-                      aria-hidden="true"
-                    >
-                      {initials}
-                    </div>
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                        <h3 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                          {authenticatedUserSummary?.displayName ||
-                            profile.displayName ||
-                            'EligibleIQ Student'}
-                        </h3>
-                        <span className="text-xs font-semibold text-[var(--sw-accent)]">
-                          {authCapabilities.accountType === 'registered'
-                            ? 'Registered Account'
-                            : 'Guest Session'}
-                        </span>
-                      </div>
-                      <p className="text-sm text-[var(--sw-muted)] truncate">
-                        {authCapabilities.primaryEmail ||
-                          'No account email linked (browsing in Guest Mode)'}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--sw-muted)] pt-0.5">
-                        <span>
-                          Sign-in:{' '}
-                          <strong className="text-[var(--sw-ink)] font-semibold">
-                            {authCapabilities.providerLabels.join(', ')}
-                          </strong>
-                        </span>
-                        {authCapabilities.accountType === 'registered' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              Email:{' '}
-                              <strong
-                                className={
-                                  authCapabilities.emailVerified
-                                    ? 'text-[var(--sw-sky)]'
-                                    : 'text-[var(--sw-amber)]'
-                                }
-                              >
-                                {authCapabilities.emailVerified
-                                  ? 'Verified'
-                                  : 'Pending verification'}
-                              </strong>
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onOpenPassport()}
-                    >
-                      Edit Opportunity Passport ({passportCompleteness.overallPercentage}%)
-                    </Button>
-                  </div>
-                </div>
-
-                {authCapabilities.accountType === 'guest' && (
-                  <div className="support-soft-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="font-display font-bold text-base text-[var(--sw-ink)]">
-                        Browsing as a Guest
-                      </div>
-                      <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                        Your {applications.length} tracked opportunity record(s),{' '}
-                        {reminders.length} reminder(s), and Passport live in this browser. Sign in to sync across devices and keep your progress backed up.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onOpenSignIn('login')}
-                      >
-                        Sign In
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => onOpenSignIn('signup')}
-                      >
-                        Create Account
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                <form
-                  onSubmit={handleSavePersonalInfo}
-                  className="space-y-5"
-                  noValidate
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                      Personal &amp; Academic Identity
-                    </h4>
-                    <span className="text-xs text-[var(--sw-muted)]">
-                      Synced with your Eligibility Passport
-                    </span>
-                  </div>
-
-                  {accountSavedBanner && (
-                    <div
-                      role="status"
-                      className="rounded-xl p-3.5 text-sm support-status-ok flex items-center gap-2.5"
-                    >
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>{accountSavedBanner}</span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <FormField
-                      label="Full Name"
-                      required
-                      error={accountErrors.displayName}
-                    >
-                      {(props) => (
-                        <TextInput
-                          {...props}
-                          value={accountDraft.displayName}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              displayName: e.target.value,
-                            })
-                          }
-                          placeholder="e.g., Aarav Sharma"
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField
-                      label="Professional Headline"
-                      error={accountErrors.headline}
-                      hint="Shown on your Student Profile preview when enabled."
-                    >
-                      {(props) => (
-                        <TextInput
-                          {...props}
-                          value={accountDraft.headline}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              headline: e.target.value,
-                            })
-                          }
-                          placeholder="e.g., Pre-Final Year CSE Undergraduate · Systems & AI"
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField
-                      label="College / University / Institution"
-                      error={accountErrors.institution}
-                    >
-                      {(props) => (
-                        <TextInput
-                          {...props}
-                          value={accountDraft.institution}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              institution: e.target.value,
-                            })
-                          }
-                          placeholder="e.g., NIT Tiruchirappalli"
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField label="Course / Degree">
-                      {(props) => (
-                        <SelectInput
-                          {...props}
-                          value={accountDraft.degree}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              degree: e.target.value,
-                            })
-                          }
-                        >
-                          {accountDraft.degree && !DEGREE_OPTIONS.includes(accountDraft.degree) && (
-                            <option value={accountDraft.degree} disabled>
-                              {accountDraft.degree} (confirm exact qualification)
-                            </option>
-                          )}
-                          {DEGREE_OPTIONS.map((deg) => (
-                            <option key={deg} value={deg}>
-                              {deg}
-                            </option>
-                          ))}
-                        </SelectInput>
-                      )}
-                    </FormField>
-
-                    <FormField label="Branch / Specialization">
-                      {(props) => (
-                        <TextInput
-                          {...props}
-                          value={accountDraft.branch}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              branch: e.target.value,
-                            })
-                          }
-                          placeholder="e.g., Computer Science & Engineering"
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField
-                      label="Graduation Year (Batch)"
-                      error={accountErrors.graduationYear}
-                    >
-                      {(props) => (
-                        <TextInput
-                          {...props}
-                          type="number"
-                          min={2015}
-                          max={2032}
-                          mono
-                          value={accountDraft.graduationYear}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              graduationYear: e.target.value,
-                            })
-                          }
-                        />
-                      )}
-                    </FormField>
-
-                    <FormField label="Home State / Region (India)">
-                      {(props) => (
-                        <SelectInput
-                          {...props}
-                          value={accountDraft.homeState}
-                          onChange={(e) =>
-                            setAccountDraft({
-                              ...accountDraft,
-                              homeState: e.target.value,
-                            })
-                          }
-                        >
-                          {INDIAN_STATES_AND_REGIONS.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </SelectInput>
-                      )}
-                    </FormField>
-                  </div>
-
-                  <details
-                    className="support-disclosure"
-                    open={hasOptionalLinkErrors}
-                  >
-                    <summary>
-                      <span>Optional portfolio, GitHub &amp; LinkedIn links</span>
-                      <ChevronDown className="w-4 h-4 text-[var(--sw-muted)] shrink-0" />
-                    </summary>
-                    <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <FormField
-                        label="Portfolio Website URL"
-                        error={accountErrors.portfolioUrl}
-                      >
-                        {(props) => (
-                          <TextInput
-                            {...props}
-                            type="url"
-                            value={accountDraft.portfolioUrl}
-                            onChange={(e) =>
-                              setAccountDraft({
-                                ...accountDraft,
-                                portfolioUrl: e.target.value,
-                              })
-                            }
-                            placeholder="https://yourportfolio.dev"
-                          />
-                        )}
-                      </FormField>
-
-                      <FormField
-                        label="GitHub Profile URL"
-                        error={accountErrors.githubUrl}
-                      >
-                        {(props) => (
-                          <TextInput
-                            {...props}
-                            type="url"
-                            value={accountDraft.githubUrl}
-                            onChange={(e) =>
-                              setAccountDraft({
-                                ...accountDraft,
-                                githubUrl: e.target.value,
-                              })
-                            }
-                            placeholder="https://github.com/username"
-                          />
-                        )}
-                      </FormField>
-
-                      <div className="sm:col-span-2">
-                        <FormField
-                          label="LinkedIn Profile URL"
-                          error={accountErrors.linkedInUrl}
-                        >
-                          {(props) => (
-                            <TextInput
-                              {...props}
-                              type="url"
-                              value={accountDraft.linkedInUrl}
-                              onChange={(e) =>
-                                setAccountDraft({
-                                  ...accountDraft,
-                                  linkedInUrl: e.target.value,
-                                })
-                              }
-                              placeholder="https://linkedin.com/in/username"
-                            />
-                          )}
-                        </FormField>
-                      </div>
-                    </div>
-                  </details>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--sw-border)]">
-                    <span className="text-xs sm:text-sm text-[var(--sw-muted)]">
-                      Need to update exam scores, CGPA, or skills?{' '}
-                      <button
-                        type="button"
-                        onClick={() => onOpenPassport('skills')}
-                        className="text-[var(--sw-accent)] hover:underline font-semibold cursor-pointer"
-                      >
-                        Edit in Opportunity Passport
-                      </button>
-                    </span>
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="md"
-                      disabled={isSavingProfile}
-                    >
-                      {isSavingProfile ? 'Saving...' : 'Save Personal Info'}
-                    </Button>
-                  </div>
-                </form>
+      <section className={panel+" min-w-0 p-5 sm:p-7"}>
+        <div className="mb-5 flex items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-bold tracking-tight">{activeSectionMeta.shortLabel}</h2>
+          <span role="status" className={muted}>{isSavingProfile?'Saving…':''}</span>
+        </div>
+        {failure && <p role="alert" className="mb-4 rounded-xl bg-rose-400/15 p-3 text-sm">{failure}</p>}
+        <fieldset disabled={isSavingProfile} key={activeSection} className="min-w-0 space-y-5 motion-safe:animate-[settingsIn_.24s_ease-out]">
+          <style>{'@keyframes settingsIn{from{opacity:0;transform:translateY(5px)}}'}</style>
+          {activeSection==='account' && <>
+            {guest && <button className={secondary} onClick={()=>onOpenSignIn('login')}>Sign in to save across devices</button>}
+            <form onSubmit={saveAccount} className="grid gap-4 sm:grid-cols-2">
+              {([['displayName','Full name'],['homeState','Home state'],['headline','Professional headline'],['portfolioUrl','Portfolio'],['githubUrl','GitHub'],['linkedInUrl','LinkedIn']] as const).map(([key,label])=>{
+                const props={className:input,value:accountDraft[key],onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>{
+                  setEdits({...edits,[key]:e.target.value});
+                  setAccountErrors({...accountErrors,[key]:''});
+                }};
+                return <label key={key} className="min-w-0 text-sm font-semibold">{label}
+                  {key==='homeState'?<select {...props}>{Array.from(new Set([...INDIAN_STATES_AND_REGIONS,accountDraft.homeState])).map(st=><option key={st}>{st}</option>)}</select>:
+                  <input {...props} placeholder={key.endsWith('Url')?'https://…':key==='headline'?'e.g. Design student at NID':'Your name'}/>}
+                  {accountErrors[key] && <span role="alert" className="block pt-1 text-xs text-rose-600">{accountErrors[key]}</span>}
+                </label>;
+              })}
+              <div className="flex gap-2 sm:col-span-2">
+                <button className={primary} disabled={!hasUnsavedAccountChanges}>Save changes</button>
+                {hasUnsavedAccountChanges && <button type="button" className={secondary} onClick={()=>{setEdits({});setAccountErrors({});setFailure('')}}>Discard</button>}
               </div>
-
-              <details className="support-disclosure">
-                <summary>
-                  <span className="inline-flex items-center gap-2">
-                    <Mail className="w-4 h-4 text-[var(--sw-accent)]" />
-                    <span>Email address management</span>
-                  </span>
-                  <span className="text-xs font-mono text-[var(--sw-muted)] font-normal">
-                    {authCapabilities.primaryEmail || 'Guest Session'}
-                  </span>
-                </summary>
-                <div className="p-5 text-sm text-[var(--sw-muted)] leading-relaxed">
-                  {authCapabilities.emailChangeExplanation}
-                </div>
-              </details>
-            </div>
-          )}
-
-          {/* SECTION 2: PROFILE & VISIBILITY */}
-          {activeSection === 'profile_visibility' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 sm:p-7 space-y-6">
-                <div className="space-y-1.5">
-                  <h3 className="font-display font-bold text-lg text-[var(--sw-ink)]">
-                    Student Profile Visibility
-                  </h3>
-                  <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                    Your <strong>Opportunity Passport</strong> always stays private for eligibility matching. Choose whether your sanitized Student Profile showcase is private or previewable.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <button
-                    type="button"
-                    onClick={() => handleSetVisibilityMode('private')}
-                    className={`text-left p-5 rounded-2xl border transition-all cursor-pointer space-y-2 ${
-                      (profile.profileVisibility || 'private') === 'private'
-                        ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
-                        : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:border-[var(--sw-accent)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
-                        <EyeOff className="w-4 h-4 text-[var(--sw-accent)]" />
-                        <span>Private Profile (Default)</span>
-                      </span>
-                      {(profile.profileVisibility || 'private') === 'private' && (
-                        <Check className="w-4 h-4 text-[var(--sw-accent)]" />
-                      )}
-                    </div>
-                    <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                      Visible only to you inside your workspace. Nothing is exposed publicly.
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSetVisibilityMode('public_preview')}
-                    className={`text-left p-5 rounded-2xl border transition-all cursor-pointer space-y-2 ${
-                      profile.profileVisibility === 'public_preview'
-                        ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
-                        : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:border-[var(--sw-accent)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
-                        <Eye className="w-4 h-4 text-[var(--sw-sky)]" />
-                        <span>Public Showcase Preview</span>
-                      </span>
-                      {profile.profileVisibility === 'public_preview' && (
-                        <Check className="w-4 h-4 text-[var(--sw-accent)]" />
-                      )}
-                    </div>
-                    <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                      Enables a sanitized Student Profile preview using only the fields you explicitly toggle on.
-                    </p>
-                  </button>
-                </div>
-
-                <div className="support-soft-panel p-5 space-y-1.5">
-                  <div className="text-sm font-semibold text-[var(--sw-accent)] flex items-center gap-2">
-                    <Shield className="w-4 h-4 shrink-0" />
-                    <span>Always private - never publicly exposed</span>
-                  </div>
-                  <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                    Regardless of visibility mode, EligibleIQ strips and protects your email address, phone number, private application notes, Application Tracker records, saved opportunities, personal reminders, CGPA/percentage, income or demographic fields, and internal account UID.
-                  </p>
-                </div>
+            </form>
+            <p className={muted}>Edit your education, skills and goals in your Passport.</p>
+          </>}
+          {activeSection==='profile_visibility' && <>
+            <p className={muted}>Choose what to include in your preview. Nothing is published.</p>
+            {toggle('Show profile preview',preview.isPublic,()=>handleSetVisibilityMode(preview.isPublic?'private':'public_preview'))}
+            {preview.isPublic && <>
+              <div className="space-y-1 break-words rounded-2xl bg-indigo-400/10 p-4 text-sm">
+                <h3 className="font-bold">{preview.avatarInitials} {preview.displayName}</h3>
+                {[preview.headline, Object.values(preview.educationSummary||{}).filter(Boolean).join(' · '),preview.skills?.join(', '),preview.experienceSummary,preview.certifications?.join(', '),preview.academicAchievements, ...Object.values(preview.professionalLinks||{}),preview.careerGoals,preview.interests?.join(', ')].filter(Boolean).map((value,i)=><p key={i}>{value}</p>)}
               </div>
-
-              <details
-                className="support-disclosure"
-                open={profile.profileVisibility === 'public_preview'}
-              >
-                <summary>
-                  <span>Field-level showcase controls &amp; live preview</span>
-                  <span className="text-xs font-mono font-normal text-[var(--sw-accent)]">
-                    {publicProfilePreview.isPublic ? 'Public Preview Active' : 'Private'}
-                  </span>
-                </summary>
-                <div className="p-6 space-y-6">
-                  <div className="space-y-3">
-                    <p className="text-sm text-[var(--sw-muted)]">
-                      Choose which fields appear when Public Showcase Preview is enabled:
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {(
-                        [
+              <div className="grid gap-x-6 sm:grid-cols-2">{(                        [
                           { key: 'showAvatar', label: 'Profile avatar / initials' },
                           { key: 'showDisplayName', label: 'Display name' },
                           { key: 'showHeadline', label: 'Professional headline' },
@@ -1356,695 +644,58 @@ export function SettingsWorkspace({
                           { key: 'showProfessionalLinks', label: 'Portfolio, GitHub & LinkedIn links' },
                           { key: 'showCareerGoals', label: 'Career goals statement' },
                         ] as const
-                      ).map((item) => {
-                        const checked = activePublicFields[item.key];
-                        return (
-                          <label
-                            key={item.key}
-                            className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[var(--sw-bg)] border border-[var(--sw-border)] cursor-pointer"
-                          >
-                            <span className="text-sm font-medium text-[var(--sw-ink)]">
-                              {item.label}
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => handleTogglePublicField(item.key)}
-                              className="w-4 h-4 accent-[#643CFF] rounded cursor-pointer shrink-0"
-                            />
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
+).map(({key,label})=><div key={key}>{toggle(label,activePublicFields[key],()=>handleTogglePublicField(key))}</div>)}</div>
+            </>}
+          </>}
 
-                  <div className="pt-5 border-t border-[var(--sw-border)] space-y-3">
-                    <h4 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                      Live Sanitized Preview
-                    </h4>
-                    {!publicProfilePreview.isPublic ? (
-                      <div className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-4 text-sm text-[var(--sw-muted)]">
-                        Your profile is set to <strong>Private</strong>. Switch to{' '}
-                        <strong>Public Showcase Preview</strong> above to inspect how selected fields appear.
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-5 space-y-3">
-                        <div className="flex items-center gap-3.5">
-                          {publicProfilePreview.avatarInitials && (
-                            <div className="w-11 h-11 rounded-xl bg-[var(--sw-action)] text-white flex items-center justify-center font-display font-bold text-sm">
-                              {publicProfilePreview.avatarInitials}
-                            </div>
-                          )}
-                          <div>
-                            {publicProfilePreview.displayName && (
-                              <div className="font-display font-bold text-base text-[var(--sw-ink)]">
-                                {publicProfilePreview.displayName}
-                              </div>
-                            )}
-                            {publicProfilePreview.headline && (
-                              <div className="text-sm text-[var(--sw-muted)]">
-                                {publicProfilePreview.headline}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {publicProfilePreview.educationSummary && (
-                          <div className="text-sm text-[var(--sw-ink)]">
-                            <span className="text-[var(--sw-muted)]">Education: </span>
-                            {publicProfilePreview.educationSummary.degree} ·{' '}
-                            {publicProfilePreview.educationSummary.branch} ·{' '}
-                            {publicProfilePreview.educationSummary.institution ||
-                              'Institution not listed'}{' '}
-                            (Class of {publicProfilePreview.educationSummary.graduationYear})
-                          </div>
-                        )}
-
-                        {publicProfilePreview.skills &&
-                          publicProfilePreview.skills.length > 0 && (
-                            <div className="text-sm text-[var(--sw-ink)]">
-                              <span className="text-[var(--sw-muted)]">Skills: </span>
-                              {publicProfilePreview.skills.join(' · ')}
-                            </div>
-                          )}
-
-                        {publicProfilePreview.professionalLinks &&
-                          (publicProfilePreview.professionalLinks.portfolioUrl ||
-                            publicProfilePreview.professionalLinks.githubUrl ||
-                            publicProfilePreview.professionalLinks.linkedInUrl) && (
-                            <div className="flex flex-wrap items-center gap-4 text-sm text-[var(--sw-accent)]">
-                              {publicProfilePreview.professionalLinks.portfolioUrl && (
-                                <a
-                                  href={publicProfilePreview.professionalLinks.portfolioUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="hover:underline inline-flex items-center gap-1 font-medium"
-                                >
-                                  <span>Portfolio</span>
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
-                              )}
-                              {publicProfilePreview.professionalLinks.githubUrl && (
-                                <a
-                                  href={publicProfilePreview.professionalLinks.githubUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="hover:underline inline-flex items-center gap-1 font-medium"
-                                >
-                                  <span>GitHub</span>
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
-                              )}
-                              {publicProfilePreview.professionalLinks.linkedInUrl && (
-                                <a
-                                  href={publicProfilePreview.professionalLinks.linkedInUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="hover:underline inline-flex items-center gap-1 font-medium"
-                                >
-                                  <span>LinkedIn</span>
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
-                              )}
-                            </div>
-                          )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </details>
+          {activeSection==='notifications' && <>
+            <div className="divide-y divide-[var(--eiq-border)]">
+              {NOTIFICATION_CATEGORY_META.map(cat=><div key={cat.key}>{toggle(cat.label,activeNotificationCategories[cat.key],()=>handleToggleNotificationCategory(cat.key))}</div>)}
             </div>
-          )}
-
-          {/* SECTION 3: NOTIFICATIONS */}
-          {activeSection === 'notifications' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 sm:p-7 space-y-7">
-                <div className="space-y-4">
-                  <div className="space-y-1">
-                    <h3 className="font-display font-bold text-lg text-[var(--sw-ink)]">
-                      Alert Categories
-                    </h3>
-                    <p className="text-sm text-[var(--sw-muted)]">
-                      Choose which deadline reminders, match alerts, and program updates appear in your Notification Center.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {NOTIFICATION_CATEGORY_META.map((cat) => {
-                      const checked = activeNotificationCategories[cat.key];
-                      return (
-                        <label
-                          key={cat.key}
-                          className="p-4 rounded-2xl bg-[var(--sw-bg)] border border-[var(--sw-border)] flex items-start justify-between gap-3 cursor-pointer hover:border-[var(--sw-accent)] transition-colors"
-                        >
-                          <div className="space-y-1">
-                            <div className="text-sm font-semibold text-[var(--sw-ink)]">
-                              {cat.label}
-                            </div>
-                            <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                              {cat.description}
-                            </p>
-                            <div className="text-xs font-mono text-[var(--sw-sky)] pt-0.5">
-                              {cat.eventSourceLabel}
-                            </div>
-                          </div>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              handleToggleNotificationCategory(cat.key)
-                            }
-                            className="w-4 h-4 accent-[#643CFF] rounded mt-1 cursor-pointer shrink-0"
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="support-section-divider grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-3">
-                    <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                      In-App Digest Cadence
-                    </h3>
-                    <div className="space-y-2.5">
-                      {DIGEST_FREQUENCY_OPTIONS.map((opt) => {
-                        const active = profile.digestFrequency === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() =>
-                              onSaveProfile({
-                                ...profile,
-                                digestFrequency: opt.value,
-                              })
-                            }
-                            className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer space-y-1 ${
-                              active
-                                ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
-                                : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:border-[var(--sw-accent)]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-sm font-semibold text-[var(--sw-ink)]">
-                              <span>{opt.label}</span>
-                              {active && (
-                                <Check className="w-4 h-4 text-[var(--sw-accent)]" />
-                              )}
-                            </div>
-                            <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                              {opt.explanation}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <form
-                    onSubmit={handleSaveQuietHours}
-                    className="space-y-4 flex flex-col justify-start"
-                    noValidate
-                  >
-                    <div className="space-y-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                          Quiet Hours
-                        </h3>
-                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--sw-ink)] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={quietEnabled}
-                            onChange={(e) => setQuietEnabled(e.target.checked)}
-                            className="w-4 h-4 accent-[#643CFF] rounded cursor-pointer"
-                          />
-                          <span>Enable Quiet Hours</span>
-                        </label>
-                      </div>
-
-                      <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                        Defers non-urgent alerts during study or sleep windows. Supports overnight ranges across midnight (e.g., 22:00 to 07:00 IST).
-                      </p>
-
-                      {quietError && (
-                        <div className="rounded-xl support-status-err p-3 text-xs">
-                          {quietError}
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField label="Start Time (24h)">
-                          {(props) => (
-                            <TextInput
-                              {...props}
-                              type="time"
-                              mono
-                              disabled={!quietEnabled}
-                              value={quietStart}
-                              onChange={(e) => setQuietStart(e.target.value)}
-                            />
-                          )}
-                        </FormField>
-
-                        <FormField label="End Time (24h)">
-                          {(props) => (
-                            <TextInput
-                              {...props}
-                              type="time"
-                              mono
-                              disabled={!quietEnabled}
-                              value={quietEnd}
-                              onChange={(e) => setQuietEnd(e.target.value)}
-                            />
-                          )}
-                        </FormField>
-                      </div>
-
-                      <div className="text-xs font-mono text-[var(--sw-accent)]">
-                        Active window:{' '}
-                        {formatQuietHoursString(
-                          quietEnabled,
-                          quietStart,
-                          quietEnd,
-                          'IST'
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="pt-3 border-t border-[var(--sw-border)] flex justify-end">
-                      <Button type="submit" variant="primary" size="sm">
-                        Save Quiet Hours
-                      </Button>
-                    </div>
-                  </form>
-                </div>
-
-                <div className="support-section-divider space-y-3">
-                  {(() => {
-                    const webPushConfigured = isClientWebPushConfigured();
-                    return (
-                      <>
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                          <div className="space-y-1">
-                            <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                              Browser Alerts
-                            </h3>
-                            <p className="text-xs sm:text-sm text-[var(--sw-muted)]">
-                              Web Push:{' '}
-                              <strong className="font-mono text-[var(--sw-accent)]">
-                                {webPushConfigured ? 'Configured' : 'Not Configured'}
-                              </strong>
-                              {webPushConfigured && (
-                                <>
-                                  {' '}
-                                  · Permission:{' '}
-                                  <strong className="font-mono text-[var(--sw-accent)]">
-                                    {browserNotificationPermission}
-                                  </strong>{' '}
-                                  · Status:{' '}
-                                  <strong className="text-[var(--sw-ink)]">
-                                    {browserNotificationsEnabled
-                                      ? profile.browserAlertsState === 'paused'
-                                        ? 'Paused'
-                                        : 'Enabled'
-                                      : 'Disabled'}
-                                  </strong>
-                                </>
-                              )}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {!webPushConfigured ? (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                disabled
-                                iconLeft={<BellOff className="w-3.5 h-3.5" />}
-                              >
-                                Web Push Not Configured
-                              </Button>
-                            ) : !browserNotificationsEnabled ? (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={onRequestBrowserNotifications}
-                                iconLeft={<BellRing className="w-3.5 h-3.5" />}
-                              >
-                                Enable Browser Alerts
-                              </Button>
-                            ) : (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={async () => {
-                                    const nextState =
-                                      profile.browserAlertsState === 'paused'
-                                        ? 'enabled'
-                                        : 'paused';
-                                    await onSaveProfile({
-                                      ...profile,
-                                      browserAlertsState: nextState,
-                                    });
-                                    if (onPauseBrowserNotifications) {
-                                      onPauseBrowserNotifications();
-                                    }
-                                    onShowToast(
-                                      nextState === 'paused'
-                                        ? 'Browser alerts paused temporarily.'
-                                        : 'Browser alerts resumed.'
-                                    );
-                                  }}
-                                  iconLeft={<PauseCircle className="w-3.5 h-3.5" />}
-                                >
-                                  {profile.browserAlertsState === 'paused'
-                                    ? 'Resume Alerts'
-                                    : 'Pause Alerts'}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={onDisableBrowserNotifications}
-                                  iconLeft={<BellOff className="w-3.5 h-3.5" />}
-                                >
-                                  Disable Alerts
-                                </Button>
-                              </>
-                            )}
-
-                            {webPushConfigured &&
-                              browserNotificationPermission === 'granted' && (
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={handleSendTestBrowserNotification}
-                                >
-                                  Send Test Alert
-                                </Button>
-                              )}
-                          </div>
-                        </div>
-
-                        {webPushConfigured &&
-                          browserNotificationPermission === 'denied' && (
-                            <div className="rounded-xl support-status-warn p-3.5 text-xs">
-                              Notifications are currently blocked by your browser
-                              settings for this site. Allow Notifications next to the address bar, then click{' '}
-                              <strong>Enable Browser Alerts</strong>.
-                            </div>
-                          )}
-
-                        <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                          {webPushConfigured ? (
-                            <>
-                              Browser permission is requested only when you click{' '}
-                              <strong>Enable Browser Alerts</strong>. Alerts fire while EligibleIQ is open in your browser.
-                            </>
-                          ) : (
-                            'Optional Browser Web Push is not configured in this environment, so browser permission is not requested. Your in-app notifications and reminders remain active.'
-                          )}
-                        </p>
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <details className="support-disclosure">
-                <summary>
-                  <span>Delivery channels &amp; honest capability disclosure</span>
-                  <span className="text-xs font-mono font-normal text-[var(--sw-sky)]">
-                    In-App Active
-                  </span>
-                </summary>
-                <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {NOTIFICATION_CHANNEL_CAPABILITIES.map((chan) => {
-                    const isAvailable =
-                      chan.status === 'active' ||
-                      chan.status === 'opt_in_supported';
-                    return (
-                      <div
-                        key={chan.id}
-                        className="rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-4 flex flex-col justify-between gap-3"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                              {chan.label}
-                            </span>
-                            <span
-                              className={`text-xs font-semibold ${
-                                isAvailable
-                                  ? 'text-[var(--sw-sky)]'
-                                  : 'text-[var(--sw-amber)]'
-                              }`}
-                            >
-                              {chan.statusBadge}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                            {chan.summary}
-                          </p>
-                        </div>
-                        <p className="text-xs text-[var(--sw-muted)] pt-2.5 border-t border-[var(--sw-border)]">
-                          {chan.limitationNote}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </details>
+            <label className="block text-sm font-semibold">In-app digest
+              <select className={input} value={profile.digestFrequency} onChange={e=>void onSaveProfile({...profile,digestFrequency:e.target.value as StudentProfile['digestFrequency']})}>
+                {DIGEST_FREQUENCY_OPTIONS.map(opt=><option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </select>
+            </label>
+            <form className="rounded-2xl bg-indigo-400/10 px-4" onSubmit={handleSaveQuietHours}>
+              {toggle('Quiet hours · '+(profile.timezone||'IST'),quietEnabled,()=>{setQuietEnabled(!quietEnabled);setQuietError(null)})}
+              {quietEnabled && <div className="grid grid-cols-2 gap-3 pb-3 text-sm">
+                <label>From<input required className={input} type="time" value={quietStart} onChange={e=>setQuietStart(e.target.value)}/></label>
+                <label>Until<input required className={input} type="time" value={quietEnd} onChange={e=>setQuietEnd(e.target.value)}/></label>
+              </div>}
+              {quietError && <p role="alert">{quietError}</p>}
+              {(quietEnabled || parsedQuietHours.enabled) && <button className={primary+' mb-4'}>{quietEnabled?'Save hours':'Turn off quiet hours'}</button>}
+            </form>
+            {isClientWebPushConfigured() && browserNotificationPermission!=='unsupported' && <>
+              {browserNotificationPermission==='denied'?<p className={muted}>Allow notifications in your browser to receive alerts here.</p>:
+                toggle('Browser alerts',browserNotificationsEnabled,browserNotificationsEnabled?onDisableBrowserNotifications:onRequestBrowserNotifications)}
+              {browserNotificationsEnabled && browserNotificationPermission==='granted' && <button className={secondary} onClick={handleSendTestBrowserNotification}>Send test alert</button>}
+            </>}
+          </>}
+          {activeSection==='preferences' && <>
+            <h3 className="font-bold">Appearance</h3>
+            <div className="grid grid-cols-2 gap-3">
+              {(['light','dark'] as const).map(mode=><button key={mode} aria-pressed={currentTheme===mode} className={currentTheme===mode?primary:secondary} onClick={()=>handleThemeSelection(mode)}>
+                {mode==='light'?<><Sun size={18}/> Light</>:<><Moon size={18}/> Dark</>}</button>)}
             </div>
-          )}
-
-          {/* SECTION 4: PREFERENCES */}
-          {activeSection === 'preferences' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 sm:p-7 space-y-7">
-                <div className="space-y-4">
-                  <div className="space-y-1">
-                    <h3 className="font-display font-bold text-lg text-[var(--sw-ink)]">
-                      Appearance &amp; Theme
-                    </h3>
-                    <p className="text-sm text-[var(--sw-muted)]">
-                      Choose your preferred reading surface. Changes apply immediately and stay saved on this device.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <button
-                      type="button"
-                      onClick={() => handleThemeSelection('light')}
-                      className={`text-left p-5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                        currentTheme === 'light'
-                          ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
-                          : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:border-[var(--sw-accent)]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3.5">
-                        <div
-                          className="w-11 h-11 rounded-xl border border-[#DDDDF0] bg-[#FAF9FF] flex items-center justify-center shrink-0"
-                          aria-hidden="true"
-                        >
-                          <Sun className="w-5 h-5 text-[#9A4A04]" />
-                        </div>
-                        <div>
-                          <div className="font-display font-bold text-base text-[var(--sw-ink)]">
-                            Light Mode (Default)
-                          </div>
-                          <div className="text-xs text-[var(--sw-muted)]">
-                            Crisp daylight paper &amp; ink contrast
-                          </div>
-                        </div>
-                      </div>
-                      {currentTheme === 'light' && (
-                        <Check className="w-5 h-5 text-[var(--sw-accent)] shrink-0" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleThemeSelection('dark')}
-                      className={`text-left p-5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                        currentTheme === 'dark'
-                          ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
-                          : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:border-[var(--sw-accent)]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3.5">
-                        <div
-                          className="w-11 h-11 rounded-xl border border-[#2A2B48] bg-[#141428] flex items-center justify-center shrink-0"
-                          aria-hidden="true"
-                        >
-                          <Moon className="w-5 h-5 text-[#B7A2FF]" />
-                        </div>
-                        <div>
-                          <div className="font-display font-bold text-base text-[var(--sw-ink)]">
-                            Dark Mode
-                          </div>
-                          <div className="text-xs text-[var(--sw-muted)]">
-                            Low-glare midnight indigo studio
-                          </div>
-                        </div>
-                      </div>
-                      {currentTheme === 'dark' && (
-                        <Check className="w-5 h-5 text-[var(--sw-accent)] shrink-0" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="support-section-divider space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <h3 className="font-display font-bold text-lg text-[var(--sw-ink)] flex items-center gap-2">
-                        <Compass className="w-4 h-4 text-[var(--sw-accent)]" />
-                        <span>Opportunity Discovery Preferences</span>
-                      </h3>
-                      <p className="text-sm text-[var(--sw-muted)]">
-                        Directly shapes your Dashboard, My Matches, and Passport recommendations.
-                      </p>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onOpenPassport('preferences')}
-                    >
-                      Open Full Passport Preferences
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="text-sm font-semibold text-[var(--sw-ink)]">
-                      Preferred Work Modes
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {(['Remote', 'Hybrid', 'On-site'] as WorkMode[]).map((mode) => {
-                        const selected = (profile.preferredWorkModes || []).includes(
-                          mode
-                        );
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => {
-                              const current = profile.preferredWorkModes || [];
-                              const next = selected
-                                ? current.filter((m) => m !== mode)
-                                : [...current, mode];
-                              onSaveProfile({
-                                ...profile,
-                                preferredWorkModes:
-                                  next.length > 0 ? next : ['Remote'],
-                              });
-                            }}
-                            className={`px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                              selected
-                                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
-                            }`}
-                          >
-                            {mode}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="text-sm font-semibold text-[var(--sw-ink)]">
-                      Preferred Opportunity Categories
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {OPPORTUNITY_CATEGORIES.map((cat) => {
-                        const selected = (profile.interests || []).includes(cat);
-                        return (
-                          <button
-                            key={cat}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => {
-                              const current = profile.interests || [];
-                              const next: OpportunityCategory[] = selected
-                                ? current.filter((c) => c !== cat)
-                                : [...current, cat];
-                              onSaveProfile({
-                                ...profile,
-                                interests:
-                                  next.length > 0 ? next : ['Internships'],
-                              });
-                            }}
-                            className={`px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                              selected
-                                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
-                            }`}
-                          >
-                            {cat}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="text-sm font-semibold text-[var(--sw-ink)]">
-                      Preferred Cities &amp; Locations
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {INDIAN_LOCATION_OPTIONS.map((loc) => {
-                        const selected = (profile.preferredLocations || []).includes(
-                          loc
-                        );
-                        return (
-                          <button
-                            key={loc}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => {
-                              const current = profile.preferredLocations || [];
-                              const next = selected
-                                ? current.filter((l) => l !== loc)
-                                : [...current, loc];
-                              onSaveProfile({
-                                ...profile,
-                                preferredLocations:
-                                  next.length > 0 ? next : ['Remote'],
-                              });
-                            }}
-                            className={`px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                              selected
-                                ? 'bg-[var(--sw-action)] text-white border-[var(--sw-action)]'
-                                : 'bg-[var(--sw-bg)] text-[var(--sw-muted)] border-[var(--sw-border)] hover:text-[var(--sw-ink)]'
-                            }`}
-                          >
-                            {loc}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <details className="support-disclosure">
-                <summary>
-                  <span className="inline-flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-[var(--sw-accent)]" />
-                    <span>Regional, timezone &amp; date formatting</span>
-                  </span>
-                  <span className="text-xs font-mono font-normal text-[var(--sw-muted)]">
-                    {profile.timezone || 'Asia/Kolkata (IST)'} · {profile.dateFormat || 'DD MMM YYYY'}
-                  </span>
-                </summary>
-                <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <FormField label="Country">
-                    {(props) => <TextInput {...props} value="India" disabled />}
-                  </FormField>
-
+            <h3 className="font-bold">Work mode</h3>
+            <div className="flex flex-wrap gap-2">{(['Remote','Hybrid','On-site'] as WorkMode[]).map(mode=>{
+              const list=profile.preferredWorkModes||[];
+              return choice(mode,list.includes(mode),()=>onSaveProfile({...profile,preferredWorkModes:list.includes(mode)?list.filter(x=>x!==mode):[...list,mode]}));
+            })}</div>
+            <details><summary className="cursor-pointer font-bold">Opportunity types · {profile.interests?.length||0}</summary>
+              <div className="mt-3 flex flex-wrap gap-2">{OPPORTUNITY_CATEGORIES.map((cat:OpportunityCategory)=>{
+                const list=profile.interests||[];
+                return choice(cat,list.includes(cat),()=>onSaveProfile({...profile,interests:list.includes(cat)?list.filter(x=>x!==cat):[...list,cat]}));
+              })}</div>
+            </details>
+            <details><summary className="cursor-pointer font-bold">Locations · {profile.preferredLocations?.length||0}</summary>
+              <div className="mt-3 flex flex-wrap gap-2">{Array.from(new Set([...INDIAN_LOCATION_OPTIONS,...(profile.preferredLocations||[])])).map(loc=>{
+                const list=profile.preferredLocations||[];
+                return choice(loc,list.includes(loc),()=>onSaveProfile({...profile,preferredLocations:list.includes(loc)?list.filter(x=>x!==loc):[...list,loc]}));
+              })}</div>
+            </details>
+            <div className="grid gap-3 sm:grid-cols-2">
                   <FormField label="Timezone">
                     {(props) => (
                       <SelectInput
@@ -2108,467 +759,39 @@ export function SettingsWorkspace({
                     )}
                   </FormField>
 
-                  <div className="sm:col-span-2">
-                    <FormField
-                      label="Interface Language"
-                      hint="English (India) is currently supported across all workspaces."
-                    >
-                      {(props) => (
-                        <TextInput
-                          {...props}
-                          value="English (India) · Supported"
-                          disabled
-                        />
-                      )}
-                    </FormField>
-                  </div>
-                </div>
-              </details>
+
             </div>
-          )}
-
-          {/* SECTION 5: SECURITY */}
-          {activeSection === 'security' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 sm:p-7 space-y-6">
-                <div className="space-y-3.5">
-                  <h3 className="font-display font-bold text-lg text-[var(--sw-ink)]">
-                    Sign-In Methods
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-4 space-y-1.5">
-                      <div className="flex items-center justify-between text-sm font-semibold text-[var(--sw-ink)]">
-                        <span>Google Sign-In</span>
-                        <span
-                          className={
-                            authCapabilities.hasGoogleProvider
-                              ? 'text-[var(--sw-sky)]'
-                              : 'text-[var(--sw-muted)]'
-                          }
-                        >
-                          {authCapabilities.hasGoogleProvider
-                            ? 'Connected'
-                            : 'Available'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                        One-click Google sign-in via Firebase Authentication.
-                      </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-bg)] p-4 space-y-1.5">
-                      <div className="flex items-center justify-between text-sm font-semibold text-[var(--sw-ink)]">
-                        <span>Email Authentication</span>
-                        <span
-                          className={
-                            authCapabilities.hasPasswordProvider
-                              ? 'text-[var(--sw-sky)]'
-                              : 'text-[var(--sw-muted)]'
-                          }
-                        >
-                          {authCapabilities.hasPasswordProvider
-                            ? 'Connected'
-                            : 'Available'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--sw-muted)] leading-relaxed">
-                        Verified email access with recovery support.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="support-section-divider space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--sw-border)]">
-                    <div className="space-y-1">
-                      <h3 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                        Email Verification &amp; Active Session
-                      </h3>
-                      <p className="text-sm text-[var(--sw-muted)]">
-                        {authCapabilities.accountType === 'registered'
-                          ? authCapabilities.emailVerified
-                            ? `Your email (${authCapabilities.primaryEmail}) is verified.`
-                            : `Your email (${authCapabilities.primaryEmail}) is pending verification. Verify to unlock full cloud sync.`
-                          : 'You are currently using a local Guest Session.'}
-                      </p>
-                    </div>
-
-                    {authCapabilities.canResendVerificationEmail && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={
-                          isSendingVerification || verificationCooldown > 0
-                        }
-                        onClick={handleResendVerificationEmail}
-                      >
-                        {verificationCooldown > 0
-                          ? `Resend available in ${verificationCooldown}s`
-                          : isSendingVerification
-                            ? 'Sending...'
-                            : 'Resend Verification Email'}
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <span className="text-sm text-[var(--sw-muted)]">
-                      {authCapabilities.accountType === 'registered'
-                        ? 'Sign out of your account on this browser.'
-                        : 'Sign in to back up and sync your guest workspace.'}
-                    </span>
-                    {authCapabilities.accountType === 'registered' ? (
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        iconLeft={<LogOut className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          if (hasUnsavedAccountChanges) {
-                            setShowUnsavedSignOutModal(true);
-                          } else {
-                            onSignOut();
-                          }
-                        }}
-                      >
-                        Sign Out
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => onOpenSignIn('login')}
-                      >
-                        Sign In
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <details className="support-disclosure" open={hasPasswordActivity}>
-                <summary>
-                  <span className="inline-flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-[var(--sw-accent)]" />
-                    <span>Password management &amp; recovery</span>
-                  </span>
-                  <ChevronDown className="w-4 h-4 text-[var(--sw-muted)] shrink-0" />
-                </summary>
-                <div className="p-6 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                      {authCapabilities.passwordManagementExplanation}
-                    </p>
-                    {authCapabilities.primaryEmail && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={isSendingReset}
-                        onClick={handleSendPasswordReset}
-                      >
-                        {isSendingReset
-                          ? 'Sending...'
-                          : 'Send Password Reset Email'}
-                      </Button>
-                    )}
-                  </div>
-
-                  {passwordFeedback && (
-                    <div
-                      role="status"
-                      className={`rounded-xl p-3.5 text-sm flex items-center gap-2 ${
-                        passwordFeedback.type === 'success'
-                          ? 'support-status-ok'
-                          : 'support-status-err'
-                      }`}
-                    >
-                      {passwordFeedback.type === 'success' ? (
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                      )}
-                      <span>{passwordFeedback.message}</span>
-                    </div>
-                  )}
-
-                  {authCapabilities.canChangePasswordInApp && (
-                    <form
-                      onSubmit={handlePasswordChange}
-                      className="space-y-4 pt-4 border-t border-[var(--sw-border)]"
-                      noValidate
-                    >
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                          Change Password
-                        </h4>
-                        <button
-                          type="button"
-                          onClick={() => setShowPasswords((prev) => !prev)}
-                          className="text-xs font-semibold text-[var(--sw-accent)] hover:underline cursor-pointer"
-                        >
-                          {showPasswords ? 'Hide passwords' : 'Show passwords'}
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <FormField
-                          label="Current Password"
-                          required
-                          error={passwordErrors.currentPassword}
-                        >
-                          {(props) => (
-                            <TextInput
-                              {...props}
-                              type={showPasswords ? 'text' : 'password'}
-                              value={currentPassword}
-                              onChange={(e) => setCurrentPassword(e.target.value)}
-                              autoComplete="current-password"
-                            />
-                          )}
-                        </FormField>
-
-                        <FormField
-                          label="New Password (8+ chars)"
-                          required
-                          error={passwordErrors.newPassword}
-                        >
-                          {(props) => (
-                            <TextInput
-                              {...props}
-                              type={showPasswords ? 'text' : 'password'}
-                              value={newPassword}
-                              onChange={(e) => setNewPassword(e.target.value)}
-                              autoComplete="new-password"
-                            />
-                          )}
-                        </FormField>
-
-                        <FormField
-                          label="Confirm New Password"
-                          required
-                          error={passwordErrors.confirmPassword}
-                        >
-                          {(props) => (
-                            <TextInput
-                              {...props}
-                              type={showPasswords ? 'text' : 'password'}
-                              value={confirmPassword}
-                              onChange={(e) => setConfirmPassword(e.target.value)}
-                              autoComplete="new-password"
-                            />
-                          )}
-                        </FormField>
-                      </div>
-
-                      <div className="flex justify-end">
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          size="sm"
-                          disabled={isUpdatingPassword}
-                        >
-                          {isUpdatingPassword
-                            ? 'Updating Password...'
-                            : 'Update Password'}
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              </details>
-
-              <details className="support-disclosure">
-                <summary>
-                  <span>Session scope &amp; multi-device disclosure</span>
-                  <ChevronDown className="w-4 h-4 text-[var(--sw-muted)] shrink-0" />
-                </summary>
-                <div className="p-5 text-sm text-[var(--sw-muted)] leading-relaxed">
-                  Firebase client authentication manages your current browser session token locally. Listing remote active devices, IP addresses, or login locations requires a server-side session registry and is not fabricated here.
-                </div>
-              </details>
+          </>}
+          {activeSection==='security' && (guest?<button className={primary} onClick={()=>onOpenSignIn('login')}>Sign in</button>:<>
+            <p className="flex items-center gap-2 font-bold"><ShieldCheck size={20}/>{authenticatedUserSummary.emailVerified?'Email verified':'Email verification pending'}</p>
+            {user && !user.emailVerified && <button className={secondary} disabled={isSendingVerification||verificationCooldown>0} onClick={handleResendVerificationEmail}>{verificationCooldown?'Retry in '+verificationCooldown+'s':'Send verification email'}</button>}
+            {user && authCapabilities.canChangePasswordInApp ? <form onSubmit={handlePasswordChange} className="space-y-3">
+              {([['currentPassword','Current password',currentPassword,setCurrentPassword],['newPassword','New password',newPassword,setNewPassword],['confirmPassword','Confirm password',confirmPassword,setConfirmPassword]] as const).map(([key,label,value,set])=>
+                <label key={key} className="block text-sm">{label}<input className={input} type={showPasswords?'text':'password'} autoComplete={key==='currentPassword'?'current-password':'new-password'} value={value} onChange={e=>set(e.target.value)}/>{passwordErrors[key]}</label>)}
+              {toggle('Show passwords',showPasswords,()=>setShowPasswords(!showPasswords))}
+              <button className={primary} disabled={isUpdatingPassword}>Change password</button>
+              {auth && authCapabilities.canSendPasswordReset && <button type="button" className={secondary} disabled={isSendingReset} onClick={handleSendPasswordReset}>Email reset link</button>}
+            </form>:authCapabilities.hasGoogleProvider?<a className={secondary} href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">Google account security <ArrowUpRight size={16}/></a>:
+            <p className={muted}>Forgot your password? Choose “Forgot password” at sign-in to get a one-time code by email.</p>}
+            {passwordFeedback && <p role="status">{passwordFeedback.message}</p>}
+            <button className={button+' bg-rose-700 text-white'} onClick={()=>hasUnsavedAccountChanges?setShowUnsavedSignOutModal(true):onSignOut()}><LogOut size={16}/> Sign out</button>
+          </>)}
+          {activeSection==='privacy_data' && <>
+            <h3 className="font-bold">Download your data</h3>
+            <p className={muted}>{applications.length} tracked applications · {reminders.length} reminders</p>
+            <div className="flex flex-wrap gap-2">
+              <button className={primary} onClick={handleExportJson}><Download size={16}/> Backup · JSON</button>
+              <button className={secondary} onClick={handleExportCsv}><Download size={16}/> Tracker · CSV</button>
             </div>
-          )}
-
-          {/* SECTION 6: PRIVACY & DATA */}
-          {activeSection === 'privacy_data' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 sm:p-7 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <h3 className="font-display font-bold text-lg text-[var(--sw-ink)] flex items-center gap-2">
-                      <Download className="w-4 h-4 text-[var(--sw-accent)]" />
-                      <span>Export Your EligibleIQ Data</span>
-                    </h3>
-                    <p className="text-sm text-[var(--sw-muted)] leading-relaxed">
-                      Download a structured copy of your Student Profile, Opportunity Passport, {applications.length} tracked application(s), stage history, and {reminders.length} personal reminder(s). Authentication tokens and passwords are never included.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:shrink-0">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={handleExportJson}
-                      iconLeft={<FileJson className="w-3.5 h-3.5" />}
-                    >
-                      Export JSON Backup
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={handleExportCsv}
-                      iconLeft={<FileSpreadsheet className="w-3.5 h-3.5" />}
-                    >
-                      Export Applications CSV
-                    </Button>
-                  </div>
-                </div>
-
-                {exportStatusBanner && (
-                  <div
-                    role="status"
-                    className="rounded-xl support-status-ok p-3.5 text-sm flex items-center gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{exportStatusBanner}</span>
-                  </div>
-                )}
-              </div>
-
-              <details className="support-disclosure">
-                <summary>
-                  <span>Storage &amp; synchronization transparency matrix</span>
-                  <ChevronDown className="w-4 h-4 text-[var(--sw-muted)] shrink-0" />
-                </summary>
-                <div className="p-5 space-y-3">
-                  <p className="text-sm text-[var(--sw-muted)]">
-                    Exact breakdown of how each category of your data is stored, synchronized, exported, and removed.
-                  </p>
-                  <div className="support-table-wrap">
-                    <table className="support-table">
-                      <caption className="sr-only">
-                        Student data sync, export, and cloud deletion matrix
-                      </caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">Data Category</th>
-                          <th scope="col">Sync Scope</th>
-                          <th scope="col">Exportable</th>
-                          <th scope="col">Cloud Deletable</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {DATA_SYNC_TRANSPARENCY_MATRIX.map((row) => (
-                          <tr key={row.id}>
-                            <td className="font-semibold">{row.categoryName}</td>
-                            <td className="text-[var(--sw-sky)] font-mono text-xs">
-                              {row.crossDeviceSync}
-                            </td>
-                            <td className="text-[var(--sw-accent)] font-medium">
-                              {row.exportable ? 'Yes (JSON/CSV)' : 'No'}
-                            </td>
-                            <td className="text-[var(--sw-muted)]">
-                              {row.remotelyDeletable
-                                ? 'Yes (/users/{uid})'
-                                : 'Local Browser Clear'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </details>
-
-              <section
-                aria-labelledby="settings-danger-zone-title"
-                data-testid="settings-danger-zone"
-                className={`${workspaceStyles.dangerZone} space-y-5`}
-              >
-                <div className="space-y-1">
-                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--sw-coral)]">
-                    <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                    <span>Danger zone</span>
-                  </div>
-                  <h3
-                    id="settings-danger-zone-title"
-                    className="font-display font-bold text-lg text-[var(--sw-ink)]"
-                  >
-                    Destructive &amp; irreversible actions
-                  </h3>
-                  <p className="text-sm text-[var(--sw-muted)]">
-                    Export a JSON backup above before clearing local storage or requesting permanent account removal.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] p-5 flex flex-col justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <h4 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                        Clear Local Browser Data
-                      </h4>
-                      <p className="text-xs sm:text-sm text-[var(--sw-muted)] leading-relaxed">
-                        Removes EligibleIQ data saved in this browser (
-                        <code className="font-mono text-xs text-[var(--sw-accent)]">
-                          {MAUKALOOP_LOCAL_STORAGE_KEYS.slice(0, 4).join(', ')}
-                        </code>
-                        ). Does not delete authenticated Cloud Firestore records.
-                      </p>
-                    </div>
-                    <div className="pt-1">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setShowClearLocalModal(true)}
-                        iconLeft={<RefreshCw className="w-3.5 h-3.5" />}
-                      >
-                        Clear Local Data...
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-[var(--sw-coral-border)] bg-[var(--sw-surface)] p-5 flex flex-col justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <h4 className="font-display font-bold text-base text-[var(--sw-coral)]">
-                        Delete Account Permanently
-                      </h4>
-                      <p className="text-xs sm:text-sm text-[var(--sw-muted)] leading-relaxed">
-                        {authCapabilities.accountType === 'registered'
-                          ? 'Account deletion is temporarily unavailable while secure server-side account cleanup is being verified. No data is removed until the server confirms completion.'
-                          : 'You are currently using a local Guest Session (no registered cloud account exists). Use Clear Local Browser Data to reset your guest session.'}
-                      </p>
-                    </div>
-                    <div className="pt-1">
-                      {authCapabilities.accountType === 'registered' ? (
-                        <Button
-                          variant="danger"
-                          disabled
-                          size="sm"
-                          onClick={() => {
-                            setDeletePhraseInput('');
-                            setDeleteConfirmedCheckbox(false);
-                            setDeletePasswordReauth('');
-                            setDeleteError(null);
-                            setShowDeleteAccountModal(true);
-                          }}
-                          iconLeft={<Trash2 className="w-3.5 h-3.5" />}
-                        >
-                          Delete Account...
-                        </Button>
-                      ) : (
-                        <span className="text-xs font-mono text-[var(--sw-muted)]">
-                          No registered cloud account to delete
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </section>
+            <div className="space-y-3 rounded-2xl bg-rose-400/10 p-4">
+              <p className={muted}>Remove saved data from this browser. Your account stays active.</p>
+              <button className={button+' bg-rose-700 text-white'} onClick={()=>setShowClearLocalModal(true)}>Clear browser data</button>
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* MODAL 1: CLEAR LOCAL BROWSER DATA CONFIRMATION */}
+            {!guest && <Link className={secondary} href="/help">Get help with account deletion <ArrowUpRight size={16}/></Link>}
+          </>}
+        </fieldset>
+      </section>
+    </div>
       <AccessibleModal
         isOpen={showClearLocalModal}
         onClose={() => setShowClearLocalModal(false)}
@@ -2603,6 +826,9 @@ export function SettingsWorkspace({
               size="sm"
               onClick={() => {
                 onClearLocalData();
+                setEdits({});
+                setAccountErrors({});
+                if (guest) setQuietEnabled(false);
                 setShowClearLocalModal(false);
               }}
             >
@@ -2611,115 +837,6 @@ export function SettingsWorkspace({
           </div>
         </div>
       </AccessibleModal>
-
-      {/* MODAL 2: DELETE ACCOUNT CONFIRMATION */}
-      <AccessibleModal
-        isOpen={showDeleteAccountModal}
-        onClose={() => setShowDeleteAccountModal(false)}
-        title="Permanently Delete Your EligibleIQ Account"
-        subtitle="This action is permanent and cannot be undone."
-        maxWidthClass="max-w-lg"
-      >
-        <form
-          onSubmit={handleExecuteAccountDeletion}
-          className="space-y-4 text-sm"
-          noValidate
-        >
-          <div className="rounded-xl border border-[var(--sw-coral-border)] bg-[var(--sw-coral-bg)] p-4 text-[var(--sw-ink)] space-y-2">
-            <div className="font-semibold text-[var(--sw-coral)] flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>What will be permanently deleted:</span>
-            </div>
-            <ul className="list-disc pl-5 space-y-1 text-xs text-[var(--sw-muted)]">
-              <li>
-                Your Firestore Student Profile &amp; Opportunity Passport (
-                <code className="font-mono">/users/{user?.uid}</code>)
-              </li>
-              <li>
-                Your local saved opportunities, application tracker history, and
-                personal reminders in this browser
-              </li>
-              <li>
-                Your Firebase Authentication account (
-                {authCapabilities.primaryEmail})
-              </li>
-            </ul>
-          </div>
-
-          {deleteError && (
-            <div className="rounded-xl support-status-err p-3.5 text-xs">
-              {deleteError}
-            </div>
-          )}
-
-          <FormField
-            label={`Type "${ACCOUNT_DELETION_CONFIRMATION_PHRASE}" to confirm`}
-            required
-          >
-            {(props) => (
-              <TextInput
-                {...props}
-                mono
-                value={deletePhraseInput}
-                onChange={(e) => setDeletePhraseInput(e.target.value)}
-                placeholder={ACCOUNT_DELETION_CONFIRMATION_PHRASE}
-              />
-            )}
-          </FormField>
-
-          {authCapabilities.hasPasswordProvider && (
-            <FormField
-              label="Current Password (for security re-authentication)"
-              hint="Required by Firebase Authentication to verify recent sign-in."
-            >
-              {(props) => (
-                <TextInput
-                  {...props}
-                  type="password"
-                  value={deletePasswordReauth}
-                  onChange={(e) => setDeletePasswordReauth(e.target.value)}
-                  placeholder="Enter your current password"
-                />
-              )}
-            </FormField>
-          )}
-
-          <label className="flex items-start gap-2.5 text-xs text-[var(--sw-muted)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={deleteConfirmedCheckbox}
-              onChange={(e) => setDeleteConfirmedCheckbox(e.target.checked)}
-              className="w-4 h-4 accent-[#D92652] rounded mt-0.5 cursor-pointer"
-            />
-            <span>
-              I understand that deleting my account is permanent and cannot be
-              undone.
-            </span>
-          </label>
-
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--sw-border)]">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowDeleteAccountModal(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="danger"
-              size="sm"
-              disabled={isDeletingAccount}
-            >
-              {isDeletingAccount
-                ? 'Deleting Account...'
-                : 'Permanently Delete Account'}
-            </Button>
-          </div>
-        </form>
-      </AccessibleModal>
-
-      {/* MODAL 3: SIGN OUT WITH UNSAVED CHANGES CONFIRMATION */}
       <AccessibleModal
         isOpen={showUnsavedSignOutModal}
         onClose={() => setShowUnsavedSignOutModal(false)}
@@ -2738,7 +855,7 @@ export function SettingsWorkspace({
               size="sm"
               onClick={() => setShowUnsavedSignOutModal(false)}
             >
-              Stay &amp; Save
+              Keep editing
             </Button>
             <Button
               variant="danger"

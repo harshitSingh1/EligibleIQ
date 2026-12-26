@@ -289,7 +289,9 @@ describe('Prompt 01B.05A — Firestore Security Rules Audit & Authorization Hard
     expect(settingsWorkspace).not.toContain('deleteDoc(');
     expect(settingsWorkspace).not.toContain("collection(db, 'applications')");
     expect(settingsWorkspace).not.toContain("doc(db, 'users'");
-    expect(settingsWorkspace).toContain('/api/v1/users/me/delete');
+    // While deletion is unavailable, direct students to support without a destructive request.
+    expect(settingsWorkspace).not.toContain('/api/v1/users/me/delete');
+    expect(settingsWorkspace).toContain('href="/help">Get help with account deletion');
 
     const firebaseProvider = readFileSync(
       resolve(ROOT, 'components/FirebaseProvider.tsx'),
