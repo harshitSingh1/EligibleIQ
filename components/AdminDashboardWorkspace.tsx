@@ -92,6 +92,10 @@ const AdminSettingsWorkspace = dynamic(() => import('./AdminSettingsWorkspace'),
   ssr: false,
   loading: AdminPanelFallback,
 });
+const AdminEmployerSources=dynamic(()=>import('./AdminEmployerSources'));
+const AdminAccountDirectory=dynamic(()=>import('./AdminAccountDirectory'));
+const AdminJobLibrary=dynamic(()=>import('./AdminJobLibrary'));
+const AdminModerationHubWorkspace=dynamic(()=>import('./AdminModerationHubWorkspace'));
 const CommunityInbox = dynamic(() => import('./Community').then(m=>m.CommunityInbox));
 const AdminSupportInboxWorkspace = dynamic(() => import('./AdminSupportInboxWorkspace'), {
   ssr: false,
@@ -422,6 +426,7 @@ export function AdminDashboardWorkspace({
     reasons: string[];
   } | null>(null);
   const [selectedOppIds, setSelectedOppIds] = useState<string[]>([]);
+  const [editingImport,setEditingImport]=useState<OpportunityRecord|null>(null);
   const [editingOppId, setEditingOppId] = useState<string | null>(null);
   const [activeModerationOppId, setActiveModerationOppId] = useState<
     string | null
@@ -576,20 +581,7 @@ export function AdminDashboardWorkspace({
           );
         }
 
-        const savedCats = localStorage.getItem(ADMIN_STORAGE_KEYS.CATEGORIES);
-        if (savedCats) {
-          setCategories(JSON.parse(savedCats) as AdminCategoryRecord[]);
-        }
 
-        const savedOrgs = localStorage.getItem(ADMIN_STORAGE_KEYS.ORGANIZATIONS);
-        if (savedOrgs) {
-          setOrganizations(JSON.parse(savedOrgs) as AdminOrganizationRecord[]);
-        }
-
-        const savedTags = localStorage.getItem(ADMIN_STORAGE_KEYS.TAGS);
-        if (savedTags) {
-          setTags(JSON.parse(savedTags) as AdminTagRecord[]);
-        }
 
         // Legacy browser settings cannot override security policy.
         localStorage.removeItem(ADMIN_STORAGE_KEYS.SETTINGS);
@@ -1227,6 +1219,7 @@ export function AdminDashboardWorkspace({
 
   const openEditOpportunity = (opp: OpportunityRecord) => {
     setEditingOppId(opp.id);
+    setEditingImport(opp.id.startsWith("feed-")?opp:null);
     setCmsForm({
       id: opp.id,
       title: opp.title,
@@ -1285,6 +1278,7 @@ export function AdminDashboardWorkspace({
   };
 
   const resetCreateForm = () => {
+    setEditingImport(null);
     setEditingOppId(null);
     setCmsForm(DEFAULT_CMS_FORM);
     setCmsSkillsText('');
@@ -1380,7 +1374,7 @@ export function AdminDashboardWorkspace({
     }
 
     const existingOpp = editingOppId
-      ? opportunities.find((o) => o.id === editingOppId) || null
+      ? opportunities.find((o) => o.id === editingOppId) || (editingImport?.id===editingOppId?editingImport:null)
       : null;
 
     if (
@@ -1951,6 +1945,10 @@ export function AdminDashboardWorkspace({
   }, []);
 
   // Filtered CMS Opportunities (D06.02 Studio Engine)
+  const adminToken=useCallback(async()=>{
+    if(!user || user.uid!==actor.uid) throw Error('Please sign in again');
+    return user.getIdToken(false);
+  },[user,actor.uid]);
   const filteredCmsOpportunities = useMemo(
     () =>
       filterAndSortAdminOpportunities(opportunities, {
@@ -2237,7 +2235,7 @@ export function AdminDashboardWorkspace({
     },
     {
       id: 'moderation',
-      label: 'Moderation Queue',
+      label: 'Review inbox',
       icon: <CheckSquare className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
       badge: moderationQueueBadge,
@@ -2270,7 +2268,7 @@ export function AdminDashboardWorkspace({
     {id:'ingestion_monitoring',label:'Ingestion & Workers',icon:<RefreshCw className="w-4 h-4"/>,visible:hasAdminPermission(actor.role,'view_admin_dashboard')},
     {
       id: 'categories',
-      label: 'Categories & Orgs',
+      label: 'Job categories',
       icon: <Tags className="w-4 h-4" />,
       visible: hasAdminPermission(actor.role, 'view_admin_dashboard'),
     },
@@ -2317,6 +2315,32 @@ export function AdminDashboardWorkspace({
   ];
   const visibleNavItems = NAV_ITEMS.filter((item) => item.visible);
   const visibleSectionIds = visibleNavItems.map((item) => item.id);
+  const currentMenu=activeSection==='create_opportunity'?'opportunities':
+    ['org_campaigns','org_verification'].includes(activeSection)?'moderation':
+    activeSection==='ingestion_monitoring'?'sources':activeSection;
+  const menu=visibleNavItems.filter(item=>!['org_verification','org_campaigns','ingestion_monitoring','create_opportunity'].includes(item.id));
+
+  const removeJob=async(row:OpportunityRecord)=>{
+    if(!window.confirm('Permanently delete “'+row.title+'” at '+row.organization+'? This also removes the public listing.')) return false;
+    try {
+      const response=await fetch('/api/v1/admin/opportunities/'+encodeURIComponent(row.id),{
+        method:'DELETE',headers:{Authorization:'Bearer '+await adminToken()}
+      });
+      if(response.status!==204) throw Error();
+      setOpportunities(prev=>prev.filter(o=>o.id!==row.id));
+      setSelectedOppIds(prev=>prev.filter(id=>id!==row.id));
+      setCmsPage(1);
+      setOverviewRefreshCounter(c=>c+1);
+      notify('success','Listing deleted.');
+      return true;
+    }catch{
+      notify('error','Could not delete the listing. Refresh and check your access.');
+      return false;
+    }
+  };
+  const jobLibrary=<AdminJobLibrary categories={activeSection==='categories'} managed={opportunities}
+    edit={hasAdminPermission(actor.role,'edit_opportunity')?openEditOpportunity:undefined}
+    remove={hasAdminPermission(actor.role,'delete_opportunity')?removeJob:undefined}/>;
 
   const handleOverviewNavigate = (target: AdminPriorityNavigationTarget) => {
     if (!visibleNavItems.some((item) => item.id === target.section)) {
@@ -2378,17 +2402,18 @@ export function AdminDashboardWorkspace({
 
         {/* Mobile/Tablet Section Navigation */}
         <div className="support-mobile-nav lg:hidden flex items-center gap-1.5 px-4 py-2 overflow-x-auto">
-          {visibleNavItems.map((item) => (
+          {menu.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => {
                 if (item.id === 'create_opportunity' && activeSection !== 'create_opportunity') resetCreateForm();
-                setActiveSection(item.id);
+                if(item.id==='moderation') setActiveModerationOppId(null);
+                    setActiveSection(item.id);
               }}
-              aria-current={activeSection === item.id ? 'page' : undefined}
+              aria-current={currentMenu === item.id ? 'page' : undefined}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                activeSection === item.id
+                currentMenu === item.id
                   ? 'bg-[var(--sw-action)] text-white'
                   : 'text-[var(--sw-muted)] hover:text-[var(--sw-ink)] bg-[var(--sw-soft)]'
               }`}
@@ -2407,9 +2432,9 @@ export function AdminDashboardWorkspace({
           aria-label="Admin sections"
           className="hidden lg:block lg:col-span-3 xl:col-span-2 space-y-2"
         >
-          <div className="support-sidebar space-y-1 sticky top-22">
-            {visibleNavItems.map((item) => {
-              const active = activeSection === item.id;
+          <div className="support-sidebar space-y-1 sticky top-22 max-h-[calc(100dvh-6rem)] overflow-y-auto">
+            {menu.map((item) => {
+              const active = currentMenu === item.id;
               return (
                 <button
                   key={item.id}
@@ -2418,6 +2443,7 @@ export function AdminDashboardWorkspace({
                     if (item.id === 'create_opportunity' && activeSection !== 'create_opportunity') {
                       resetCreateForm();
                     }
+                    if(item.id==='moderation') setActiveModerationOppId(null);
                     setActiveSection(item.id);
                   }}
                   aria-current={active ? 'page' : undefined}
@@ -2521,7 +2547,8 @@ export function AdminDashboardWorkspace({
               SECTION 2: EDITORIAL OPPORTUNITY MANAGEMENT STUDIO (D06.02)
              ================================================================= */}
           {activeSection === 'opportunities' && (
-            <AdminOpportunityManager
+            <>{jobLibrary}<AdminOpportunityManager
+              onDeleteOpportunity={hasAdminPermission(actor.role,'delete_opportunity')?removeJob:undefined}
               actor={actor}
               opportunities={opportunities}
               filteredOpportunities={filteredCmsOpportunities}
@@ -2580,7 +2607,7 @@ export function AdminDashboardWorkspace({
                   : overviewError
               }
               onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
-            />
+            /></>
           )}
 
           {/* =================================================================
@@ -2609,7 +2636,7 @@ export function AdminDashboardWorkspace({
                 actor={actor}
                 editingOpportunity={
                   editingOppId
-                    ? opportunities.find((o) => o.id === editingOppId) || null
+                    ? opportunities.find((o) => o.id === editingOppId) || (editingImport?.id===editingOppId?editingImport:null)
                     : null
                 }
                 existingCatalog={opportunities}
@@ -2640,543 +2667,18 @@ export function AdminDashboardWorkspace({
               />
             )}
 
-          {/* =================================================================
-              SECTION 4: OPPORTUNITY MODERATION & 10-POINT CHECKLIST (PHASE 5)
-             ================================================================= */}
-          {activeSection === 'moderation' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                      Unified Moderation &amp; Verification Workspace
-                    </h1>
-                    <p className="text-xs text-[var(--sw-muted)] mt-1">
-                      Review private ingestion staging candidates, material changes, canonical
-                      submissions, and student reports in one governed workflow. Opening a record
-                      never auto-approves or auto-publishes it.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--sw-muted)]">
-                    <span className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] px-2.5 py-1">
-                      Pending Staging:{' '}
-                      <strong className="text-[var(--sw-ink)]">
-                        {effectivePendingStagingCount}
-                      </strong>
-                    </span>
-                    <span className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] px-2.5 py-1">
-                      Canonical:{' '}
-                      <strong className="text-[var(--sw-ink)]">
-                        {pendingModerationOpps.length}
-                      </strong>
-                    </span>
-                    <span className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] px-2.5 py-1">
-                      Open Reports:{' '}
-                      <strong className="text-[var(--sw-ink)]">{openReportsCount}</strong>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Compact 5-Tab Navigation */}
-                <nav
-                  aria-label="Moderation queue tabs"
-                  className="flex flex-wrap items-center gap-1.5 border-t border-[var(--sw-border)] pt-3"
-                >
-                  {(
-                    [
-                      {
-                        id: 'all_pending',
-                        label: 'All pending',
-                        count: moderationTabCounts.all_pending,
-                      },
-                      {
-                        id: 'new_discoveries',
-                        label: 'New discoveries',
-                        count: moderationTabCounts.new_discoveries,
-                      },
-                      {
-                        id: 'material_changes',
-                        label: 'Material changes',
-                        count: moderationTabCounts.material_changes,
-                      },
-                      {
-                        id: 'canonical_review',
-                        label: 'Canonical review',
-                        count: moderationTabCounts.canonical_review,
-                      },
-                      {
-                        id: 'student_reports',
-                        label: 'Student reports',
-                        count: moderationTabCounts.student_reports,
-                      },
-                    ] as const
-                  ).map((tab) => {
-                    const isActive = moderationTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => setModerationTab(tab.id)}
-                        className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                          isActive
-                            ? 'bg-[var(--sw-action)] text-white'
-                            : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)] border border-[var(--sw-border)]'
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono tabular-nums ${
-                            isActive
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[var(--sw-surface)] text-[var(--sw-ink)]'
-                          }`}
-                          title={
-                            !stagingBreakdownAvailable &&
-                            (tab.id === 'new_discoveries' || tab.id === 'material_changes')
-                              ? 'Awaiting authoritative Firestore staging breakdown'
-                              : undefined
-                          }
-                        >
-                          {!stagingBreakdownAvailable &&
-                          (tab.id === 'new_discoveries' || tab.id === 'material_changes')
-                            ? '—'
-                            : tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-
-              {moderationTab === 'all_pending' &&
-                (pendingModerationOpps.length > 0 || openReportsCount > 0) && (
-                  <div
-                    role="status"
-                    className="support-surface px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <span className="text-[var(--sw-ink)]">
-                      {pendingModerationOpps.length > 0 &&
-                        `${pendingModerationOpps.length} canonical listing(s) awaiting checklist review`}
-                      {pendingModerationOpps.length > 0 && openReportsCount > 0 ? ' · ' : ''}
-                      {openReportsCount > 0 &&
-                        `${openReportsCount} open student report(s) requiring investigation`}
-                      {stagingInboxAvailability?.truncated ? ' · Staged scan ceiling reached' : ''}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {pendingModerationOpps.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setModerationTab('canonical_review')}
-                          className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] px-2.5 py-1 font-semibold text-[var(--sw-accent)] cursor-pointer"
-                        >
-                          Review canonical ({pendingModerationOpps.length})
-                        </button>
-                      )}
-                      {openReportsCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setModerationTab('student_reports')}
-                          className="rounded-lg border border-[var(--sw-border)] bg-[var(--sw-soft)] hover:bg-[var(--sw-surface)] px-2.5 py-1 font-semibold text-[var(--sw-accent)] cursor-pointer"
-                        >
-                          Inspect student reports ({openReportsCount})
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-              {(moderationTab === 'all_pending' ||
-                moderationTab === 'new_discoveries' ||
-                moderationTab === 'material_changes') && (
-                <AdminUnifiedStagingPanel
-                  key={actor.uid}
-                  proposalKindFilter={
-                    moderationTab === 'new_discoveries'
-                      ? 'new_discovery'
-                      : moderationTab === 'material_changes'
-                        ? 'material_change_proposal'
-                        : 'all'
-                  }
-                  sources={
-                    overviewPayload?.records.durableSources.map((s) => ({
-                      id: s.id,
-                      name: s.name,
-                    })) ?? []
-                  }
-                  canModerate={hasAdminPermission(actor.role, 'approve_reject_opportunity')}
-                  canPublish={hasAdminPermission(actor.role, 'publish_opportunity')}
-                  getToken={async () => {
-                    if (!user || user.uid !== actor.uid) throw new Error('Admin session unavailable');
-                    return user.getIdToken(false);
-                  }}
-                  onCountsUpdated={(counts, availability) => {
-                    setStagingCountsState(counts);
-                    if (availability !== undefined) {
-                      setStagingInboxAvailability(availability);
-                    }
-                  }}
-                  onReviewed={() => setOverviewRefreshCounter((c) => c + 1)}
-                />
-              )}
-
-              {moderationTab === 'canonical_review' && (
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                {/* Left: Pending Review Queue List */}
-                <div className="lg:col-span-5 support-surface p-4 space-y-3">
-                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                    Awaiting Moderation ({pendingModerationOpps.length})
-                  </h2>
-                  {pendingModerationOpps.length === 0 ? (
-                    <div className="support-soft-panel p-6 text-center text-xs text-[var(--sw-muted)]">
-                      All submitted opportunities have been reviewed.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {pendingModerationOpps.map((opp) => {
-                        const selected = activeModerationOpp?.id === opp.id;
-                        return (
-                          <button
-                            key={opp.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveModerationOppId(opp.id);
-                              setChecklistState(DEFAULT_MODERATION_CHECKLIST);
-                            }}
-                            className={`w-full text-left rounded-xl border p-3.5 transition-all cursor-pointer space-y-1 ${
-                              selected
-                                ? 'bg-[var(--sw-soft)] border-[var(--sw-accent)]'
-                                : 'bg-[var(--sw-bg)] border-[var(--sw-border)] hover:bg-[var(--sw-soft)]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-xs text-[var(--sw-ink)] truncate">
-                                {opp.title}
-                              </span>
-                              {renderLifecycleBadge(
-                                getCanonicalLifecycleStatus(opp)
-                              )}
-                            </div>
-                            <div className="text-[11px] text-[var(--sw-muted)]">
-                              {opp.organization} · Deadline: {opp.deadline}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Right: 10-Point Verification Checklist & Moderator Actions */}
-                <div className="lg:col-span-7 support-surface p-6 space-y-5">
-                  {!activeModerationOpp ? (
-                    <div className="text-center py-12 text-xs text-[var(--sw-muted)]">
-                      Select a listing from the Moderation Queue to inspect and
-                      verify.
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-start justify-between gap-4 border-b border-[var(--sw-border)] pb-4">
-                        <div>
-                          <span className="text-[11px] font-mono text-[var(--sw-accent)]">
-                            {activeModerationOpp.id} ·{' '}
-                            {activeModerationOpp.category}
-                          </span>
-                          <h2 className="font-display font-bold text-lg text-[var(--sw-ink)]">
-                            {activeModerationOpp.title}
-                          </h2>
-                          <p className="text-xs text-[var(--sw-muted)]">
-                            {activeModerationOpp.organization} · Official URL:{' '}
-                            <a
-                              href={activeModerationOpp.officialUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-[var(--sw-accent)] underline"
-                            >
-                              {activeModerationOpp.officialUrl}
-                            </a>
-                          </p>
-                        </div>
-
-                      </div>
-
-                      <section className="support-soft-panel p-4 space-y-2 text-sm break-words" aria-label="Recorded source evidence"><h3 className="font-bold">Recorded source evidence</h3><dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">{[['Source',activeModerationOpp.sourceName],['Verification',activeModerationOpp.verificationStatus],['Last verified',activeModerationOpp.lastVerifiedAt],['Method',activeModerationOpp.verificationMethod],['Deadline',activeModerationOpp.deadline],['Compensation',activeModerationOpp.compensation]].map(([label,value])=><div key={label}><dt className="text-[var(--sw-muted)]">{label}</dt><dd>{value||'Not recorded'}</dd></div>)}</dl>{activeModerationOpp.verificationNotes&&<p>{activeModerationOpp.verificationNotes}</p>}<p>Review each criterion independently against the official evidence before recording a decision.</p></section>
-                      {/* 10-Point Checklist */}
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[var(--sw-ink)]">
-                            Structured 10-Point Verification Checklist
-                          </span>
-                          <span className="font-mono text-[var(--sw-accent)] tabular-nums">
-                            {checklistReadiness.passedOrNaCount}/10 passed
-                          </span>
-                        </div>
-                        <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
-                          {MODERATION_CHECKLIST_ITEMS.map((item) => {
-                            const val = checklistState[item.key];
-                            const canModifyChecklist = hasAdminPermission(
-                              actor.role,
-                              'approve_reject_opportunity'
-                            );
-                            return (
-                              <div
-                                key={item.key}
-                                className="support-soft-panel p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                              >
-                                <span className="text-[var(--sw-ink)]">
-                                  {item.question}
-                                </span>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  {(
-                                    [
-                                      { id: 'pass', label: 'Pass' },
-                                      {
-                                        id: 'needs_attention',
-                                        label: 'Needs Attention',
-                                      },
-                                      { id: 'not_applicable', label: 'N/A' },
-                                    ] as const
-                                  ).map((opt) => (
-                                    <button
-                                      key={opt.id}
-                                      type="button"
-                                      disabled={!canModifyChecklist}
-                                      onClick={() => {
-                                        if (!canModifyChecklist) return;
-                                        setChecklistState((prev) => ({
-                                          ...prev,
-                                          [item.key]:
-                                            opt.id as ChecklistItemResult,
-                                        }));
-                                      }}
-                                      className={`px-2 py-1 rounded text-[10px] font-semibold whitespace-nowrap ${
-                                        canModifyChecklist
-                                          ? 'cursor-pointer'
-                                          : 'opacity-60 cursor-not-allowed'
-                                      } ${
-                                        val === opt.id
-                                          ? opt.id === 'pass'
-                                            ? 'bg-[var(--sw-action)] text-white'
-                                            : opt.id === 'needs_attention'
-                                              ? 'bg-[var(--sw-coral)] text-white'
-                                              : 'bg-[var(--sw-muted)] text-white'
-                                          : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
-                                      }`}
-                                    >
-                                      {opt.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {hasAdminPermission(
-                        actor.role,
-                        'approve_reject_opportunity'
-                      ) ? (
-                        <>
-                          {/* Reason & Private Reviewer Notes */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <FormField label="Decision Reason (Required for Reject / Request Changes)">
-                              {(fieldProps) => (
-                                <TextInput
-                                  {...fieldProps}
-                                  value={moderationReason}
-                                  onChange={(e) =>
-                                    setModerationReason(e.target.value)
-                                  }
-                                  placeholder="e.g. Official notice link verified / Expired deadline..."
-                                />
-                              )}
-                            </FormField>
-                            <FormField label="Internal Reviewer Notes (Kept Strictly Private)">
-                              {(fieldProps) => (
-                                <TextInput
-                                  {...fieldProps}
-                                  value={moderationNotes}
-                                  onChange={(e) =>
-                                    setModerationNotes(e.target.value)
-                                  }
-                                  placeholder="Internal audit note..."
-                                />
-                              )}
-                            </FormField>
-                          </div>
-
-                          {/* Moderator Action Buttons */}
-                          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => handleModerationDecision('approve')}
-                            >
-                              Approve
-                            </Button>
-                            {hasAdminPermission(
-                              actor.role,
-                              'publish_opportunity'
-                            ) && (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() =>
-                                  handleModerationDecision('approve_and_publish')
-                                }
-                              >
-                                Approve &amp; Publish
-                              </Button>
-                            )}
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() =>
-                                handleModerationDecision('request_changes')
-                              }
-                            >
-                              Request Changes
-                            </Button>
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => handleModerationDecision('reject')}
-                            >
-                              Reject Listing
-                            </Button>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="support-soft-panel p-3 text-xs text-[var(--sw-muted)] flex items-center gap-2">
-                          <Lock className="w-4 h-4 text-[var(--sw-accent)]" />
-                          <span>
-                            Read-only access: {ADMIN_ROLE_LABELS[actor.role]}{' '}
-                            cannot approve, publish, request changes, or reject
-                            listings.
-                          </span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-              )}
-
-              {moderationTab === 'student_reports' && (
-              <div className="support-surface p-6 space-y-4">
-                <h2 className="font-display font-bold text-base text-[var(--sw-ink)] flex items-center gap-2">
-                  <Flag className="w-4 h-4 text-[var(--sw-amber)]" />
-                  <span>
-                    Flagged Opportunities Queue ({reports.length} total flags)
-                  </span>
-                </h2>
-                {overviewStatus === 'loading' &&
-                overviewPayload?.domains.reports.status !== 'available' ? (
-                  <ExperienceState
-                    kind="loading"
-                    variant="inline"
-                    skeleton="list"
-                    skeletonCount={2}
-                    title="Loading flagged opportunity reports"
-                    description="Checking Firestore issue reports submitted by students."
-                  />
-                ) : overviewPayload?.domains.reports.status === 'unavailable' ||
-                  (overviewError &&
-                    overviewPayload?.domains.reports.status !== 'available') ? (
-                  <ExperienceState
-                    kind={isOffline ? 'offline' : 'unavailable'}
-                    variant="inline"
-                    title={
-                      isOffline
-                        ? 'Offline connection'
-                        : 'Student report queue unavailable'
-                    }
-                    description={sanitizeUserFacingError(
-                      overviewPayload?.domains.reports.message || overviewError
-                    )}
-                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
-                    retryLabel="Retry"
-                  />
-                ) : reports.length === 0 ? (
-                  <ExperienceState
-                    kind="empty"
-                    variant="inline"
-                    title="No student flags or issue reports queued"
-                    description="Submitted student issue reports and verification flags will appear here for review."
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    {reports.map((rep) => (
-                      <div
-                        key={rep.id}
-                        className="support-soft-panel p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-[var(--sw-ink)]">
-                              {rep.opportunityTitle}
-                            </span>
-                            <span className="px-2 py-0.5 rounded support-status-warn text-[10px]">
-                              {rep.reason}
-                            </span>
-                            <span className="font-mono text-[10px] text-[var(--sw-accent)]">
-                              Status: {rep.status}
-                            </span>
-                          </div>
-                          <p className="text-[var(--sw-muted)]">{rep.details}</p>
-                        </div>
-                        {rep.status === 'open' &&
-                          hasAdminPermission(
-                            actor.role,
-                            'manage_moderation_flags'
-                          ) && (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              type="text"
-                              value={flagResolutionNotes[rep.id] || ''}
-                              onChange={(e) =>
-                                setFlagResolutionNotes((prev) => ({
-                                  ...prev,
-                                  [rep.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Resolution explanation..."
-                              className="px-3 py-1.5 rounded-lg border border-[var(--sw-border)] text-xs text-[var(--sw-ink)]"
-                            />
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() =>
-                                handleResolveOrDismissFlag(rep, 'resolved')
-                              }
-                            >
-                              Resolve
-                            </Button>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() =>
-                                handleResolveOrDismissFlag(rep, 'dismissed')
-                              }
-                            >
-                              Dismiss
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              )}
-            </div>
+          {['moderation','org_verification','org_campaigns'].includes(activeSection) && (
+            <AdminModerationHubWorkspace key={actor.uid+activeSection} actor={actor}
+              getToken={adminToken} preventSelfApproval={preventSelfApproval}
+              initialOpportunityId={activeSection==='moderation'?activeModerationOppId:null}
+              initialQueueKind={activeSection==='org_verification'?'organization':activeSection==='org_campaigns'?'campaign':'all'}
+              onRefreshParentOverview={()=>setOverviewRefreshCounter(c=>c+1)} />
           )}
 
           {/* =================================================================
               SECTION 5: AUTHORITATIVE SOURCE MANAGEMENT STUDIO (D06.03)
              ================================================================= */}
+          {activeSection==='sources' && hasAdminPermission(actor.role,'manage_sources') && <AdminEmployerSources key={actor.uid} getToken={adminToken}/>}
           {activeSection === 'sources' && (
             <DurableSourceWorkspace
               key={actor.uid}
@@ -3191,12 +2693,7 @@ export function AdminDashboardWorkspace({
                 setModerationTab('all_pending');
                 setActiveSection('moderation');
               }}
-              getToken={async () => {
-                if (!user || user.uid !== actor.uid) {
-                  throw new Error('Admin session unavailable');
-                }
-                return user.getIdToken(false);
-              }}
+              getToken={adminToken}
             />
           )}
 
@@ -3204,201 +2701,12 @@ export function AdminDashboardWorkspace({
               SECTION 6: CATEGORIES, ORGANIZATIONS & TAGS
              ================================================================= */}
           {(activeSection === 'programs_exams' || activeSection === 'programs') && hasAdminPermission(actor.role, 'view_opportunities_cms') && (
-            <AdminProgramExamWorkspace key={actor.uid} getToken={async () => {
-              if (!user || user.uid !== actor.uid) throw Error('Admin session unavailable');
-              return user.getIdToken(false);
-            }} canEdit={hasAdminPermission(actor.role, 'manage_taxonomy') || hasAdminPermission(actor.role, 'edit_opportunity')} canPublish={hasAdminPermission(actor.role, 'publish_opportunity')} canArchive={hasAdminPermission(actor.role, 'archive_expire_opportunity')} onRefreshParentOverview={() => setOverviewRefreshCounter(c => c + 1)} />
+            <AdminProgramExamWorkspace key={actor.uid} getToken={adminToken} canEdit={hasAdminPermission(actor.role, 'manage_taxonomy') || hasAdminPermission(actor.role, 'edit_opportunity')} canPublish={hasAdminPermission(actor.role, 'publish_opportunity')} canArchive={hasAdminPermission(actor.role, 'archive_expire_opportunity')} onRefreshParentOverview={() => setOverviewRefreshCounter(c => c + 1)} />
           )}
           {(activeSection === 'ingestion_monitoring' || activeSection === 'workers') && hasAdminPermission(actor.role, 'view_admin_dashboard') && (
-            <AdminIngestionMonitoringWorkspace key={actor.uid} canManageSources={hasAdminPermission(actor.role, 'manage_sources')} getToken={async () => {
-              if (!user || user.uid !== actor.uid) throw Error('Admin session unavailable');
-              return user.getIdToken(false);
-            }} onOpenSources={() => setActiveSection('sources')} onOpenModeration={() => setActiveSection('moderation')} onRefreshParentOverview={() => setOverviewRefreshCounter(c => c + 1)} />
+            <AdminIngestionMonitoringWorkspace key={actor.uid} canManageSources={hasAdminPermission(actor.role, 'manage_sources')} getToken={adminToken} onOpenSources={() => setActiveSection('sources')} onOpenModeration={() => setActiveSection('moderation')} onRefreshParentOverview={() => setOverviewRefreshCounter(c => c + 1)} />
           )}
-          {activeSection === 'categories' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Taxonomy Manager: Categories, Organizations &amp; Tags
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)] mt-1">
-                  Manage canonical categories, verified organizations (with
-                  duplicate-name prevention), and discovery tags.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Canonical Categories */}
-                <div className="support-surface p-5 space-y-3">
-                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                    Canonical Opportunity Categories ({categories.length})
-                  </h2>
-                  <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
-                    {categories.map((cat) => {
-                      const count = opportunities.filter(
-                        (o) => !o.isDemoData && o.category === cat.id
-                      ).length;
-                      return (
-                        <div
-                          key={cat.id}
-                          className="support-soft-panel p-3 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-[var(--sw-ink)]">
-                              {cat.name}{' '}
-                              <span className="font-mono text-[var(--sw-accent)] tabular-nums">
-                                ({count} listings)
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-[var(--sw-muted)]">
-                              {cat.description}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={
-                              !hasAdminPermission(actor.role, 'manage_taxonomy')
-                            }
-                            onClick={() => {
-                              if (
-                                !hasAdminPermission(
-                                  actor.role,
-                                  'manage_taxonomy'
-                                )
-                              ) {
-                                return;
-                              }
-                              setCategories((prev) =>
-                                prev.map((c) =>
-                                  c.id === cat.id
-                                    ? { ...c, active: !c.active }
-                                    : c
-                                )
-                              );
-                            }}
-                            className={`px-2.5 py-1 rounded text-[10px] font-semibold ${
-                              hasAdminPermission(actor.role, 'manage_taxonomy')
-                                ? 'cursor-pointer'
-                                : 'opacity-60 cursor-not-allowed'
-                            } ${
-                              cat.active
-                                ? 'support-status-ok'
-                                : 'bg-[var(--sw-surface)] text-[var(--sw-muted)] border border-[var(--sw-border)]'
-                            }`}
-                          >
-                            {cat.active ? 'Active' : 'Inactive'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Organizations Directory */}
-                <div className="support-surface p-5 space-y-4">
-                  <h2 className="font-display font-bold text-sm text-[var(--sw-ink)] flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-[var(--sw-accent)]" />
-                    <span>
-                      Verified Organization Directory ({organizations.length})
-                    </span>
-                  </h2>
-                  {hasAdminPermission(actor.role, 'manage_taxonomy') && (
-                    <form
-                      onSubmit={handleAddOrganization}
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-                    >
-                      <TextInput
-                        value={newOrgForm.name}
-                        onChange={(e) =>
-                          setNewOrgForm((p) => ({ ...p, name: e.target.value }))
-                        }
-                        placeholder="Organization Name"
-                      />
-                      <TextInput
-                        value={newOrgForm.website}
-                        onChange={(e) =>
-                          setNewOrgForm((p) => ({
-                            ...p,
-                            website: e.target.value,
-                          }))
-                        }
-                        placeholder="https://official-website.org"
-                      />
-                      <div className="sm:col-span-2 flex justify-end">
-                        <Button type="submit" variant="secondary" size="sm">
-                          Add Organization
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-
-                  <div className="space-y-2 max-h-[250px] overflow-y-auto pr-1">
-                    {organizations.map((org) => (
-                      <div
-                        key={org.id}
-                        className="support-soft-panel p-3 flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <div className="font-semibold text-[var(--sw-ink)]">
-                            {org.name}
-                          </div>
-                          <div className="text-[11px] text-[var(--sw-muted)]">
-                            {org.organizationType} · {org.website}
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded support-status-ok text-[10px] font-semibold">
-                          {org.verificationState}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Discovery Tags */}
-              <div className="support-surface p-5 space-y-3">
-                <h2 className="font-display font-bold text-sm text-[var(--sw-ink)]">
-                  Standardized Discovery Tags
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {tags.map((t) => {
-                    const canManageTax = hasAdminPermission(
-                      actor.role,
-                      'manage_taxonomy'
-                    );
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        disabled={!canManageTax}
-                        onClick={() => {
-                          if (!canManageTax) return;
-                          setTags((prev) =>
-                            prev.map((item) =>
-                              item.id === t.id
-                                ? { ...item, active: !item.active }
-                                : item
-                            )
-                          );
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
-                          canManageTax
-                            ? 'cursor-pointer'
-                            : 'opacity-60 cursor-not-allowed'
-                        } ${
-                          t.active
-                            ? 'support-status-ok'
-                            : 'bg-[var(--sw-soft)] text-[var(--sw-muted)] border-[var(--sw-border)]'
-                        }`}
-                      >
-                        #{t.label} ({t.active ? 'Active' : 'Muted'})
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+          {activeSection === 'categories' && jobLibrary}
 
           {/* =================================================================
               SECTION 7: AUTHORITATIVE ANALYTICS & OPERATIONAL INTELLIGENCE (D06.08)
@@ -3409,12 +2717,7 @@ export function AdminDashboardWorkspace({
                 key={`${actor.uid}-analytics`}
                 actor={actor}
                 initialTab="catalogue"
-                getToken={async () => {
-                  if (!user || user.uid !== actor.uid) {
-                    throw new Error('Admin session unavailable');
-                  }
-                  return user.getIdToken(false);
-                }}
+                getToken={adminToken}
                 onOpenIngestionMonitoring={() => {
                   setActiveSection('ingestion_monitoring');
                 }}
@@ -3450,20 +2753,11 @@ export function AdminDashboardWorkspace({
               {/* Header Banner */}
               <div className="support-surface p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                      Monetization, Commercial Packages &amp; Pricing Strategy
+                      <div className="flex flex-wrap gap-3"><h1 className="text-xl font-bold">Monetization &amp; Plans
                     </h1>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-ok">
-                      Discovery Forever Free
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold support-status-warn">
-                      Zero Gateway Dependency
-                    </span>
+                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">Sample only</span>
                   </div>
-                  <p className="text-xs text-[var(--sw-muted)] mt-1">
-                    Free-first architecture: core opportunity search, Student Passport matching, and 7-day deadline alerts are permanently free. Commercial models monetize deep preparation roadmaps, employer listings, and campus placement radar without selling student data.
-                  </p>
+                  <p className="mt-2 text-sm">Explore sample plans and revenue estimates. Billing is off. Changes here do not affect live accounts.</p>
                 </div>
 
                 {/* Sub-tab Navigation */}
@@ -4112,22 +3406,18 @@ export function AdminDashboardWorkspace({
 
           {activeSection === 'users' &&
             hasAdminPermission(actor.role, 'view_users_and_roles') && (
+              <><AdminAccountDirectory key={'accounts-'+actor.uid} getToken={adminToken}/>
               <AdminPeopleOrgsWorkspace
                 key={actor.uid}
                 actor={actor}
-                getToken={async () => {
-                  if (!user || user.uid !== actor.uid) {
-                    throw new Error('Admin session unavailable');
-                  }
-                  return user.getIdToken(false);
-                }}
+                getToken={adminToken}
                 onOpenOrganizationVerification={() => {
                   setActiveSection('org_verification');
                 }}
                 onRefreshParentOverview={() =>
                   setOverviewRefreshCounter((c) => c + 1)
                 }
-              />
+              /></>
             )}
 
           {/* =================================================================
@@ -4139,12 +3429,7 @@ export function AdminDashboardWorkspace({
                 key={`${actor.uid}-audit`}
                 actor={actor}
                 initialTab="audit"
-                getToken={async () => {
-                  if (!user || user.uid !== actor.uid) {
-                    throw new Error('Admin session unavailable');
-                  }
-                  return user.getIdToken(false);
-                }}
+                getToken={adminToken}
                 onOpenIngestionMonitoring={() => {
                   setActiveSection('ingestion_monitoring');
                 }}
@@ -4179,12 +3464,7 @@ export function AdminDashboardWorkspace({
             <AdminSettingsWorkspace
               key={`${actor.uid}-settings`}
               actor={actor}
-              getToken={async () => {
-                if (!user || user.uid !== actor.uid) {
-                  throw new Error('Admin session unavailable');
-                }
-                return user.getIdToken(false);
-              }}
+              getToken={adminToken}
               onOpenSources={() => {
                 setActiveSection('sources');
               }}
@@ -4204,642 +3484,11 @@ export function AdminDashboardWorkspace({
             <AdminSupportInboxWorkspace
               key={`${actor.uid}-support`}
               actor={actor}
-              getToken={async () => {
-                if (!user || user.uid !== actor.uid) {
-                  throw new Error('Admin session unavailable');
-                }
-                return user.getIdToken(false);
-              }}
+              getToken={adminToken}
             />
           )}
 
-          {/* =================================================================
-              SECTION 11: ORGANIZATION VERIFICATION & SUBMISSIONS
-             ================================================================= */}
-          {activeSection === 'org_verification' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Organization Verification Queue &amp; Partner Submissions
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Review employer, university, startup, government, and
-                  nonprofit verification requests and moderate organization
-                  opportunity submissions. Rejection, suspension, and
-                  requests for more information require a mandatory reason and
-                  write an immutable audit event.
-                </p>
-              </div>
 
-              {/* Verification Status Filter Bar */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    'all',
-                    'Pending Verification',
-                    'Under Review',
-                    'Needs More Information',
-                    'Verified',
-                    'Rejected',
-                    'Suspended',
-                  ] as const
-                ).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setOrgVerificationFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      orgVerificationFilter === st
-                        ? 'bg-[var(--sw-action)] text-white'
-                        : 'bg-[var(--sw-surface)] border border-[var(--sw-border)] text-[var(--sw-muted)] hover:text-[var(--sw-ink)]'
-                    }`}
-                  >
-                    {st === 'all' ? 'All Organizations' : st}
-                  </button>
-                ))}
-              </div>
-
-              {/* Organizations Queue */}
-              <div className="space-y-4">
-                {overviewStatus === 'loading' &&
-                overviewPayload?.domains.organizations.status !== 'available' ? (
-                  <ExperienceState
-                    kind="loading"
-                    variant="section"
-                    skeleton="list"
-                    skeletonCount={3}
-                    title="Loading organization verification queue"
-                    description="Fetching partner organizations and verification evidence from Firestore."
-                  />
-                ) : overviewPayload?.domains.organizations.status === 'unavailable' ||
-                  (overviewError &&
-                    overviewPayload?.domains.organizations.status !== 'available') ? (
-                  <ExperienceState
-                    kind={isOffline ? 'offline' : 'unavailable'}
-                    variant="section"
-                    title={
-                      isOffline
-                        ? 'Offline connection'
-                        : 'Organization verification queue unavailable'
-                    }
-                    description={sanitizeUserFacingError(
-                      overviewPayload?.domains.organizations.message || overviewError
-                    )}
-                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
-                    retryLabel="Retry loading organizations"
-                  />
-                ) : orgAccounts.filter((o) =>
-                    orgVerificationFilter === 'all'
-                      ? true
-                      : o.verificationStatus === orgVerificationFilter
-                  ).length === 0 ? (
-                  <ExperienceState
-                    kind={orgAccounts.length === 0 ? 'empty' : 'no-search-results'}
-                    variant="section"
-                    title={
-                      orgAccounts.length === 0
-                        ? 'No organization accounts queued'
-                        : 'No organizations match this verification status'
-                    }
-                    description={
-                      orgAccounts.length === 0
-                        ? 'Registered employers, universities, and nonprofits awaiting verification will appear here.'
-                        : 'Reset the verification status filter to inspect all organization accounts.'
-                    }
-                    secondaryActionLabel={
-                      orgVerificationFilter !== 'all' ? 'Show all organizations' : undefined
-                    }
-                    onSecondaryAction={
-                      orgVerificationFilter !== 'all'
-                        ? () => setOrgVerificationFilter('all')
-                        : undefined
-                    }
-                  />
-                ) : (
-                  orgAccounts
-                    .filter((o) =>
-                      orgVerificationFilter === 'all'
-                        ? true
-                        : o.verificationStatus === orgVerificationFilter
-                    )
-                    .map((org) => {
-                    const handleOrgDecision = (
-                      decision: AdminOrgVerificationDecision
-                    ) => {
-                      const res = executeAdminOrganizationVerificationDecision({
-                        organization: org,
-                        adminActor: actor,
-                        decision,
-                        decisionReason: orgDecisionReasons[org.id] || '',
-                        internalReviewerNotes: orgInternalNotes[org.id] || '',
-                      });
-                      if (!res.success || !res.updatedOrganization) {
-                        setBannerMessage({
-                          type: 'error',
-                          text: res.error || 'Verification decision failed.',
-                        });
-                        return;
-                      }
-                      const nextOrgs = orgAccounts.map((item) =>
-                        item.id === res.updatedOrganization!.id
-                          ? res.updatedOrganization!
-                          : item
-                      );
-                      setOrgAccounts(nextOrgs);
-                      try {
-                        localStorage.setItem(
-                          ORG_STORAGE_KEYS.ORGANIZATIONS,
-                          JSON.stringify(nextOrgs)
-                        );
-                      } catch {
-                        // ignore
-                      }
-                      if (res.auditEvent) {
-                        const nextAudit = [res.auditEvent, ...auditLogs];
-                        setAuditLogs(nextAudit);
-                        try {
-                          localStorage.setItem(
-                            ADMIN_STORAGE_KEYS.AUDIT_LOGS,
-                            JSON.stringify(nextAudit)
-                          );
-                        } catch {
-                          // ignore
-                        }
-                      }
-                      setBannerMessage({
-                        type: 'success',
-                        text: `Updated "${org.displayName}" verification status to ${res.updatedOrganization.verificationStatus}.`,
-                      });
-                    };
-
-                    return (
-                      <div
-                        key={org.id}
-                        className="support-surface p-5 space-y-4 text-xs"
-                      >
-                        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                          <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-display font-bold text-base text-[var(--sw-ink)]">
-                                {org.displayName}
-                              </span>
-                              <span className="text-[var(--sw-accent)] font-mono">
-                                [{org.organizationType}]
-                              </span>
-                              <span className="text-[var(--sw-muted)]">
-                                · Status:{' '}
-                                <strong className="text-[var(--sw-ink)]">
-                                  {org.verificationStatus}
-                                </strong>
-                              </span>
-                            </div>
-                            <div className="text-[var(--sw-muted)]">
-                              Legal Name: {org.legalName} · Website:{' '}
-                              <a
-                                href={org.officialWebsite}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[var(--sw-accent)] underline"
-                              >
-                                {org.officialWebsite}
-                              </a>{' '}
-                              · Registration ID:{' '}
-                              <span className="font-mono text-[var(--sw-ink)]">
-                                {org.registrationIdentifier || 'None provided'}
-                              </span>
-                            </div>
-                            <div className="text-[var(--sw-muted)]">
-                              Representative: {org.representativeName} (
-                              {org.representativeDesignation} ·{' '}
-                              {org.representativeWorkEmail})
-                            </div>
-                            <div className="support-soft-panel p-3 text-[var(--sw-muted)]">
-                              <strong className="text-[var(--sw-ink)]">
-                                Authority Proof:{' '}
-                              </strong>
-                              {org.authorityProofSummary}
-                            </div>
-                          </div>
-                        </div>
-
-                        {hasAdminPermission(
-                          actor.role,
-                          'approve_reject_opportunity'
-                        ) && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--sw-border)]">
-                            <TextInput
-                              value={orgDecisionReasons[org.id] || ''}
-                              onChange={(e) =>
-                                setOrgDecisionReasons((p) => ({
-                                  ...p,
-                                  [org.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Decision reason (required for Reject / Suspend / More Info)..."
-                            />
-                            <TextInput
-                              value={orgInternalNotes[org.id] || ''}
-                              onChange={(e) =>
-                                setOrgInternalNotes((p) => ({
-                                  ...p,
-                                  [org.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Private internal reviewer notes..."
-                            />
-                            <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() =>
-                                  handleOrgDecision('approve_verified')
-                                }
-                              >
-                                Approve Verification
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() =>
-                                  handleOrgDecision('under_review')
-                                }
-                              >
-                                Mark Under Review
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() =>
-                                  handleOrgDecision('request_more_info')
-                                }
-                              >
-                                Request Additional Evidence
-                              </Button>
-                              <Button
-                                variant="danger"
-                                size="sm"
-                                onClick={() => handleOrgDecision('reject')}
-                              >
-                                Reject Verification
-                              </Button>
-                              <Button
-                                variant="danger"
-                                size="sm"
-                                onClick={() => handleOrgDecision('suspend')}
-                              >
-                                Suspend Organization
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Organization Opportunity Submissions Queue */}
-              <div className="support-surface p-6 space-y-4">
-                <h2 className="font-display font-bold text-base text-[var(--sw-ink)]">
-                  Organization Opportunity Submissions ({orgSubmissions.length})
-                </h2>
-                {overviewStatus === 'loading' &&
-                overviewPayload?.domains.submissions.status !== 'available' ? (
-                  <ExperienceState
-                    kind="loading"
-                    variant="inline"
-                    skeleton="list"
-                    skeletonCount={2}
-                    title="Loading organization submissions"
-                    description="Fetching partner-submitted opportunity drafts from Firestore."
-                  />
-                ) : overviewPayload?.domains.submissions.status === 'unavailable' ||
-                  (overviewError &&
-                    overviewPayload?.domains.submissions.status !== 'available') ? (
-                  <ExperienceState
-                    kind={isOffline ? 'offline' : 'unavailable'}
-                    variant="inline"
-                    title={
-                      isOffline
-                        ? 'Offline connection'
-                        : 'Organization submissions unavailable'
-                    }
-                    description={sanitizeUserFacingError(
-                      overviewPayload?.domains.submissions.message || overviewError
-                    )}
-                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
-                    retryLabel="Retry"
-                  />
-                ) : orgSubmissions.length === 0 ? (
-                  <ExperienceState
-                    kind="empty"
-                    variant="inline"
-                    title="No organization opportunity submissions queued"
-                    description="Submissions sent by verified partner organizations for moderation will appear here."
-                  />
-                ) : (
-                <div className="space-y-3">
-                  {orgSubmissions.map((sub) => {
-                    const handleReviewSub = async (
-                      action:
-                        | 'approve'
-                        | 'approve_and_publish'
-                        | 'request_changes'
-                        | 'reject'
-                    ) => {
-                      const existingOpp =
-                        opportunities.find((o) => o.id === sub.id) || null;
-                      const res = executeAdminReviewOnOrgSubmission({
-                        submission: sub,
-                        existingOpportunity: existingOpp,
-                        adminActor: actor,
-                        action,
-                        feedbackForOrganization:
-                          orgSubmissionFeedback[sub.id] || '',
-                      });
-                      if (
-                        !res.success ||
-                        !res.updatedSubmission ||
-                        !res.updatedOpportunity
-                      ) {
-                        setBannerMessage({
-                          type: 'error',
-                          text: res.error || 'Submission moderation failed.',
-                        });
-                        return;
-                      }
-                      const nextOpps = opportunities.some(
-                        (o) => o.id === res.updatedOpportunity!.id
-                      )
-                        ? opportunities.map((o) =>
-                            o.id === res.updatedOpportunity!.id
-                              ? res.updatedOpportunity!
-                              : o
-                          )
-                        : [res.updatedOpportunity, ...opportunities];
-                      const persisted = await persistOpportunities(
-                        nextOpps,
-                        res.updatedOpportunity,
-                        !existingOpp
-                      );
-                      if (!persisted.ok) {
-                        setBannerMessage({
-                          type: 'error',
-                          text:
-                            persisted.error ||
-                            'Submission decision could not be persisted.',
-                        });
-                        return;
-                      }
-                      const nextSubs = orgSubmissions.map((s) =>
-                        s.id === res.updatedSubmission!.id
-                          ? res.updatedSubmission!
-                          : s
-                      );
-                      setOrgSubmissions(nextSubs);
-                      try {
-                        localStorage.setItem(
-                          ORG_STORAGE_KEYS.SUBMISSIONS,
-                          JSON.stringify(nextSubs)
-                        );
-                      } catch {
-                        // ignore
-                      }
-                      setBannerMessage({
-                        type: 'success',
-                        text: `Submission "${sub.title}" updated to ${ORG_SUBMISSION_STATE_LABELS[res.updatedSubmission.workflowState]}.`,
-                      });
-                    };
-
-                    return (
-                      <div
-                        key={sub.id}
-                        className="support-soft-panel p-4 space-y-3 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="font-semibold text-[var(--sw-ink)]">
-                            {sub.title} · {sub.organizationName}
-                          </div>
-                          <span className="font-mono text-[var(--sw-accent)]">
-                            State: {ORG_SUBMISSION_STATE_LABELS[sub.workflowState]}
-                          </span>
-                        </div>
-                        <p className="text-[var(--sw-muted)]">{sub.summary}</p>
-                        {hasAdminPermission(
-                          actor.role,
-                          'approve_reject_opportunity'
-                        ) && (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <TextInput
-                              value={orgSubmissionFeedback[sub.id] || ''}
-                              onChange={(e) =>
-                                setOrgSubmissionFeedback((p) => ({
-                                  ...p,
-                                  [sub.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Feedback for organization (required for Request Changes / Reject)..."
-                            />
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => handleReviewSub('approve')}
-                            >
-                              Approve
-                            </Button>
-                            {hasAdminPermission(
-                              actor.role,
-                              'publish_opportunity'
-                            ) && (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() =>
-                                  handleReviewSub('approve_and_publish')
-                                }
-                              >
-                                Approve &amp; Publish
-                              </Button>
-                            )}
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => handleReviewSub('request_changes')}
-                            >
-                              Request Changes
-                            </Button>
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => handleReviewSub('reject')}
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* =================================================================
-              SECTION 12: CAMPAIGN MODERATION
-             ================================================================= */}
-          {activeSection === 'org_campaigns' && (
-            <div className="space-y-6">
-              <div className="support-surface p-6 space-y-2">
-                <h1 className="font-display font-bold text-xl text-[var(--sw-ink)]">
-                  Organization Campaign Moderation ({orgCampaigns.length})
-                </h1>
-                <p className="text-xs text-[var(--sw-muted)]">
-                  Review and approve organization recruitment drives,
-                  fellowship cohorts, and scholarship campaigns before they
-                  become publicly visible at <code className="font-mono">/campaigns/[slug]</code>.
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                {overviewStatus === 'loading' &&
-                overviewPayload?.domains.campaigns.status !== 'available' ? (
-                  <ExperienceState
-                    kind="loading"
-                    variant="section"
-                    skeleton="list"
-                    skeletonCount={3}
-                    title="Loading campaign moderation queue"
-                    description="Fetching partner campaign proposals from Firestore."
-                  />
-                ) : overviewPayload?.domains.campaigns.status === 'unavailable' ||
-                  (overviewError &&
-                    overviewPayload?.domains.campaigns.status !== 'available') ? (
-                  <ExperienceState
-                    kind={isOffline ? 'offline' : 'unavailable'}
-                    variant="section"
-                    title={
-                      isOffline
-                        ? 'Offline connection'
-                        : 'Campaign moderation queue unavailable'
-                    }
-                    description={sanitizeUserFacingError(
-                      overviewPayload?.domains.campaigns.message || overviewError
-                    )}
-                    onRetry={() => setOverviewRefreshCounter((c) => c + 1)}
-                    retryLabel="Retry loading campaigns"
-                  />
-                ) : orgCampaigns.length === 0 ? (
-                  <ExperienceState
-                    kind="empty"
-                    variant="section"
-                    title="No organization campaigns awaiting moderation"
-                    description="Partner campaigns submitted for review will appear here before becoming public."
-                  />
-                ) : (
-                orgCampaigns.map((camp) => {
-                  const handleCampDecision = (
-                    decision: 'approve_and_publish' | 'reject' | 'pause'
-                  ) => {
-                    const res = executeAdminCampaignModeration({
-                      campaign: camp,
-                      adminActor: actor,
-                      decision,
-                      reason: campaignModReasons[camp.id] || '',
-                    });
-                    if (!res.success || !res.updatedCampaign) {
-                      setBannerMessage({
-                        type: 'error',
-                        text: res.error || 'Campaign moderation failed.',
-                      });
-                      return;
-                    }
-                    const nextCamps = orgCampaigns.map((c) =>
-                      c.id === res.updatedCampaign!.id
-                        ? res.updatedCampaign!
-                        : c
-                    );
-                    setOrgCampaigns(nextCamps);
-                    try {
-                      localStorage.setItem(
-                        ORG_STORAGE_KEYS.CAMPAIGNS,
-                        JSON.stringify(nextCamps)
-                      );
-                    } catch {
-                      // ignore
-                    }
-                    setBannerMessage({
-                      type: 'success',
-                      text: `Campaign "${camp.title}" updated to ${res.updatedCampaign.status}.`,
-                    });
-                  };
-
-                  return (
-                    <div
-                      key={camp.id}
-                      className="support-surface p-5 space-y-3 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-display font-bold text-base text-[var(--sw-ink)]">
-                          {camp.title} ({camp.organizationName})
-                        </div>
-                        <span className="font-mono text-[var(--sw-accent)]">
-                          Status: {camp.status}
-                        </span>
-                      </div>
-                      <p className="text-[var(--sw-muted)]">{camp.description}</p>
-                      <div className="text-[var(--sw-muted)]">
-                        Window: {camp.startDate} to {camp.endDate} · Linked
-                        Opportunities: {camp.associatedOpportunityIds.length}
-                      </div>
-                      {hasAdminPermission(
-                        actor.role,
-                        'approve_reject_opportunity'
-                      ) && (
-                        <div className="flex flex-wrap items-center gap-2 pt-2">
-                          <TextInput
-                            value={campaignModReasons[camp.id] || ''}
-                            onChange={(e) =>
-                              setCampaignModReasons((p) => ({
-                                ...p,
-                                [camp.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Moderator feedback / rejection reason..."
-                          />
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() =>
-                              handleCampDecision('approve_and_publish')
-                            }
-                          >
-                            Approve &amp; Publish Campaign
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleCampDecision('pause')}
-                          >
-                            Pause
-                          </Button>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() => handleCampDecision('reject')}
-                          >
-                            Reject
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-                )}
-              </div>
-            </div>
-          )}
         </main>
       </div>
 

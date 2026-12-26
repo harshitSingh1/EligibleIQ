@@ -1,3 +1,4 @@
+import {createServerSupabaseClient} from '@/lib/database/supabase-server';
 import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { FieldPath } from 'firebase-admin/firestore';
@@ -240,6 +241,21 @@ export async function GET(req: NextRequest) {
   }
 
   const searchParams = req.nextUrl.searchParams;
+  if(searchParams.get('directory')==='profiles'){
+    const db=createServerSupabaseClient({useServiceRole:true});
+    if(!db) return new Response(null,{status:503});
+    const q=(searchParams.get('q')||'').trim().slice(0,160);
+    const page=Number(searchParams.get('page')||0);
+    if(!Number.isSafeInteger(page)||page<0||page>100000) return new Response(null,{status:400});
+    let query=db.from('profiles').select(
+      'firebase_uid,email,email_verified,display_name,primary_role,account_status,created_at,last_seen_at',
+      {count:'exact'}
+    );
+    if(q) query=query.eq(q.includes('@')?'email':'firebase_uid',q.includes('@')?q.toLowerCase():q);
+    const {data,count,error}=await query.order('created_at',{ascending:false}).order('firebase_uid').range(page*20,page*20+19);
+    if(error) return new Response(null,{status:503});
+    return Response.json({data,count},{headers:{'Cache-Control':'private, no-store'}});
+  }
   const pageSize = clampPageSize(searchParams.get('pageSize'));
   const pageToken = (searchParams.get('pageToken') || '').trim() || undefined;
   const queryText = (searchParams.get('q') || '').trim().slice(0, 120);

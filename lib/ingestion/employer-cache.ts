@@ -73,9 +73,10 @@ export function pagePath(index:FeedIndex,page:number) {
 }
 
 export async function listingForSave(
-  data:{index?:FeedIndex;payload?:unknown},id:string,now:number,
+  data:{index?:FeedIndex;payload?:unknown;hidden?:string[]},id:string,now:number,
   read:(path:string)=>Promise<unknown>
 ) {
+  if(data.hidden?.includes(id)) return undefined;
   const index=data.index;
   if(!index) return currentFeedRows(decodeFeed(data.payload),now).find(o=>o.id===id);
   const page=pageFor(index,id);

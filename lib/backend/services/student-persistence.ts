@@ -1246,9 +1246,11 @@ export async function saveStudentApplication(
         ? existing.data()
         : legacyData ?? existing.data();
 
-    const canonical = !fromFeed && source.exists ? readCatalogueRecord(oppId, source.data() ?? {}) : null;
+    const overridden=fromFeed && source.data()?.hidden?.includes(oppId);
+    const record=overridden ? await tx.get(db.collection('opportunities').doc(oppId)) : source;
+    const canonical = (!fromFeed || overridden) && record.exists ? readCatalogueRecord(oppId, record.data() ?? {}) : null;
     // Only accept an active ID from the server snapshot. Never use submitted job metadata.
-    const sourceRecord = fromFeed
+    const sourceRecord = fromFeed && !overridden
       ? await listingForSave(source.data() ?? {},oppId,Date.now(),async path=>
           (await tx.get(db.doc(path))).data()?.payload)
       : canonical && isLivePublicRecord(canonical) ? canonical : null;

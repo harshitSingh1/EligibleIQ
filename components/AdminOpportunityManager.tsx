@@ -84,6 +84,7 @@ export interface AdminOpportunityManagerProps {
   preventSelfApproval: boolean;
   referenceTimeMs: number | null;
   onCreateNew: () => void;
+  onDeleteOpportunity?: (opp: OpportunityRecord) => Promise<boolean>;
   onEditOpportunity: (opp: OpportunityRecord) => void;
   onPreviewOpportunity: (opp: OpportunityRecord) => void;
   onTransitionOpportunity: (
@@ -155,6 +156,7 @@ export function AdminOpportunityManager({
   preventSelfApproval,
   referenceTimeMs,
   onCreateNew,
+  onDeleteOpportunity,
   onEditOpportunity,
   onPreviewOpportunity,
   onTransitionOpportunity,
@@ -1189,6 +1191,8 @@ export function AdminOpportunityManager({
                     </button>
                   )}
 
+                  {onDeleteOpportunity && <button type="button" className={styles.iconActionBtn}
+                    onClick={()=>void onDeleteOpportunity(opp)}><span className="text-rose-600">Delete</span></button>}
                   {canPublish && lifecycle !== 'published' && hasVerifiedStatus && hasEvidence && (
                     <button
                       type="button"

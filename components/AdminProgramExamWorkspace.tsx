@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
@@ -596,14 +597,11 @@ export default function AdminProgramExamWorkspace({
         <div className={styles.heroCopy}>
           <span className={styles.kicker}>
             <span className={styles.kickerDot} aria-hidden="true" />
-            Authoritative Program &amp; Exam Governance
+            <Link href="/programs">View public directory ↗</Link>
           </span>
-          <h1 id="pe-hero-title" className={styles.heroTitle}>
-            Programs, Application Cycles &amp; Examination Definitions
-          </h1>
+          <h1 id="pe-hero-title" className={styles.heroTitle}>Programs &amp; exams</h1>
           <p className={styles.heroLead}>
-            Maintain recurring student programs with independently recorded cycles, official
-            examination scorecards, and explicit mappings to live verified career opportunities.
+            {canonicalPrograms.length} built-in guides are available to students. Drafts are private edits. Only submitted changes need review. An open application needs its own verified dates.
           </p>
           <div className={styles.heroActions}>
             {canEdit && (
@@ -654,7 +652,7 @@ export default function AdminProgramExamWorkspace({
       {/* Compact Operational Summary */}
       <section className={styles.summaryStrip} aria-label="Authoritative catalogue summary">
         <div className={styles.summaryCell}>
-          <span className={styles.summaryLabel}>Managed Programs</span>
+          <span className={styles.summaryLabel}>Editor copies</span>
           <span className={styles.summaryValue}>{summary.totalPrograms}</span>
           <span className={styles.summaryHint}>{summary.publishedPrograms} published</span>
         </div>
@@ -676,7 +674,7 @@ export default function AdminProgramExamWorkspace({
         <div className={styles.summaryCell}>
           <span className={styles.summaryLabel}>Pending Review</span>
           <span className={styles.summaryValue}>{summary.pendingReviewCount}</span>
-          <span className={styles.summaryHint}>Awaiting publication</span>
+          <span className={styles.summaryHint}>Changes to review</span>
         </div>
       </section>
 
@@ -1007,15 +1005,10 @@ export default function AdminProgramExamWorkspace({
                   <div className={styles.baselineHeader}>
                     <div>
                       <h3 className={styles.baselineTitle}>
-                        Canonical Directory Baseline ({unadoptedCanonicalPrograms.length} available
-                        to onboard)
+                        Public guides without editor copies · {unadoptedCanonicalPrograms.length}
                       </h3>
                       <p className={styles.panelSub}>
-                        These expanded baseline program guides are reference blueprints separate from
-                        live actionable openings. Adopt individual entries or idempotently onboard
-                        missing guides as Draft records without overwriting existing edits or
-                        auto-publishing future cycles.
-                      </p>
+                        Create drafts only for guides you want to revise. Students keep seeing the public version until a verified revision is published.</p>
                     </div>
                     {canEdit && unadoptedCanonicalPrograms.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2">
@@ -1034,7 +1027,7 @@ export default function AdminProgramExamWorkspace({
                               <Plus size={14} aria-hidden="true" />
                               {busyId === 'onboard-batch-programs'
                                 ? 'Onboarding...'
-                                : `Onboard Filtered (${filteredBaselinePrograms.length})`}
+                                : `Create drafts (${filteredBaselinePrograms.length})`}
                             </button>
                           )}
                         <button

@@ -1,3 +1,4 @@
+import {suppressImport} from './job-maintenance';
 import { randomUUID } from 'node:crypto';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
@@ -37,6 +38,7 @@ import {
   type LegacyReconciliationPlanSummary,
 } from './records';
 
+const opportunityIdValid=(id:string)=>DOC_ID_REGEX.test(id)||/^feed-[\w.-]{1,175}$/.test(id);
 const DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 export const CATALOGUE_FIRESTORE_BATCH_SIZE = 250;
 export const CATALOGUE_MAX_SCAN_RECORDS = 5000;
@@ -800,7 +802,7 @@ export async function lookupPublicOpportunityByIdOrSlugServer(
     return null;
   };
 
-  if (DOC_ID_REGEX.test(cleanId)) {
+  if (opportunityIdValid(cleanId)) {
     const publicDocRef = db.collection('publicOpportunities').doc(cleanId);
     if (typeof publicDocRef.get === 'function') {
       const pubSnap = await publicDocRef.get().catch(() => null);
@@ -937,7 +939,7 @@ export async function checkPublicOpportunityStatus(
     return null;
   };
 
-  if (DOC_ID_REGEX.test(cleanId)) {
+  if (opportunityIdValid(cleanId)) {
     const snap = await db.collection('opportunities').doc(cleanId).get();
     if (snap.exists) {
       const evaluated = evaluateDocForExpired(
@@ -1303,7 +1305,7 @@ export async function upsertAdminOpportunityServer(
   const verified = requireAdminPerm(actor, requiredPermission);
   const validated = validateOpportunityPayloadInput(input);
   const requestedId = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : null;
-  if (requestedId && !DOC_ID_REGEX.test(requestedId)) {
+  if (requestedId && !opportunityIdValid(requestedId)) {
     throw new CatalogueServiceError('VALIDATION_ERROR', 'Invalid opportunity ID format.', 400);
   }
 
@@ -1481,6 +1483,7 @@ export async function upsertAdminOpportunityServer(
     ) {
       const safePublic = publicCatalogueRecord(canonicalDoc);
       tx.set(publicRef, stripUndefined({ ...safePublic, publishedAt: nowIso }));
+      suppressImport(db,tx,oppId);
       publicProjectionSynced = true;
     } else {
       if (targetStatus === 'published' && options.requirePublicProjectionOnPublish) {
@@ -1570,7 +1573,7 @@ export async function moderateOpportunityServer(
   auditEventId: string;
 }> {
   const oppId = typeof input.opportunityId === 'string' ? input.opportunityId.trim() : '';
-  if (!oppId || !DOC_ID_REGEX.test(oppId)) {
+  if (!oppId || !opportunityIdValid(oppId)) {
     throw new CatalogueServiceError('VALIDATION_ERROR', 'Valid opportunityId is required.', 400);
   }
   if (
@@ -1799,6 +1802,7 @@ export async function moderateOpportunityServer(
           publishedAt: nowIso,
         })
       );
+      suppressImport(db,tx,oppId);
       publicProjectionSynced = true;
     } else {
       tx.delete(publicRef);
@@ -3782,6 +3786,7 @@ export async function applyPublishedReconciliationMutationServer(
           publishedAt: nowIso,
         })
       );
+
       publicProjectionSynced = true;
     } else {
       tx.delete(publicRef);

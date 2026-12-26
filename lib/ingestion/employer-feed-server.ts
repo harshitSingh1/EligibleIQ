@@ -1,3 +1,4 @@
+import {purgeExpiredJobs} from '../catalogue/job-maintenance';
 import {pages,readPage} from './hiring-contact';
 import {randomUUID} from 'node:crypto';
 import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
@@ -40,6 +41,7 @@ async function fetchBoard(b:Board | typeof pages[number],counts:{raw:number; rej
 const registry=[...boards,...pages];
 type Source=typeof registry[number];
 const keyOf=(b:Source)=>'url' in b?'direct-'+b.key:boardKey(b);
+export const employerSources=registry.map(b=>({key:keyOf(b),name:'url' in b?b.organization:b.employer}));
 const needsRefresh=(data:FirebaseFirestore.DocumentData,now:number)=>
   !(data.leaseUntil>now) && (data.parserVersion!==parserVersion ||
     data.boardCount!==registry.length || !(data.nextCheck>now));
@@ -57,7 +59,7 @@ export async function employerFeed(page=0,generation='') {
       ? index.ends.length?unpackPage((await tx.get(db.doc(pagePath(index,page)))).data()?.payload):{}
       : decodeFeed(data.payload);
     const warm=page===0 && needsRefresh(data,now);
-    return {warm,rows:currentFeedRows(store,now),checked:data.checked||0,
+    return {warm,rows:currentFeedRows(store,now).filter(o=>!data.hidden?.includes(o.id)),checked:data.checked||0,
       configured:registry.length,refreshed:data.refreshed||0,
       generation:index?.generation||'',nextPage:index && page+1<index.ends.length?page+1:null,
       refreshing:warm||data.leaseUntil>now};
@@ -92,7 +94,8 @@ export async function refreshEmployerFeed() {
     const key=keyOf(b);
     if(old?.sources[key]) sources[key]=old.sources[key];
   }
-  const queue=registry.filter(b=>dueAt(sources[keyOf(b)])<=start)
+  const enabled=registry.filter(b=>!previous.paused?.includes(keyOf(b)));
+  const queue=enabled.filter(b=>dueAt(sources[keyOf(b)])<=start)
     .sort((a,b)=>dueAt(sources[keyOf(a)])-dueAt(sources[keyOf(b)]));
   let refreshed=0;
   const failed:string[]=[];
@@ -119,7 +122,7 @@ export async function refreshEmployerFeed() {
   const keys=new Set(registry.map(keyOf));
   for(const [key,s] of Object.entries(store)) {
     if(!keys.has(key)||checked-s.checked>=48*hour) delete store[key];
-    else s.rows=s.rows.filter(o=>(getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)>checked);
+    else s.rows=s.rows.filter(o=>!previous.hidden?.includes(o.id)&&(getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)>checked);
   }
   const active=Object.values(store).reduce((sum,s)=>sum+s.rows.length,0);
   const chunks=packFeed(store);
@@ -130,11 +133,13 @@ export async function refreshEmployerFeed() {
     chunks.slice(i,i+8).forEach((chunk,j)=>batch.set(db.doc(pagePath(index,i+j)),{payload:chunk.payload,created:checked}));
     await batch.commit();
   }
-  const nextCheck=Math.max(checked+60_000,Math.min(...registry.map(b=>dueAt(sources[keyOf(b)]))));
+  const nextCheck=Math.max(checked+60_000,Math.min(checked+24*hour,...enabled.map(b=>dueAt(sources[keyOf(b)]))));
   await db.runTransaction(async tx=>{
-    if((await tx.get(doc)).data()?.owner!==generation) throw Error('Refresh superseded');
-    tx.set(doc,{index,active,parserVersion,boardCount:registry.length,checked,refreshed,failed,leaseUntil:0,nextCheck});
+    const current=(await tx.get(doc)).data();
+    if(current?.owner!==generation) throw Error('Refresh superseded');
+    tx.set(doc,{paused:current?.paused??[],hidden:current?.hidden??[],index,active,parserVersion,boardCount:registry.length,checked,refreshed,failed,leaseUntil:0,nextCheck});
   });
+  await purgeExpiredJobs(db,checked).catch(()=>console.error('Expired job cleanup interrupted'));
   console.info('Employer refresh',{refreshed,failed:failed.length,deferred:queue.length-refreshed-failed.length,
     active,pages:chunks.length});
   // Include abandoned writes from interrupted runs. Never delete the current generation.
