@@ -43,3 +43,10 @@
 @media(max-width:840px){.layout{grid-template-columns:1fr;gap:20px}.plan{position:static;max-height:none}.orbit{width:150px}}
 @media(max-width:620px){.orbit{position:absolute;right:-10px;top:10px;width:64px;z-index:-1}.orbit svg{width:22px}.orbit b{display:none}.hero h1{max-width:85%}.path{padding:0}.path:before{display:none}.path article,.plan{padding:18px}.pin{position:static;float:left;width:32px;height:32px;border-radius:10px;margin-right:10px}.path h2{clear:both;padding-top:7px}.path small{min-height:32px;display:flex;align-items:center}.hero small{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.orbit span{animation:none}.page a{transition:none;transform:none}}
+
+.questions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.questions a{border:1px solid var(--eiq-border);border-radius:24px;background:var(--eiq-surface);padding:10px 15px}
+.questions a:hover{box-shadow:0 4px 14px #5238bf20}
+.path article:target{outline:2px solid var(--tint);outline-offset:3px}
+.plan [role=status]{line-height:1.5}
+@media(max-width:620px){.questions a{padding:9px 11px;font-size:13px}}
