@@ -23,7 +23,7 @@ import { CATEGORY_PILLARS } from '@/lib/discovery/category-config';
 import type { CategoryPillarId } from '@/lib/discovery/discovery-types';
 import { generateSearchSuggestions } from '@/lib/discovery/search';
 import { isLivePublicRecord, VERIFIED_STATUSES } from '@/lib/catalogue/records';
-import OpportunityUniverse from './home/OpportunityUniverse';
+import MatchHero from './home/MatchHero';
 import ExperienceState, {
   RefreshFreshnessBar,
 } from './ExperienceState';
@@ -731,18 +731,9 @@ export function EligibleIQHomepage({
         ];
 
   return (
-    <div className="universe-home">
-      <section className="uh-hero" aria-labelledby="uh-title">
-        <div className="uh-hero-copy">
-          <span className="uh-eyebrow">
-            <span /> Student opportunities
-          </span>
-          <h1 id="uh-title">
-            Find your next <em>big break.</em>
-          </h1>
-          <p>
-            Explore internships, scholarships and jobs. Check your fit before you apply.
-          </p>
+    <div className="universe-home" style={{gridTemplateColumns:"minmax(0, 1fr)"}}>
+      <MatchHero onMatch={onOpenPassport} onExplore={()=>onExploreOpportunities()}/>
+      <div className="mx-auto w-full max-w-2xl min-w-0">
           <div ref={searchWrapRef} className="uh-search-wrap">
             <form
               className="uh-search"
@@ -841,27 +832,8 @@ export function EligibleIQHomepage({
               </div>
             )}
           </div>
-          <div className="uh-actions">
-            <button
-              type="button"
-              className="uh-primary"
-              onClick={() => onExploreOpportunities()}
-            >
-              Explore all paths <ArrowUpRight size={18} />
-            </button>
-            <button
-              type="button"
-              className="uh-secondary"
-              onClick={onOpenPassport}
-            >
-              Find my matches
-            </button>
-          </div>
           {guest && <p className="eiq-guest-note">Browse freely. Your guest Passport stays in this browser.</p>}
-        </div>
-        <OpportunityUniverse />
-
-      </section>
+      </div>
 
       <section className="uh-section" id="opportunity-categories">
         <div className="uh-section-head">
