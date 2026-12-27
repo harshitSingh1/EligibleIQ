@@ -568,7 +568,6 @@ const categories = [
 const journey = ['Discover', 'Saved', 'Applied', 'Assessment', 'Outcome'];
 
 export function EligibleIQHomepage({
-  guest = false,
   opportunities,
   isCatalogueLoading = false,
   isCatalogueRefreshing = false,
@@ -732,8 +731,7 @@ export function EligibleIQHomepage({
 
   return (
     <div className="universe-home" style={{gridTemplateColumns:"minmax(0, 1fr)"}}>
-      <MatchHero onMatch={onOpenPassport} onExplore={()=>onExploreOpportunities()}/>
-      <div className="mx-auto w-full max-w-2xl min-w-0">
+      <MatchHero onMatch={onOpenPassport} onExplore={()=>onExploreOpportunities()}>
           <div ref={searchWrapRef} className="uh-search-wrap">
             <form
               className="uh-search"
@@ -764,7 +762,7 @@ export function EligibleIQHomepage({
                 aria-expanded={isSearchOpen && heroSuggestions.length > 0}
                 aria-controls="uh-hero-search-listbox"
                 aria-label="Search opportunities by exam, degree, acronym, company, or skill"
-                placeholder="Try GSoC, GATE, NQT, B.Tech or Python"
+                placeholder="Search roles, skills or exams"
                 value={query}
                 maxLength={120}
                 onFocus={() => setIsSearchOpen(true)}
@@ -804,7 +802,7 @@ export function EligibleIQHomepage({
                 className="uh-search-suggestions"
               >
                 <div className="uh-search-suggestions-head">
-                  <span>Matching catalogue keywords</span>
+                  <span>Suggestions</span>
                   <span className="font-mono text-[11px]">↑↓ · Enter</span>
                 </div>
                 {heroSuggestions.map((sug, idx) => (
@@ -832,8 +830,7 @@ export function EligibleIQHomepage({
               </div>
             )}
           </div>
-          {guest && <p className="eiq-guest-note">Browse freely. Your guest Passport stays in this browser.</p>}
-      </div>
+      </MatchHero>
 
       <section className="uh-section" id="opportunity-categories">
         <div className="uh-section-head">

@@ -11,7 +11,7 @@ const examples = [
   ['Graduate · BCA','Junior Analyst','Graduate Fellowship','2 days left'],
 ];
 
-export default function MatchHero({onMatch,onExplore}:{onMatch:()=>void;onExplore:()=>void}) {
+export default function MatchHero({onMatch,onExplore,children}:{children:React.ReactNode;onMatch:()=>void;onExplore:()=>void}) {
   const [index,setIndex]=useState(0);
   const [paused,setPaused]=useState(false);
   useEffect(()=>{
@@ -34,16 +34,20 @@ export default function MatchHero({onMatch,onExplore}:{onMatch:()=>void;onExplor
   },[paused]);
   const [student,role,award,time]=examples[index];
   return <section aria-labelledby="uh-title" className={s.hero} data-paused={paused}>
-    <div className={s.scene} aria-hidden="true"/>
     <div className={s.copy}>
       <div className={s.label}>For students &amp; freshers</div>
       <h1 id="uh-title">What can I apply for <em>right now?
         <svg viewBox="0 0 400 38" aria-hidden="true"><path d="M5 32 Q170 -10 395 16 Q184 1 5 38Z" fill="#ffb700"/></svg>
       </em></h1>
       <p>Tell us your semester and skills. We will find internships, hiring and more that fit your profile.</p>
+      {children}
+      <div className={s.actions}>
       <button type="button" className={s.primary} onClick={onMatch}>Find my matches <ArrowUpRight/></button>
-      <button type="button" className={s.secondary} onClick={onExplore}>Explore all opportunities <ArrowRight/></button>
+      <button type="button" className={s.secondary} onClick={onExplore}>Explore all <ArrowRight/></button>
+      </div>
     </div>
+    <div className={s.art}>
+    <div className={s.scene} aria-hidden="true"/>
     <div className={s.radar} aria-hidden="true">
       <svg viewBox="0 0 1000 230" preserveAspectRatio="none" className={s.orbit}>
         {[0,1,2,3].map(i=><ellipse key={i} cx="500" cy="204" rx={195-i*21} ry={132-i*16} fill="none" stroke="#a991ec" opacity=".38"/>)}
@@ -58,6 +62,7 @@ export default function MatchHero({onMatch,onExplore}:{onMatch:()=>void;onExplor
       <button type="button" aria-label={paused?'Play sample matches':'Pause sample matches'} onClick={()=>setPaused(!paused)}>
         {paused?<Play size={15}/>:<Pause size={15}/>}
       </button>
+    </div>
     </div>
   </section>;
 }
