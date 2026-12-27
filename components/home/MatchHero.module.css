@@ -29,27 +29,49 @@
 .left,.right{
  position:absolute;top:45%;width:25%;aspect-ratio:.75;
  transform:translateY(-50%);isolation:isolate;
- mask-image:linear-gradient(black 70%,transparent 99%);
 }
 .left{left:0}
 .right{right:0;transform:translateY(-50%) scaleX(-1)}
-.left:before,.right:before{
- content:"";position:absolute;inset:5% -12% 0 -5%;
- --puff:#fff 5%,#f5f0ff 52%,#d9ccff 83%,#c7b1ff80 95%,transparent 100%;
- background:
- radial-gradient(ellipse 17% 15% at 76% 68%,var(--puff)),
- radial-gradient(ellipse 23% 19% at 57% 73%,var(--puff)),
- radial-gradient(ellipse 18% 16% at 24% 57%,var(--puff)),
- radial-gradient(ellipse 16% 14% at 78% 46%,var(--puff)),
- radial-gradient(ellipse 22% 21% at 59% 37%,var(--puff)),
- radial-gradient(ellipse 18% 17% at 29% 34%,var(--puff)),
- radial-gradient(ellipse closest-side,#ad90ff88 48%,transparent);
- filter:blur(3px);mask-image:linear-gradient(90deg,transparent,black 16%);
+
+/* Keep the portrait fade separate so it never cuts through the clouds. */
+.cloud{
+ position:absolute;left:4%;top:12%;width:107%;height:39%;
+ filter:drop-shadow(0 10px 9px #6743b51c);
+ animation:billow 7s ease-in-out infinite alternate;
 }
-:global(.dark) .left:before,:global(.dark) .right:before{opacity:.32;filter:blur(6px)}
+.cloud + .cloud{
+ top:43%;left:7%;width:102%;height:31%;
+ animation-duration:5.6s;animation-delay:-4s;animation-direction:alternate-reverse;
+}
+.right .cloud{animation-delay:-3s}
+.right .cloud + .cloud{animation-delay:-1s}
+.cloud i{
+ position:absolute;display:block;border-radius:50%;
+ background:radial-gradient(ellipse at 40% 18%,#fff 10%,#faf8ff 32%,#e9e3ff 62%,#cabdf5 87%,#b6a7e9);
+ box-shadow:inset 0 4px 7px #ffffffcf,inset 0 -8px 14px #8061ce21;
+}
+.cloud i:nth-child(1){left:0;bottom:9%;width:37%;height:64%}
+.cloud i:nth-child(2){left:18%;bottom:8%;width:45%;height:92%}
+.cloud i:nth-child(3){right:10%;bottom:15%;width:41%;height:74%}
+.cloud i:nth-child(4){right:0;bottom:4%;width:31%;height:56%}
+.cloud i:nth-child(5){
+ left:9%;bottom:0;width:78%;height:55%;
+ background:linear-gradient(transparent,#eee9ff 48%,#c8bbf6);
+ box-shadow:none;filter:blur(3px);
+}
+.cloud + .cloud i:nth-child(3){height:98%}
+.cloud + .cloud i:nth-child(2){height:70%}
+:global(.dark) .cloud{opacity:.55;filter:brightness(.65) saturate(1.4)}
+@keyframes billow{
+ from{transform:translate(0,3%) scale(.97)}
+ to{transform:translate(2%,-6%) scale(1.02)}
+}
+.hero[data-paused=true] .cloud{animation-play-state:paused}
+@media(orientation:portrait) and (max-width:900px){.cloud{top:4%}.cloud + .cloud{top:45%}}
 .left:after,.right:after{
  content:"";position:absolute;inset:0 3%;background:url('/portrait-lilac.webp') center bottom/contain no-repeat;
  border-radius:48% 48% 46% 46% / 18% 18% 35% 35%;
+ mask-image:linear-gradient(black 70%,transparent 99%);
  filter:drop-shadow(0 6px 14px #39247419);
  transition:translate .45s ease-out;translate:var(--shift,0) 0;
 }

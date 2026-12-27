@@ -17,6 +17,12 @@ const tickets = [
   {title:'Program',Icon:Trophy},
 ];
 
+function CloudLayers(){
+  return <>{[0,1].map(layer=>
+    <span className={s.cloud} key={layer}><i/><i/><i/><i/><i/></span>
+  )}</>;
+}
+
 export default function MatchHero({onMatch,onExplore,children}:{children:React.ReactNode;onMatch:()=>void;onExplore:()=>void}) {
   const [index,setIndex]=useState(0);
   const [paused,setPaused]=useState(false);
@@ -62,7 +68,8 @@ export default function MatchHero({onMatch,onExplore,children}:{children:React.R
       </svg>
     </div>
     <div className={s.backdrop} aria-hidden="true">
-      <div className={s.left}/><div className={s.right}/>
+      <div className={s.left}><CloudLayers/></div>
+      <div className={s.right}><CloudLayers/></div>
     </div>
     <div className={s.copy}>
       <h1 id="uh-title">What can I apply for <em>right now?
