@@ -146,7 +146,7 @@ export default function AdminModerationHubWorkspace({
         },
         cache: 'no-store',
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success || !json?.data?.inbox) {
         throw new Error(
           json?.error?.message || 'Unable to load authoritative moderation queues.'
@@ -283,9 +283,9 @@ export default function AdminModerationHubWorkspace({
         },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error?.message || 'Moderation action could not be saved.');
+        throw new Error(json?.error?.message || 'We couldn’t confirm your changes. Refresh the queue and check the current status before trying again.');
       }
       setFeedbackBanner({ kind: 'success', message: successMessage });
       await loadInbox();

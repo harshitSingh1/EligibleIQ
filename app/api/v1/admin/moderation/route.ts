@@ -510,6 +510,20 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('adm_act');
+  try {
+    return await handleModerationPost(req, requestId);
+  } catch (err) {
+    console.error('Moderation action failed', {
+      requestId,
+      code: err instanceof Error && 'code' in err ? String(err.code).slice(0,40) : 'unknown',
+    });
+    return jsonError('INTERNAL_SERVER_ERROR',
+      'We couldn’t confirm your changes. Refresh the queue and check the current status before trying again.',
+      {status: 500, requestId});
+  }
+}
+
+async function handleModerationPost(req: NextRequest, requestId: string) {
   const authResult = await verifyRequestAuthToken(req.headers.get('authorization'));
 
   if (!authResult.authenticated || !authResult.identity) {
@@ -891,7 +905,7 @@ export async function POST(req: NextRequest) {
     }
 
     const batch = db.batch();
-    batch.set(orgRef, outcome.updatedOrganization);
+    batch.update(orgRef, { ...outcome.updatedOrganization }, {lastUpdateTime: snap.updateTime!});
     if (outcome.auditEvent) {
       batch.set(
         db.collection('adminAuditLogs').doc(outcome.auditEvent.id),

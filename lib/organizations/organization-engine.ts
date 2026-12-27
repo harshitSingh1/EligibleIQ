@@ -1060,24 +1060,16 @@ export function executeAdminOrganizationVerificationDecision(params: {
     ...organization,
     verificationStatus: nextVerificationStatus,
     organizationStatus: nextOrgStatus,
-    verificationDate:
-      decision === 'approve_verified' ? nowIso : organization.verificationDate,
-    verifiedByUid:
-      decision === 'approve_verified'
-        ? adminActor.uid
-        : organization.verifiedByUid,
-    verifiedByEmail:
-      decision === 'approve_verified'
-        ? adminActor.email
-        : organization.verifiedByEmail,
+    // Keep absent fields absent. Firestore rejects explicit undefined values.
+    ...(decision === 'approve_verified' ? {
+      verificationDate: nowIso,
+      verifiedByUid: adminActor.uid,
+      verifiedByEmail: adminActor.email,
+      verificationDecisionReason: 'Official domain, registration, and representative authority verified.',
+    } : {}),
     assignedReviewerEmail: adminActor.email,
-    verificationDecisionReason:
-      trimmedReason ||
-      (decision === 'approve_verified'
-        ? 'Official domain, registration, and representative authority verified.'
-        : organization.verificationDecisionReason),
-    internalReviewerNotes:
-      internalReviewerNotes.trim() || organization.internalReviewerNotes,
+    ...(trimmedReason ? { verificationDecisionReason: trimmedReason } : {}),
+    ...(internalReviewerNotes.trim() ? { internalReviewerNotes: internalReviewerNotes.trim() } : {}),
     updatedAt: nowIso,
   };
 
