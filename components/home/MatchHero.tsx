@@ -44,9 +44,23 @@ export default function MatchHero({onMatch,onExplore,children}:{children:React.R
       if(e.pointerType!=='mouse'||paused)return;
       const el=e.currentTarget;
       const rect=el.getBoundingClientRect();
+      // Snap the light to the nearest grid crossing, without React renders.
+      const x=Math.round((e.clientX-rect.left)/44)*44+'px';
+      const y=Math.round((e.clientY-rect.top)/44)*44+'px';
+      if(el.style.getPropertyValue('--gx')!==x)el.style.setProperty('--gx',x);
+      if(el.style.getPropertyValue('--gy')!==y)el.style.setProperty('--gy',y);
       el.style.setProperty('--shift',(((e.clientX-rect.left)/rect.width-.5)*14)+'px');
     }}
-    onPointerLeave={e=>e.currentTarget.style.removeProperty('--shift')}>
+    onPointerLeave={e=>{
+      for(const key of ['--shift','--gx','--gy'])e.currentTarget.style.removeProperty(key);
+    }}>
+    <div className={s.grid} aria-hidden="true">
+      <svg width="220" height="220" viewBox="-110 -110 220 220" fill="none">
+        <path d="M0 0h44v-44h22 M0 0v44h44v22 M0 0h-44v44h-22 M0 0v-44h-44v-22"
+          stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="24 116"/>
+        <circle r="3" fill="white" stroke="currentColor"/>
+      </svg>
+    </div>
     <div className={s.backdrop} aria-hidden="true">
       <div className={s.left}/><div className={s.right}/>
     </div>
