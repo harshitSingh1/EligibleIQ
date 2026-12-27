@@ -1,4 +1,5 @@
 'use client';
+import {Join,Sheet,pending as intent,consume,count} from './StudentJourney';
 import {useEffect,useState,useMemo,useRef} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight,ArrowRight,Check,ChevronDown,Copy,Bookmark,Mail,MapPin,Search,Plus,Send,X,Globe2,Target,FileText,Clock3,CheckCheck} from 'lucide-react';
@@ -78,14 +79,22 @@ function Workspace(){
     (filter==='Direct email'&&o.hiringEmail)||(filter==='Remote'&&!o.workModeUnspecified&&o.workMode==='Remote')||
     (filter==='Eligible'&&result.outcome==='eligible')||(filter==='Untracked'&&!records.has(o.id)))&&
     [o.title,o.organization,o.location,...o.requiredSkills].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const [bookmark,ask]=useState('');
   const active=items.find(x=>x.o.id===selected);
   async function update(o:Job,applied=false){
+    if(!user){ask(o.id);return}
     const old=records.get(o.id);
     if(!ready||pending||(old&&(!applied||!['Saved','Interested','Preparing'].includes(old.stage))))return;
     wait(o.id);
     try{await saveOrUpdateApplication(o,applied?'Applied':'Saved',undefined,applied?followDate():'')}finally{wait('')}
   }
   const loading=feed.loading||isCatalogueLoading;
+  useEffect(()=>{
+    const v=intent();
+    if(!user||!ready||loading||v?.kind!=='apply')return;
+    consume();
+    if(items.some(x=>x.o.id===v.id))queueMicrotask(()=>{begin(v.step||0);select(v.id!)})
+  },[user,ready,loading,items]);
   const needsEducation=!profile.academicStage&&!profile.degree?.trim()&&!profile.graduationYear;
   const direct=items.filter(x=>x.o.hiringEmail).length;
   return <main className={s.page}>
@@ -124,12 +133,13 @@ function Workspace(){
           <footer>
             <small><Target size={15}/>{labels[result.outcome]}{hits.length>0&&' · '+hits.length+' shared skills'}</small>
             {o.hiringEmail&&<button className={s.address} onClick={()=>{begin(2);select(o.id)}}>{o.hiringEmail}<ArrowUpRight size={15}/></button>}
-            <div className={s.row}><button className={s.primary} onClick={()=>{begin(0);select(o.id)}}><FileText size={16}/>Prepare application</button>{route(o)}</div>
+            <div className={s.row}><button className={s.primary} onClick={()=>{if(!user)count('preview');begin(0);select(o.id)}}><FileText size={16}/>Prepare application</button>{route(o)}</div>
           </footer>
         </article>
       })}
     </div>
     {rows.length>limit&&<button className={s.more} onClick={()=>show(limit+12)}>More openings <ChevronDown size={17}/></button>}
+    {bookmark&&<Sheet close={()=>ask('')}><Join intent={{kind:'save',id:bookmark}}/></Sheet>}
     {active&&<Assistant key={selected} item={active} name={user?.displayName||'[Your name]'} start={start} close={()=>select('')} disabled={!ready||!!pending} stage={records.get(selected)?.stage} apply={()=>update(active.o,true)}/>}
   </main>;
 }
@@ -137,7 +147,7 @@ function Workspace(){
 function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start:number;name:string;close:()=>void;disabled:boolean;stage?:string;apply:()=>Promise<void>}){
   const {o,hits,result}=item;
   const dialog=useRef<HTMLDialogElement>(null);
-  const {profile,saveProfile,studentSyncStatus,toastMessage}=useFirebase();
+  const {authenticatedUserSummary:member,profile,saveProfile,studentSyncStatus,toastMessage}=useFirebase();
   const [saving,setSaving]=useState(false);
   const [step,go]=useState(start),[proof,write]=useState(''),[mode,change]=useState(modes[0]);
   const [added,addedSkill]=useState('');
@@ -189,8 +199,8 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
         <ul className={s.points}>{points.map(x=><li key={x}>{x}</li>)}</ul>
         {o.requiredSkills.length>0&&<>
           <h3>Skills in this role</h3>
-          <p>Tap + to add a skill you have to your Passport.</p>
-          <div className={s.tags}>{o.requiredSkills.map(x=>hits.includes(x)?
+          {member&&<p>Tap + to add a skill you have to your Passport.</p>}
+          <div className={s.tags}>{o.requiredSkills.map(x=>!member||hits.includes(x)?
             <span data-hit="true" key={x}><Check size={15}/>{x}</span>:
             <button key={x} disabled={disabled||saving||!!studentSyncStatus.error} aria-label={'Add '+x+' to Passport'} onClick={()=>addSkill(x)}>{x}<Plus size={15}/></button>)}</div>
           {studentSyncStatus.error&&<p>Wait for your Passport to sync before adding skills.</p>}
@@ -200,21 +210,25 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
         <p className={s.description}>{o.noticeExcerpt||o.summary}</p>
         <p className={s.hint}>This may be an excerpt. Check the original listing for full requirements.</p>
       </>}
-      {step===1&&<>
+      {!member&&<><h3>Try this approach</h3>
+      <p>Instead of “Used {o.requiredSkills[0]||'a new tool'}”, try “I chose {o.requiredSkills[0]||'[tool]'} to solve [problem]. I checked the result by [test].” Use only work you’ve done.</p>
+      <p>Hi {o.organization} team, I’m interested in the {o.title} role. My project [link] addresses [related problem]. Could I share a short demo?</p>
+      <Join intent={{kind:'apply',id:o.id,step:step||1}}/></>}
+      {member&&step===1&&<>
         <h3><FileText/>Build a tailored prompt</h3>
         <p>Attach your master resume in your AI assistant and include your GitHub and LinkedIn URLs with the prompt below.</p>
       </>}
-      {step===2&&<>
+      {member&&step===2&&<>
         <div className={s.options}>{modes.map(x=><button key={x} aria-pressed={mode===x} onClick={()=>{change(x);say('')}}>{x}</button>)}</div>
         {sent&&<strong>Already tracked as {stage}. Check before contacting again.</strong>}
       </>}
-      {(step===1||(step===2&&mode===modes[0]))&&<>
+      {member&&(step===1||(step===2&&mode===modes[0]))&&<>
         <label>{step===1?'Tailor Resume Prompt':'Cold Mail Prompt'}<textarea rows={10} readOnly value={prompt}/></label>
         <button className={s.primary} onClick={()=>copy(prompt)}>{copied?<><Check size={16}/>Copied</>:<><Copy size={16}/>Copy prompt</>}</button>
         <p>Open your assistant and paste the prompt. Remove personal details before sharing a resume. Nothing is uploaded automatically.</p>
         <div className={s.options}>{assistants.map(([x,url])=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{x} ↗</a>)}</div>
       </>}
-      {step===2&&mode!==modes[0]&&<>
+      {member&&step===2&&mode!==modes[0]&&<>
         {mode===modes[4]&&<p className={s.note}>Follow up after 3–4 days if you haven’t heard back. If the employer gave a timeline, wait until it passes. <Link href="/?tab=tracker">Check Tracker</Link></p>}
         {(mode===modes[1]||mode===modes[4])&&(o.hiringEmail?<b>{o.hiringEmail}</b>:<p>This employer uses a portal. Send email only if you have a suitable contact.</p>)}
         {mode!=='Follow-up Mail'&&<label>Your evidence · one specific project or result<textarea rows={2} placeholder="What did you change, and what happened?" value={proof} onChange={e=>write(e.target.value)}/></label>}
@@ -225,7 +239,7 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
         <div className={s.options}><button onClick={()=>copy(body)}>{copied?'Copied ✓':'Copy message'}</button>
         {ready&&o.hiringEmail&&[modes[1],modes[4]].includes(mode)&&<a className={s.primary} href={href}>Open mail app ↗</a>}</div>
       </>}
-      {step===3&&<>
+      {member&&step===3&&<>
         <h3><Clock3/>{sent?'Tracked · '+stage:'Did you apply?'}</h3>
         {!sent&&<>
           <p>Confirm only after you submit the application. We’ll set your follow-up for {new Date(followDate()+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'})}, 4 days from today.</p>
@@ -234,10 +248,10 @@ function Assistant({item,start,name,close,disabled,stage,apply}:{item:Item;start
         </>}
         <Link href="/?tab=tracker">Open Tracker →</Link>
       </>}
-      {step===3&&<TrackerNotice/>}
+      {member&&step===3&&<TrackerNotice/>}
       {status&&<strong className={s.feedback} role="status">{status}</strong>}
       </section>
-      {step<3&&<button className={s.next} onClick={()=>visit(step+1)}>Next · {steps[step+1]} <ArrowRight size={17}/></button>}
+      {member&&step<3&&<button className={s.next} onClick={()=>visit(step+1)}>Next · {steps[step+1]} <ArrowRight size={17}/></button>}
     </div>
   </dialog>
 }

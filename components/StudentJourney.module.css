@@ -1,0 +1,21 @@
+.dialog,.nudge,.progress,.box{color:var(--eiq-ink);font-family:var(--eiq-body);text-align:left;overflow-wrap:anywhere}
+.dialog,.nudge,.progress{background:var(--eiq-surface);border:1px solid var(--eiq-border);border-radius:24px;box-shadow:0 14px 58px #33197021}
+.dialog{margin:auto;padding:0;width:min(490px,calc(100% - 24px));max-height:90dvh;overscroll-behavior:contain}
+.dialog::backdrop{background:#130c365c;backdrop-filter:blur(5px)}
+.inside,.nudge{padding:clamp(18px,5vw,30px);background-image:radial-gradient(ellipse at top left,#8653ff1a,transparent 60%)}
+.box{max-width:560px;margin:auto;padding:12px 0}
+.box h2{font:700 clamp(24px,5vw,32px)/1.1 var(--eiq-display);letter-spacing:-.04em;margin:14px 26px 12px 0}
+.box small,.progress span{color:var(--eiq-action);display:flex;align-items:center;gap:6px;font-weight:700}
+.box p,.nudge p{color:var(--eiq-muted);font-size:15px;line-height:1.5;margin:8px 0 16px}
+.box label{display:block;margin:16px 0;font-weight:600;font-size:14px}
+.box select,.box input:not([type=checkbox]){display:block;background:var(--eiq-surface);color:inherit;border:1px solid var(--eiq-border);border-radius:13px;font-size:16px;padding:12px;margin-top:5px;width:100%}
+.box .cta,.nudge .cta,.box .link,.inside .link,.x{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:24px;padding:10px 15px;font-weight:700;font-size:14px;transition:transform .2s}
+.box .cta,.nudge .cta{background:linear-gradient(120deg,#703ded,#4724c9);color:white;box-shadow:0 5px 16px #6337db30}
+.link,.progress a{color:var(--eiq-action)}
+.x{position:absolute;right:7px;top:7px}
+.row{display:grid;padding:12px;border-radius:15px;margin-block:8px;background:var(--eiq-soft);font-size:14px}
+.nudge{position:fixed;z-index:55;bottom:max(16px,env(safe-area-inset-bottom));right:12px;width:min(360px,calc(100% - 24px))}
+.progress{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px;margin:12px auto;font-size:14px}
+.progress progress{accent-color:var(--eiq-primary);max-width:100%}
+@media(prefers-reduced-motion:no-preference){.dialog[open],.nudge,.row,.progress span{animation:rise .32s ease-out both}.cta:hover{transform:translateY(-2px)}.cta:active{transform:scale(.96)}}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}

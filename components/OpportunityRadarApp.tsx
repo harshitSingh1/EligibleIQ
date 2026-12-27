@@ -1,4 +1,6 @@
 'use client';
+import {Quick,Progress,Join,Nudge,Sheet,pending,consume,type Intent} from './StudentJourney';
+import StudentMail from './StudentMail';
 
 import {fitsAudience} from '@/lib/passport/profile-preferences';
 import type { NotAppliedReason } from '@/lib/tracker/application-feedback';
@@ -305,6 +307,9 @@ export default function OpportunityRadarApp({
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Detail Drawer & Modals (Declared before any useEffect that references them)
+  const [gate,invite]=useState<Intent|null>(null);
+  const [quick,assess]=useState(false);
+  const [resume,setResume]=useState<Intent|null>(null);
   const [inspectedOppId, setInspectedOppId] = useState<string | null>(null);
   const [reportingOpp, setReportingOpp] = useState<OpportunityRecord | null>(
     null
@@ -1143,7 +1148,7 @@ export default function OpportunityRadarApp({
 
   // Active Public Opportunities (strictly excludes drafts, pending_review, rejected, archived, expired, demo records, and private reviewer notes)
   const {rows:employerRows,loading:feedLoading,now:feedTime}=useEmployerFeed(
-    ['dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-')
+    quick || resume?.kind==='save' || ['dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-')
   );
   const publicListings = useMemo(
     () => filterPublicPublishedOpportunities(opportunities),
@@ -1232,6 +1237,7 @@ export default function OpportunityRadarApp({
     reminderDate?: string,
     notAppliedReason?: NotAppliedReason | null
   ) => {
+    if(!canonicalIdentity.authenticated){invite({kind:'save',id:opp.id});return}
     const { updatedApplication, applications: nextApps } =
       upsertCanonicalApplication({
         existingApplications: applications,
@@ -1250,7 +1256,7 @@ export default function OpportunityRadarApp({
   };
 
   // Update extended application details (notes, follow-up date, interview date, reference ID, stage)
-  const handleUpdateApplication = async (params: {
+  const handleUpdateApplication = useCallback(async (params: {
     opportunity: OpportunityRecord;
     stage?: ApplicationStage;
     notes?: string;
@@ -1260,6 +1266,7 @@ export default function OpportunityRadarApp({
     referenceId?: string;
     isSavedBookmark?: boolean;
   }) => {
+    if(!canonicalIdentity.authenticated){invite({kind:'save',id:params.opportunity.id});return}
     const { updatedApplication, applications: nextApps } =
       upsertCanonicalApplication({
         existingApplications: applications,
@@ -1277,7 +1284,7 @@ export default function OpportunityRadarApp({
     setApplications(nextApps);
     const persisted=await persistApplicationToCloud(updatedApplication);
     if(persisted)showToast(`Updated "${params.opportunity.title}".`);
-  };
+  },[applications,canonicalIdentity.authenticated,canonicalIdentity.canonicalUid,persistApplicationToCloud,showToast]);
 
   // Unsave from Saved Opportunities list while preserving submitted/active application history
   const handleUnsaveFromSavedList = async (oppId: string) => {
@@ -1950,6 +1957,32 @@ export default function OpportunityRadarApp({
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const signed=canonicalIdentity.authenticated;
+  useEffect(()=>{
+    if(!signed||!canonicalIdentity.emailVerified||!hasHydratedClient||!isAuthReady)return;
+    const action=pending();
+    if(!action)return;
+    if(action.kind==='apply'||action.kind==='community'){
+      location.replace(action.kind==='apply'?'/smart-apply':'/community');return
+    }
+    consume();
+    queueMicrotask(()=>{
+      if(action.kind==='notifications')setIsNotificationCenterOpen(true);
+      if(action.kind==='save')setResume(action);
+      selectWorkspaceTab(action.kind==='tracker'?'tracker':action.kind==='eligible'?'matches':'dashboard');
+    })
+  },[signed,canonicalIdentity.emailVerified,hasHydratedClient,isAuthReady,selectWorkspaceTab]);
+  useEffect(()=>{
+    if(!resume||!signed||studentSyncStatus.syncing||studentSyncStatus.syncedUid!==canonicalIdentity.canonicalUid||profile.uid!==canonicalIdentity.canonicalUid||feedLoading||isCatalogueLoading)return;
+    const target=dashboardListings.find(o=>o.id===resume.id);
+    const t=setTimeout(()=>{
+      setResume(null);
+      if(!target){showToast('This opening is no longer available.');return}
+      setInspectedOppId(target.id);
+      if(!applications.some(a=>a.opportunityId===target.id&&a.isSavedBookmark!==false))void handleUpdateApplication({opportunity:target,isSavedBookmark:true})
+    },100);
+    return ()=>clearTimeout(t)
+  },[resume,signed,studentSyncStatus,canonicalIdentity.canonicalUid,profile.uid,feedLoading,isCatalogueLoading,dashboardListings,applications,handleUpdateApplication,showToast]);
   return (
     <div
       className={`min-h-screen bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] flex flex-col ${
@@ -2042,6 +2075,12 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 0: REAL HOMEPAGE AT `/`
            =================================================================== */}
+        {isAuthReady&&!signed&&<>
+          {quick&&<Sheet close={()=>assess(false)}><Quick profile={profile} jobs={dashboardListings} busy={feedLoading||isCatalogueLoading} save={p=>void handleSaveProfile(p)}/></Sheet>}
+          {gate&&<Sheet close={()=>invite(null)}><Join intent={gate}/></Sheet>}
+          {['home','dashboard','discover'].includes(activeTab)&&<Nudge open={()=>assess(true)} blocked={quick||!!gate||isAuthModalOpen||!!reportingOpp} detail={inspectedOppId}/>}
+        </>}
+        {signed&&profile.uid===canonicalIdentity.canonicalUid&&['passport','dashboard'].includes(activeTab)&&<Progress profile={profile} saved={applications.length>0} tracked={applications.some(a=>!['Saved','Interested','Preparing'].includes(a.stage))}/>}
         {activeTab === 'home' && (
           <EligibleIQHomepage
             guest={!canonicalIdentity.authenticated}
@@ -2072,6 +2111,7 @@ export default function OpportunityRadarApp({
               scrollWindowTop();
             }}
             onOpenPassport={() => {
+              if(!signed){assess(true);return}
               selectWorkspaceTab('passport');
               scrollWindowTop();
             }}
@@ -2112,7 +2152,7 @@ export default function OpportunityRadarApp({
             onHide={id=>void handleHideOpportunity(id)}
             onRestore={()=>void handleRestoreHiddenOpportunities()}
             initialHub={dashboardHub}
-            onToggleEligible={()=>selectWorkspaceTab(activeTab==='matches'?'dashboard':'matches')}
+            onToggleEligible={()=>!signed?invite({kind:'eligible'}):selectWorkspaceTab(activeTab==='matches'?'dashboard':'matches')}
             onBookmark={(opp,saved)=>saved ? void handleUnsaveFromSavedList(opp.id) : void handleUpdateApplication({opportunity:opp,isSavedBookmark:true})}
             onInspectOpportunity={setInspectedOppId}
             onOpenPassport={(section)=>{
@@ -2165,7 +2205,7 @@ export default function OpportunityRadarApp({
             TAB 2: UNIFIED EDITORIAL COLLECTIONS (D03.05)
            =================================================================== */}
         {(activeTab === 'tracker' || activeTab === 'collections') && (
-          <SavedTrackerCalendarWorkspace
+          !signed?<Join intent={{kind:'tracker'}}/>:<SavedTrackerCalendarWorkspace
             opportunities={dashboardListings}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
@@ -2277,6 +2317,7 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 4.5: SETTINGS, NOTIFICATIONS & ACCOUNT MANAGEMENT WORKSPACE
            =================================================================== */}
+        {activeTab==='settings'&&signed&&<StudentMail key={canonicalIdentity.canonicalUid||"guest"} identity={canonicalIdentity}/>}
         {activeTab === 'settings' && (
           !isAuthReady || !hasHydratedClient || (canonicalIdentity.authenticated &&
             (studentSyncStatus.syncing || profile.uid !== canonicalIdentity.canonicalUid)) ?
@@ -2599,10 +2640,11 @@ export default function OpportunityRadarApp({
           NOTIFICATION CENTER DRAWER (PROMPT 25 SECTION 5)
          ===================================================================== */}
       {navigationSlot && createPortal(<>
+        {isAuthReady&&!signed&&<button aria-label="Get deadline alerts" className="p-3" onClick={()=>invite({kind:'notifications'})}><Bell size={17}/></button>}
 {canonicalIdentity.authenticated && (
                 <button
                   type="button"
-                  onClick={() => setIsNotificationCenterOpen(true)}
+                  onClick={() => signed?setIsNotificationCenterOpen(true):invite({kind:'notifications'})}
                   aria-label={
                     prioritizedNotificationResult.unreadCount > 0
                       ? `Open Notification Center (${prioritizedNotificationResult.unreadCount} unread)`
@@ -2625,7 +2667,7 @@ export default function OpportunityRadarApp({
                   )}
                 </button>)} </>,navigationSlot)}
       <NotificationCenterDrawer
-        isOpen={isNotificationCenterOpen}
+        isOpen={signed&&isNotificationCenterOpen}
         onClose={() => setIsNotificationCenterOpen(false)}
         notifications={prioritizedNotificationResult.notifications}
         unreadCount={prioritizedNotificationResult.unreadCount}

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {remember,pending,consume} from './StudentJourney';
 import {useCallback,useEffect,useState} from 'react';
 import {ArrowUpRight,Send,HeartHandshake,MessagesSquare} from 'lucide-react';
 import {useFirebase} from './FirebaseProvider';
@@ -17,6 +18,7 @@ async function request(path:string, headers:Record<string,string>={},data?:objec
 
 function useInbox(admin=false){
   const {canonicalIdentity:account,user}=useFirebase();
+  useEffect(()=>{if(account.authenticated&&pending()?.kind==='community')consume()},[account.authenticated]);
   const uid=admin ? user?.uid || '' : account.authenticated ? account.canonicalUid || '' : '';
   const [box,setBox]=useState<{uid:string;items:Entry[];error?:string}>();
   const [revision,refresh]=useState(0);
@@ -111,7 +113,7 @@ function Submission({inbox}:{inbox:ReturnType<typeof useInbox>}){
       </fieldset>
       </fieldset>
       {uid?<button disabled={busy} className={s.cta}><Send size={16}/>{busy?'Sending…':'Send for review'}</button>:
-      <Link className={s.cta} href="/sign-in?next=/community">Sign in to share <ArrowUpRight size={16}/></Link>}
+      <Link className={s.cta} onClick={()=>remember({kind:'community'})} href="/sign-up">Sign in to share <ArrowUpRight size={16}/></Link>}
       {error&&<p role="alert">{error}</p>}
     </form>}
     {box&&<details open={done} className={s.history}><summary>My submissions ({box.items.length})</summary>

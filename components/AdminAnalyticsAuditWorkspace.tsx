@@ -589,7 +589,7 @@ export default function AdminAnalyticsAuditWorkspace({
                 onOnboardSourceCandidate={onOnboardSourceCandidate}
               />
             ) : activeTab === 'discovery' ? (
-              <StudentDiscoveryPanel discovery={analyticsData.studentDiscovery} applicationFeedback={analyticsData.applicationFeedback} onOpenModeration={onOpenModeration} />
+              <><JourneyPanel data={(analyticsData as AdminAnalyticsPayload & {journey?:Record<string,number>}).journey}/><StudentDiscoveryPanel discovery={analyticsData.studentDiscovery} applicationFeedback={analyticsData.applicationFeedback} onOpenModeration={onOpenModeration} /></>
             ) : (
               <OperationalHealthPanel
                 operations={analyticsData.operationalHealth}
@@ -618,4 +618,15 @@ export default function AdminAnalyticsAuditWorkspace({
       </motion.div>
     </section>
   );
+}
+
+function JourneyPanel({data}:{data?:Record<string,number>}){
+  if(!data)return <p>Conversion counts unavailable.</p>;
+  return <section className="p-5 rounded-3xl border mb-4"><h2 className="text-xl font-bold">Growth & conversion</h2>
+    <p>Browser sessions · once per action per tab · UTC days. Returns include existing accounts.</p>
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 my-4">{['guest','mobile','desktop','assessed','preview','complete','saved','tracked'].map(k=><div className="rounded-xl p-3 bg-violet-500/10 capitalize" key={k}>{k}<strong className="block text-xl">{data[k]||0}</strong></div>)}</div>
+    {['matches','save','apply','tracker','notifications','community','eligible'].map(k=>{
+      const starts=data['start_'+k]||0,returns=data['return_'+k]||0;
+      return <div key={k} className="flex flex-wrap gap-2 justify-between border-t py-2"><b className="capitalize">{k}</b><span>{starts} started · {returns} returned · {starts?Math.round(returns*100/starts)+'%':'—'}</span></div>
+    })}</section>
 }

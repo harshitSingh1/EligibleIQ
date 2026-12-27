@@ -1298,5 +1298,10 @@ export async function GET(req: NextRequest) {
     operationalHealth: operationalHealthPayload,
   };
 
-  return jsonSuccess(payload, { requestId, cacheStatus: 'BYPASS' });
+  const journey=await db.collection('journeyDays').where('__name__','>=',new Date(cutoffMs??0).toISOString().slice(0,10)).get().then(rows=>{
+      const totals:Record<string,number>={};
+      for(const row of rows.docs)for(const [key,value] of Object.entries(row.data()))if(typeof value==='number')totals[key]=(totals[key]||0)+value;
+      return totals;
+    }).catch(()=>null);
+    return jsonSuccess({...payload,journey}, { requestId, cacheStatus: 'BYPASS' });
 }
