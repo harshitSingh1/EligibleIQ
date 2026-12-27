@@ -1,14 +1,20 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import {ArrowRight, ArrowUpRight, CheckCircle2, Code2, Trophy, Radio, Pause, Play, Clock3} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,GraduationCap,BriefcaseBusiness,Trophy,Pause,Play} from 'lucide-react';
 import s from './MatchHero.module.css';
 
 const examples = [
-  ['5th semester · CSE','Frontend Intern','Merit Scholarship','3 days left'],
-  ['Final year · B.Com','Finance Trainee','Business Challenge','5 days left'],
-  ['3rd semester · IT','Web Dev Intern','Campus Hackathon','1 week left'],
-  ['Graduate · BCA','Junior Analyst','Graduate Fellowship','2 days left'],
+  ['3rd semester','Frontend Intern','Google Summer of Code'],
+  ['Final year','Graduate Engineer','Smart India Hackathon'],
+  ['Fresher','Software Engineer','LFX Mentorship'],
+  ['1 year experience','Data Analyst','Outreachy'],
+  ['5th semester','Research Intern','Summer Research Fellowship'],
+];
+const tickets = [
+  {title:'Career stage',Icon:GraduationCap},
+  {title:'Job',Icon:BriefcaseBusiness},
+  {title:'Program',Icon:Trophy},
 ];
 
 export default function MatchHero({onMatch,onExplore,children}:{children:React.ReactNode;onMatch:()=>void;onExplore:()=>void}) {
@@ -32,37 +38,46 @@ export default function MatchHero({onMatch,onExplore,children}:{children:React.R
       document.removeEventListener('visibilitychange',sync);
     };
   },[paused]);
-  const [student,role,award,time]=examples[index];
-  return <section aria-labelledby="uh-title" className={s.hero} data-paused={paused}>
+
+  return <section aria-labelledby="uh-title" className={s.hero} data-paused={paused}
+    onPointerMove={e=>{
+      if(e.pointerType!=='mouse'||paused)return;
+      const el=e.currentTarget;
+      const rect=el.getBoundingClientRect();
+      el.style.setProperty('--shift',(((e.clientX-rect.left)/rect.width-.5)*14)+'px');
+    }}
+    onPointerLeave={e=>e.currentTarget.style.removeProperty('--shift')}>
+    <div className={s.backdrop} aria-hidden="true">
+      <div className={s.left}/><div className={s.right}/>
+    </div>
     <div className={s.copy}>
-      <div className={s.label}>For students &amp; freshers</div>
       <h1 id="uh-title">What can I apply for <em>right now?
         <svg viewBox="0 0 400 38" aria-hidden="true"><path d="M5 32 Q170 -10 395 16 Q184 1 5 38Z" fill="#ffb700"/></svg>
       </em></h1>
       <p>Tell us your semester and skills. We will find internships, hiring and more that fit your profile.</p>
-      {children}
+
       <div className={s.actions}>
-      <button type="button" className={s.primary} onClick={onMatch}>Find my matches <ArrowUpRight/></button>
-      <button type="button" className={s.secondary} onClick={onExplore}>Explore all <ArrowRight/></button>
+        {children}
+        <button type="button" className={s.primary} onClick={onMatch}>Find my matches <ArrowUpRight size={20}/></button>
       </div>
+      <button type="button" className={s.explore} onClick={onExplore}>Explore all <ArrowRight size={17}/></button>
     </div>
-    <div className={s.art}>
-    <div className={s.scene} aria-hidden="true"/>
-    <div className={s.radar} aria-hidden="true">
-      <svg viewBox="0 0 1000 230" preserveAspectRatio="none" className={s.orbit}>
-        {[0,1,2,3].map(i=><ellipse key={i} cx="500" cy="204" rx={195-i*21} ry={132-i*16} fill="none" stroke="#a991ec" opacity=".38"/>)}
-        <path className={s.track} d="M-5 88 C15 213 940 236 1005 10" fill="none" stroke="white" strokeWidth="3"/>
-        <path className={s.signals} d="M-5 88 C15 213 940 236 1005 10" fill="none" stroke="white" strokeLinecap="round" strokeWidth="7" strokeDasharray="1 109"/>
+    <div className={s.deck} role="group" aria-label="Illustrative career examples">
+      <svg viewBox="0 0 900 80" preserveAspectRatio="none" aria-hidden="true" className={s.lines}>
+        <path id="match-branches" d="M450 0V80 M450 0 Q450 34 412 34H180 Q142 34 142 69V80 M450 0 Q450 34 488 34H720 Q758 34 758 69V80" fill="none"/>
+        <use href="#match-branches"/>
       </svg>
-      <div className={s.profile}><Radio/><span key={index}>{student}</span></div>
-      <div className={s.job}><Code2/><span key={index}>{role}<small><CheckCircle2/>Eligible</small></span></div>
-      <div className={s.award}><Trophy/><span key={index}>{award}<small><Clock3/>{time}</small></span></div>
+      {tickets.map(({title,Icon},i)=><div className={s.ticket} key={title}>
+        <div className={s.paper}>
+          <span className={s.icon}><Icon aria-hidden="true" strokeWidth={2.2}/></span>
+          <div><small>{title}</small><strong key={index}>{examples[index][i]}</strong></div>
+        </div>
+      </div>)}
     </div>
     <div className={s.control}>Sample matches
       <button type="button" aria-label={paused?'Play sample matches':'Pause sample matches'} onClick={()=>setPaused(!paused)}>
         {paused?<Play size={15}/>:<Pause size={15}/>}
       </button>
-    </div>
     </div>
   </section>;
 }
