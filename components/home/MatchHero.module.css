@@ -5,34 +5,42 @@
   min-height:calc(100svh - 84px);padding:clamp(18px,4svh,60px) 0 12px;
   margin-bottom:calc(28px - var(--eiq-section-space));
 }
-.backdrop{position:absolute;inset:-25px -2% 0;overflow:hidden;pointer-events:none;z-index:-1}
-.backdrop:before{content:"";position:absolute;inset:0;background:
- linear-gradient(#9272ed10 1px,transparent 1px) center/40px 40px,
- linear-gradient(90deg,#9272ed10 1px,transparent 1px) center/40px 40px,
- radial-gradient(ellipse at 50% 50%,transparent 35%,#9b73f01c);
- mask-image:radial-gradient(ellipse,black 45%,transparent 77%)}
+.backdrop{
+ position:absolute;inset:-24px -2% 0;overflow:hidden;pointer-events:none;z-index:-1;
+}
+.backdrop:before,.backdrop:after{
+ content:"";position:absolute;pointer-events:none;
+ background:url('/hero-clouds.webp') center/100% 100% no-repeat;
+}
+.backdrop:before{
+ inset:-3% -2%;
+ mask-image:linear-gradient(transparent,black 18% 75%,transparent 98%),
+ linear-gradient(90deg,transparent 2%,black 10% 20%,transparent 42% 58%,black 80% 90%,transparent 98%);
+ mask-composite:intersect;
+ animation:cloudDrift 24s ease-in-out infinite alternate;
+}
 .left,.right{
- position:absolute;top:45%;width:25%;aspect-ratio: .75;
+ position:absolute;top:45%;width:25%;aspect-ratio:.75;
  transform:translateY(-50%);isolation:isolate;
- background:radial-gradient(circle at 85% 19%,#f6b337 0 1.3%,transparent 1.5%),
- radial-gradient(circle at 9% 34%,#9973ff 0 1%,transparent 1.2%),
- radial-gradient(ellipse closest-side,#ac89ff42,transparent);
+ mask-image:linear-gradient(black 68%,transparent 99%);
 }
 .left{left:0}
-.right{right:0;background-position:center;transform:translateY(-50%) scaleX(-1)}
-.left:before,.right:before{
- content:"";position:absolute;inset:14% 5% 6%;border-radius:53% 47% 42% 58% / 46% 38% 62% 54%;
- background:radial-gradient(circle,#fff8 1px,transparent 1.5px) 0 0/14px 14px,
- radial-gradient(ellipse at 20% 22%,#f4eaff,transparent 60%),linear-gradient(145deg,#baa0ff,#9064ef);
- box-shadow:0 0 0 7px var(--eiq-canvas),0 0 0 8px #9d74f55c,0 12px 36px #9464ed24;
- transform:rotate(-12deg);
+.right{right:0;transform:translateY(-50%) scaleX(-1)}
+.backdrop:after{
+ inset:53% -2% 1%;background-size:100% 180%;background-position:center 68%;
+ mask-image:linear-gradient(transparent 5%,black 53%,transparent 96%),
+ linear-gradient(90deg,transparent 2%,black 12%,transparent 33% 67%,black 88%,transparent 98%);
+ mask-composite:intersect;
 }
-.right:before{background:radial-gradient(circle,#fff9 1px,transparent 1.5px) 0 0/14px 14px,
- radial-gradient(ellipse at 20% 22%,#ffe7bf,transparent 58%),linear-gradient(145deg,#dbc9ff,#9772eb)}
+:global(.dark) .backdrop:before,:global(.dark) .backdrop:after{filter:brightness(.48) saturate(1.4);opacity:.65}
+@keyframes cloudDrift{to{transform:translateY(-1.5%) scale(1.035)}}
+.hero[data-paused=true] .backdrop:before{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.backdrop:before{animation:none}}
+@media(max-width:700px){.backdrop:before{opacity:.32}.backdrop:after{display:none}}
 .left:after,.right:after{
  content:"";position:absolute;inset:0 3%;background:url('/portrait-lilac.webp') center bottom/contain no-repeat;
  border-radius:48% 48% 46% 46% / 18% 18% 35% 35%;
- filter:drop-shadow(0 -3px 0 #ffffffef);
+ filter:drop-shadow(0 6px 14px #39247419);
  transition:translate .45s ease-out;translate:var(--shift,0) 0;
 }
 .right:after{background-image:url('/portrait-amber.webp');transform:scaleX(-1)}
