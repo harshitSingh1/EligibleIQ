@@ -27,7 +27,7 @@ export default function MatchHero({onMatch,onExplore,children}:{children:React.R
     function sync(){
       window.clearInterval(timer);
       if(!motion.matches && !document.hidden)
-        timer=window.setInterval(()=>setIndex(i=>(i+1)%examples.length),5400);
+        timer=window.setInterval(()=>setIndex(i=>(i+1)%examples.length),3000);
     }
     sync();
     motion.addEventListener('change',sync);

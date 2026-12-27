@@ -11,13 +11,31 @@
  linear-gradient(90deg,#9272ed10 1px,transparent 1px) center/40px 40px,
  radial-gradient(ellipse at 50% 50%,transparent 35%,#9b73f01c);
  mask-image:radial-gradient(ellipse,black 45%,transparent 77%)}
-.left,.right{position:absolute;top:44%;height:min(90%,45vw,640px);width:25%;transform:translateY(-50%);mask-image:linear-gradient(black 72%,transparent 100%)}
+.left,.right{
+ position:absolute;top:45%;width:25%;aspect-ratio: .75;
+ transform:translateY(-50%);isolation:isolate;
+ background:radial-gradient(circle at 85% 19%,#f6b337 0 1.3%,transparent 1.5%),
+ radial-gradient(circle at 9% 34%,#9973ff 0 1%,transparent 1.2%),
+ radial-gradient(ellipse closest-side,#ac89ff42,transparent);
+}
 .left{left:0}
-.right{right:0}
-.left:before,.right:before{content:"";position:absolute;inset:6% 6% 7% -60%;border-radius:48% 52% 50% 45%;background:linear-gradient(145deg,#dbc3ff,#a784fa);transform:rotate(-16deg)}
-.right:before{inset:10% -60% 4% 4%;transform:rotate(16deg)}
-.left:after,.right:after{content:"";position:absolute;inset:0 0 0 -85%;background:url('/portrait-lilac.webp') right center/auto 100% no-repeat;filter:drop-shadow(3px -3px 0 white);transition:translate .45s ease-out;translate:var(--shift,0) 0}
-.right:after{inset:0 -85% 0 0;background-image:url('/portrait-amber.webp');background-position:left center;filter:drop-shadow(-3px -3px 0 white);translate:calc(-1 * var(--shift,0px)) 0}
+.right{right:0;background-position:center;transform:translateY(-50%) scaleX(-1)}
+.left:before,.right:before{
+ content:"";position:absolute;inset:14% 5% 6%;border-radius:53% 47% 42% 58% / 46% 38% 62% 54%;
+ background:radial-gradient(circle,#fff8 1px,transparent 1.5px) 0 0/14px 14px,
+ radial-gradient(ellipse at 20% 22%,#f4eaff,transparent 60%),linear-gradient(145deg,#baa0ff,#9064ef);
+ box-shadow:0 0 0 7px var(--eiq-canvas),0 0 0 8px #9d74f55c,0 12px 36px #9464ed24;
+ transform:rotate(-12deg);
+}
+.right:before{background:radial-gradient(circle,#fff9 1px,transparent 1.5px) 0 0/14px 14px,
+ radial-gradient(ellipse at 20% 22%,#ffe7bf,transparent 58%),linear-gradient(145deg,#dbc9ff,#9772eb)}
+.left:after,.right:after{
+ content:"";position:absolute;inset:0 3%;background:url('/portrait-lilac.webp') center bottom/contain no-repeat;
+ border-radius:48% 48% 46% 46% / 18% 18% 35% 35%;
+ filter:drop-shadow(0 -3px 0 #ffffffef);
+ transition:translate .45s ease-out;translate:var(--shift,0) 0;
+}
+.right:after{background-image:url('/portrait-amber.webp');transform:scaleX(-1)}
 .copy{width:52%;position:relative;z-index:3}
 .hero .copy h1{max-width:none;font-size:clamp(32px,min(4.66vw,8.8svh),68px);line-height:1.04}
 .copy em{position:relative;display:block;margin:auto;width:fit-content;font-size:1.43em;line-height:1.03}
@@ -71,7 +89,7 @@
  .copy{width:78%}
  .hero .copy h1{font-size:6vw}
  .actions{width:70%}
- .left,.right{top:61%;width:22%;height:43vw}
+ .left,.right{top:61%;width:22%;height:auto}
  .paper{padding:12px 8%;gap:5%}
 }
 @media(min-width:701px) and (max-width:900px){
@@ -97,7 +115,7 @@
 @media(max-width:380px){.actions form>svg{display:none}.paper>div{display:block}.paper{min-height:76px}}
 @media(max-height:540px) and (min-width:701px){
  .hero{--wire:18px;padding-block:6px}
- .left,.right{height:38vw}
+ .left,.right{height:auto}
  .hero .copy p{margin:12px auto}
  .paper{min-height:84px}
 }
@@ -127,5 +145,5 @@
  .actions{gap:6px}
  .actions .primary{min-height:44px}
  .copy .explore{margin-top:0}
- .left,.right{height:min(38vw,74svh)}
+ .left,.right{height:auto}
 }
