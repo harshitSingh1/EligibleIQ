@@ -1,8 +1,9 @@
 'use client';
 
-import { EmployerLogo } from '@/components/ListingIdentity';
-import { rewardFor, closingFor } from '@/lib/detail/listing-display';
-import OpportunityBadge from '@/components/ui/OpportunityBadge';
+import { Identity, Tags } from '@/components/ListingIdentity';
+import { rewardFor, closingFor, placeFor } from '@/lib/detail/listing-display';
+import ui from '../ListingIdentity.module.css';
+import { experienceLabel } from '@/lib/passport/listing-terms';
 import React, { useId, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -27,7 +28,6 @@ import {
   GraduationCap,
   BadgeCheck as GuideSymbol,
   MapPin,
-  Wallet,
   Columns3,
 } from 'lucide-react';
 import {
@@ -915,8 +915,6 @@ export function OpportunityCard({
   onSaveOrUpdateStage,
   onRemoveSaved,
   onInspect,
-  matchedFields,
-  matchReasons,
   onHide,
   onReport,
   isReported = false,
@@ -937,42 +935,22 @@ export function OpportunityCard({
   };
 
   const amount = rewardFor(record);
+  const experience = experienceLabel(record);
+  const location = placeFor(record);
   return (
-    <article
-      data-listing={record.category}
-      className={`group relative eiq-bento-card rounded-2xl p-4 sm:p-6 min-w-0 transition-all duration-200 flex flex-col justify-between gap-4 ${
-        deadlineMetrics.isExpired
-          ? 'opacity-80'
-          : 'hover:border-[var(--eiq-primary)]/50'
-      }`}
-    >
-      <div className="space-y-3.5 min-w-0">
-        {/* TOP ROW: Category, Organization, Save/Bookmark */}
-        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
-          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-            <EmployerLogo record={record}/><OpportunityBadge category={record.category} />
-
-            <span className="text-sm font-medium text-[var(--eiq-muted)] truncate max-w-full sm:max-w-[220px]">
-              {record.organization}
-            </span>
-
-            {record.isDemoData && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono uppercase tracking-wider bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
-                Demo Data
-              </span>
-            )}
-          </div>
-
+    <article className={ui.card} data-tone={record.category} data-listing={record.category}>
+      <header className="flex-wrap">
+        <Identity record={record}/>
           {/* Save / Stage Control */}
           {(onSaveToggle || onSaveOrUpdateStage) && (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 max-w-full">
               {resolvedSavedStage ? (
-                <div className="inline-flex items-center bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl px-2.5 min-h-[44px] sm:min-h-[38px] gap-1.5">
+                <div className="inline-flex max-w-full items-center bg-[var(--eiq-soft-alt)] border border-[var(--eiq-primary)]/40 rounded-xl px-2.5 min-h-[44px] sm:min-h-[38px] gap-1.5">
                   <Bookmark
                     className="w-3.5 h-3.5 text-[var(--eiq-primary)] fill-[var(--eiq-primary)] shrink-0"
                     aria-hidden="true"
                   />
-                  <select
+                  <select style={{minWidth:0}}
                     aria-label={`Application stage for ${record.title}`}
                     value={resolvedSavedStage}
                     onChange={(e) => {
@@ -1014,87 +992,35 @@ export function OpportunityCard({
               )}
             </div>
           )}
-        </div>
-
-        {/* MAIN CONTENT: Opportunity Title & Summary */}
-        <div className="space-y-1.5 min-w-0">
-          <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--eiq-ink)] leading-snug tracking-tight break-words">
-            <button
-              type="button"
-              onClick={() => onInspect(record.id)}
-              className="text-left hover:text-[var(--eiq-primary)] transition-colors focus-visible:outline-none focus-visible:underline cursor-pointer"
-            >
-              {record.title}
-            </button>
-          </h3>
-
-          <p className="text-sm sm:text-base text-[var(--eiq-muted)] leading-relaxed line-clamp-2">
-            {record.summary}
-          </p>
-        </div>
-
-        {/* KEY FACTS ROW */}
-        <div className="iq-facts flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <EligibilityIndicator
-            status={eligibility.status}
-            passportState={eligibility.passportState}
-          />
-
-          <div className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)]">
-            <span className="inline-flex items-center gap-2 text-sm"><Clock size={15}/>{deadlineMetrics.label}</span>
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 text-sm text-[var(--eiq-muted)]">
-            <MapPin
-              className="w-3.5 h-3.5 text-[var(--eiq-blue)] shrink-0"
-              aria-hidden="true"
-            />
-            <span className="truncate max-w-[190px]">
-              {record.workMode === 'Remote'
-                ? 'Remote'
-                : `${record.location} (${record.workMode})`}
-            </span>
-          </span>
-
-          {amount && (
-            <span className="inline-flex items-center gap-1.5 text-sm font-mono text-[var(--eiq-ink)]">
-              <Wallet
-                className="w-3.5 h-3.5 text-[var(--eiq-primary)] shrink-0"
-                aria-hidden="true"
-              />
-              <span className="font-bold">
-                {amount}
-              </span>
-            </span>
-          )}
-        </div>
-
-        {/* Match explanation line */}
-        {((matchedFields && matchedFields.length > 0) ||
-          (matchReasons && matchReasons.length > 0)) && (
-          <div className="text-xs text-[var(--eiq-blue)] flex items-center gap-1.5 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--eiq-blue)]" />
-            <span className="truncate">
-              {matchedFields && matchedFields.length > 0
-                ? `Matched on: ${matchedFields.slice(0, 3).join(', ')}`
-                : matchReasons?.slice(0, 2).join(' · ')}
-            </span>
-          </div>
+      </header>
+      <h2><button onClick={() => onInspect(record.id)}>{record.title}</button></h2>
+      {location && <p><MapPin size={16}/>{location}</p>}
+      <Tags record={record} compact/>
+      {experience && <p><Clock size={16}/>Experience · {experience}</p>}
+      <div className={ui.terms}>
+        {amount && <strong>{amount}</strong>}
+        {deadlineMetrics.label !== 'No date posted' && (
+          <div><Clock size={16}/>{Number.isFinite(deadlineMetrics.date) && !deadlineMetrics.isExpired ? 'Apply by ' : ''}{deadlineMetrics.label}</div>
+        )}
+        {eligibility.passportState !== 'Not evaluated' && !deadlineMetrics.isExpired && (
+          <div><EligibilityIndicator status={eligibility.status} passportState={eligibility.passportState}/></div>
         )}
       </div>
-
-      {/* FOOTER ROW */}
-      <div className="pt-3.5 border-t border-[var(--eiq-border)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <SourceProvenanceLine
-            sourceName={record.sourceName}
-            verificationStatus={record.verificationStatus}
-            lastChecked={record.lastVerifiedAt || record.lastChecked}
-            opportunity={record}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 ml-auto w-full sm:w-auto justify-end">
+      <footer>
+        <button className={ui.inspect} onClick={() => onInspect(record.id)}>Check details</button>
+          {record.officialUrl && (
+            <a
+              href={record.officialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
+            >
+              <span>Official Portal</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          )}
+      </footer>
+      <div className="flex flex-wrap items-center gap-1">
           {onHide && (
             <button
               type="button"
@@ -1138,27 +1064,7 @@ export function OpportunityCard({
             <span>Compare</span>
           </Link>
 
-          {record.officialUrl && (
-            <a
-              href={record.officialUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl text-sm font-medium text-[var(--eiq-muted)] hover:text-[var(--eiq-ink)] bg-[var(--eiq-canvas)] hover:bg-[var(--eiq-soft-alt)] border border-[var(--eiq-border)] transition-colors whitespace-nowrap"
-            >
-              <span>Official Portal</span>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
-          )}
 
-          <Button
-            variant="primary"
-            size="sm"
-            className="iq-view min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial justify-center"
-            onClick={() => onInspect(record.id)}
-          >
-            View opportunity
-          </Button>
-        </div>
       </div>
     </article>
   );
