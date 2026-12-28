@@ -2080,7 +2080,7 @@ export default function OpportunityRadarApp({
           {gate&&<Sheet close={()=>invite(null)}><Join intent={gate}/></Sheet>}
           {['home','dashboard','discover'].includes(activeTab)&&<Nudge open={()=>assess(true)} blocked={quick||!!gate||isAuthModalOpen||!!reportingOpp} detail={inspectedOppId}/>}
         </>}
-        {signed&&profile.uid===canonicalIdentity.canonicalUid&&['passport','dashboard'].includes(activeTab)&&<Progress profile={profile} saved={applications.length>0} tracked={applications.some(a=>!['Saved','Interested','Preparing'].includes(a.stage))}/>}
+        {signed&&profile.uid===canonicalIdentity.canonicalUid&&['passport','dashboard'].includes(activeTab)&&<Progress isDashboard={activeTab==='dashboard'} profile={profile} saved={applications.length>0} tracked={applications.some(a=>!['Saved','Interested','Preparing'].includes(a.stage))}/>}
         {activeTab === 'home' && (
           <EligibleIQHomepage
             guest={!canonicalIdentity.authenticated}

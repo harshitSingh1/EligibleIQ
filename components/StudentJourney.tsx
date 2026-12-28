@@ -91,10 +91,10 @@ export function Nudge({open,detail,blocked}:{open:()=>void,detail:string|null,bl
   return <aside className={s.nudge}><button className={s.x} aria-label="Dismiss for seven days" onClick={dismiss}><X size={18}/></button>
   <strong>Too many tabs open?</strong><p>Use your degree and skills to narrow the list.</p><button className={s.cta} onClick={()=>{dismiss();open()}}>Get my matches →</button></aside>
 }
-export function Progress({profile,saved,tracked}:{profile:StudentProfile,saved:boolean,tracked:boolean}){
+export function Progress({profile,saved,tracked,isDashboard=false}:{profile:StudentProfile,saved:boolean,tracked:boolean,isDashboard?:boolean}){
   const pct=calculatePassportCompleteness(profile).overallPercentage;
   useEffect(()=>{if(pct===100)count('complete');if(saved)count('saved');if(tracked)count('tracked')},[pct,saved,tracked]);
-  if(pct===100&&saved&&tracked)return null;
+  if(pct===100 && (isDashboard || (saved && tracked)))return null;
   return <div className={s.progress}><strong>Passport · {pct}%</strong><progress max={100} value={pct}/>
     {['Account',profile.degree&&'Degree',profile.skills.length>0&&'Skills',saved&&'Shortlist',tracked&&'Application'].map(x=>x&&<span key={String(x)}><CheckCircle2 size={15}/>{x}</span>)}
     <a href={pct<100?'/?tab=passport':saved?'/?tab=tracker':'/?tab=dashboard'}>{pct<100?'Finish your Passport':saved?'Track an application':'Find a role'} →</a></div>
