@@ -1,4 +1,5 @@
 'use client';
+import {SharingControls} from './StudentInsights';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { User as UserIcon, Bell, Eye, Sliders, Lock, Database, Sun, Moon, Check, Download, LogOut, ArrowUpRight, ShieldCheck } from 'lucide-react';
@@ -777,6 +778,7 @@ export function SettingsWorkspace({
             <button className={button+' bg-rose-700 text-white'} onClick={()=>hasUnsavedAccountChanges?setShowUnsavedSignOutModal(true):onSignOut()}><LogOut size={16}/> Sign out</button>
           </>)}
           {activeSection==='privacy_data' && <>
+            <SharingControls/>
             <h3 className="font-bold">Download your data</h3>
             <p className={muted}>{applications.length} tracked applications · {reminders.length} reminders</p>
             <div className="flex flex-wrap gap-2">

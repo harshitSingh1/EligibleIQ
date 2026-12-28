@@ -1036,7 +1036,7 @@ export function AdminPeopleOrgsWorkspace({
             transition={{ duration: 0.16, ease: 'easeOut' }}
           >
             {activeTab === 'students' && (
-              <StudentDirectoryPanel
+              <StudentDirectoryPanel getToken={getToken}
                 actor={actor}
                 feed={studentFeed}
                 users={students}

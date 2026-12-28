@@ -1,4 +1,5 @@
 'use client';
+import AdminStudentInsights from './AdminStudentInsights';
 
 import React, { useState } from 'react';
 import {
@@ -149,7 +150,7 @@ function getOrgStatusTone(status: string): string {
    ============================================================================ */
 
 export function StudentDirectoryPanel({
-  actor,
+  actor,getToken,
   feed,
   users,
   searchQuery,
@@ -172,6 +173,7 @@ export function StudentDirectoryPanel({
   onExecuteLifecycleAction,
 }: {
   actor: AdminActorIdentity;
+  getToken:()=>Promise<string>;
   feed: DirectoryFeedState;
   users: AuthorizedStudentDirectoryRecord[];
   searchQuery: string;
@@ -250,7 +252,7 @@ export function StudentDirectoryPanel({
         <span>
           <strong>Privacy Boundary:</strong> Only authorized operational metadata is loaded
           through bounded server pages. Student passwords, auth tokens, private notes, saved
-          opportunities, personal applications, exam scores, and academic documents are never
+          opportunities, personal applications, and academic documents are never
           accessible here, and account impersonation is disabled.
         </span>
       </div>
@@ -406,6 +408,7 @@ export function StudentDirectoryPanel({
                   </span>
                 </div>
 
+                <AdminStudentInsights key={selected.uid} uid={selected.uid} getToken={getToken}/>
                 <div className={styles.inspectorSection}>
                   <h4 className={styles.sectionHeading}>Operational Identity</h4>
                   <div className={styles.detailGrid}>

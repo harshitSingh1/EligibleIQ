@@ -1,4 +1,5 @@
 'use client';
+import AdminStudentInsights from './AdminStudentInsights';
 import {useState} from 'react';
 import type {ProfileRow} from '@/lib/database/types/database-types';
 
@@ -35,6 +36,7 @@ export default function AdminAccountDirectory({getToken}:{getToken:()=>Promise<s
         <summary className="cursor-pointer"><strong>{a.display_name}</strong> · {a.email} · {a.account_status}</summary>
         <div className="pt-2">{a.primary_role} · {a.email_verified?'Email verified':'Unverified'} · ID {a.firebase_uid}</div>
         <p>Joined {new Date(a.created_at).toLocaleDateString()} · Last seen {a.last_seen_at?new Date(a.last_seen_at).toLocaleString():'Unknown'}</p>
+        <AdminStudentInsights uid={a.firebase_uid} getToken={getToken}/>
       </details>)}
       <div className="flex justify-between mt-3 text-sm font-bold">
         <button disabled={!result.page} className="disabled:opacity-40" onClick={()=>read(result.page-1,result.q)}>Previous</button>

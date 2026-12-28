@@ -1474,3 +1474,10 @@ export async function purgeStudentFirestoreRecordsOnDeletion(
 
   return { executed: true, deletedDocsCount };
 }
+
+/** Called only after checking both the admin role and current owner consent. */
+export function sharedPassport(core:Record<string,unknown>,extra:Record<string,unknown>){
+ const omit=new Set(['hiddenOpportunityIds','publicProfileFields','notificationCategories','browserAlertsState','profileVisibility','onboardingDismissedAt','examQualifications']);
+ return {...pick(core,coreKeys.filter(k=>!omit.has(k))),...pick(extra,extendedKeys.filter(k=>!omit.has(k))),
+ ...(Array.isArray(extra.examQualifications)?{examQualifications:sanitizeExamQualifications(extra.examQualifications)}:{})};
+}

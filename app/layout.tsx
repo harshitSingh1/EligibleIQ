@@ -1,3 +1,4 @@
+import {InsightProvider} from '@/components/StudentInsights';
 import { Suspense } from 'react';
 import VisitorAnalytics from '@/components/VisitorAnalytics';
 import SiteNavigation from '@/components/SiteNavigation';
@@ -64,7 +65,7 @@ export default function RootLayout({
         suppressHydrationWarning
         className="font-sans bg-[var(--eiq-canvas)] text-[var(--eiq-ink)] antialiased selection:bg-[var(--eiq-soft)] selection:text-[var(--eiq-ink)] transition-colors duration-200"
       >
-        <FirebaseProvider><SiteNavigation />{children}</FirebaseProvider>
+        <FirebaseProvider><InsightProvider><SiteNavigation />{children}</InsightProvider></FirebaseProvider>
         {process.env.VERCEL_ENV === 'production' && (
           <Suspense fallback={null}>
             <VisitorAnalytics config={process.env.VERCEL_OBSERVABILITY_CLIENT_CONFIG} />
