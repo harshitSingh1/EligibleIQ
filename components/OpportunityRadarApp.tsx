@@ -1147,8 +1147,10 @@ export default function OpportunityRadarApp({
   const isProfileIncomplete = useMemo(() => !profile.onboardingCompleted || !profile.degree || !profile.branch || !profile.graduationYear || profile.skills.length === 0, [profile]);
 
   // Active Public Opportunities (strictly excludes drafts, pending_review, rejected, archived, expired, demo records, and private reviewer notes)
-  const {rows:employerRows,loading:feedLoading,now:feedTime}=useEmployerFeed(
-    quick || resume?.kind==='save' || ['dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-')
+  const [searchStarted,startSearch]=useState(false);
+  const [feedRetry,retryFeed]=useState(0);
+  const {rows:employerRows,loading:feedLoading,now:feedTime,unavailable:feedUnavailable}=useEmployerFeed(
+    quick || (activeTab==='home' && searchStarted) || resume?.kind==='save' || ['discover','dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-'),feedRetry
   );
   const publicListings = useMemo(
     () => filterPublicPublishedOpportunities(opportunities),
@@ -2083,6 +2085,10 @@ export default function OpportunityRadarApp({
         {signed&&profile.uid===canonicalIdentity.canonicalUid&&['passport','dashboard'].includes(activeTab)&&<Progress isDashboard={activeTab==='dashboard'} profile={profile} saved={applications.length>0} tracked={applications.some(a=>!['Saved','Interested','Preparing'].includes(a.stage))}/>}
         {activeTab === 'home' && (
           <EligibleIQHomepage
+              searchListings={dashboardListings}
+              onSearchFocus={()=>startSearch(true)}
+              searchLoading={feedLoading || isCatalogueLoading}
+              searchFailed={feedUnavailable || Boolean(catalogueError)}
             guest={!canonicalIdentity.authenticated}
             opportunities={activePublicOpportunities}
             isCatalogueLoading={isCatalogueLoading}
@@ -2166,13 +2172,13 @@ export default function OpportunityRadarApp({
 
         {activeTab === 'discover' && (
           <OpportunityDiscoveryWorkspace
-            opportunities={activePublicOpportunities}
-            isCatalogueLoading={isCatalogueLoading}
+            opportunities={dashboardListings}
+            isCatalogueLoading={isCatalogueLoading || feedLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
-            catalogueError={catalogueError}
+            catalogueError={feedUnavailable ? 'Employer listings are temporarily unavailable.' : catalogueError}
             isOffline={isOffline}
-            onRetryCatalogue={refreshCatalogue}
+            onRetryCatalogue={()=>{retryFeed(n=>n+1);refreshCatalogue()}}
             profile={profile}
             applications={applications}
             isProfileIncomplete={isProfileIncomplete}
@@ -2182,7 +2188,7 @@ export default function OpportunityRadarApp({
               if (stage === 'Remove') {
                 handleRemoveApplication(oppId);
               } else {
-                const target = activePublicOpportunities.find((o) => o.id === oppId);
+                const target = dashboardListings.find((o) => o.id === oppId);
                 if (target) handleSaveOrUpdateApplication(target, stage);
               }
             }}

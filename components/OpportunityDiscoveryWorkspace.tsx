@@ -412,9 +412,18 @@ export function OpportunityDiscoveryWorkspace({
   );
 
   const suggestions = useMemo(
-    () => generateSearchSuggestions(opportunities, searchInput, 7),
-    [opportunities, searchInput]
+    () => isSearchFocused ? generateSearchSuggestions(opportunities, searchInput, 7) : [],
+    [isSearchFocused, opportunities, searchInput]
   );
+
+  const relatedGuides = [
+    {label:'Google Summer of Code',slug:'gsoc',terms:/software|developer|sde|gsoc|open.source|python|coding/i},
+    {label:'LFX Mentorship',slug:'lfx-mentorship',terms:/lfx|software|linux|open.source/i},
+    {label:'Smart India Hackathon',slug:'sih',terms:/hackathon|competition|\bsih\b/i},
+    {label:'TCS iON NQT',slug:'tcs-ion-nqt',terms:/nqt|tcs|fresher/i},
+    {label:'GATE pathways',slug:'gate-psu-research',terms:/\bgate\b|psu|government/i},
+    {label:'NPTEL internships',slug:'nptel-internships',terms:/intern|nptel|research/i},
+  ].filter(guide=>guide.terms.test(filters.query)).slice(0,3);
 
   const activeFilterChips = useMemo(
     () => getActiveFilterChips(filters),
@@ -491,8 +500,10 @@ export function OpportunityDiscoveryWorkspace({
       return;
     }
     if (type === 'category' && category) {
+      setSearchInput('');
       setFilters((prev) => ({
         ...prev,
+        query: '',
         category,
         categoryPillar: 'all',
       }));
@@ -1088,7 +1099,7 @@ export function OpportunityDiscoveryWorkspace({
                 className="absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl border border-[var(--eiq-border)] bg-[var(--eiq-surface)] shadow-[var(--eiq-shadow)] overflow-hidden divide-y divide-[var(--eiq-border)]"
               >
                 <div className="px-4 py-2 bg-[var(--eiq-soft-alt)] flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--eiq-muted)]">
-                  <span>Matching exams, degrees, acronyms &amp; skills</span>
+                  <span>Related searches &amp; openings</span>
                   <span className="font-mono text-[10px]">
                     ↑↓ to navigate · Enter
                   </span>
@@ -1122,7 +1133,7 @@ export function OpportunityDiscoveryWorkspace({
                             {sug.label}
                           </span>
                         </div>
-                        <span className="text-xs font-mono text-[var(--eiq-muted)] shrink-0">
+                        <span className="text-xs text-[var(--eiq-muted)] truncate max-w-[40%]">
                           {sug.sublabel}
                         </span>
                       </button>
@@ -1229,7 +1240,7 @@ export function OpportunityDiscoveryWorkspace({
       {/* =====================================================================
           5.3 CATEGORY EXPLORATION ROW (PILLAR CARDS)
          ===================================================================== */}
-      <section aria-label="Opportunity category pillars" className="space-y-4">
+      {opportunities.length > 0 && <section aria-label="Opportunity category pillars" className="space-y-4">
         <div className="student-category-strip">
           {/* All Pillars Card */}
           <button
@@ -1515,7 +1526,7 @@ export function OpportunityDiscoveryWorkspace({
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
       {toastFeedback && (
         <InlineAlert
@@ -1790,11 +1801,20 @@ export function OpportunityDiscoveryWorkspace({
                 errorMessage={catalogueError}
                 lastUpdatedAt={catalogueLastUpdatedAt}
                 onRefresh={onRetryCatalogue}
-                label="Verified catalogue"
+                label="Openings"
               />
             )}
 
-          {/* 5.6 OPPORTUNITY CARDS GRID (2-COLUMN DESKTOP, 1-COLUMN MOBILE) */}
+          {!isCatalogueLoading && !sortedResults.length && relatedGuides.length>0 && (
+        <aside className="rounded-2xl border border-violet-400/30 bg-violet-400/5 p-4">
+          <h3 className="font-semibold">Related guides</h3>
+          <p className="text-sm text-[var(--eiq-muted)]">Explore these paths while you look for an open application.</p>
+          <div className="mt-3 flex flex-wrap gap-2">{relatedGuides.map(g=>
+            <a key={g.slug} className="rounded-xl border border-violet-400/40 px-3 py-2 text-sm font-semibold text-[var(--eiq-primary)] hover:bg-[var(--eiq-soft)]" href={'/programs/'+g.slug}>{g.label} ↗</a>
+          )}</div>
+        </aside>
+      )}
+      {/* 5.6 OPPORTUNITY CARDS GRID (2-COLUMN DESKTOP, 1-COLUMN MOBILE) */}
           {isCatalogueLoading && opportunities.length === 0 ? (
             <ExperienceState
               kind="loading"
@@ -1803,7 +1823,7 @@ export function OpportunityDiscoveryWorkspace({
               skeleton="cards"
               skeletonCount={4}
               testId="discovery-catalogue-loading"
-              title="Loading verified opportunities"
+              title="Searching openings"
               description="Fetching live published opportunities, deadlines, and eligibility rules."
             />
           ) : (isOffline || catalogueError) && opportunities.length === 0 ? (
@@ -1815,7 +1835,7 @@ export function OpportunityDiscoveryWorkspace({
               title={
                 isOffline
                   ? 'You appear to be offline'
-                  : 'Verified catalogue temporarily unavailable'
+                  : 'Couldn’t load openings'
               }
               description={sanitizeUserFacingError(
                 catalogueError,

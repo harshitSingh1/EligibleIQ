@@ -629,7 +629,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       try {
         const MAX_CLIENT_PAGES = 25;
         const ADMIN_PAGE_SIZE = 200;
-        const PUBLIC_PAGE_SIZE = 100;
+        const PUBLIC_PAGE_SIZE = 200;
 
         type PaginatedCatalogueResponse = {
           success?: boolean;
@@ -643,6 +643,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         };
 
         if (canReadAdminCatalogue && firebaseUser) {
+          try {
           const token = await firebaseUser.getIdToken(false);
           if (isStale()) return;
 
@@ -698,6 +699,10 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             setIsCatalogueRefreshing(false);
             return;
           }
+          } catch {
+            if (isStale()) return;
+            // Public discovery should still work if the admin endpoint is down.
+          }
         }
 
         const publicById = new Map<string, OpportunityRecord>();
@@ -731,6 +736,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             if (isActionablePublicRecord(opp) && opp.id && !publicById.has(opp.id)) {
               publicById.set(opp.id, publicCatalogueRecord(opp));
             }
+          }
+          // Preserve usable results if fetching a later page fails.
+          if (publicPage === 1 && publicById.size && publicPayload.meta?.pagination?.hasNextPage) {
+            setOpportunities(Array.from(publicById.values()));
+            hasLoadedCatalogueRef.current = true;
           }
           const pagination = publicPayload.meta?.pagination;
           const hasNext = Boolean(pagination?.hasNextPage);

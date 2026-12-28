@@ -4,7 +4,7 @@ import { useEffect,useState } from 'react';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import { getOpportunityDeadlineEndMs } from '@/lib/opportunities-data';
 
-export function useEmployerFeed(enabled:boolean) {
+export function useEmployerFeed(enabled:boolean, refresh=0) {
   const [unavailable,setUnavailable]=useState(false);
   const [rows,setRows]=useState<OpportunityRecord[]>([]);
   const [loading,setLoading]=useState(true);
@@ -37,7 +37,11 @@ export function useEmployerFeed(enabled:boolean) {
         }
         setUnavailable(false);
         if(pending) delay=15000;
-        if(pending && !next.length) return;
+        if(pending && !next.length) {
+          setLoading(false);
+          setUnavailable(true);
+          return;
+        }
         setRows(next);
       } catch {
         if(!stopped)setUnavailable(true);
@@ -53,7 +57,7 @@ export function useEmployerFeed(enabled:boolean) {
     void read();
     const clock=setInterval(()=>setNow(Date.now()),60000);
     return ()=>{stopped=true;controller.abort();clearInterval(clock);clearTimeout(timer)};
-  },[enabled]);
+  },[enabled,refresh]);
   return {rows,loading,now,unavailable};
 }
 

@@ -96,6 +96,10 @@ export function derivePillarOpportunityCounts(
 }
 
 export interface EligibleIQHomepageProps {
+  searchListings?: OpportunityRecord[];
+  onSearchFocus?: () => void;
+  searchLoading?: boolean;
+  searchFailed?: boolean;
   guest?: boolean;
   opportunities: OpportunityRecord[];
   isCatalogueLoading?: boolean;
@@ -568,6 +572,7 @@ const categories = [
 const journey = ['Discover', 'Saved', 'Applied', 'Assessment', 'Outcome'];
 
 export function EligibleIQHomepage({
+  searchListings, onSearchFocus, searchLoading, searchFailed,
   opportunities,
   isCatalogueLoading = false,
   isCatalogueRefreshing = false,
@@ -611,9 +616,13 @@ export function EligibleIQHomepage({
     [opportunities]
   );
 
+  useEffect(()=>{
+    if(isSearchOpen && activeSuggestionIdx>=0) document.getElementById('hero-option-'+activeSuggestionIdx)?.scrollIntoView({block:'nearest'});
+  },[isSearchOpen,activeSuggestionIdx]);
+
   const heroSuggestions = useMemo(
-    () => generateSearchSuggestions(records, query, 7),
-    [records, query]
+    () => isSearchOpen ? generateSearchSuggestions(searchListings ?? records, query, 7) : [],
+    [isSearchOpen, searchListings, records, query]
   );
 
   useEffect(() => {
@@ -728,7 +737,7 @@ export function EligibleIQHomepage({
   return (
     <div className="universe-home" style={{gridTemplateColumns:"minmax(0, 1fr)"}}>
       <MatchHero onMatch={onOpenPassport} onExplore={()=>onExploreOpportunities()}>
-          <div ref={searchWrapRef} className="uh-search-wrap">
+          <div ref={searchWrapRef} className="uh-search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)){setIsSearchOpen(false);setActiveSuggestionIdx(-1)}}}>
             <form
               className="uh-search"
               role="search"
@@ -758,10 +767,13 @@ export function EligibleIQHomepage({
                 aria-expanded={isSearchOpen && heroSuggestions.length > 0}
                 aria-controls="uh-hero-search-listbox"
                 aria-label="Search opportunities by exam, degree, acronym, company, or skill"
-                placeholder="Search roles, skills or exams"
+                placeholder="Try remote software internships"
+                autoComplete="off"
+                aria-autocomplete="list"
+                aria-activedescendant={isSearchOpen && heroSuggestions[activeSuggestionIdx] ? 'hero-option-'+activeSuggestionIdx : undefined}
                 value={query}
                 maxLength={120}
-                onFocus={() => setIsSearchOpen(true)}
+                onFocus={() => {onSearchFocus?.();setIsSearchOpen(true)}}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setIsSearchOpen(true);
@@ -790,7 +802,12 @@ export function EligibleIQHomepage({
               </button>
             </form>
 
-            {isSearchOpen && heroSuggestions.length > 0 && (
+            {isSearchOpen && !heroSuggestions.length && (
+                <div role="status" className="uh-search-suggestions p-4 text-sm">
+                  {searchLoading ? 'Looking for openings…' : searchFailed ? 'Some listings are unavailable. Search to retry or browse guides.' : 'Try a role, company or skill, like Python or SDE.'}
+                </div>
+              )}
+              {isSearchOpen && heroSuggestions.length > 0 && (
               <div
                 id="uh-hero-search-listbox"
                 role="listbox"
@@ -798,7 +815,7 @@ export function EligibleIQHomepage({
                 className="uh-search-suggestions"
               >
                 <div className="uh-search-suggestions-head">
-                  <span>Suggestions</span>
+                  <span>{query.trim() ? 'Related searches & openings' : 'Explore openings'}</span>
                   <span className="font-mono text-[11px]">↑↓ · Enter</span>
                 </div>
                 {heroSuggestions.map((sug, idx) => (
@@ -807,7 +824,9 @@ export function EligibleIQHomepage({
                     type="button"
                     role="option"
                     aria-selected={idx === activeSuggestionIdx}
-                    className="uh-search-suggestion-item"
+                    id={'hero-option-'+idx}
+                        onMouseDown={e=>e.preventDefault()}
+                        className="uh-search-suggestion-item"
                     onClick={() => {
                       setIsSearchOpen(false);
                       if (sug.type === 'opportunity' && sug.opportunityId) {
@@ -818,7 +837,7 @@ export function EligibleIQHomepage({
                     }}
                   >
                     <span className="font-medium truncate">{sug.label}</span>
-                    <span className="text-xs font-mono text-[var(--eiq-muted)] shrink-0">
+                    <span className="text-xs text-[var(--eiq-muted)] truncate max-w-[42%]">
                       {sug.sublabel}
                     </span>
                   </button>
