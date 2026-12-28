@@ -55,3 +55,13 @@
 .page .hero .jobGuide:active{transform:scale(.97)}
 @media(max-width:640px){.hero .kicker{max-width:77%;letter-spacing:.06em;font-size:.7rem}.hero .row{gap:8px}.page .hero .jobGuide{justify-content:center;width:100%}.hero .art{height:72px}}
 @media(prefers-reduced-motion:reduce){.page .hero .jobGuide{transition:none;transform:none}}
+
+.page .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.page .actions button{justify-content:center;min-height:44px;border-radius:13px;padding:10px 12px;font-size:.84rem;transition:transform .18s,box-shadow .18s}
+.page .actions button:first-child{flex:1 1 106px;background:var(--eiq-soft-alt);color:var(--eiq-primary);box-shadow:none}
+.page .actions .prepare{flex:1.6 1 157px;background:linear-gradient(110deg,#4626b6,#6941ed);color:white;box-shadow:0 5px 14px #4923c42e}
+.page .contact{min-width:0;overflow-wrap:anywhere;text-align:left}
+.page select{max-width:100%}
+@media(hover:hover){.actions button:hover{transform:translateY(-2px);box-shadow:0 6px 15px #4923c432}}
+.page .actions button:active{transform:scale(.97)}
+@media(prefers-reduced-motion:reduce){.page .actions button{transition:none;transform:none}}

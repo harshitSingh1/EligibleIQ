@@ -100,7 +100,17 @@ describe('MaukaLoop UI Overhaul — Homepage Data Integrity & Navigation Rules',
       'utf8'
     );
 
-    expect(appSource).toContain("useState<NavTab>('home')");
+    expect(appSource).toContain("initialTab = 'home'");
+    expect(appSource).toContain("useState<NavTab>(initialTab === 'dashboard' ? 'dashboard' : 'home')");
+    const nav=fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8');
+    const primary=nav.split('const primary=')[1].split(';')[0];
+    expect(primary).toContain("['Smart Apply','/smart-apply']");
+    expect(primary).not.toMatch(/Dashboard|Tracker/);
+    expect(nav).toContain("['Tracker','/?tab=tracker']");
+    const page=fs.readFileSync(path.join(process.cwd(),'app/smart-apply/page.tsx'),'utf8');
+    expect(page).toContain('<OpportunityRadarApp initialTab="dashboard"');
+    const list=fs.readFileSync(path.join(process.cwd(),'components/StudentDashboardWorkspace.tsx'),'utf8');
+    for(const action of ['Check details','Prepare application','Advanced filters','Closing in 7 days','Eligible only','Best fit first']) expect(list).toContain(action);
     expect(fs.readFileSync(path.join(process.cwd(),'components/SiteNavigation.tsx'),'utf8')).toContain('aria-label="EligibleIQ - Return to Homepage"');
     expect(appSource).toContain('<EligibleIQHomepage');
     expect(appSource).not.toContain("{ id: 'home', label: 'Home' }");

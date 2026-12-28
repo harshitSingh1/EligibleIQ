@@ -97,7 +97,7 @@ export default function ProgramsDirectoryClient({
         <span className={styles.kicker}><BookOpen size={16}/> Preparation guides</span>
         <h1 id="library-title">{selectedHub==='all'?'Opportunities':CAREER_HUBS[selectedHub].title}</h1>
         <Impact key={selectedHub} hub={selectedHub}/>
-        <Link href={'/?tab=dashboard'+(selectedHub==='all'?'':'&hub='+selectedHub)}>Find openings <ArrowUpRight size={16}/></Link>
+        <Link href={'/smart-apply'+(selectedHub==='all'?'':'?hub='+selectedHub)}>Find openings <ArrowUpRight size={16}/></Link>
       </div>
       <div className={styles.art} aria-hidden="true"><CareerHubHeroVector hub={selectedHub==='all'?'developer-programs':selectedHub}/></div>
     </header>

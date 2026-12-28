@@ -312,7 +312,7 @@ export default function OpportunityDetailDrawer({
 
   const handleCopyShareLink = () => {
     if (typeof window === 'undefined') return;
-    const shareUrl = opp.id.startsWith("feed-") ? window.location.origin+"/?tab=dashboard&opp="+encodeURIComponent(opp.id) : `${window.location.origin}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
+    const shareUrl = opp.id.startsWith("feed-") ? window.location.origin+"/smart-apply?opp="+encodeURIComponent(opp.id) : `${window.location.origin}/opportunities/${encodeURIComponent(opp.slug || opp.id)}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).catch(() => {});
     }

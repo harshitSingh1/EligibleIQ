@@ -39,7 +39,7 @@ function Navigation(){
  },[path,user?.uid]);
  if(path==='/sign-in'||path==='/sign-up'||path.startsWith('/admin'))return null;
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
- const primary=[['Dashboard','/?tab=dashboard'],['Smart Apply','/smart-apply'],['Community','/community'],['Opportunities','/programs']];
+ const primary=[['Smart Apply','/smart-apply'],['Community','/community'],['Opportunities','/programs']];
  const more=explore;
  const account=[['Passport · '+pct+'%','/?tab=passport'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
  const current=path==='/'&&tab?'/?tab='+tab:path;
@@ -61,7 +61,7 @@ function Navigation(){
       <Link prefetch={false} href="/" aria-label="EligibleIQ - Return to Homepage"><BrandLogo size="sm" showWordmark /></Link>
       <div className={styles.desktop}><details><summary aria-current={more.some(([,url])=>current===url)?'page':undefined}>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details>{links(primary)}</div>
       <div className={styles.end}>
-       {path==='/'||path==='/settings'?<div className="flex" id="eligibleiq-notifications"/>:<>{user&&<Link prefetch={false} href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></Link>}</>}
+       {path==='/'||path==='/smart-apply'||path==='/settings'?<div className="flex" id="eligibleiq-notifications"/>:<>{user&&<Link prefetch={false} href="/?tab=dashboard&notifications=1" aria-label="Notifications"><Bell size={17}/></Link>}</>}
        <ThemeToggle/>
        <div className={styles.desktop}>{user?<details><summary>{identity} <ChevronDown size={15}/></summary><div>{actions}</div></details>:actions}</div>
        <button className={styles.hamburger} aria-label="Open navigation" aria-haspopup="dialog" onClick={()=>drawer.current?.showModal()}><Menu/></button>

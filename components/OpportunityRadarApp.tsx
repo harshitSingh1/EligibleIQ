@@ -275,7 +275,7 @@ export default function OpportunityRadarApp({
   } = useFirebase();
 
   // Navigation & Primary View State — Defaults to 'home' (Homepage at `/`)
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeTab, setActiveTab] = useState<NavTab>(initialTab === 'dashboard' ? 'dashboard' : 'home');
   const [collectionId,setCollectionId]=useState<string|null>(null);
   const [dashboardHub,setDashboardHub]=useState<string|null>(null);
   const [showStudioNav, setShowStudioNav] = useState(false);
@@ -510,7 +510,7 @@ export default function OpportunityRadarApp({
           viewParam === 'settings'
         ) {
           setActiveTab('settings');
-        } else if (viewParam === 'dashboard') {
+        } else if (viewParam === 'dashboard' || (!viewParam && window.location.pathname==='/smart-apply')) {
           setActiveTab('dashboard');
         } else if (viewParam === 'matches') {
           setActiveTab('matches');
@@ -711,8 +711,7 @@ export default function OpportunityRadarApp({
       if (window.location.pathname === '/settings' && nextTab === 'settings') {
         return;
       }
-      const targetPath =
-        window.location.pathname === '/settings' ? '/' : window.location.pathname;
+      const targetPath = nextTab==='dashboard'||nextTab==='matches' ? '/smart-apply' : '/';
       const params = new URLSearchParams(window.location.search);
       params.delete('view');
       params.delete('collection');
@@ -728,7 +727,7 @@ export default function OpportunityRadarApp({
       if (nextTab !== 'passport') {
         params.delete('section');
       }
-      if (nextTab === 'home') {
+      if (nextTab === 'home' || nextTab === 'dashboard') {
         params.delete('tab');
       } else if (nextTab === 'tracker' && nextSubTab && nextSubTab !== 'applications') {
         params.set('tab', nextSubTab);
@@ -763,7 +762,7 @@ export default function OpportunityRadarApp({
 
       if (pathname === '/settings' || initialTab === 'settings' && pathname === '/settings' || viewParam === 'settings') {
         setActiveTab('settings');
-      } else if (viewParam === 'dashboard') {
+      } else if (viewParam === 'dashboard' || (!viewParam && pathname==='/smart-apply')) {
         setActiveTab('dashboard');
       } else if (viewParam === 'matches') {
         setActiveTab('matches');
@@ -810,7 +809,7 @@ export default function OpportunityRadarApp({
       const params = new URLSearchParams(window.location.search);
       const currentOpp = params.get('opp');
       const basePath =
-        window.location.pathname === '/settings'
+        ['/settings','/smart-apply'].includes(window.location.pathname)
           ? '/'
           : window.location.pathname;
       const nextParams = new URLSearchParams();
@@ -1950,7 +1949,7 @@ export default function OpportunityRadarApp({
     const cleanedQuery = query?.trim().slice(0, 120) || '';
     const params = new URLSearchParams({ tab: 'discover' });
     if (cleanedQuery) params.set('q', cleanedQuery);
-    window.history.replaceState(null, '', window.location.pathname + '?' + params.toString());
+    window.history.replaceState(null, '', '/?' + params.toString());
     setInitialPillarForRadar('all');
     setInitialSearchQueryForRadar(cleanedQuery);
     setActiveTab('discover');
@@ -1964,6 +1963,7 @@ export default function OpportunityRadarApp({
     if(!signed||!canonicalIdentity.emailVerified||!hasHydratedClient||!isAuthReady)return;
     const action=pending();
     if(!action)return;
+    if(action.kind==='apply'&&location.pathname==='/smart-apply')return;
     if(action.kind==='apply'||action.kind==='community'){
       location.replace(action.kind==='apply'?'/smart-apply':'/community');return
     }
@@ -2142,19 +2142,20 @@ export default function OpportunityRadarApp({
         {(activeTab === 'dashboard' || activeTab === 'matches') && (
           <StudentDashboardWorkspace
             opportunities={dashboardListings}
+            key={canonicalIdentity.canonicalUid || 'guest'}
             feedLoading={feedLoading}
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
-            catalogueError={catalogueError}
+            catalogueError={feedUnavailable?'Employer boards unavailable':catalogueError}
             isOffline={isOffline}
-            onRetryCatalogue={refreshCatalogue}
+            onRetryCatalogue={()=>{retryFeed(n=>n+1);refreshCatalogue()}}
             profile={profile}
             applications={applications}
             reminders={reminders}
             isAuthenticated={canonicalIdentity.authenticated}
             eligibleOnly={activeTab==='matches'}
-            onOpenRadar={()=>selectWorkspaceTab('discover')}
+            onApplied={async (opportunity,date)=>{await handleUpdateApplication({opportunity,stage:'Applied',nextFollowUpDate:date})}}
             onHide={id=>void handleHideOpportunity(id)}
             onRestore={()=>void handleRestoreHiddenOpportunities()}
             initialHub={dashboardHub}
@@ -2182,7 +2183,7 @@ export default function OpportunityRadarApp({
             profile={profile}
             applications={applications}
             isProfileIncomplete={isProfileIncomplete}
-            onEditPassport={() => setActiveTab('passport')}
+            onEditPassport={() => selectWorkspaceTab('passport')}
             getAppStage={getAppStage}
             onUpdateStage={(oppId, stage) => {
               if (stage === 'Remove') {
@@ -2613,11 +2614,10 @@ export default function OpportunityRadarApp({
         }}
         onNavigateToPassport={(section) => {
           setFocusedPassportSection(section || null);
-          setActiveTab('passport');
+          selectWorkspaceTab('passport');
         }}
         onOpenTrackerEntry={(_oppId) => {
-          setTrackerSubTab('applications');
-          setActiveTab('tracker');
+          selectWorkspaceTab('tracker','applications');
           scrollWindowTop();
         }}
         onCreatePersonalReminder={(opp, remDate, notes) => {
@@ -3189,8 +3189,8 @@ export default function OpportunityRadarApp({
         initialMethod={authModalOptions.method}
         returnContext={authModalOptions.context}
         onSignOut={signOutUser}
-        onNavigateToPassport={() => setActiveTab('passport')}
-        onNavigateToTracker={() => setActiveTab('tracker')}
+        onNavigateToPassport={() => selectWorkspaceTab('passport')}
+        onNavigateToTracker={() => selectWorkspaceTab('tracker')}
       />
 
       {/* =====================================================================

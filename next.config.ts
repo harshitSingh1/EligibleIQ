@@ -73,6 +73,14 @@ const nextConfig: NextConfig = {
     ],
   },
   transpilePackages: ['motion'],
+  async redirects() {
+    return ['tab','view'].map(key=>({
+      source:'/',
+      has:[{type:'query' as const,key,value:'dashboard'}],
+      destination:'/smart-apply',
+      permanent:false,
+    }));
+  },
   async headers() {
     return [
       {
