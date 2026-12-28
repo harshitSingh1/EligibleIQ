@@ -634,10 +634,6 @@ export function EligibleIQHomepage({
     [records]
   );
 
-  const pillarCounts = React.useMemo(
-    () => derivePillarOpportunityCounts(records),
-    [records]
-  );
 
   const exampleEvaluation = React.useMemo(() => {
     if (
@@ -846,7 +842,6 @@ export function EligibleIQHomepage({
         </div>
         <div className="uh-bento">
           {categories.map(({ label, detail, pillar, tone }) => {
-            const liveCount = pillarCounts[pillar];
             return (
               <button
                 key={pillar}
@@ -861,11 +856,6 @@ export function EligibleIQHomepage({
                   <ArrowUpRight size={22} />
                 </span>
                 <span className="uh-cat-copy">
-                  {liveCount > 0 && (
-                    <span className="uh-cat-count">
-                      {liveCount} verified
-                    </span>
-                  )}
                   <strong>{label}</strong>
                   <small>{detail}</small>
                 </span>
