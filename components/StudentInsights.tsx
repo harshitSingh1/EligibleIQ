@@ -4,7 +4,7 @@ import {usePathname,useSearchParams} from 'next/navigation';
 import {useOpportunityRadar} from './FirebaseProvider';
 import {visitorPage} from '@/lib/analytics/visitor-pages';
 
-type Preferences={passport:boolean;time:boolean};
+type Preferences={time:boolean};
 type Send=(body?:object)=>Promise<Response>;
 const Sharing=createContext<React.ReactNode>(null);
 export function SharingControls(){return useContext(Sharing)}
@@ -43,11 +43,11 @@ function SharingSession({children,send,uid}:{uid:string|null;children:React.Reac
   catch{fail(true)}finally{wait(false)}
  }
  const controls=<fieldset className="rounded-2xl border border-violet-400/30 bg-violet-400/5 p-4 mb-5 text-sm space-y-3">
-  <legend className="font-bold px-2">Help improve EligibleIQ</legend>
-  <p>Choose what admins can see alongside your name for product and marketing research. This does not subscribe you to emails.</p>
-  {prefs&&(['passport','time'] as const).map(k=><label key={k} className="flex items-start gap-3 cursor-pointer">
+  <legend className="font-bold px-2">Account verification & activity</legend>
+  <p>Admins can review your education, skills, experience, career interests and profile links for account verification. You can separately share page activity with your name for product and marketing research.</p>
+  {prefs&&(['time'] as const).map(k=><label key={k} className="flex items-start gap-3 cursor-pointer">
    <input className="mt-1 accent-violet-600" type="checkbox" disabled={busy} checked={prefs[k]} onChange={()=>toggle(k)}/>
-   <span>{k==='passport'?'Share my full saved Passport, including exam scores, birth date, income range and eligibility details. Turning this off revokes access.':'Share active time by page. Admins see the last 30 days. Turning this off deletes these totals. Privacy signals on this device pause collection.'}</span>
+   <span>Share active time by page. Admins see the last 30 days. Turning this off deletes these totals. Privacy signals on this device pause collection.</span>
   </label>)}
   {error?<button type="button" onClick={()=>{fail(false);reload(retry+1)}}>Couldn’t sync preferences. Retry</button>:!prefs&&<p>Loading preferences…</p>}
  </fieldset>;

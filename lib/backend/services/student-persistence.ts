@@ -1475,9 +1475,17 @@ export async function purgeStudentFirestoreRecordsOnDeletion(
   return { executed: true, deletedDocsCount };
 }
 
-/** Called only after checking both the admin role and current owner consent. */
-export function sharedPassport(core:Record<string,unknown>,extra:Record<string,unknown>){
- const omit=new Set(['hiddenOpportunityIds','publicProfileFields','notificationCategories','browserAlertsState','profileVisibility','onboardingDismissedAt','examQualifications']);
- return {...pick(core,coreKeys.filter(k=>!omit.has(k))),...pick(extra,extendedKeys.filter(k=>!omit.has(k))),
- ...(Array.isArray(extra.examQualifications)?{examQualifications:sanitizeExamQualifications(extra.examQualifications)}:{})};
+/** Explicit allowlist. New Passport fields must stay private by default. */
+export function verificationPassport(core:Record<string,unknown>,extra:Record<string,unknown>){
+ const fields={
+  ...pick(core,['displayName','institution','degree','branch','academicStage','graduationYear',
+   'experienceMonths','skills','interests']),
+  ...pick(extra,['educationStatus','highestQualification','courseName','currentSemester',
+   'programmingLanguages','toolsAndTechnologies','nonTechnicalSkills','certifications',
+   'experienceSummary','headline','portfolioUrl','githubUrl','linkedInUrl',
+   'areasOfInterest','preferredRoles','preferredIndustries','opportunityTypesOfInterest']),
+ };
+ return Object.fromEntries(Object.entries(fields).filter(([,v])=>
+  typeof v==='string'||typeof v==='number'||(Array.isArray(v)&&v.every(item=>typeof item==='string'))
+ ));
 }

@@ -3,7 +3,7 @@ import {verifyStudentRequest} from '@/lib/backend/auth/student-request-auth';
 import {verifyRequestAuthToken} from '@/lib/backend/auth/request-auth';
 import {getFirebaseAdminFirestore,requireServerAdminPermission,parseBoundedJsonBody} from '@/lib/backend';
 import {visitorPage} from '@/lib/analytics/visitor-pages';
-import {sharedPassport} from '@/lib/backend/services/student-persistence';
+import {verificationPassport} from '@/lib/backend/services/student-persistence';
 
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const valid=(id:string)=>/^[A-Za-z0-9_:-]{1,128}$/.test(id);
@@ -23,7 +23,7 @@ export async function GET(req:NextRequest){
  try{
   const data=(await getFirebaseAdminFirestore()!.collection('studentPrivateState').doc(uid).get()).data();
   if(data&&data.uid!==uid)return reply(null,403);
-  return reply({passport:data?.insights?.passport===true,time:data?.insights?.time===true});
+  return reply({time:data?.insights?.time===true});
  }catch{return reply(null,503)}
 }
 
@@ -34,7 +34,7 @@ export async function POST(req:NextRequest){
  const body=await parseBoundedJsonBody<Record<string,unknown>>(req,1024);
  if(!body.ok||!body.data)return reply(null,400);
  const {key,value,page,seconds}=body.data;
- const preference=(key==='passport'||key==='time')&&typeof value==='boolean';
+ const preference=key==='time'&&typeof value==='boolean';
  if(!preference && !(typeof page==='string'&&allowed(page)&&typeof seconds==='number'&&Number.isInteger(seconds)&&seconds>0&&seconds<=65))return reply(null,400);
  try{
   const db=getFirebaseAdminFirestore()!;
@@ -80,12 +80,9 @@ export async function PUT(req:NextRequest){
    const extra=(await tx.get(ref)).data();
    if(extra&&extra.uid!==uid)throw Error();
    const sharing=extra?.insights;
-   let passport=null;
-   if(sharing?.passport===true){
-    const core=(await tx.get(db.collection('users').doc(uid))).data()??{};
-    if(core.uid!==undefined&&core.uid!==uid)throw Error();
-    passport=sharedPassport(core,extra??{});
-   }
+   const core=(await tx.get(db.collection('users').doc(uid))).data()??{};
+   if(core.uid!==undefined&&core.uid!==uid)throw Error();
+   const passport=verificationPassport(core,extra??{});
    const totals:Record<string,number>={};
    if(sharing?.time===true){
     const days=recent(sharing.days);
@@ -94,7 +91,7 @@ export async function PUT(req:NextRequest){
     }
     if(Object.keys(days).length!==Object.keys(sharing.days??{}).length)tx.update(ref,{'insights.days':days});
    }
-   tx.create(audit,{id:audit.id,timestamp:new Date().toISOString(),actorUid:actor.uid,actorEmail:actor.email||actor.uid,actorRole:actor.adminRole,action:'student_insights_viewed',targetEntityType:'user',targetEntityId:uid,targetLabel:uid,reason:'Review shared Passport and engagement'});
+   tx.create(audit,{id:audit.id,timestamp:new Date().toISOString(),actorUid:actor.uid,actorEmail:actor.email||actor.uid,actorRole:actor.adminRole,action:'student_insights_viewed',targetEntityType:'user',targetEntityId:uid,targetLabel:uid,reason:'Account verification and opted-in engagement review'});
    return {passport,activity:sharing?.time===true?totals:null};
   });
   return reply(result);

@@ -25,9 +25,13 @@ export default function AdminStudentInsights({uid,getToken}:{uid:string;getToken
  const rows=Object.entries(data?.activity??{}).sort((a,b)=>b[1]-a[1]);
  const fields=Object.entries(data?.passport??{}).filter(([,v])=>v!=null&&String(v).trim());
  return <div className="my-3 rounded-2xl border border-violet-400/30 bg-violet-400/5 p-4 text-sm">
-  <button type="button" className="rounded-xl bg-violet-700 text-white px-4 py-2 font-semibold hover:bg-violet-800" disabled={status==='Loading…'} onClick={()=>data?set(undefined):open()}>{data?'Hide details':'View Passport & activity'}</button>
+  <button type="button" className="rounded-xl bg-violet-700 text-white px-4 py-2 font-semibold hover:bg-violet-800" disabled={status==='Loading…'} onClick={()=>data?set(undefined):open()}>{data?'Hide details':'Review account & activity'}</button>
   <span role="status"> {status}</span>
   {data&&<>
+   <h4 className="mt-5 font-bold">Passport · Account verification</h4>
+   {!fields.length?'No saved details yet.':<dl className="grid gap-2 mt-2" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,13rem),1fr))'}}>
+    {fields.map(([k,v])=><div key={k} className="rounded-xl border border-violet-400/20 p-3 min-w-0 [overflow-wrap:anywhere]"><dt className="capitalize text-xs opacity-80">{label(k)}</dt><dd className="font-medium">{display(v)}</dd></div>)}
+   </dl>}
    <h4 className="mt-4 font-bold">Active time · Last 30 days</h4>
    {!data.activity?'Page activity is private.':!rows.length?'No time recorded yet.':<>
     <p className="mb-3">{duration(rows.reduce((n,[,s])=>n+s,0))} total · Estimated focused time by page type</p>
@@ -36,11 +40,8 @@ export default function AdminStudentInsights({uid,getToken}:{uid:string;getToken
      <div className="h-1.5 rounded-full bg-violet-300/20"><div className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-400" style={{width:100*s/rows[0][1]+'%'}}/></div>
     </div>)}
    </>}
-   <h4 className="mt-5 font-bold">Saved Passport</h4>
-   {!data.passport?'Passport is private.':!fields.length?'No saved details yet.':<dl className="grid gap-2 mt-2" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,13rem),1fr))'}}>
-    {fields.map(([k,v])=><div key={k} className="rounded-xl border border-violet-400/20 p-3 min-w-0 [overflow-wrap:anywhere]"><dt className="capitalize text-xs opacity-80">{label(k)}</dt><dd className="font-medium">{display(v)}</dd></div>)}
-   </dl>}
-   <p className="text-xs mt-4">Access logged · Research only. Sharing does not grant permission to contact this person.</p>
+
+   <p className="text-xs mt-4">Access logged. Self-reported details alone cannot prove ownership. Use a verified recovery channel before restoring access.</p>
   </>}
  </div>;
 }
