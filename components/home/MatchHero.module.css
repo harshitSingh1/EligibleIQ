@@ -36,7 +36,7 @@
 /* Keep the portrait fade separate so it never cuts through the clouds. */
 .cloud{
  position:absolute;left:4%;top:12%;width:107%;height:39%;
- filter:drop-shadow(0 10px 9px #6743b51c);
+ filter:blur(2px) drop-shadow(0 7px 10px #6743b51a);
  animation:billow 7s ease-in-out infinite alternate;
 }
 .cloud + .cloud{
@@ -46,22 +46,33 @@
 .right .cloud{animation-delay:-3s}
 .right .cloud + .cloud{animation-delay:-1s}
 .cloud i{
- position:absolute;display:block;border-radius:50%;
- background:radial-gradient(ellipse at 40% 18%,#fff 10%,#faf8ff 32%,#e9e3ff 62%,#cabdf5 87%,#b6a7e9);
- box-shadow:inset 0 4px 7px #ffffffcf,inset 0 -8px 14px #8061ce21;
+ position:absolute;display:block;
+ background:radial-gradient(ellipse closest-side at 50% 50%,#fff 22%,#f6f3ff 57%,#ded7faab 84%,transparent);
 }
+/* Overlapping sunlit tufts share one soft shadow across the cloud bank. */
+.cloud i:nth-child(-n+4)::before{
+ content:"";position:absolute;inset:-8% 0 9%;
+ background:
+  radial-gradient(ellipse 23% 30% at 68% 40%,#fff 46%,#fff0 100%),
+  radial-gradient(ellipse 21% 23% at 32% 44%,#fff 48%,#fff0 100%),
+  radial-gradient(ellipse 29% 32% at 49% 33%,#fff 52%,#fff0 100%),
+  radial-gradient(ellipse 20% 28% at 81% 58%,#fbfaff 30%,transparent),
+  radial-gradient(ellipse 45% 30% at 52% 71%,#e1dafbba,transparent);
+}
+.cloud i:nth-child(even)::before{transform:scaleX(-1) rotate(13deg)}
+.cloud + .cloud i::before{top:6%}
 .cloud i:nth-child(1){left:0;bottom:9%;width:37%;height:64%}
 .cloud i:nth-child(2){left:18%;bottom:8%;width:45%;height:92%}
 .cloud i:nth-child(3){right:10%;bottom:15%;width:41%;height:74%}
 .cloud i:nth-child(4){right:0;bottom:4%;width:31%;height:56%}
 .cloud i:nth-child(5){
  left:9%;bottom:0;width:78%;height:55%;
- background:linear-gradient(transparent,#eee9ff 48%,#c8bbf6);
- box-shadow:none;filter:blur(3px);
+ background:radial-gradient(ellipse closest-side,#e0d9faab,#c6b9f578 56%,transparent);
+ filter:blur(6px);
 }
 .cloud + .cloud i:nth-child(3){height:98%}
 .cloud + .cloud i:nth-child(2){height:70%}
-:global(.dark) .cloud{opacity:.55;filter:brightness(.65) saturate(1.4)}
+:global(.dark) .cloud{opacity:.55;filter:blur(2px) brightness(.65) saturate(1.4)}
 @keyframes billow{
  from{transform:translate(0,3%) scale(.97)}
  to{transform:translate(2%,-6%) scale(1.02)}
