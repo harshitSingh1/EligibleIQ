@@ -176,7 +176,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  }
  return <div className="qframe">
  <nav aria-label="Career Quest">
- {['Today','Challenge','Level Up','Insights'].map((t,i)=>{const Icon=[CalendarDays,Swords,Layers,ChartNoAxesColumn][i];return <button key={t} aria-pressed={tab===t} onClick={()=>{go(t);window.scrollTo({top:0})}}><i><Icon size={19}/></i><span>{t}</span></button>})}
+ {['Today','Challenge','Level Up','Insights'].map((t,i)=>{const Icon=[CalendarDays,Swords,Layers,ChartNoAxesColumn][i];return <button key={t} aria-pressed={tab===t} onClick={()=>{go(t);window.scrollTo({top:0})}}><i><Icon size={19}/></i><span>{t}<small aria-hidden="true">{['Log your time','Team up with friends','Find a project','Review your progress'][i]}</small></span></button>})}
  </nav>
  <div className="qcontent">
 
