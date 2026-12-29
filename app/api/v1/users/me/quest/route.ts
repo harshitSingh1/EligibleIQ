@@ -6,8 +6,8 @@ import { getFirebaseAdminFirestore, parseBoundedJsonBody } from '@/lib/backend'
 const key=()=>randomBytes(16).toString('hex')
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
-type Member={name:string,days:Record<string,number>}
-type Group={name:string,activity:string,target:number,start:string,end:string,owner:string,token:string,expires:number,members:Record<string,Member>}
+type Member={name:string,photo?:string,github?:string,linkedin?:string,last?:number,days:Record<string,number>}
+type Group={name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,token:string,expires:number,members:Record<string,Member>}
 const date=(v:string)=>/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v)
 const short=(x:string)=>typeof x==='string'&&x.trim().length>0&&x.length<=60
 
@@ -17,8 +17,17 @@ export async function POST(req:NextRequest){
  if(!auth.authenticated||!uid||!auth.identity?.emailVerified)return reply(null,401)
  const parsed=await parseBoundedJsonBody<Record<string,string>>(req,650000)
  if(!parsed.ok||!parsed.data)return reply(null,400)
- const {action,id,token,name,alias,activity,start,end,day,member,data,version}=parsed.data
- const target=Number(parsed.data.target),minutes=Number(parsed.data.minutes)
+ const {action,id,token,name,alias,activity,start,day,member,data,version}=parsed.data
+ const {description,sharing,photo,github,linkedin}=parsed.data
+ const duration=Number(parsed.data.duration)
+ const safeLink=(v:string,pattern:RegExp)=>typeof v==='string'&&v.length<=500&&pattern.test(v)?v:''
+ const picture=safeLink(photo,/^https:\/\/lh[0-9]\.googleusercontent\.com\/[^\s]+$/)
+ const links={
+  github:safeLink(github,/^https:\/\/(?:www\.)?github\.com\/[\w-]+\/?$/i),
+  linkedin:safeLink(linkedin,/^https:\/\/(?:www\.)?linkedin\.com\/in\/[\w%.-]+\/?$/i)
+ }
+ const newMember={name:alias,photo:picture,last:Date.now(),days:{}}
+ const minutes=Number(parsed.data.minutes)
  try{
  const db=getFirebaseAdminFirestore()!
  const self=db.collection('careerQuestPrivate').doc(hash(uid))
@@ -38,36 +47,44 @@ export async function POST(req:NextRequest){
   const identity=(gid:string)=>hash(gid+':'+uid)
   if(action==='list'){
    const list=[]
+   const updates:string[]=[]
    for(const gid of ids){
     const g=(await tx.get(groups.doc(gid))).data() as Group|undefined
     const me=identity(gid)
     if(g?.members[me]){
      const {token:secret,...safe}=g
-     list.push({...safe,id:gid,me,token:g.owner===me?secret:undefined})
+     const members=Object.fromEntries(Object.entries(g.members).map(([k,{last,...m}])=>[k,{...m,online:k===me||Date.now()-(last||0)<125000}]))
+     if(Date.now()-(g.members[me].last||0)>55000)updates.push(gid)
+     list.push({...safe,members,id:gid,me,token:g.owner===me||g.sharing==='anyone'?secret:undefined})
     }
    }
+   for(const gid of updates)tx.update(groups.doc(gid),{['members.'+identity(gid)+'.last']:Date.now()})
    if(ids.length!==list.length)tx.set(self,{ids:list.map(g=>g.id)},{merge:true})
    return {list}
   }
   if(action==='create'){
-   if(ids.length>=12||!short(alias)||!short(name)||!short(activity)||!date(start)||!date(end)||end<start||Date.parse(end)-Date.parse(start)>365*86400000||!Number.isInteger(target)||target<1||target>527040)return 400
+   if(ids.length>=12||!short(alias)||!short(name)||!['Coding','Projects','Networking'].includes(activity)||!['owner','anyone'].includes(sharing)||typeof description!=='string'||!description.trim()||description.length>320||!Number.isInteger(duration)||duration<1||duration>365||!date(start)||Math.abs(Date.now()-Date.parse(start))>2*86400000)return 400
+   const end=new Date(Date.parse(start)+(duration-1)*86400000).toISOString().slice(0,10)
    const gid=key(),owner=identity(gid)
-   tx.create(groups.doc(gid),{name,activity,start,end,target,owner,token:key(),expires:Date.now()+604800000,members:{[owner]:{name:alias,days:{}}}})
+   tx.create(groups.doc(gid),{name,description,sharing,activity,start,end,owner,token:key(),expires:Date.now()+604800000,members:{[owner]:newMember}})
    tx.set(self,{ids:[...ids,gid]},{merge:true})
    return {}
   }
-  if(!/^[a-f0-9]{32}$/.test(id))return 400
+  if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))return 400
   const ref=groups.doc(id),me=identity(id)
   const g=(await tx.get(ref)).data() as Group|undefined
   if(!g)return 403
   if(action==='join'){
-   if(token!==g.token||Date.now()>g.expires||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
+   if(Date.now()>Date.parse(g.end)+2*86400000||token!==g.token||Date.now()>g.expires||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
    if(!g.members[me]){
-    g.members[me]={name:alias,days:{}}
+    g.members[me]=newMember
     tx.set(self,{ids:[...ids,id]},{merge:true})
    }
   }else if(!g.members[me])return 403
-  else if(action==='share'){
+  else if(action==='links'){
+   if((github&&!links.github)||(linkedin&&!links.linkedin))return 400
+   Object.assign(g.members[me],links)
+  }else if(action==='share'){
    if(!date(day)||day<g.start||day>g.end||Date.parse(day)>Date.now()+86400000||!Number.isInteger(minutes)||minutes<0||minutes>1440)return 400
    if(minutes)g.members[me].days[day]=minutes
    else delete g.members[me].days[day]

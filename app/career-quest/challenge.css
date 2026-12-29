@@ -1,0 +1,70 @@
+.quest .qframe nav[aria-label]{gap:18px;padding:14px 10px;border:0;background:transparent;box-shadow:none}
+.quest .qframe nav[aria-label] button{position:relative;isolation:isolate;flex:none;gap:12px;padding:5px 10px;background:transparent;border:0;box-shadow:none;margin:0;font-weight:680}
+.quest .qframe nav[aria-label] button[aria-pressed=true]{background:var(--tint)!important;color:var(--eiq-ink)!important;-webkit-text-fill-color:currentColor}
+.quest .qframe nav button i{display:grid;place-items:center;width:39px;height:39px;background:var(--eiq-surface);border:1px solid var(--eiq-border);border-radius:50%;box-shadow:0 3px 0 var(--eiq-border);transition:transform .25s}
+.quest .qframe nav button:hover i{transform:scale(1.08)}
+.quest .qframe nav button[aria-pressed=true] i{background:linear-gradient(145deg,#966bff,#5127c1);border-color:#8355fc;box-shadow:0 3px #432298,0 0 0 5px #9469ff25}
+.quest .qframe nav button:not(:last-child):after{content:"";position:absolute;left:28px;top:calc(50% + 24px);height:21px;width:3px;background:radial-gradient(circle,#9c87fc 1.4px,transparent 1.6px) 0 0/3px 7px}
+.challenges .chIntro{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 96% 20%,#9d76ff66,transparent 50%),linear-gradient(120deg,var(--eiq-surface),var(--tint))}
+.chIntro:before{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 85% 49%,transparent 0 19px,#ad8afa29 20px 21px);mask-image:linear-gradient(90deg,transparent 35%,black);z-index:-1}
+.quest .chIntro h1{font-size:clamp(2.2rem,3.9vw,3.7rem);max-width:74%;line-height:1.06}
+.quest .chIntro em{display:inline;white-space:nowrap}
+.quest .chIntro p{max-width:68%;font-size:1.03rem}
+.medal{position:absolute;right:6%;top:50%;translate:0 -50%;width:22%;max-width:182px;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;rotate:12deg;background:radial-gradient(circle at 35% 22%,#fff1a4,#ffc644 55%,#ed810c);border:7px solid #ffe89b;box-shadow:inset 0 0 0 5px #e39823,inset 0 12px 9px #cc530055,4px 9px #e89920,7px 16px #bd5b22,9px 24px 30px #5b257b40}
+.medal svg{width:58%;height:58%;color:#6b33d0;fill:#9868ff;filter:drop-shadow(1px 4px #482594)}
+.medal i{position:absolute;left:-14%;top:18%;width:18%;aspect-ratio:1;background:#9460ff;clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)}
+.medal i+i{left:104%;top:64%;background:#00b597}
+.challenges .chForm form,.memberInfo form{display:grid;gap:16px}
+.quest .challenges label{font-weight:650;display:block}
+.quest .challenges :is(input:not([type=radio]),textarea){font-weight:450;width:100%;padding:12px;margin-top:6px;border-radius:13px;background:var(--eiq-surface);border:1px solid var(--eiq-border);color:inherit}
+.quest .challenges input:is([type=number],[type=date]){max-width:185px;display:block}
+.quest .challenges input[type=radio]{min-height:0;width:17px;height:17px;vertical-align:middle;accent-color:#6740df;padding:0}
+.challenges fieldset{min-width:0}
+.challenges legend{font-weight:700}
+.challenges .qrow{margin:10px 0;gap:10px}
+.quest .challenges small svg{display:inline}
+.challenges .roster{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;margin:24px 0}
+.quest .member{margin:0;min-width:0;border-radius:22px;border:1px solid var(--eiq-border);background:linear-gradient(165deg,var(--tint),var(--eiq-surface) 74%);overflow:hidden}
+.quest .member:first-child{border-color:#9777ee}
+.quest .member summary{list-style:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:16px 5px;gap:4px;border:none;background:none;font-size:.89rem}
+.member summary::-webkit-details-marker{display:none}
+.quest .member b{font-size:1.42rem;margin-top:7px;letter-spacing:-.04em}
+.member summary>span:last-of-type{font-size:.76rem;color:var(--eiq-muted)}
+.member[open] summary svg{transform:rotate(180deg)}
+.portrait{position:relative;display:grid;place-items:center;width:58px;height:58px;background:linear-gradient(130deg,#9c71fa,#4921bd);color:white;font-size:22px;border-radius:50%;box-shadow:0 0 0 3px white,0 5px 15px #5533ac26;margin:6px auto 10px}
+.portrait img{position:absolute;inset:0;border-radius:50%;width:100%;height:100%;object-fit:cover}
+.portrait[data-online=true]:after{content:"";position:absolute;bottom:0;right:0;background:#10b981;border:2px solid white;border-radius:50%;width:14px;height:14px}
+.memberInfo{font-size:.83rem;padding:10px}
+.memberInfo form{display:block}
+.quest .memberInfo :is(button,input){font-size:.83rem;padding:7px;margin-bottom:8px}
+.memberInfo .qrow{justify-content:center}
+.memberInfo a{padding:7px}
+.quest button.exitGroup{border:0;font-size:.86rem;color:#dd4858}
+.chNotice{position:sticky;top:78px;z-index:4;background:#452595;color:white;padding:8px 16px;display:flex;align-items:center;justify-content:space-between;border-radius:16px}
+.quest .chNotice button{background:none;border:none}
+@media(prefers-reduced-motion:no-preference){
+ .medal{animation:medalBob 4s ease-in-out infinite alternate}
+ @keyframes medalBob{to{transform:translateY(-10px) rotate(-13deg)}}
+ .quest .qframe nav button[aria-pressed=true]:after{animation:travel 1.4s linear infinite}
+ @keyframes travel{to{background-position:0 7px}}
+ .member[open] .memberInfo{animation:qenter .3s ease-out}
+}
+@media(max-width:970px){
+ .quest .qframe nav[aria-label] button{gap:5px;padding:4px 0}
+ .quest .qframe nav button:not(:last-child):after{left:calc(50% - 1px);top:100%;height:18px}
+ .challenges .roster{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ .quest .qframe nav[aria-label]{padding:6px;gap:0;background:var(--eiq-surface);box-shadow:0 2px 25px #453a8033}
+ .quest .qframe nav[aria-label] button{flex:1;font-size:11px}
+ .quest .qframe nav button i{width:32px;height:32px}
+ .quest .qframe nav button:not(:last-child):after{top:20px;left:calc(50% + 23px);width:calc(100% - 46px);height:3px;background-size:7px 3px}
+ .quest .chIntro h1{font-size:1.95rem;max-width:74%}
+ .quest .chIntro p{max-width:100%;font-size:.95rem}
+ .medal{top:24%;right:7%;width:21%;border-width:3px;box-shadow:0 5px #dd8622}
+ .quest .chIntro .qrow button{width:100%}
+ .quest .challenges section{padding:16px}
+ .challenges .roster{gap:8px}
+ .quest .memberInfo label input{min-width:0}
+ .quest .memberInfo button{font-size:.77rem}
+}

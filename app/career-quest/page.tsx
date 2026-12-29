@@ -2,7 +2,7 @@
 import {useState,useEffect,useCallback,useRef} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {timerKey,startFocus} from '@/components/QuestTimer'
-import {prompts,areas,tracks,goals,plan,today,question,period,type State,type Day} from './plan'
+import {prompts,areas,tracks,plan,today,question,period,type State,type Day} from './plan'
 import {quotes} from './quotes'
 import ideas from './ideas.json'
 import archive from './previous-ideas.json'
@@ -12,7 +12,7 @@ type Brief={id:number,title:string,problem:string,brief:string,demo?:string}
 const library=new Map<number,Brief>([...ideas,...archive].map(item=>[item.id,item]))
 const symbols=[HeartPulse,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin]
 import Figure from './Figure'
-import {Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Pause,Play,Timer,ArrowRight,Check,ChevronLeft,ChevronRight,Compass} from 'lucide-react'
+import {Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Pause,Play,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
 import Squads from './Squads'
 import './quest.css'
 
@@ -86,7 +86,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
     const draft=JSON.parse(sessionStorage.getItem(storage+'stageDraft')||'null')
     if(draft&&draft.version===version.current&&loaded.step===draft.step&&loaded.step<5)Object.assign(loaded,draft.values)
     set(loaded)
-    if(location.hash.includes('.')&&loaded.step===5)go('Challenge')
+    if(location.hash.includes('.')||location.hash==='#challenge'||(!guest&&sessionStorage.getItem('eligibleiq.pending.challenge')))go('Challenge')
    }catch{if(alive)fail('Couldn’t open your progress. Sign in with a verified account or reload.')}
   }
   load()
@@ -133,7 +133,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
   sync();window.addEventListener('questlog',sync)
   return ()=>window.removeEventListener('questlog',sync)
  },[state,index])
- if(!state)return <p>{error||'Loading your plan…'}</p>
+ if(!state)return <p>{error||'Loading your activity…'}</p>
  const s=state,q=question(s),a=s.answers,goal=a[0],ready=s.step===5
  const path=plan(goal,s.tech),options=[...new Set([...path,...s.custom,...areas])]
  const [monday]=period('Week',0)
@@ -191,8 +191,8 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
   }
  }
  return <div className="qframe">
- <nav aria-label="Career Quest"><div className="qbrand"><Compass/> Career Quest</div>
- {['Today','Level Up','Challenge','Insights'].map((t,i)=>{const Icon=[CalendarDays,Layers,Swords,ChartNoAxesColumn][i];return <button key={t} aria-pressed={tab===t} onClick={()=>{go(t);window.scrollTo({top:0})}}><Icon size={20}/><span>{t}</span></button>})}
+ <nav aria-label="Career Quest">
+ {['Today','Challenge','Level Up','Insights'].map((t,i)=>{const Icon=[CalendarDays,Swords,Layers,ChartNoAxesColumn][i];return <button key={t} aria-pressed={tab===t} onClick={()=>{go(t);window.scrollTo({top:0})}}><i><Icon size={19}/></i><span>{t}</span></button>})}
  </nav>
  <div className="qcontent"><Inspiration/>
 
@@ -202,7 +202,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  {ready&& <div className="qhero">
  <div><small>CAREER QUEST　 /　{ready?s.stage:'WELCOME'}</small>
  <h1>{ready?'Your week,':'Where are you'} <em>{ready?'in motion.':'headed?'}</em></h1>
- {ready?<><p>{goal} · {week.length} of {s.activeDays} active days</p><h3>{duration(mins)} / {a[1]}h</h3><progress value={mins} max={Number(a[1])*60}/>
+ {ready?<><p>{week.length} active {week.length===1?'day':'days'} this week</p><h3>{duration(mins)} logged</h3>
  <div className="qrow"><button className="qmain" onClick={()=>{begin();setTimeout(()=>document.getElementById('daily')?.scrollIntoView({block:'center'}),50)}}>{s.days[now]?'Edit today':'Check in'} <ArrowRight size={17}/></button><button onClick={()=>{show(!focus);pick(path[0])}}><Timer size={17}/> Focus</button></div></>:<p>Five questions. A weekly plan built around your time, your goals and the work you enjoy.</p>}
  </div>
  <div className="qsky" data-active={week.length} aria-hidden><div className="qland"><i/><i/><i/><i/><i/><i/><Rocket size={55}/></div><b>{ready?path[0]:'Explore'}</b><b>{ready?path[1]:'Build'}</b></div>
@@ -231,7 +231,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  if(await update({step:s.step+1,checked:complete?now:s.checked,stageFlow:true,reviews:complete?{}:s.reviews})){
  window.scrollTo({top:0})
  }
- }}>{s.step===4?'Open my plan':'Continue'} <ArrowRight size={18}/></button></div>
+ }}>{s.step===4?'See my week':'Continue'} <ArrowRight size={18}/></button></div>
  </section>:<>
 
 
@@ -263,8 +263,8 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  {review&&<aside><p>{prompts[due][review==='Yes'?1:2]}</p>
  {due==='project'&&review==='No'?project:due!=='project'&&<div className="qrow">{sources[due].map(x=>{const [name,url]=x.split('|');return <a key={name} href={url}>{name} ↗</a>})}</div>}
  <button onClick={async()=>{if(await update({reviews:{...s.reviews,[due]:{date:now,value:review}}}))respond('')}}>Save review</button></aside>}</section>}
- <section><small>WEEKLY DIRECTION</small><h2>{goal==='Other'?s.goalName:goal}</h2>
- <div className="qtiles">{path.map((p,i)=>{const m=week.reduce((n,[,d])=>n+(d[p]?.minutes||0),0),target=Math.round(+a[1]*60*(path.length-i)/(path.length*(path.length+1)/2));return <button key={p} onClick={()=>{pick(p);show(true);window.scrollTo(0,0)}}>{p}<strong>{duration(m)}</strong><progress value={m} max={target}/>Goal {duration(target)}</button>})}</div>
+ <section><small>THIS WEEK</small><h2>Where your time went</h2>
+ <div className="qtiles">{[...new Set([...week.flatMap(([,d])=>Object.keys(d)),...path])].map(p=>{const m=week.reduce((n,[,d])=>n+(d[p]?.minutes||0),0);return <button key={p} onClick={()=>{pick(p);show(true);window.scrollTo(0,0)}}>{p}<strong>{duration(m)}</strong><progress value={m} max={mins||1}/></button>})}</div>
  <h3>Today</h3>{s.rest.includes(now)?'Rest day':Object.entries(s.days[now]||{}).map(([k,v])=><p key={k}>{k} · {duration(v.minutes)} {v.count?' · '+v.count:''} {v.note}</p>)}{!s.days[now]&&!s.rest.includes(now)&&<p>Your first session will appear here.</p>}
  </section></>}
  </>}
@@ -273,17 +273,10 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <div className="qrow">{[...new Set([...(s.project!==undefined?[s.project]:[]),...s.saved])].filter(j=>library.has(j)).map(j=><button key={j} onClick={()=>{roll(j);document.querySelector('.projectBrief')?.scrollIntoView({block:'start'})}}>{s.project===j?'Current · ':''}{library.get(j)?.title}</button>)}</div></details>}
  <h3>Career resources</h3>
  {(['course','dsa','event'] as const).filter(key=>s.tech||key!=='dsa').map(key=><details key={key}><summary>{{course:'Certifications',dsa:'Coding practice',event:'Competitions'}[key]}</summary><div className="qrow">{sources[key].map(x=>{const [name,url]=x.split('|');return <a key={name} href={url} target="_blank" rel="noreferrer">{name} ↗</a>})}</div></details>)}
- <h3>Your plan</h3><button onClick={async()=>{if(await update({step:0,answers:a.slice(0,2)})){go('Today');advance(-2);window.scrollTo({top:0})}}}>Retake assessment</button></section>}
+ <h3>Career check-in</h3><button onClick={async()=>{if(await update({step:0,answers:a.slice(0,2)})){go('Today');advance(-2);window.scrollTo({top:0})}}}>Retake assessment</button></section>}
  {tab==='Insights'&&<Insights s={s} open={d=>{begin(d);go('Today')}}/>}
- {tab==='Challenge'&&(guest?<section><a href="/sign-in">Sign in to share a challenge</a></section>:<Squads call={call} options={options} days={s.days}/>)}
- <details className="qsettings"><summary>Weekly goal · {goal} · {a[1]} hours</summary>
- <form className="qrow" key={goal+a[1]} onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;const data=new FormData(form);if(await update({answers:[String(data.get('goal')),String(data.get('hours')),...a.slice(2)],activeDays:Number(data.get('days')),tech:data.has('tech')}))form.closest('details')?.removeAttribute('open')}}>
- <label>Goal <select name="goal" defaultValue={goal}>{goals.filter(g=>g!=='Other'||!!s.goalName).map(g=><option key={g}>{g}</option>)}</select></label>
- <label>Hours <input type="number" name="hours" required min={1} max={168} defaultValue={a[1]}/></label>
- <label>Days <input type="number" name="days" required min={1} max={7} defaultValue={s.activeDays}/></label>
- <label><input name="tech" type="checkbox" defaultChecked={s.tech}/> Include coding</label>
- <button disabled={busy} className="qmain">Save goal</button></form></details>
-  {guest&&<small>Saved in this browser only. <a href="/sign-in">Sign in</a> for a separate synced journey and squads.</small>}
+ {tab==='Challenge'&&<Squads guest={guest} call={call} days={s.days}/>} 
+  {guest&&<small>Saved in this browser only. <a href="/sign-in">Sign in</a> for a separate synced journey and challenges.</small>}
  </div></div>
 }
 
@@ -294,14 +287,11 @@ function Insights({s,open}:{s:State,open:(d:string)=>void}){
  const sum:Record<string,number>={}
  for(const [,day] of rows)for(const [name,e] of Object.entries(day))sum[name]=(sum[name]||0)+e.minutes
  const hours=Object.values(sum).reduce((a,b)=>a+b,0)
- const priorities=plan(s.answers[0],s.tech)
- const gap=priorities.slice(0,2).find(k=>!rows.some(([,d])=>d[k]))
- const budget=+s.answers[1]*60
- const effort=kind==='Week'&&rows.length>0?Math.round(hours*100/budget)+'% of your '+s.answers[1]+'h weekly plan. ':''
- const advice=rows.length<2?'A few more check-ins will help reveal a pattern.':gap?'Your goal is '+s.answers[0]+'. You logged '+duration(hours)+' but no '+gap.toLowerCase()+' sessions. Is that where you want to make room next week?':(sum.Learning||0)>hours*.7&&priorities.includes('Projects')?'Most of your time went into learning. Try applying one concept to a project before adding another course.':'You made space for both '+priorities.slice(0,2).join(' and ')+'. Which activity brought you closest to your goal?'
+ const top=Object.entries(sum).sort((a,b)=>b[1]-a[1])[0]
+ const advice=hours&&top?top[0]+' accounted for '+Math.round(top[1]/hours*100)+'% of your logged time ('+duration(top[1])+').':'No time logged in this period.'
  return <section><div className="qrow">{['Week','Month','Quarter','Year'].map(k=><button key={k} aria-pressed={k===kind} onClick={()=>{range(k);shift(0)}}>{k}</button>)}</div>
  <div className="qrow"><button aria-label="Previous period" onClick={()=>shift(offset-1)}><ChevronLeft/></button>{kind} starting {start}<button aria-label="Next period" disabled={!offset} onClick={()=>shift(offset+1)}><ChevronRight/></button></div>
- <h2>{duration(hours)} · {rows.length} active days</h2><aside>{effort}{advice} {gap==='Applications'&&<a href="/smart-apply">Find roles ↗</a>}</aside>
+ <h2>{duration(hours)} · {rows.length} active days</h2><aside>{advice}</aside>
  {Object.entries(sum).map(([k,v])=><div key={k}>{k} · {duration(v)}<progress value={v} max={hours||1}/></div>)}
  <h3>Activity history</h3>{rows.map(([d,day])=><details key={d}><summary>{d} · {duration(total(day))}</summary>{Object.entries(day).map(([k,v])=><p key={k}>{k} · {duration(v.minutes)} · {v.count} {v.note}</p>)}<button onClick={()=>open(d)}>Edit day</button></details>)}
  {s.rest.filter(d=>d>=start&&d<end).map(d=><p key={d}>{d} · Rest</p>)}
