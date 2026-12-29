@@ -1,3 +1,4 @@
+import {statuses,reactions,publicActivity,tally,parseMission,type Social,type Mission} from '@/app/career-quest/social'
 import {challengeDays} from '@/app/career-quest/minutes'
 import type { NextRequest } from 'next/server'
 import { randomBytes, createHash } from 'node:crypto'
@@ -7,11 +8,15 @@ import { getFirebaseAdminFirestore, parseBoundedJsonBody } from '@/lib/backend'
 const key=()=>randomBytes(16).toString('hex')
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
-type Member={joined?:string,since?:string,name:string,photo?:string,github?:string,linkedin?:string,last?:number,days:Record<string,number>}
-type Group={name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,token:string,expires:number,members:Record<string,Member>}
-const date=(v:string)=>/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v)
+type Member=Social & {joined?:string,since?:string,name:string,photo?:string,github?:string,linkedin?:string,last?:number,days:Record<string,number>}
+type Group={schedule?:string,name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,token:string,expires?:number|null,members:Record<string,Member>}
+const date=(v:string)=>typeof v==="string"&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v)
 const short=(x:string)=>typeof x==='string'&&x.trim().length>0&&x.length<=60
 
+function scheduleFor(g:Group,day:string):Record<string,Mission>{
+ const all:Record<string,Mission>=JSON.parse(g.schedule||'{}')
+ return Object.fromEntries(Object.entries(all).filter(([d])=>d>=day&&d>=g.start&&d<=g.end))
+}
 export async function POST(req:NextRequest){
  const auth=await verifyStudentRequest(req)
  const uid=auth.identity?.uid
@@ -20,6 +25,8 @@ export async function POST(req:NextRequest){
  if(!parsed.ok||!parsed.data)return reply(null,400)
  const {action,id,token,name,alias,activity,start,member,data,version}=parsed.data
  const {description,sharing,photo,github,linkedin}=parsed.data
+ const {day,end:finish,status,note,vote}=parsed.data
+ const body=parsed.data
  const duration=Number(parsed.data.duration)
  const safeLink=(v:string,pattern:RegExp)=>typeof v==='string'&&v.length<=500&&pattern.test(v)?v:''
  const picture=safeLink(photo,/^https:\/\/lh[0-9]\.googleusercontent\.com\/[^\s]+$/)
@@ -65,6 +72,8 @@ export async function POST(req:NextRequest){
   if(action==='list'){
    const list=[]
    const updates=new Map<string,Member>()
+   const migrations=new Map<string,string>()
+   const cleanup=new Map<string,Record<string,string|number>>()
    const days=logs()
    for(const gid of ids){
     const g=(await tx.get(groups.doc(gid))).data() as Group|undefined
@@ -76,11 +85,37 @@ export async function POST(req:NextRequest){
       mine.last=Date.now()
       updates.set(gid,mine)
      }
-     const {token:secret,...safe}=g
-     const members=Object.fromEntries(Object.entries(g.members).map(([k,{last,...m}])=>[k,{...m,lastSeen:last?new Date(last+19800000).toISOString().slice(0,10):undefined,online:k===me||Date.now()-(last||0)<125000}]))
-     list.push({...safe,members,id:gid,me,token:g.owner===me||g.sharing==='anyone'?secret:undefined})
+     if(typeof g.expires==='number'){
+      if(Date.now()>g.expires)g.token=key()
+      migrations.set(gid,g.token)
+     }
+     const schedule=scheduleFor(g,current)
+     const patch:Record<string,string|number>={}
+     if(g.schedule&&JSON.stringify(schedule)!==g.schedule)patch.schedule=JSON.stringify(schedule)
+     for(const [k,m] of Object.entries(g.members)){
+      if(m.note&&(m.until||0)<=Date.now()){
+       m.note='';m.until=0
+       if(k!==me||!updates.has(gid)){
+        patch['members.'+k+'.note']=''
+        patch['members.'+k+'.until']=0
+       }
+      }
+     }
+     if(Object.keys(patch).length)cleanup.set(gid,patch)
+     const members=Object.fromEntries(Object.entries(g.members).map(([k,m])=>{
+      const online=k===me||Date.now()-(m.last||0)<125000
+      const days=Object.fromEntries(Object.entries(m.days).filter(([d])=>d>=g.start&&d<=g.end))
+      return [k,{name:m.name,photo:m.photo,github:m.github,linkedin:m.linkedin,days,joined:m.joined,online,
+       ...publicActivity(m,current,Date.now(),online),lastSeen:m.last?new Date(m.last+19800000).toISOString().slice(0,10):undefined}]
+     }))
+     list.push({name:g.name,description:g.description,start:g.start,end:g.end,sharing:g.sharing,activity:g.activity,owner:g.owner,
+      members,id:gid,me,current,mission:schedule[current],schedule:g.owner===me?schedule:undefined,
+      counts:tally(g.members,current),vote:mine.voteDay===current?mine.vote:undefined,
+      token:current<=g.end&&(g.owner===me||g.sharing==='anyone')?g.token:undefined})
     }
    }
+   for(const [gid,patch] of cleanup)tx.update(groups.doc(gid),patch)
+   for(const [gid,t] of migrations)tx.update(groups.doc(gid),{token:t,expires:null})
    for(const [gid,m] of updates)tx.update(groups.doc(gid),{['members.'+identity(gid)]:m})
    if(ids.length!==list.length)tx.set(self,{ids:list.map(g=>g.id)},{merge:true})
    return {list}
@@ -90,7 +125,7 @@ export async function POST(req:NextRequest){
    const end=new Date(Date.parse(start)+(duration-1)*86400000).toISOString().slice(0,10)
    const gid=key(),owner=identity(gid)
    sync(newMember,{activity,start,end},logs())
-   tx.create(groups.doc(gid),{name,description,sharing,activity,start,end,owner,token:key(),expires:Date.now()+604800000,members:{[owner]:newMember}})
+   tx.create(groups.doc(gid),{name,description,sharing,activity,start,end,owner,token:key(),members:{[owner]:newMember}})
    tx.set(self,{ids:[...ids,gid]},{merge:true})
    return {}
   }
@@ -99,7 +134,7 @@ export async function POST(req:NextRequest){
   const g=(await tx.get(ref)).data() as Group|undefined
   if(!g)return 403
   if(action==='join'){
-   if(Date.now()>Date.parse(g.end)+2*86400000||token!==g.token||Date.now()>g.expires||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
+   if(current>g.end||token!==g.token||(typeof g.expires==='number'&&Date.now()>g.expires)||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
    if(!g.members[me]){
     if(current>g.end)return 403
     sync(newMember,g,logs())
@@ -107,7 +142,33 @@ export async function POST(req:NextRequest){
     tx.set(self,{ids:[...ids,id]},{merge:true})
    }
   }else if(!g.members[me])return 403
-  else if(action==='links'){
+  else if(action==='settings'&&me===g.owner){
+   if(!date(start)||!date(finish)||finish<start||Date.parse(finish)-Date.parse(start)>=365*86400000||
+      !['owner','anyone'].includes(sharing)||!short(name)||typeof description!=='string'||description.length>320)return 400
+   if(Object.keys(scheduleFor(g,current)).some(d=>d<start||d>finish))return 409
+   if(g.sharing!==sharing||current>g.end)g.token=key()
+   Object.assign(g,{start,end:finish,sharing,name,description})
+  }else if(action==='note'){
+   if(typeof note!=='string'||Array.from(note).length>100)return 400
+   Object.assign(g.members[me],{note:note.trim(),until:note.trim()?Date.now()+86400000:0})
+  }else if(action==='status'){
+   if(!statuses.includes(status))return 400
+   Object.assign(g.members[me],{status:status==='Online'?'':status,statusDay:current})
+  }else if(action==='mission'&&me===g.owner){
+   if(!date(day)||day<current||day<g.start||day>g.end)return 400
+   const schedule=scheduleFor(g,current)
+   if(body.remove==='yes')delete schedule[day]
+   else{
+    const mission=parseMission(body)
+    if(!mission)return 400
+    schedule[day]=mission
+   }
+   if(day===current&&body.remove==='yes')for(const m of Object.values(g.members)){delete m.vote;delete m.voteDay}
+   g.schedule=JSON.stringify(schedule)
+  }else if(action==='react'){
+   if(day!==current||!scheduleFor(g,current)[current]||!reactions.includes(vote))return 400
+   Object.assign(g.members[me],{vote,voteDay:current})
+  }else if(action==='links'){
    if((github&&!links.github)||(linkedin&&!links.linkedin))return 400
    Object.assign(g.members[me],links)
   }else if(action==='leave'){
@@ -117,7 +178,7 @@ export async function POST(req:NextRequest){
   }else if(g.owner===me&&(action==='rotate'||(action==='remove'&&member!==me&&Object.hasOwn(g.members,member)))){
    if(action==='remove')delete g.members[member]
    g.token=key()
-   g.expires=Date.now()+604800000
+   delete g.expires
   }else return 403
   tx.set(ref,g)
   return {}

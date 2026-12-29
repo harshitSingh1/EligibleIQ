@@ -176,3 +176,34 @@
  .quest .challengeActions button{flex:1;padding:6px;font-size:.76rem}
  .quest .challengeActions svg{display:none}
 }
+
+.chTitle{display:flex;align-items:center;gap:6px}
+.chTitle h2{min-width:0}
+.quest .chTitle button{flex:none;padding:7px;border-radius:12px;color:var(--eiq-primary)}
+.chPanel,.dailyMission{border:1px solid var(--eiq-border);padding:16px;border-radius:18px;margin:12px 0;background:var(--tint)}
+.chPanel label{display:block;font-size:.84rem;font-weight:600;margin:8px 0;min-width:0}
+.chPanel select{display:block;margin-top:6px}
+.chPanel .qrow{align-items:center}
+.dailyMission{background:radial-gradient(circle at 96% 0,#24d7b32b,transparent 43%),linear-gradient(115deg,var(--tint),var(--eiq-surface))}
+.dailyMission ul{list-style:disc;padding-left:22px;font-size:.92rem}
+.dailyMission p{white-space:pre-line}
+.quest .dailyMission a{display:inline-flex;align-items:center;gap:5px;text-decoration:none;background:var(--eiq-surface);border-radius:12px;padding:7px 10px;font-size:.82rem}
+.quest .voteRow button{padding:6px 10px;border-radius:22px}
+.voteRow span{font-size:1.12rem}
+.quest .challengeCard .member{overflow:visible}
+.memberIdentity svg{display:inline;margin-left:4px;color:var(--eiq-primary)}
+.noteBubble{display:none;position:absolute;z-index:6;bottom:calc(100% + 5px);left:0;width:100%;border-radius:17px 17px 17px 4px;background:var(--eiq-surface);border:1px solid #9262ee77;padding:12px;font-size:.85rem;box-shadow:0 8px 22px #35156729;pointer-events:none;overflow-wrap:anywhere}
+.noteBubble:after{content:'';position:absolute;left:19px;bottom:-6px;width:11px;height:11px;transform:rotate(45deg);background:var(--eiq-surface);border:solid #9262ee77;border-width:0 1px 1px 0}
+.member:has(summary:focus-visible) .noteBubble,.member:has(details[open]) .noteBubble{display:block}
+@media(hover:hover){.member:hover .noteBubble{display:block}.member:has(details[open]):not(:hover,:focus-within) .noteBubble{display:none}}
+.statusDot,.portrait:not([data-status="-1"]):after{display:inline-block;border-radius:50%;width:10px;height:10px;background:var(--dot,#17ba78);box-shadow:0 0 0 1px white}
+.portrait:not([data-status="-1"]):after{content:'';position:absolute;bottom:0;right:0}
+.dot1,[data-status="1"]{--dot:#a155ee}
+.dot2,[data-status="2"]{--dot:#ff8a1d}
+.dot3,[data-status="3"]{--dot:#2587f5}
+@container(max-width:620px){.chTitle button span{display:none}.quest .chTitle button{width:40px;height:40px}.quest .voteRow button{padding:5px 7px;gap:3px}.chPanel,.dailyMission{padding:12px}}
+@media(prefers-reduced-motion:no-preference){
+ .noteBubble,.chPanel,.dailyMission{animation:qenter .22s ease-out}
+ .voteRow button[aria-pressed=true] span,.voteRow button:hover span{animation:questBounce .42s ease-out}
+ @keyframes questBounce{50%{transform:translateY(-5px) rotate(-12deg) scale(1.24)}}
+}

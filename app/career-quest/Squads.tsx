@@ -2,11 +2,12 @@
 import {useState,useEffect,useRef,useCallback} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {today,period,type Day} from './plan'
-import {CircleHelp,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
+import {reactions,statuses,parseMission,type Mission,type Social} from './social'
+import {SquarePen,MessageCircle,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
 import './challenge.css'
 
-type Member={joined?:string,lastSeen?:string,name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
-type Group={id:string,name:string,description?:string,sharing?:string,activity:string,start:string,end:string,me:string,owner:string,token?:string,expires:number,members:Record<string,Member>}
+type Member=Social & {joined?:string,lastSeen?:string,name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
+type Group={id:string,name:string,description?:string,sharing?:string,activity:string,start:string,end:string,me:string,owner:string,token?:string,current:string,mission?:Mission,schedule?:Record<string,Mission>,vote?:string,counts:number[],members:Record<string,Member>}
 const types=['Coding','Projects','Networking']
 const label=(v:string)=>v==='Projects'?'Project':v
 const hours=(n:number)=>Math.floor(n/60)+'h '+n%60+'m'
@@ -20,6 +21,12 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const [mode,choose]=useState(''),[code,invite]=useState(''),[activity,pick]=useState(types[0])
  const [everyone,allow]=useState(false),[now,tick]=useState(()=>Date.now())
  const [info,setInfo]=useState(''),[editing,setEditing]=useState('')
+ useEffect(()=>{
+  const deadlines=list.flatMap(g=>Object.values(g.members).map(m=>m.until||0)).filter(t=>t>now)
+  if(!deadlines.length)return
+  const timeout=setTimeout(()=>tick(Date.now()),Math.max(0,Math.min(...deadlines)-Date.now()+10))
+  return ()=>clearTimeout(timeout)
+ },[list,now])
  const serial=useRef(0)
  const refresh=useCallback(async()=>{
   if(guest)return
@@ -56,7 +63,10 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
     invite('');sessionStorage.removeItem(inviteKey);choose('')
    }
    await refresh()
+   if(action==='settings')setInfo('')
+   if(action==='react'||action==='status')return true
    say(({join:'You’re in!',create:'Challenge created. Your invite is ready.',links:'Social links updated.',rotate:'New invite ready. The old code is disabled.'} as Record<string,string>)[action]||'Challenge updated.')
+   return true
   }catch{
    say(action==='join'?'Check the code. It may have expired or the group may be full.':action==='links'?'Use a full GitHub or LinkedIn profile URL.':'Couldn’t update this challenge. Refresh and try again.')
   }finally{wait(false)}
@@ -91,38 +101,57 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const {me,id,owner}=g
  const entries=Object.entries(g.members).sort(([a,x],[b,y])=>Number(b===me)-Number(a===me)||Number(y.online)-Number(x.online)||x.name.localeCompare(y.name))
  const [monday]=period('Week',0)
- const day=today()
+ const day=g.current
  const metric=g.activity==='Networking'?'All logged time':g.activity==='Projects'?'Projects + hackathons':'Coding time'
  const value=id+'.'+g.token
  const length=1+(Date.parse(g.end)-Date.parse(g.start))/86400000
- const expired=now>g.expires
+ const mine=g.members[me]
  return <section className="challengeCard" key={id}>
  <div className="challengeMeta">
  <small><Flag size={14}/> {label(g.activity)} · {length} {length===1?'day':'days'} · {entries.length} / 20 members{day>g.end?' · Finished':''}</small>
- <button aria-label="Challenge details" aria-expanded={info===id} aria-controls={'info-'+id} onClick={()=>setInfo(info===id?'':id)}><CircleHelp size={19}/></button>
+ <button aria-label="Edit challenge and status" aria-expanded={info===id} aria-controls={'info-'+id} onClick={()=>setInfo(info===id?'':id)}><SquarePen size={19}/></button>
  </div>
- <p id={'info-'+id} hidden={info!==id}>{pretty(g.start)} – {pretty(g.end)} · {g.sharing==='anyone'?'Members can invite':'Host invites only'} · {metric}</p>
- <h2>{g.name}</h2>{g.description&&<p>{g.description}</p>}
- <div className="qrow challengeActions">
+ {info===id&&<div className="chPanel" id={'info-'+id}>
+ <p>{pretty(g.start)} – {pretty(g.end)} · {g.sharing==='anyone'?'Members can invite':'Host invites only'} · {metric}</p>
+ <div className="qrow">{statuses.map((status,i)=><button key={status} disabled={busy} aria-pressed={mine.status===status} onClick={()=>act('status',{id,status})}><i className={'statusDot dot'+i}/>{status}</button>)}</div>
+ {owner===me&&<form onSubmit={e=>{
+  e.preventDefault()
+  const fields=Object.fromEntries(new FormData(e.currentTarget))
+  if(Object.keys(g.schedule||{}).some(d=>d<String(fields.start)||d>String(fields.end))){say('Remove missions outside these dates first.');return}
+  act('settings',{id,...fields})
+ }}>
+ <label>Name<input name="name" required maxLength={60} defaultValue={g.name}/></label>
+ <label>Description<textarea name="description" maxLength={320} defaultValue={g.description}/></label>
+ <div className="qrow"><label>Starts<input required type="date" name="start" defaultValue={g.start}/></label>
+ <label>Ends<input required type="date" name="end" defaultValue={g.end}/></label>
+ <label>Invitations<select name="sharing" defaultValue={g.sharing||'owner'}><option value="owner">Host invites only</option><option value="anyone">Members can invite</option></select></label>
+ <button className="qmain" disabled={busy}>Save changes</button></div></form>}
+ <div className="qrow">
+ {owner===me&&day<=g.end&&<button disabled={busy} onClick={()=>{if(confirm('Disable the current invite and create another?'))act('rotate',{id})}}><RefreshCw size={16}/>Reset Code</button>}
  <button className="exitGroup" disabled={busy} onClick={()=>{if(confirm(owner===me?'Delete this challenge for everyone?':'Leave and remove your shared progress?'))act('leave',{id})}}>{owner===me?'Delete Challenge':'Leave Challenge'}</button>
- {g.token&&day<=g.end&&<>
- {!expired&&<><button onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/>Copy Invite Link</button><button className="copyCode" onClick={()=>copy(value)}><Copy size={16}/>Copy Code</button></>}
- {owner===me&&<button disabled={busy} onClick={()=>{if(expired||confirm('Disable your current code and create another?'))act('rotate',{id})}}><RefreshCw size={16}/>Reset Code</button>}
- <small className="expires">{expired?'Code expired':'Code expires '+pretty(today(new Date(g.expires)))}</small></>}
- </div>
+ </div></div>}
+ <div className="chTitle"><h2>{g.name}</h2>
+ {g.token&&<><button title="Copy Invite Link" aria-label="Copy Invite Link" onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/><span>Copy Invite Link</span></button>
+ <button title="Copy Code" aria-label="Copy Code" onClick={()=>copy(value)}><Copy size={16}/><span>Copy Code</span></button></>}</div>
+ {g.description&&<p>{g.description}</p>}
+ <SocialBoard g={g} busy={busy} act={act} key={id+day}/>
  <div className="roster">{entries.map(([key,u])=>{
  const weekly=Object.entries(u.days).reduce((sum,[d,v])=>d>=monday&&d<=day?sum+v:sum,0)
  const ago=u.lastSeen?Math.round((Date.parse(day)-Date.parse(u.lastSeen))/86400000):null
- return <div key={key} className="member"><details>
- <summary><span className="portrait" data-online={u.online}>{u.name.slice(0,1).toUpperCase()}
+ const note=u.until&&u.until>now?u.note:''
+ return <div key={key} className="member">
+ {note&&<div className="noteBubble">{note}</div>}
+ <details>
+ <summary><span className="portrait" data-status={statuses.indexOf(u.status||'')} title={u.status}>{u.name.slice(0,1).toUpperCase()}
  {u.photo&&(
  // eslint-disable-next-line @next/next/no-img-element
  <img alt="" src={u.photo} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
  )}</span>
- <span className="memberIdentity"><strong>{u.name}{key===me?' (you)':''}</strong>
+ <span className="memberIdentity"><strong>{u.name}{note&&<MessageCircle size={14} aria-label="Has a note"/>}{key===me?' (you)':''}</strong>
  <small>{u.joined?'Joined '+pretty(u.joined):owner===key?'Host since '+pretty(g.start):'Member'}</small>
  </span><span className="memberToday">Today · {hours(u.days[day]||0)}<ChevronDown size={16}/></span></summary>
  <div className="memberInfo">
+ {u.status&&<p><i className={'statusDot dot'+statuses.indexOf(u.status)}/> {u.status}</p>}
  <small>{u.online?'Last seen today':ago===null?'Last seen unknown':'Last seen '+(ago<=0?'today':ago===1?'yesterday':ago+' days ago')}</small>
  <p>This week · {hours(weekly)}</p>
  {(u.github||u.linkedin)&&<div className="qrow">{u.github&&<a aria-label="GitHub profile" href={u.github} rel="noreferrer" target="_blank"><Github/></a>}{u.linkedin&&<a aria-label="LinkedIn profile" href={u.linkedin} rel="noreferrer" target="_blank"><Linkedin/></a>}</div>}
@@ -139,4 +168,60 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  </section>
  })}
  </div>
+}
+
+const examples=['Finally understood recursion 😭','Anyone up for a hackathon?','Stuck on sliding window. Help!','Got my first interview call!','Grinding DSA till midnight.']
+function SocialBoard({g,busy,act}:{g:Group,busy:boolean,act:(action:string,fields:object)=>Promise<boolean|undefined>}){
+ const {current,id,mission,me,owner}=g
+ const [panel,toggle]=useState('')
+ const [date,choose]=useState(current<g.start?g.start:current)
+ const [example,rotate]=useState(0)
+ const [error,warn]=useState('')
+ const [draft,write]=useState('')
+ const mine=g.members[me]
+ const scheduled=g.schedule?.[date]
+ useEffect(()=>{
+  if(panel!=='note')return
+  const timer=setInterval(()=>rotate(n=>(n+1)%examples.length),3500)
+  return ()=>clearInterval(timer)
+ },[panel])
+ async function save(action:string,fields:object){
+  if(await act(action,{id,...fields}))toggle('')
+ }
+ if(current>g.end)return null
+ return <>
+ <div className="qrow chSocial">
+ {owner===me&&<button aria-expanded={panel==='mission'} onClick={()=>{warn('');toggle(panel==='mission'?'':'mission')}}><Flag size={16}/>Daily missions</button>}
+ <button aria-expanded={panel==='note'} onClick={()=>{write(mine.note||'');toggle(panel==='note'?'':'note')}}><MessageCircle size={16}/>{mine.note?'Edit note':'Add note'}</button>
+ </div>
+ {panel==='note'&&<form className="chPanel" onSubmit={e=>{e.preventDefault();save('note',{note:draft})}}>
+ <label>Group note · 24 hours<input value={draft} onChange={e=>write(Array.from(e.target.value).slice(0,100).join(''))} placeholder={examples[example]}/></label>
+ <div className="qrow"><small>{Array.from(draft).length}/100</small><button className="qmain" disabled={busy||!draft.trim()}>Save note</button>
+ {mine.note&&<button type="button" disabled={busy} onClick={()=>save('note',{note:''})}>Remove note</button>}</div></form>}
+ {panel==='mission'&&owner===me&&<div className="chPanel">
+ <label>Mission date · IST<input type="date" value={date} min={current<g.start?g.start:current} max={g.end} onChange={e=>{choose(e.target.value);warn('')}}/></label>
+ <div className="qrow">{Object.keys(g.schedule||{}).sort().map(d=><button key={d} aria-pressed={date===d} onClick={()=>{choose(d);warn('')}}>{pretty(d)}</button>)}</div>
+ {date>=current&&date>=g.start&&date<=g.end&&<form key={date} onSubmit={e=>{
+  e.preventDefault()
+  const inputs=Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>
+  if(!parseMission(inputs)){warn('Use a heading, up to 10 bullet points and 5 HTTPS links. Shorten long text or URLs.');return}
+  save('mission',{day:date,...inputs})
+ }}>
+ <label>Heading<input required name="heading" maxLength={100} defaultValue={scheduled?.heading}/></label>
+ <label>Paragraph<textarea name="paragraph" maxLength={500} defaultValue={scheduled?.paragraph}/></label>
+ <label>Bullet points · one per line<textarea name="bullets" defaultValue={scheduled?.bullets.join('\n')}/></label>
+ <label>Links · one HTTPS address per line<textarea name="links" defaultValue={scheduled?.links.join('\n')}/></label>
+ {error&&<p role="alert">{error}</p>}
+ <div className="qrow"><button disabled={busy} className="qmain">{scheduled?'Update mission':date===current?'Post mission':'Schedule mission'}</button>
+ {scheduled&&<button type="button" disabled={busy} onClick={()=>{if(confirm('Remove this mission?'))save('mission',{day:date,remove:'yes'})}}>Remove mission</button>}</div>
+ </form>}</div>}
+ {mission&&<article className="dailyMission">
+ <small><Flag size={15}/> Today’s mission · {pretty(current)}</small>
+ <h3>{mission.heading}</h3>
+ {mission.paragraph&&<p>{mission.paragraph}</p>}
+ {mission.bullets.length>0&&<ul>{mission.bullets.map((item,i)=><li key={i}>{item}</li>)}</ul>}
+ <div className="qrow">{mission.links.map((href,i)=><a key={i} href={href} title={href} target="_blank" rel="noreferrer"><Link2 size={15}/> {new URL(href).hostname} ↗</a>)}</div>
+ <div className="qrow voteRow">{reactions.map((vote,i)=><button key={vote} disabled={busy} aria-pressed={g.vote===vote} onClick={()=>act('react',{id,vote,day:current})}><span>{vote}</span>{g.counts[i]}</button>)}</div>
+ </article>}
+ </>
 }
