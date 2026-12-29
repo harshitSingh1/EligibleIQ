@@ -3,7 +3,7 @@ import {useState,useEffect,useRef,useCallback} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {today,period,type Day} from './plan'
 import {reactions,statuses,parseMission,type Mission,type Social} from './social'
-import {SquarePen,MessageCircle,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
+import {Heading2,Bold,List,Eye,SquarePen,MessageCircle,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
 import './challenge.css'
 
 type Member=Social & {joined?:string,lastSeen?:string,name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
@@ -204,24 +204,86 @@ function SocialBoard({g,busy,act}:{g:Group,busy:boolean,act:(action:string,field
  {date>=current&&date>=g.start&&date<=g.end&&<form key={date} onSubmit={e=>{
   e.preventDefault()
   const inputs=Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>
-  if(!parseMission(inputs)){warn('Use a heading, up to 10 bullet points and 5 HTTPS links. Shorten long text or URLs.');return}
+  if(!parseMission(inputs)){warn('Enter a short mission with up to five valid HTTPS links.');return}
   save('mission',{day:date,...inputs})
  }}>
- <label>Heading<input required name="heading" maxLength={100} defaultValue={scheduled?.heading}/></label>
- <label>Paragraph<textarea name="paragraph" maxLength={500} defaultValue={scheduled?.paragraph}/></label>
- <label>Bullet points · one per line<textarea name="bullets" defaultValue={scheduled?.bullets.join('\n')}/></label>
- <label>Links · one HTTPS address per line<textarea name="links" defaultValue={scheduled?.links.join('\n')}/></label>
+ <MissionEditor mission={scheduled}/>
  {error&&<p role="alert">{error}</p>}
  <div className="qrow"><button disabled={busy} className="qmain">{scheduled?'Update mission':date===current?'Post mission':'Schedule mission'}</button>
  {scheduled&&<button type="button" disabled={busy} onClick={()=>{if(confirm('Remove this mission?'))save('mission',{day:date,remove:'yes'})}}>Remove mission</button>}</div>
  </form>}</div>}
  {mission&&<article className="dailyMission">
  <small><Flag size={15}/> Today’s mission · {pretty(current)}</small>
- <h3>{mission.heading}</h3>
- {mission.paragraph&&<p>{mission.paragraph}</p>}
- {mission.bullets.length>0&&<ul>{mission.bullets.map((item,i)=><li key={i}>{item}</li>)}</ul>}
- <div className="qrow">{mission.links.map((href,i)=><a key={i} href={href} title={href} target="_blank" rel="noreferrer"><Link2 size={15}/> {new URL(href).hostname} ↗</a>)}</div>
- <div className="qrow voteRow">{reactions.map((vote,i)=><button key={vote} disabled={busy} aria-pressed={g.vote===vote} onClick={()=>act('react',{id,vote,day:current})}><span>{vote}</span>{g.counts[i]}</button>)}</div>
+ <MissionText body={missionBody(mission)}/>
+ <div className="qrow voteRow">{reactions.map((vote,i)=><button key={vote} aria-label={vote+' · '+g.counts[i]} disabled={busy} aria-pressed={g.vote===vote} onClick={()=>act('react',{id,vote,day:current})}><span key={String(g.vote===vote)}>{vote}</span>{g.counts[i]||null}</button>)}</div>
  </article>}
  </>
+}
+
+function missionBody(m?:Mission){
+ if(!m)return ''
+ return m.body??['# '+m.heading,m.paragraph,...m.bullets.map(x=>'- '+x),...m.links].filter(Boolean).join('\n')
+}
+function inline(text:string){
+ return text.split(/(\[[^\]]+\]\(https:\/\/[^\s)]+\)|https:\/\/[^\s)]+|\*\*[^*]+\*\*)/gi).map((part,i)=>{
+  if(part.startsWith('**')&&part.endsWith('**'))return <strong key={i}>{part.slice(2,-2)}</strong>
+  const link=part.match(/^\[([^\]]+)\]\((https:\/\/[^\s)]+)\)$/i)
+  const url=link?.[2]||part
+  if(/^https:\/\//i.test(url)){
+   try{
+    const u=new URL(url)
+    if(u.protocol==='https:'&&!u.username&&!u.password)return <a key={i} href={u.href} title={u.href} rel="noreferrer" target="_blank">{link?.[1]||u.hostname} ↗</a>
+   }catch{return part}
+  }
+  return part
+ })
+}
+function MissionText({body}:{body:string}){
+ return <div className="missionText">{body.split('\n').map((line,i)=>{
+  if(/^#{1,3} /.test(line))return <h3 key={i}>{inline(line.replace(/^#+ /,''))}</h3>
+  if(/^[-*] /.test(line))return <div key={i} className="missionPoint">{inline(line.slice(2))}</div>
+  return <p key={i}>{inline(line)||null}</p>
+ })}</div>
+}
+function MissionEditor({mission}:{mission?:Mission}){
+ const [body,write]=useState(()=>missionBody(mission))
+ const [preview,show]=useState(false)
+ const box=useRef<HTMLTextAreaElement>(null)
+ function format(kind:string){
+  const el=box.current
+  if(!el)return
+  let a=el.selectionStart,b=el.selectionEnd
+  const selection=body.slice(a,b)
+  let replacement='',start=a,end=b
+  if(kind==='Link'){
+   const address=window.prompt('Paste an HTTPS link',selection.startsWith('https://')?selection:'https://')?.trim()
+   if(!address)return
+   const label=selection&&!selection.startsWith('https://')?selection:'Link text'
+   replacement='['+label+']('+address.replaceAll(')','%29')+')'
+   start=a+1;end=start+label.length
+  }else if(kind==='Bold'){
+   replacement='**'+(selection||'Bold text')+'**'
+   start=a+2;end=a+replacement.length-2
+  }else{
+   a=body.slice(0,a).lastIndexOf('\n')+1
+   const prefix=kind==='Heading'?'# ':'- '
+   const lines=body.slice(a,b).split('\n')
+   const clear=lines.every(line=>line.startsWith(prefix))
+   replacement=lines.map(line=>(clear?'':prefix)+line.replace(/^(?:#{1,3}|-|\*) /,'')).join('\n')
+   start=end=a+replacement.length
+  }
+  write(body.slice(0,a)+replacement+body.slice(b))
+  requestAnimationFrame(()=>{el.focus();el.setSelectionRange(start,end)})
+ }
+ return <div className="missionPad">
+ <div role="group" aria-label="Format mission">
+ {['Heading','Bold','Bullets','Link'].map((name,i)=>{
+  const Icon=[Heading2,Bold,List,Link2][i]
+  return <button key={name} title={name} aria-label={name} type="button" disabled={preview} onMouseDown={e=>e.preventDefault()} onClick={()=>format(name)}><Icon size={17}/></button>
+ })}
+ <button type="button" aria-pressed={preview} onClick={()=>show(!preview)}><Eye size={15}/>{preview?'Edit':'Preview'}</button>
+ </div>
+ <textarea hidden={preview} name="body" ref={box} aria-label="Mission text" rows={6} placeholder="What’s the plan for today?" value={body} onChange={e=>write(e.target.value)}/>
+ {preview&&<MissionText body={body}/>}
+ </div>
 }

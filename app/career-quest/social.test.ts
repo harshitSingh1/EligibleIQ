@@ -20,3 +20,11 @@ test('mission links and lists',()=>{
  assert.equal(parseMission({...input,links:'javascript:alert(1)'}),null)
  assert.equal(parseMission({...input,heading:' '}),null)
 })
+
+test('single-field missions preserve formatting and validate links',()=>{
+ const body='# Practice\n- **Solve** [one task](https://leetcode.com/quest/)'
+ assert.equal(parseMission({body})?.body,body)
+ assert.equal(parseMission({body:'http://example.org'}),null)
+ assert.equal(parseMission({body:'https://example.org\n'.repeat(6)}),null)
+ assert.equal(parseMission({body:'   '}),null)
+})

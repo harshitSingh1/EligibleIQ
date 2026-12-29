@@ -620,8 +620,13 @@ export function EligibleIQHomepage({
     if(isSearchOpen && activeSuggestionIdx>=0) document.getElementById('hero-option-'+activeSuggestionIdx)?.scrollIntoView({block:'nearest'});
   },[isSearchOpen,activeSuggestionIdx]);
 
-  const heroSuggestions = useMemo(
-    () => isSearchOpen ? generateSearchSuggestions(searchListings ?? records, query, 7) : [],
+  const heroSuggestions = useMemo(() => {
+    if (!isSearchOpen) return [];
+    const term = pageTerm(query);
+    const pages = shortcuts.filter(p => !term || p.terms.some(t => t.includes(term)));
+    const results = generateSearchSuggestions(searchListings ?? records, query, 7 - pages.length);
+    return [...pages, ...results];
+  },
     [isSearchOpen, searchListings, records, query]
   );
 
@@ -750,7 +755,8 @@ export function EligibleIQHomepage({
                 ) {
                   const chosen = heroSuggestions[activeSuggestionIdx];
                   setIsSearchOpen(false);
-                  if (chosen.type === 'opportunity' && chosen.opportunityId) {
+                  if (chosen.type === 'shortcut') window.location.assign(chosen.href);
+                  else if (chosen.type === 'opportunity' && chosen.opportunityId) {
                     onInspectOpportunity(chosen.opportunityId);
                   } else {
                     onExploreOpportunities(chosen.queryValue);
@@ -758,7 +764,9 @@ export function EligibleIQHomepage({
                   return;
                 }
                 setIsSearchOpen(false);
-                onExploreOpportunities(query.trim());
+                const page = shortcuts.find(p => p.terms.some(term => term === pageTerm(query)));
+                if (page) window.location.assign(page.href);
+                else onExploreOpportunities(query.trim());
               }}
             >
               <Search size={20} aria-hidden="true" />
@@ -815,7 +823,7 @@ export function EligibleIQHomepage({
                 className="uh-search-suggestions"
               >
                 <div className="uh-search-suggestions-head">
-                  <span>{query.trim() ? 'Related searches & openings' : 'Explore openings'}</span>
+                  <span>{query.trim() ? 'Search results' : 'Quick links & openings'}</span>
                   <span className="font-mono text-[11px]">↑↓ · Enter</span>
                 </div>
                 {heroSuggestions.map((sug, idx) => (
@@ -829,7 +837,8 @@ export function EligibleIQHomepage({
                         className="uh-search-suggestion-item"
                     onClick={() => {
                       setIsSearchOpen(false);
-                      if (sug.type === 'opportunity' && sug.opportunityId) {
+                      if (sug.type === 'shortcut') window.location.assign(sug.href);
+                      else if (sug.type === 'opportunity' && sug.opportunityId) {
                         onInspectOpportunity(sug.opportunityId);
                       } else {
                         onExploreOpportunities(sug.queryValue);
@@ -1324,3 +1333,13 @@ export function EligibleIQHomepage({
 export const MaukaLoopHomepage = EligibleIQHomepage;
 export default EligibleIQHomepage;
 
+
+function pageTerm(value:string){
+  return value.toLowerCase().replace(/^https?:\/\/eligible-iq\.vercel\.app/i,'').replace(/[^a-z0-9]+/g,' ').trim();
+}
+const shortcuts = [
+  {id:'job-guide', type:'shortcut', label:'How to get a job in 2027?', sublabel:'Career guide', href:'/job-guide-2027',
+   terms:['job guide 2027','job guide','how to get a job in 2027','how to get a job','2027 guide','career guide']},
+  {id:'career-quest', type:'shortcut', label:'Get Job ASAP! · Career Quest', sublabel:'Challenges & focus', href:'/career-quest',
+   terms:['career quest','get job asap','get job asap career quest','challenge','challenges','daily missions','focus timer','level up','time tracking','insights']}
+] as const;
