@@ -223,12 +223,11 @@
 .quest .questLinks h4{margin:0 0 8px}
 .quest a.questBadge{
  display:inline-flex;align-items:center;gap:9px;min-height:44px;max-width:100%;padding:6px 13px 6px 7px;
- border-radius:13px;border:1px solid #ffffff38;background:var(--platform);
- color:white;font-size:.87rem;font-weight:700;text-decoration:none;
- box-shadow:inset 0 -2px 0 #0002,0 4px 10px color-mix(in srgb,var(--platform) 18%,transparent);
+ border-radius:13px;border:1px solid color-mix(in srgb,var(--platform) 38%,white);background:color-mix(in srgb,var(--platform) 22%,white);
+ color:color-mix(in srgb,var(--platform) 30%,#101427);font-size:.87rem;font-weight:700;text-decoration:none;
+ box-shadow:inset 0 -2px 0 #0000000a,0 4px 10px color-mix(in srgb,var(--platform) 18%,transparent);
  transition:transform .18s,box-shadow .18s
 }
-.quest a.questBadge:is([href*="leetcode.com"],[href*="skillbuilder.aws"],[href*="hackerrank.com"],[href*="chaicode.com"]){color:#141728}
 .quest .questBadge>span{display:grid;place-items:center;width:30px;height:30px;flex:none;background:white;color:#232239;border-radius:9px;box-shadow:0 2px 4px #0001}
 .quest .questBadge img{object-fit:contain;width:19px;height:19px}
 .quest .questBadge>svg{opacity:.8;margin-left:auto}

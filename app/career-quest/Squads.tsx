@@ -2,7 +2,7 @@
 import {useState,useEffect,useRef,useCallback} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {today,period,type Day} from './plan'
-import {X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
+import {CircleHelp,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
 import './challenge.css'
 
 type Member={joined?:string,lastSeen?:string,name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
@@ -19,6 +19,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const [list,set]=useState<Group[]>([]),[note,say]=useState(''),[busy,wait]=useState(false)
  const [mode,choose]=useState(''),[code,invite]=useState(''),[activity,pick]=useState(types[0])
  const [everyone,allow]=useState(false),[now,tick]=useState(()=>Date.now())
+ const [info,setInfo]=useState(''),[editing,setEditing]=useState('')
  const serial=useRef(0)
  const refresh=useCallback(async()=>{
   if(guest)return
@@ -48,7 +49,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
    await call({action,...fields})
    if(action==='links'){
     const {github,linkedin}=fields as {github:string,linkedin:string}
-    try{await saveProfile({githubUrl:github,linkedInUrl:linkedin})}
+    try{await saveProfile({githubUrl:github,linkedInUrl:linkedin});setEditing('')}
     catch{await refresh();say('Group updated. Passport sync failed. Save again to retry.');return}
    }
    if(action==='join'||action==='create'){
@@ -96,15 +97,20 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const length=1+(Date.parse(g.end)-Date.parse(g.start))/86400000
  const expired=now>g.expires
  return <section className="challengeCard" key={id}>
- <small><Flag size={15}/> {label(g.activity)} · {length} days · {today()>g.end?'Finished':entries.length+' / 20 members'}</small>
- <h2>{g.name}</h2><small>{metric} · Auto-synced</small>{g.description&&<p>{g.description}</p>}
- <p>{pretty(g.start)} – {pretty(g.end)} · {g.sharing==='anyone'?'Members can invite':'Host invites only'}</p>
- {g.token&&today()<=g.end&&<div className="qrow">
- {!expired&&<><button onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/>Copy invite link</button><button onClick={()=>copy(value)}><Copy size={16}/>Copy code</button></>}
- {owner===me&&<button disabled={busy} onClick={()=>{if(expired||confirm('Disable your current code and create another?'))act('rotate',{id})}}><RefreshCw size={16}/>Reset code</button>}
- <small>{expired?'Code expired':'Code expires '+pretty(today(new Date(g.expires)))}</small></div>}
+ <div className="challengeMeta">
+ <small><Flag size={14}/> {label(g.activity)} · {length} {length===1?'day':'days'} · {entries.length} / 20 members{day>g.end?' · Finished':''}</small>
+ <button aria-label="Challenge details" aria-expanded={info===id} aria-controls={'info-'+id} onClick={()=>setInfo(info===id?'':id)}><CircleHelp size={19}/></button>
+ </div>
+ <p id={'info-'+id} hidden={info!==id}>{pretty(g.start)} – {pretty(g.end)} · {g.sharing==='anyone'?'Members can invite':'Host invites only'} · {metric}</p>
+ <h2>{g.name}</h2>{g.description&&<p>{g.description}</p>}
+ <div className="qrow challengeActions">
+ <button className="exitGroup" disabled={busy} onClick={()=>{if(confirm(owner===me?'Delete this challenge for everyone?':'Leave and remove your shared progress?'))act('leave',{id})}}>{owner===me?'Delete Challenge':'Leave Challenge'}</button>
+ {g.token&&day<=g.end&&<>
+ {!expired&&<><button onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/>Copy Invite Link</button><button className="copyCode" onClick={()=>copy(value)}><Copy size={16}/>Copy Code</button></>}
+ {owner===me&&<button disabled={busy} onClick={()=>{if(expired||confirm('Disable your current code and create another?'))act('rotate',{id})}}><RefreshCw size={16}/>Reset Code</button>}
+ <small className="expires">{expired?'Code expired':'Code expires '+pretty(today(new Date(g.expires)))}</small></>}
+ </div>
  <div className="roster">{entries.map(([key,u])=>{
- const total=Object.values(u.days).reduce((a,b)=>a+b,0)
  const weekly=Object.entries(u.days).reduce((sum,[d,v])=>d>=monday&&d<=day?sum+v:sum,0)
  const ago=u.lastSeen?Math.round((Date.parse(day)-Date.parse(u.lastSeen))/86400000):null
  return <div key={key} className="member"><details>
@@ -113,14 +119,15 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  // eslint-disable-next-line @next/next/no-img-element
  <img alt="" src={u.photo} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
  )}</span>
- <strong>{u.name}{key===me?' (you)':''}</strong>
+ <span className="memberIdentity"><strong>{u.name}{key===me?' (you)':''}</strong>
  <small>{u.joined?'Joined '+pretty(u.joined):owner===key?'Host since '+pretty(g.start):'Member'}</small>
- <b>{hours(total)}</b><span>Today · {hours(u.days[day]||0)}</span><ChevronDown size={15}/></summary>
+ </span><span className="memberToday">Today · {hours(u.days[day]||0)}<ChevronDown size={16}/></span></summary>
  <div className="memberInfo">
- <small>{u.online?'Online now':ago===null?'Last seen unknown':'Last seen '+(ago<=0?'today':ago===1?'yesterday':ago+' days ago')}</small>
+ <small>{u.online?'Last seen today':ago===null?'Last seen unknown':'Last seen '+(ago<=0?'today':ago===1?'yesterday':ago+' days ago')}</small>
  <p>This week · {hours(weekly)}</p>
  {(u.github||u.linkedin)&&<div className="qrow">{u.github&&<a aria-label="GitHub profile" href={u.github} rel="noreferrer" target="_blank"><Github/></a>}{u.linkedin&&<a aria-label="LinkedIn profile" href={u.linkedin} rel="noreferrer" target="_blank"><Linkedin/></a>}</div>}
- {key===me&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act('links',{id,github:String(f.get('github')).trim(),linkedin:String(f.get('linkedin')).trim()})}}>
+ {key===me&&<button aria-expanded={editing===id} onClick={()=>setEditing(editing===id?'':id)}>{editing===id?'Cancel':u.github||u.linkedin?'Edit links':'Add links'}</button>}
+ {key===me&&editing===id&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act('links',{id,github:String(f.get('github')).trim(),linkedin:String(f.get('linkedin')).trim()})}}>
  <label>GitHub<input name="github" type="url" placeholder={profile.githubUrl||'https://github.com/…'} defaultValue={u.github??profile.githubUrl??''}/></label>
  <label>LinkedIn<input name="linkedin" type="url" placeholder={profile.linkedInUrl||'https://linkedin.com/in/…'} defaultValue={u.linkedin??profile.linkedInUrl??''}/></label>
  <button disabled={busy}>Save to Passport & group</button><p>Clearing a link removes it from both.</p></form>}
@@ -128,7 +135,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  {owner===me&&key!==me&&<button className="removeMember" aria-label={'Remove '+u.name} disabled={busy} onClick={()=>{if(confirm('Remove '+u.name+' and reset the invite?'))act('remove',{id,member:key})}}><X size={15}/></button>}
  </div>
  })}</div>
- <button className="exitGroup" disabled={busy} onClick={()=>{if(confirm(owner===me?'Delete this challenge for everyone?':'Leave and remove your shared progress?'))act('leave',{id})}}>{owner===me?'Delete challenge':'Leave challenge'}</button>
+
  </section>
  })}
  </div>
