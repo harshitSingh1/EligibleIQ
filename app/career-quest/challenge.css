@@ -227,3 +227,21 @@
  .voteRow button[aria-pressed=true] span:after{content:'';position:absolute;inset:40%;border-radius:50%;box-shadow:0 -14px #ffad32,12px -7px #27caba,12px 7px #ed74be,0 14px #8059ff,-12px 7px #ffad32,-12px -7px #8059ff;animation:voteBurst .55s ease-out forwards;pointer-events:none}
  @keyframes voteBurst{from{transform:scale(.3)}to{transform:scale(1.6) rotate(30deg);opacity:0}}
 }
+
+.quest .goalBox{background:var(--eiq-surface);border:1px solid var(--eiq-border);border-radius:20px;padding:12px 18px;margin-block:14px}
+.quest .goalBox>label{display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer}
+.goalBox input:checked~span{text-decoration:line-through;opacity:.68}
+.quest .goalBox form input{display:block;margin-top:8px;width:100%}
+.quest .goalBox .qrow{margin:6px 0}
+.quest .goalBox form label{display:block;margin-block:12px;font-weight:600}
+.quest .challengeCard .dailyMission{padding:10px 16px;border-radius:16px;background:linear-gradient(110deg,var(--tint),var(--eiq-surface))}
+.padTitle{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.quest .padTitle button{background:transparent;padding:4px 0;border:0;color:var(--eiq-primary);font-size:.94rem;font-weight:700}
+.padTitle time,.quest .challengeCard .padHint{font-size:.81rem;color:var(--eiq-muted)}
+.quest .challengeCard .padHint{margin:2px 0 6px;border-bottom:1px dashed var(--eiq-border);padding-bottom:6px}
+.quest .member .avatarThought{position:absolute;top:-12px;left:5px;z-index:2;width:32px;min-height:29px;padding:3px;border-radius:16px;background:var(--eiq-surface);color:var(--eiq-primary);box-shadow:0 3px 9px #4921bd26}
+.avatarThought:after{content:'';position:absolute;left:7px;bottom:-4px;width:6px;height:6px;border-radius:50%;background:var(--eiq-primary)}
+.quest .member .noteEditor{position:absolute;left:0;top:54px;z-index:8;width:min(355px,100cqw);box-sizing:border-box;background:var(--eiq-surface);box-shadow:0 12px 32px #29156c30;padding:12px;margin:0}
+.quest .member:has(.noteEditor) .noteBubble{display:none}
+.quest .member:has(.avatarThought) .noteBubble{bottom:calc(100% + 16px)}
+.quest .challengeCard .roster{margin-top:22px}

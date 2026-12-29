@@ -1,7 +1,7 @@
 'use client'
 import {useState,useEffect,useCallback,useRef} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
-import {timerKey,startFocus} from '@/components/QuestTimer'
+import {timerKey} from '@/components/QuestTimer'
 import {prompts,areas,tracks,plan,today,question,period,type State,type Day} from './plan'
 import ideas from './ideas.json'
 import archive from './previous-ideas.json'
@@ -11,7 +11,7 @@ type Brief={id:number,title:string,problem:string,brief:string,demo?:string}
 const library=new Map<number,Brief>([...ideas,...archive].map(item=>[item.id,item]))
 const symbols=[HeartPulse,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin]
 import Figure from './Figure'
-import {Plus,ExternalLink,Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
+import {Target,Plus,ExternalLink,Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
 import Squads from './Squads'
 import './quest.css'
 import './insights.css'
@@ -65,7 +65,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  useEffect(()=>{passport.current={track,tech}},[track,tech])
  const [state,set]=useState<State>(),[error,fail]=useState(''),[busy,wait]=useState(false)
  const version=useRef('0'),lock=useRef(false)
- const [tab,go]=useState('Today'),[focus,show]=useState(false),[activity,pick]=useState('Coding'),[limit,time]=useState(25)
+ const [tab,go]=useState('Today'),[goalsOpen,showGoals]=useState(false)
  const [adding,setAdding]=useState(false)
  const [single,selectTile]=useState('')
  const [date,choose]=useState(today()),[draft,edit]=useState<Day>({}),[index,advance]=useState(-2),[extra,type]=useState(''),[msg,say]=useState('')
@@ -215,10 +215,11 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <div><small>CAREER QUEST　 /　{ready?s.stage:'WELCOME'}</small>
  <h1>{ready?'Your week,':'Where are you'} <em>{ready?'in motion.':'headed?'}</em></h1>
  {ready?<><p>{week.length} active {week.length===1?'day':'days'} this week</p><h3>{duration(mins)} logged</h3>
- <div className="qrow"><button onClick={()=>{show(!focus);pick(path[0])}}><Timer size={17}/> Focus</button><button onClick={()=>begin()}>Edit day</button></div></>:<p>Five questions. A weekly plan built around your time, your goals and the work you enjoy.</p>}
+ <div className="qrow"><button aria-expanded={goalsOpen} onClick={()=>showGoals(!goalsOpen)}><Target size={17}/> My goals</button><button onClick={()=>begin()}>Edit day</button></div></>:<p>Five questions. A weekly plan built around your time, your goals and the work you enjoy.</p>}
  </div>
  <div className="qsky" data-active={week.length} aria-hidden><div className="qland"><i/><i/><i/><i/><i/><i/><Rocket size={55}/></div></div>
  </div>}
+ {ready&&index===-2&&<Goals key={now} now={now} expanded={goalsOpen} busy={busy} values={s.resolutions||{}} save={resolutions=>update({resolutions})} close={()=>showGoals(false)}/>}
  {ready&&index===-2&&<div className="qtiles todayTiles">
  {[...new Set(['Coding','Projects','Applications',...Object.keys(s.days[now]||{})])].map(k=>{
   const v=s.days[now]?.[k]
@@ -236,10 +237,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <button disabled={!extra.trim()||extra.trim() in {}} onClick={()=>{begin(now,extra.trim());type('')}}>Add</button>
  </section>}
  {msg&&<p role="status">{msg}</p>}
- {focus&&<section className="qrow"><select aria-label="Focus activity" value={activity} onChange={e=>pick(e.target.value)}>{options.map(o=><option key={o}>{o}</option>)}</select>
- {[25,45,60,90,0].map(n=><button key={n} aria-pressed={n===limit} onClick={()=>time(n)}>{n?n+'m':'Stopwatch'}</button>)}
- <label>Minutes <input type="number" min={0} max={1440} value={limit} onChange={e=>time(+e.target.value)}/></label>
- <button className="qmain" disabled={!Number.isInteger(limit)||limit<0||limit>1440} onClick={()=>{say(startFocus(owner,activity,limit)?'Timer started. Finish it to record your minutes.':'You already have a focus session open.');show(false)}}>Start</button></section>}
+
  {!ready?<section className="questBoard" key={s.step}>
  <div className="qstep"><small>CAREER CHECK-IN</small><div aria-label={'Step '+(s.step+1)+' of 5'}>{[0,1,2,3,4].map(i=><i key={i} data-lit={i<=s.step}/>)}</div><strong>{s.step+1} / 5</strong></div>
  {s.step===0?<><h1>Where are you <em>right now?</em></h1>
@@ -270,7 +268,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  {!single&&<small>{index+1} / {names.length}</small>}<h2>{current} · how did it go?</h2>
  {current==='Applications'&&date===now&&<p>{applied} in Tracker. Include these in your total.</p>}
  {current==='Projects'&&s.project!==undefined&&<p>{library.get(s.project)?.title}</p>}
- <div className="qrow">{(['minutes','count'] as const).map(k=><label key={k}>{k==='minutes'?'Total minutes incl. timer':current==='Coding'?'Problems solved':current==='Applications'?'Total applications':'Completed items'} <input type="number" min={0} value={entry[k]||''} placeholder="0" onChange={e=>patch({[k]:+e.target.value})}/></label>)}
+ <div className="qrow">{(['minutes','count'] as const).map(k=><label key={k}>{k==='minutes'?'Total minutes':current==='Coding'?'Problems solved':current==='Applications'?'Total applications':'Completed items'} <input type="number" min={0} value={entry[k]||''} placeholder="0" onChange={e=>patch({[k]:+e.target.value})}/></label>)}
  <input placeholder={current==='Learning'?'What did you study?':'Topic, platform or milestone'} maxLength={120} value={entry.note} onChange={e=>patch({note:e.target.value})}/></div>
  {total(draft)>1440&&<p>Daily time exceeds 24 hours.</p>}
  <div className="qrow"><button onClick={()=>single?advance(-2):advance(index-1)}>Back</button><button className="qmain" disabled={busy||![entry.minutes,entry.count].every(n=>Number.isInteger(n)&&n>=0&&n<=9999)||(!entry.minutes&&!entry.count&&!entry.note.trim())||(index===names.length-1&&total(draft)>1440)} onClick={()=>index===names.length-1?finish():advance(index+1)}>{index===names.length-1?'Save day':'Next'}</button></div></>}
@@ -368,4 +366,28 @@ function Insights({s,open}:{s:State,open:(d:string)=>void}){
  <div>{Object.entries(s.days[d]||{}).map(([k,v])=><span key={k}>{k} · {compact(v.minutes)}{v.count?' × '+v.count:''}{v.note?' — '+v.note:''}</span>)}</div></div>
  <button aria-label={'Edit '+d} onClick={()=>open(d)}>Edit</button></article>)}
  </section></div></div>
+}
+
+type Resolutions=NonNullable<State['resolutions']>
+function Goals({now,expanded,busy,values,save,close}:{now:string,expanded:boolean,busy:boolean,values:Resolutions,save:(next:Resolutions)=>Promise<boolean>,close:()=>void}){
+ const year=now.slice(0,4)
+ const [period,setPeriod]=useState(now)
+ const [draft,edit]=useState<Record<string,string>>({})
+ const text=draft[period]??values[period]?.text??''
+ const periods=[now,year]
+ if(!expanded&&!periods.some(k=>values[k]))return null
+ return <div className="goalBox">
+ {expanded?<form onSubmit={async e=>{
+  e.preventDefault()
+  const next={...values}
+  if(text.trim())next[period]={text:text.trim(),done:text.trim()===values[period]?.text&&values[period].done}
+  else delete next[period]
+  if(await save(next)){edit({});close()}
+ }}>
+ <div className="qrow">{periods.map(k=><button type="button" key={k} aria-pressed={period===k} onClick={()=>setPeriod(k)}>{k===now?'Today':'This year'}</button>)}</div>
+ <label>{period===now?'What’s your goal for today?':'What’s your goal for '+year+'?'}
+ <input maxLength={180} value={text} onChange={e=>edit({...draft,[period]:e.target.value})} placeholder={period===now?'Solve two array problems':'Land my first internship'}/></label>
+ <div className="qrow"><button className="qmain" disabled={busy||(!text.trim()&&!values[period])}>{text.trim()?'Save goal':'Remove goal'}</button><button type="button" onClick={()=>{edit({});close()}}>Cancel</button></div>
+ </form>:periods.map(k=>values[k]&&<label key={k}><input type="checkbox" disabled={busy} checked={values[k].done} onChange={()=>save({...values,[k]:{...values[k],done:!values[k].done}})}/><small>{k===now?'Today':year}</small><span>{values[k].text}</span></label>)}
+ </div>
 }

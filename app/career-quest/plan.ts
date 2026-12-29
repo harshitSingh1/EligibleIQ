@@ -4,7 +4,7 @@ export const areas=['Coding','Projects','Learning','Applications','Interviews','
 export const today=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 export type Entry={minutes:number,count:number,note:string}
 export type Day=Record<string,Entry>
-export type State={stageFlow?:boolean,answers:string[],step:number,stage:string,tech:boolean,days:Record<string,Day>,seen:number[],saved:number[],project?:number,done:string[],custom:string[],rest:string[],activeDays:number,checked?:string,goalName?:string,reviews?:Record<string,{date:string,value:string}>}
+export type State={resolutions?:Record<string,{text:string,done:boolean}>,stageFlow?:boolean,answers:string[],step:number,stage:string,tech:boolean,days:Record<string,Day>,seen:number[],saved:number[],project?:number,done:string[],custom:string[],rest:string[],activeDays:number,checked?:string,goalName?:string,reviews?:Record<string,{date:string,value:string}>}
 export function plan(goal:string,tech:boolean){
  const skill=tech?'Coding':'Practice'
  const paths:Record<string,string[]>={

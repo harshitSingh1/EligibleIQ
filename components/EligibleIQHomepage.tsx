@@ -1340,6 +1340,6 @@ function pageTerm(value:string){
 const shortcuts = [
   {id:'job-guide', type:'shortcut', label:'How to get a job in 2027?', sublabel:'Career guide', href:'/job-guide-2027',
    terms:['job guide 2027','job guide','how to get a job in 2027','how to get a job','2027 guide','career guide']},
-  {id:'career-quest', type:'shortcut', label:'Get Job ASAP! · Career Quest', sublabel:'Challenges & focus', href:'/career-quest',
-   terms:['career quest','get job asap','get job asap career quest','challenge','challenges','daily missions','focus timer','level up','time tracking','insights']}
+  {id:'career-quest', type:'shortcut', label:'Get Job ASAP! · Career Quest', sublabel:'Challenges & goals', href:'/career-quest',
+   terms:['career quest','get job asap','get job asap career quest','challenge','challenges','daily missions','today’s goal','daily goal','yearly goal','resolution','todo','level up','time tracking','insights']}
 ] as const;

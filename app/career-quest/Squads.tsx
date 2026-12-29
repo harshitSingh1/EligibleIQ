@@ -3,7 +3,7 @@ import {useState,useEffect,useRef,useCallback} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {today,period,type Day} from './plan'
 import {reactions,statuses,parseMission,type Mission,type Social} from './social'
-import {Heading2,Bold,List,Eye,SquarePen,MessageCircle,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
+import {Heading2,Bold,List,Eye,SquarePen,MessageCircleMore,MessageCircle,X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
 import './challenge.css'
 
 type Member=Social & {joined?:string,lastSeen?:string,name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
@@ -140,6 +140,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const ago=u.lastSeen?Math.round((Date.parse(day)-Date.parse(u.lastSeen))/86400000):null
  const note=u.until&&u.until>now?u.note:''
  return <div key={key} className="member">
+ {key===me&&day<=g.end&&<AvatarNote note={note||''} busy={busy} save={text=>act('note',{id,note:text})}/>}
  {note&&<div className="noteBubble">{note}</div>}
  <details>
  <summary><span className="portrait" data-status={statuses.indexOf(u.status||'')} title={u.status}>{u.name.slice(0,1).toUpperCase()}
@@ -147,7 +148,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  // eslint-disable-next-line @next/next/no-img-element
  <img alt="" src={u.photo} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
  )}</span>
- <span className="memberIdentity"><strong>{u.name}{note&&<MessageCircle size={14} aria-label="Has a note"/>}{key===me?' (you)':''}</strong>
+ <span className="memberIdentity"><strong>{u.name}{note&&key!==me&&<MessageCircle size={14} aria-label="Has a note"/>}{key===me?' (you)':''}</strong>
  <small>{u.joined?'Joined '+pretty(u.joined):owner===key?'Host since '+pretty(g.start):'Member'}</small>
  </span><span className="memberToday">Today · {hours(u.days[day]||0)}<ChevronDown size={16}/></span></summary>
  <div className="memberInfo">
@@ -175,29 +176,19 @@ function SocialBoard({g,busy,act}:{g:Group,busy:boolean,act:(action:string,field
  const {current,id,mission,me,owner}=g
  const [panel,toggle]=useState('')
  const [date,choose]=useState(current<g.start?g.start:current)
- const [example,rotate]=useState(0)
  const [error,warn]=useState('')
- const [draft,write]=useState('')
- const mine=g.members[me]
  const scheduled=g.schedule?.[date]
- useEffect(()=>{
-  if(panel!=='note')return
-  const timer=setInterval(()=>rotate(n=>(n+1)%examples.length),3500)
-  return ()=>clearInterval(timer)
- },[panel])
  async function save(action:string,fields:object){
   if(await act(action,{id,...fields}))toggle('')
  }
  if(current>g.end)return null
- return <>
- <div className="qrow chSocial">
- {owner===me&&<button aria-expanded={panel==='mission'} onClick={()=>{warn('');toggle(panel==='mission'?'':'mission')}}><Flag size={16}/>Daily missions</button>}
- <button aria-expanded={panel==='note'} onClick={()=>{write(mine.note||'');toggle(panel==='note'?'':'note')}}><MessageCircle size={16}/>{mine.note?'Edit note':'Add note'}</button>
+ if(!mission&&owner!==me)return null
+ return <article className="dailyMission">
+ <div className="padTitle">
+ {owner===me?<button aria-expanded={panel==='mission'} onClick={()=>{warn('');toggle(panel==='mission'?'':'mission')}}><SquarePen size={17}/>Today’s mission</button>:<strong>Today’s mission</strong>}
+ <time dateTime={current}>{pretty(current)}</time>
  </div>
- {panel==='note'&&<form className="chPanel" onSubmit={e=>{e.preventDefault();save('note',{note:draft})}}>
- <label>Group note · 24 hours<input value={draft} onChange={e=>write(Array.from(e.target.value).slice(0,100).join(''))} placeholder={examples[example]}/></label>
- <div className="qrow"><small>{Array.from(draft).length}/100</small><button className="qmain" disabled={busy||!draft.trim()}>Save note</button>
- {mine.note&&<button type="button" disabled={busy} onClick={()=>save('note',{note:''})}>Remove note</button>}</div></form>}
+ {!mission&&!panel&&<p className="padHint">Try “Solve two array problems together.” Tap the pencil to write or schedule a mission.</p>}
  {panel==='mission'&&owner===me&&<div className="chPanel">
  <label>Mission date · IST<input type="date" value={date} min={current<g.start?g.start:current} max={g.end} onChange={e=>{choose(e.target.value);warn('')}}/></label>
  <div className="qrow">{Object.keys(g.schedule||{}).sort().map(d=><button key={d} aria-pressed={date===d} onClick={()=>{choose(d);warn('')}}>{pretty(d)}</button>)}</div>
@@ -212,12 +203,11 @@ function SocialBoard({g,busy,act}:{g:Group,busy:boolean,act:(action:string,field
  <div className="qrow"><button disabled={busy} className="qmain">{scheduled?'Update mission':date===current?'Post mission':'Schedule mission'}</button>
  {scheduled&&<button type="button" disabled={busy} onClick={()=>{if(confirm('Remove this mission?'))save('mission',{day:date,remove:'yes'})}}>Remove mission</button>}</div>
  </form>}</div>}
- {mission&&<article className="dailyMission">
- <small><Flag size={15}/> Today’s mission · {pretty(current)}</small>
+ {mission&&!panel&&<>
  <MissionText body={missionBody(mission)}/>
  <div className="qrow voteRow">{reactions.map((vote,i)=><button key={vote} aria-label={vote+' · '+g.counts[i]} disabled={busy} aria-pressed={g.vote===vote} onClick={()=>act('react',{id,vote,day:current})}><span key={String(g.vote===vote)}>{vote}</span>{g.counts[i]||null}</button>)}</div>
- </article>}
- </>
+ </>}
+ </article>
 }
 
 function missionBody(m?:Mission){
@@ -286,4 +276,25 @@ function MissionEditor({mission}:{mission?:Mission}){
  <textarea hidden={preview} name="body" ref={box} aria-label="Mission text" rows={6} placeholder="What’s the plan for today?" value={body} onChange={e=>write(e.target.value)}/>
  {preview&&<MissionText body={body}/>}
  </div>
+}
+
+function AvatarNote({note,busy,save}:{note:string,busy:boolean,save:(text:string)=>Promise<boolean|undefined>}){
+ const [panel,toggle]=useState('')
+ const [draft,write]=useState('')
+ const [example,rotate]=useState(0)
+ useEffect(()=>{
+  if(!panel)return
+  const timer=setInterval(()=>rotate(n=>(n+1)%examples.length),3500)
+  return ()=>clearInterval(timer)
+ },[panel])
+ async function commit(text:string){
+  if(await save(text))toggle('')
+ }
+ return <>
+ <button className="avatarThought" aria-label={note?'Edit note':'Add note'} title={note?'Edit note':'Add note'} aria-expanded={!!panel} onClick={()=>{write(note);toggle(panel?'':'note')}}><MessageCircleMore size={19}/></button>
+ {panel==='note'&&<form className="chPanel noteEditor" onKeyDown={e=>{if(e.key==="Escape")toggle("")}} onSubmit={e=>{e.preventDefault();commit(draft)}}>
+ <label>Group note · 24 hours<input autoFocus value={draft} onChange={e=>write(Array.from(e.target.value).slice(0,100).join(''))} placeholder={examples[example]}/></label>
+ <div className="qrow"><small>{Array.from(draft).length}/100</small><button className="qmain" disabled={busy||!draft.trim()}>Save note</button>
+ {note&&<button type="button" disabled={busy} onClick={()=>commit('')}>Remove note</button>}<button type="button" onClick={()=>toggle('')}>Cancel</button></div></form>}
+ </>
 }
