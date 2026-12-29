@@ -14,6 +14,7 @@ import Figure from './Figure'
 import {Plus,ExternalLink,Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
 import Squads from './Squads'
 import './quest.css'
+import './insights.css'
 
 const defaults=['First internship','First job','Career switch']
 const blank:State={answers:[],stage:'Student',tech:true,step:0,activeDays:5,days:{},saved:[],seen:[],custom:[],rest:[],done:[]}
@@ -279,20 +280,78 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  </div></div>
 }
 
+const palette=['#8461ff','#14b89b','#ff9955','#499af8','#eb669c','#e4be36']
+const stamp=(date:string,opts:Intl.DateTimeFormatOptions={day:'numeric',month:'short'})=>new Date(date+'T12:00:00').toLocaleDateString('en-GB',opts)
+const compact=(n:number)=>n<60?n+'m':Math.floor(n/60)+'h'+(n%60?' '+n%60+'m':'')
 function Insights({s,open}:{s:State,open:(d:string)=>void}){
  const [kind,range]=useState('Week'),[offset,shift]=useState(0)
  const [start,end]=period(kind,offset)
+ const finalDay=new Date(end+'T12:00:00')
+ finalDay.setDate(finalDay.getDate()-1)
  const rows=Object.entries(s.days).filter(([d])=>d>=start&&d<end).sort(([a],[b])=>b.localeCompare(a))
- const sum:Record<string,number>={}
- for(const [,day] of rows)for(const [name,e] of Object.entries(day))sum[name]=(sum[name]||0)+e.minutes
- const hours=Object.values(sum).reduce((a,b)=>a+b,0)
- const top=Object.entries(sum).sort((a,b)=>b[1]-a[1])[0]
- const advice=hours&&top?top[0]+' accounted for '+Math.round(top[1]/hours*100)+'% of your logged time ('+duration(top[1])+').':'No time logged in this period.'
- return <section><div className="qrow">{['Week','Month','Quarter','Year'].map(k=><button key={k} aria-pressed={k===kind} onClick={()=>{range(k);shift(0)}}>{k}</button>)}</div>
- <div className="qrow"><button aria-label="Previous period" onClick={()=>shift(offset-1)}><ChevronLeft/></button>{kind} starting {start}<button aria-label="Next period" disabled={!offset} onClick={()=>shift(offset+1)}><ChevronRight/></button></div>
- <h2>{duration(hours)} · {rows.length} active days</h2><aside>{advice}</aside>
- {Object.entries(sum).map(([k,v])=><div key={k}>{k} · {duration(v)}<progress value={v} max={hours||1}/></div>)}
- <h3>Activity history</h3>{rows.map(([d,day])=><details key={d}><summary>{d} · {duration(total(day))}</summary>{Object.entries(day).map(([k,v])=><p key={k}>{k} · {duration(v.minutes)} · {v.count} {v.note}</p>)}<button onClick={()=>open(d)}>Edit day</button></details>)}
- {s.rest.filter(d=>d>=start&&d<end).map(d=><p key={d}>{d} · Rest</p>)}
+ const history=[...new Set([...rows.map(([d])=>d),...s.rest.filter(d=>d>=start&&d<end)])].sort().reverse()
+ const sums=new Map<string,number>()
+ for(const [,day] of rows)for(const [name,e] of Object.entries(day))sums.set(name,(sums.get(name)||0)+e.minutes)
+ const breakdown=[...sums].filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1])
+ const minutes=breakdown.reduce((sum,[,n])=>sum+n,0)
+ const peak=rows.reduce((best,[d,day])=>total(day)>best.n?{d,n:total(day)}:best,{d:'',n:0})
+ const segments=breakdown.length>5?[...breakdown.slice(0,5),['Other activities',breakdown.slice(5).reduce((a,b)=>a+b[1],0)] as [string,number]]:breakdown
+ let progress=0
+ const stops=segments.map(([,n],i)=>{
+  const from=progress
+  progress+=100*n/minutes
+  return palette[i]+' '+from+'% '+progress+'%'
+ })
+ const buckets=[]
+ for(const cursor=new Date(start+'T12:00:00');today(cursor)<end;){
+  const d=today(cursor)
+  if(kind==='Year'||kind==='Quarter')cursor.setMonth(cursor.getMonth()+1)
+  else cursor.setDate(cursor.getDate()+(kind==='Month'?7:1))
+  const until=today(cursor)<end?today(cursor):end
+  const n=rows.reduce((sum,[date,day])=>sum+(date>=d&&date<until?total(day):0),0)
+  const label=kind==='Week'?stamp(d,{weekday:'short'}):kind==='Month'?stamp(d):stamp(d,{month:'short'})
+  buckets.push({d,n,label})
+ }
+ const max=Math.max(1,...buckets.map(b=>b.n))
+ return <div className="pulseView">
+ <div className="pulseTools">
+ <div className="pulseTabs">{['Week','Month','Quarter','Year'].map(k=><button key={k} aria-pressed={k===kind} onClick={()=>{range(k);shift(0)}}>{k}</button>)}</div>
+ <div className="pulseDates"><button aria-label="Previous period" onClick={()=>shift(offset-1)}><ChevronLeft size={18}/></button>
+ <span aria-live="polite">{stamp(start)} – {stamp(today(finalDay),{day:'numeric',month:'short',year:'numeric'})}</span>
+ <button aria-label="Next period" disabled={!offset} onClick={()=>shift(offset+1)}><ChevronRight size={18}/></button></div>
+ </div>
+ <div key={start+kind} className="pulseGrid">
+ <div className="pulseSky">
+ <div><span className="pulseLabel"><Timer size={16}/> Time logged</span>
+ <h2>{compact(minutes)}</h2>
+ <p>{minutes?breakdown[0][0]+' took '+Math.round(100*breakdown[0][1]/minutes)+'% of your time.':'Log a session to see your time split.'}</p></div>
+ <svg aria-hidden="true" viewBox="0 0 240 180">
+ <defs><radialGradient id="orb" cx=".32" cy=".21" r=".8"><stop stopColor="#fff6de"/><stop offset=".38" stopColor="#ffbe92"/><stop offset=".72" stopColor="#ef77b4"/><stop offset="1" stopColor="#9135de"/></radialGradient></defs>
+ <g transform="rotate(-21 120 90)" fill="none" stroke="#fff" strokeWidth="1.3">
+ <ellipse cx="120" cy="90" rx="115" ry="46" strokeDasharray="3 6" opacity=".6"/>
+ <ellipse cx="120" cy="90" rx="100" ry="26" stroke="#d6c6ff" strokeWidth="7"/>
+ <circle cx="120" cy="90" r="61" fill="url(#orb)" stroke="none"/>
+ <path d="M20 90a100 26 0 0 0 200 0" stroke="#fff3ff" strokeWidth="7"/>
+ <circle cx="61" cy="130" r="7" fill="#7ff4db"/><circle cx="192" cy="54" r="4" fill="#ffe8a3"/>
+ </g></svg>
+ <div className="pulseStats">
+ <div>Active days<b>{rows.length}</b></div>
+ <div>Per active day<b>{rows.length?compact(Math.round(minutes/rows.length)):'—'}</b></div>
+ <div>Best day<b>{peak.n?stamp(peak.d)+' · '+compact(peak.n):'—'}</b></div>
+ </div></div>
+ <section className="pulseChart"><h3>Focus rhythm</h3><p>{kind==='Month'?'Weekly totals by start date':kind==='Week'?'Daily totals':'Monthly totals'}</p>
+ <div className="pulseBars" data-year={kind==='Year'}>{buckets.map(({d,label,n},i)=><div key={d}>
+ <div style={{height:n?Math.max(4,n/max*80)+'%':'2px',animationDelay:i*45+'ms'}} data-peak={n===max} data-empty={!n}><b>{n?compact(n):''}</b></div><span>{label}</span></div>)}</div>
  </section>
+ <section className="pulseMix"><h3>Time by activity</h3>
+ <div className="pulseRing" aria-hidden style={{background:minutes?'conic-gradient('+stops.join(',')+')':'var(--tint)'}}><strong>{breakdown.length}<span>{breakdown.length===1?'activity':'activities'}</span></strong></div>
+ {segments.map(([name,n],i)=><div className="pulseKey" key={i}><i style={{background:palette[i]}}/>{name}<b>{compact(n)}</b></div>)}
+ {!minutes&&<p>No timed sessions yet.</p>}</section>
+ <section className="pulseJournal"><h3>Activity history</h3>
+ {!history.length&&<button onClick={()=>open(offset?today(finalDay):today())}>Log a day <ArrowRight size={16}/></button>}
+ {history.map(d=><article key={d}><time dateTime={d}><b>{stamp(d,{day:'numeric'})}</b>{stamp(d,{month:'short'})}</time>
+ <div><strong>{stamp(d,{weekday:'long'})} · {s.days[d]?compact(total(s.days[d])):'Rest day'}</strong>
+ <div>{Object.entries(s.days[d]||{}).map(([k,v])=><span key={k}>{k} · {compact(v.minutes)}{v.count?' × '+v.count:''}{v.note?' — '+v.note:''}</span>)}</div></div>
+ <button aria-label={'Edit '+d} onClick={()=>open(d)}>Edit</button></article>)}
+ </section></div></div>
 }

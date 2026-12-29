@@ -1,0 +1,63 @@
+.pulseView{container-type:inline-size;margin:18px 0;font-variant-numeric:tabular-nums}
+.pulseTools,.pulseDates,.pulseTabs,.pulseLabel,.pulseKey{display:flex;align-items:center;gap:8px}
+.pulseTools{justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.pulseDates{font-size:.86rem;font-weight:600}
+.pulseTabs{border:1px solid var(--eiq-border);padding:4px;border-radius:18px;background:var(--eiq-surface);gap:2px}
+.quest .pulseTools button{border:0;padding:7px 13px;font-size:.86rem;border-radius:13px}
+.pulseGrid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px}
+.quest .pulseGrid section,.pulseSky{margin:0;padding:clamp(16px,3cqw,30px);border-radius:26px;min-width:0}
+.pulseSky,.pulseJournal{grid-column:1/-1}
+.pulseSky{isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(ellipse at 80% 30%,#9d77fa,transparent 47%),linear-gradient(115deg,#281264,#5925cd 65%,#4831b1);color:white;box-shadow:0 13px 30px #471ccc24}
+.pulseSky:before{content:'';position:absolute;inset:0;background:radial-gradient(#ffffff70 1px,transparent 1.5px) 0 0/24px 24px;mask-image:linear-gradient(90deg,transparent 30%,black);z-index:-2}
+.pulseSky>svg{position:absolute;width:32%;height:70%;right:4%;top:0;z-index:-1;filter:drop-shadow(0 12px 15px #32177766)}
+.pulseSky>div:first-child{width:66%}
+.pulseLabel{font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+.quest .pulseSky h2{color:white;font-size:clamp(2.5rem,7cqw,4.6rem);margin:8px 0}
+.quest .pulseSky p{color:#f4efff;margin:0;font-size:1rem}
+.pulseStats{display:grid;grid-template-columns:1fr 1fr 1.35fr;margin-top:24px;border-radius:17px;border:1px solid #ffffff30;background:#ffffff12;padding:14px 0}
+.pulseStats div{padding:0 2cqw;color:#edeaff;font-size:.81rem}
+.pulseStats div+div{border-left:1px solid #ffffff38}
+.pulseStats b{display:block;color:white;font-size:clamp(.94rem,2cqw,1.26rem);margin-top:4px}
+.quest .pulseGrid h3{margin:0 0 8px}
+.pulseChart,.pulseMix{display:flex;flex-direction:column}
+.quest .pulseGrid section p{margin:0;font-size:.88rem;color:var(--eiq-muted)}
+.pulseBars{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);min-height:206px;margin:12px 0 26px}
+.pulseBars>div{position:relative;display:flex;align-items:end;justify-content:center;background:linear-gradient(var(--eiq-border) 1px,transparent 1px) 0 bottom/100% 25%;font-size:.74rem}
+.pulseBars>div>div{position:relative;width:min(54%,54px);background:linear-gradient(#b9a8ff,#7854e9);border-radius:11px 11px 4px 4px;transform-origin:bottom;transition:filter .2s}
+.pulseBars [data-peak=true]{background:linear-gradient(#50e3c3,#079e8f)}
+.pulseBars [data-empty=true]{background:var(--eiq-border)}
+.pulseBars>div:hover>div{filter:saturate(1.7)}
+.pulseBars b,.pulseBars span{position:absolute;text-align:center;left:50%;transform:translateX(-50%)}
+.pulseBars b{bottom:calc(100% + 5px);font-size:.71rem;width:155%;line-height:1.1}
+.pulseBars span{top:calc(100% + 7px);white-space:nowrap}
+.pulseBars[data-year=true]{grid-template-columns:repeat(6,1fr);grid-auto-flow:row;row-gap:40px;min-height:310px}
+.pulseRing{display:grid;place-items:center;border-radius:50%;width:140px;aspect-ratio:1;margin:12px auto 18px}
+.pulseRing strong{display:grid;place-content:center;width:74%;height:74%;border-radius:50%;background:var(--eiq-surface);font-size:1.7rem;text-align:center;line-height:1.2}
+.pulseRing span{font-size:.76rem;font-weight:500}
+.pulseKey{font-size:.86rem;padding:5px 0}
+.pulseKey i{flex:none;width:10px;height:10px;border-radius:50%}
+.pulseKey b{margin-left:auto;white-space:nowrap}
+.pulseJournal article{display:grid;grid-template-columns:50px 1fr auto;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid var(--eiq-border);font-size:.94rem}
+.pulseJournal article:last-child{border:none;padding-bottom:0}
+.pulseJournal time{background:var(--tint);color:var(--eiq-primary);font-size:.74rem;text-align:center;padding:7px 0;border-radius:14px}
+.pulseJournal time b{display:block;font-size:1.1rem}
+.pulseJournal article span{display:inline-block;max-width:100%;margin:5px 5px 0 0;padding:5px 9px;border-radius:9px;background:var(--tint);font-size:.8rem}
+.quest .pulseJournal button{font-size:.82rem;padding:7px 11px}
+@container (max-width:780px){
+ .pulseGrid{grid-template-columns:minmax(0,1fr)}
+ .pulseDates,.pulseTabs{width:100%;justify-content:space-between}
+ .quest .pulseTabs button{flex:1;padding:6px 2px;font-size:.8rem}
+ .pulseSky>svg{right:1%;top:1%;height:55%}
+ .pulseJournal article{gap:8px;grid-template-columns:40px minmax(0,1fr) auto}
+ .pulseStats div{font-size:.73rem}
+ .pulseBars b{font-size:.64rem;width:178%}
+ .pulseBars span{font-size:.68rem}
+}
+@media(prefers-reduced-motion:no-preference){
+ .pulseSky>svg{animation:pulseOrbit 6s ease-in-out infinite alternate}
+ .pulseBars>div>div{animation:pulseRise .52s ease-out backwards}
+ .pulseRing{animation:pulseSpin .65s ease-out}
+ @keyframes pulseOrbit{to{transform:translateY(6px) rotate(6deg)}}
+ @keyframes pulseRise{from{transform:scaleY(0)}}
+ @keyframes pulseSpin{from{opacity:0;transform:scale(.85) rotate(-25deg)}}
+}
