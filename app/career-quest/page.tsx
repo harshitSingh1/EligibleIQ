@@ -11,7 +11,7 @@ type Brief={id:number,title:string,problem:string,brief:string,demo?:string}
 const library=new Map<number,Brief>([...ideas,...archive].map(item=>[item.id,item]))
 const symbols=[HeartPulse,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin]
 import Figure from './Figure'
-import {Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
+import {Plus,ExternalLink,Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
 import Squads from './Squads'
 import './quest.css'
 
@@ -22,8 +22,13 @@ const total=(d:Day)=>Object.values(d).reduce((n,v)=>n+v.minutes,0)
 const sources={
  event:['EligibleIQ|/programs','Devpost|https://devpost.com','Devfolio|https://devfolio.co','Unstop|https://unstop.com','Hack2skill|https://hack2skill.com'],
  course:['NPTEL|https://nptel.ac.in','SWAYAM|https://swayam.gov.in','Microsoft Learn|https://learn.microsoft.com/training/','AWS Skill Builder|https://skillbuilder.aws'],
- dsa:['Striver’s A2Z sheet|https://takeuforward.org/strivers-a2z-dsa-course/strivers-a2z-dsa-course-sheet-2','Chai aur Code|https://chaicode.com','LeetCode|https://leetcode.com','CodeChef|https://www.codechef.com','HackerRank|https://www.hackerrank.com'],
+ dsa:['Striver’s A2Z sheet|https://takeuforward.org/strivers-a2z-dsa-course/strivers-a2z-dsa-course-sheet-2','Chai aur Code|https://chaicode.com','LeetCode|https://leetcode.com/quest/','CodeChef|https://www.codechef.com/practice','HackerRank|https://www.hackerrank.com/dashboard'],
  applied:['Smart Apply|/smart-apply'],replies:['Smart Apply|/smart-apply'],network:['Community|/community']
+}
+function Resource({value}:{value:string}){
+ const [name,url]=value.split('|')
+ const Icon=sources.dsa.includes(value)?CodeXml:sources.event.includes(value)?Trophy:Award
+ return <a className="questBadge" href={url} target="_blank" rel="noreferrer"><Icon size={17}/>{name}<ExternalLink size={13}/></a>
 }
 export default function Page(){
  const {authReady,canonicalIdentity:id,firebaseUser,profile,applications}=useFirebase()
@@ -46,6 +51,8 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  const [state,set]=useState<State>(),[error,fail]=useState(''),[busy,wait]=useState(false)
  const version=useRef('0'),lock=useRef(false)
  const [tab,go]=useState('Today'),[focus,show]=useState(false),[activity,pick]=useState('Coding'),[limit,time]=useState(25)
+ const [adding,setAdding]=useState(false)
+ const [single,selectTile]=useState('')
  const [date,choose]=useState(today()),[draft,edit]=useState<Day>({}),[index,advance]=useState(-2),[extra,type]=useState(''),[msg,say]=useState('')
  const [idea,roll]=useState(()=>ideas[Math.floor(Math.random()*ideas.length)].id)
  const [review,respond]=useState('')
@@ -162,10 +169,16 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
   d.setMonth(d.getMonth()+(k==='event'?4:3))
   return today(d)<=now
  })
- const names=Object.keys(draft),current=names[index],entry=draft[current]
+ const names=single?[single]:Object.keys(draft),current=names[index],entry=draft[current]
  function patch(value:Partial<typeof entry>){edit({...draft,[current]:{...entry,...value}})}
- function begin(d=now){
+ function begin(d=now,tile=''){
+  setAdding(false)
+  selectTile(tile)
   choose(d);edit({...s.days[d],...(d===now&&applied?{Applications:{...(s.days[d]?.Applications||{minutes:0,note:''}),count:Math.max(applied,s.days[d]?.Applications?.count||0)}}:{})});advance(-1);say('')
+  if(tile){
+   edit(old=>({...old,[tile]:old[tile]||{minutes:0,note:'',count:0}}))
+   advance(0)
+  }
  }
  async function finish(rest=false){
   const days={...s.days}
@@ -187,10 +200,26 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <div><small>CAREER QUEST　 /　{ready?s.stage:'WELCOME'}</small>
  <h1>{ready?'Your week,':'Where are you'} <em>{ready?'in motion.':'headed?'}</em></h1>
  {ready?<><p>{week.length} active {week.length===1?'day':'days'} this week</p><h3>{duration(mins)} logged</h3>
- <div className="qrow"><button className="qmain" onClick={()=>{begin();setTimeout(()=>document.getElementById('daily')?.scrollIntoView({block:'center'}),50)}}>{s.days[now]?'Edit today':'Check in'} <ArrowRight size={17}/></button><button onClick={()=>{show(!focus);pick(path[0])}}><Timer size={17}/> Focus</button></div></>:<p>Five questions. A weekly plan built around your time, your goals and the work you enjoy.</p>}
+ <div className="qrow"><button onClick={()=>{show(!focus);pick(path[0])}}><Timer size={17}/> Focus</button><button onClick={()=>begin()}>Edit day</button></div></>:<p>Five questions. A weekly plan built around your time, your goals and the work you enjoy.</p>}
  </div>
- <div className="qsky" data-active={week.length} aria-hidden><div className="qland"><i/><i/><i/><i/><i/><i/><Rocket size={55}/></div><b>{ready?path[0]:'Explore'}</b><b>{ready?path[1]:'Build'}</b></div>
+ <div className="qsky" data-active={week.length} aria-hidden><div className="qland"><i/><i/><i/><i/><i/><i/><Rocket size={55}/></div></div>
  </div>}
+ {ready&&index===-2&&<div className="qtiles todayTiles">
+ {[...new Set(['Coding','Projects','Applications',...Object.keys(s.days[now]||{})])].map(k=>{
+  const v=s.days[now]?.[k]
+  const Icon=k==='Coding'?CodeXml:k==='Projects'?Boxes:k==='Applications'?BriefcaseBusiness:Layers
+  const count=Math.max(v?.count||0,k==='Applications'?applied:0)
+  return <button key={k} onClick={()=>begin(now,k)}><Icon size={22}/>{k}<strong>{duration(v?.minutes||0)}</strong>
+   {count>0&&<small>{count} {k==='Coding'?'solved':k==='Applications'?'applied':'done'}</small>}
+   {v?.note&&<span>{v.note}</span>}</button>
+ })}
+ <button className="addTile" onClick={()=>setAdding(!adding)} aria-expanded={adding}><Plus size={26}/>Add activity</button>
+ </div>}
+ {ready&&index===-2&&adding&&<section className="qrow">
+ {options.filter(o=>!['Coding','Projects','Applications'].includes(o)&&!s.days[now]?.[o]).map(o=><button key={o} onClick={()=>begin(now,o)}>{o}</button>)}
+ <input placeholder="Custom activity" maxLength={45} value={extra} onChange={e=>type(e.target.value)}/>
+ <button disabled={!extra.trim()||extra.trim() in {}} onClick={()=>{begin(now,extra.trim());type('')}}>Add</button>
+ </section>}
  {msg&&<p role="status">{msg}</p>}
  {focus&&<section className="qrow"><select aria-label="Focus activity" value={activity} onChange={e=>pick(e.target.value)}>{options.map(o=><option key={o}>{o}</option>)}</select>
  {[25,45,60,90,0].map(n=><button key={n} aria-pressed={n===limit} onClick={()=>time(n)}>{n?n+'m':'Stopwatch'}</button>)}
@@ -208,7 +237,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  {q.numeric?<div className="qrow"><input aria-label={q.title} type="number" inputMode="numeric" min={0} max={9999} placeholder="Applications" value={q.value} onChange={e=>answer(e.target.value)}/><button onClick={()=>answer(String(applied))}>Use Tracker · {applied}</button></div>:
  <div className="qrow binary">{['Yes','No'].map(v=><button key={v} aria-pressed={q.value===v} onClick={()=>answer(v)}>{v==='Yes'?<Check/>:<Minus/>}{v}</button>)}</div>}</>}
  {valid&&<aside className="reply" key={q.value} aria-live="polite"><p>{q.feedback}</p>
- {(!q.positive||q.key==='dsa')&&resource.length>0&&<div className="qrow">{resource.map(x=>{const [name,url]=x.split('|');return <a key={name} href={url} target="_blank" rel="noreferrer">{name} ↗</a>})}</div>}
+ {(!q.positive||q.key==='dsa')&&resource.length>0&&<div className="qrow">{resource.map(x=><Resource key={x} value={x}/>)}</div>}
  {q.key==='project'&&!q.positive&&project}</aside>}
  <div className="qrow qnext">{s.step>0&&<button disabled={busy} onClick={()=>update({step:s.step-1})}>Back</button>}<button className="qmain" disabled={busy||!valid} onClick={async()=>{
  const complete=s.step===4
@@ -218,45 +247,31 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  }}>{s.step===4?'See my week':'Continue'} <ArrowRight size={18}/></button></div>
  </section>:<>
 
-
-
-
-
-
-
-
-
-
-
-
  {index!==-2&&<section id="daily" key={index}>
- <div className="qrow"><input type="date" aria-label="Log date" max={now} value={date} onChange={e=>{if(e.target.value&&e.target.value<=now)begin(e.target.value)}}/><button onClick={()=>advance(-2)}>Cancel</button></div>
+ <div className="qrow"><input type="date" aria-label="Log date" max={now} value={date} onChange={e=>{if(e.target.value&&e.target.value<=now)begin(e.target.value,single)}}/><button onClick={()=>advance(-2)}>Cancel</button></div>
  {index===-1?<><h2>What did you work on?</h2><div className="qrow">{[...new Set([...options,...names])].map(o=><button key={o} aria-pressed={!!draft[o]} onClick={()=>{const next={...draft};if(next[o])delete next[o];else next[o]={minutes:0,count:0,note:''};edit(next)}}>{draft[o]&&<Check size={15}/>}{o}</button>)}</div>
  <div className="qrow"><input maxLength={45} value={extra} onChange={e=>type(e.target.value)} placeholder="Custom activity"/><button disabled={!extra.trim()||extra.trim() in draft} onClick={()=>{edit({...draft,[extra.trim()]:{minutes:0,count:0,note:''}});type('')}}>Add</button></div>
  <div className="qrow"><button disabled={!!s.days[date]} onClick={()=>finish(true)}>Rest day</button><button className="qmain" disabled={!names.length} onClick={()=>advance(0)}>Continue</button></div></>:<>
- <small>{index+1} / {names.length}</small><h2>{current} · how did it go?</h2>
+ {!single&&<small>{index+1} / {names.length}</small>}<h2>{current} · how did it go?</h2>
  {current==='Applications'&&date===now&&<p>{applied} in Tracker. Include these in your total.</p>}
  {current==='Projects'&&s.project!==undefined&&<p>{library.get(s.project)?.title}</p>}
  <div className="qrow">{(['minutes','count'] as const).map(k=><label key={k}>{k==='minutes'?'Total minutes incl. timer':current==='Coding'?'Problems solved':current==='Applications'?'Total applications':'Completed items'} <input type="number" min={0} value={entry[k]||''} placeholder="0" onChange={e=>patch({[k]:+e.target.value})}/></label>)}
  <input placeholder={current==='Learning'?'What did you study?':'Topic, platform or milestone'} maxLength={120} value={entry.note} onChange={e=>patch({note:e.target.value})}/></div>
  {total(draft)>1440&&<p>Daily time exceeds 24 hours.</p>}
- <div className="qrow"><button onClick={()=>advance(index-1)}>Back</button><button className="qmain" disabled={busy||![entry.minutes,entry.count].every(n=>Number.isInteger(n)&&n>=0&&n<=9999)||(!entry.minutes&&!entry.count&&!entry.note.trim())||(index===names.length-1&&total(draft)>1440)} onClick={()=>index===names.length-1?finish():advance(index+1)}>{index===names.length-1?'Save day':'Next'}</button></div></>}
+ <div className="qrow"><button onClick={()=>single?advance(-2):advance(index-1)}>Back</button><button className="qmain" disabled={busy||![entry.minutes,entry.count].every(n=>Number.isInteger(n)&&n>=0&&n<=9999)||(!entry.minutes&&!entry.count&&!entry.note.trim())||(index===names.length-1&&total(draft)>1440)} onClick={()=>index===names.length-1?finish():advance(index+1)}>{index===names.length-1?'Save day':'Next'}</button></div></>}
  </section>}
  {due&&index===-2&&<section><small>CAREER REVIEW</small><h2>{prompts[due][0]}</h2>
  <div className="qrow">{['Yes','No'].map(v=><button key={v} aria-pressed={review===v} onClick={()=>respond(v)}>{v}</button>)}</div>
  {review&&<aside><p>{prompts[due][review==='Yes'?1:2]}</p>
- {due==='project'&&review==='No'?project:due!=='project'&&<div className="qrow">{sources[due].map(x=>{const [name,url]=x.split('|');return <a key={name} href={url}>{name} ↗</a>})}</div>}
+ {due==='project'&&review==='No'?project:due!=='project'&&<div className="qrow">{sources[due].map(x=><Resource key={x} value={x}/>)}</div>}
  <button onClick={async()=>{if(await update({reviews:{...s.reviews,[due]:{date:now,value:review}}}))respond('')}}>Save review</button></aside>}</section>}
- <section><small>THIS WEEK</small><h2>Where your time went</h2>
- <div className="qtiles">{[...new Set([...week.flatMap(([,d])=>Object.keys(d)),...path])].map(p=>{const m=week.reduce((n,[,d])=>n+(d[p]?.minutes||0),0);return <button key={p} onClick={()=>{pick(p);show(true);window.scrollTo(0,0)}}>{p}<strong>{duration(m)}</strong><progress value={m} max={mins||1}/></button>})}</div>
- <h3>Today</h3>{s.rest.includes(now)?'Rest day':Object.entries(s.days[now]||{}).map(([k,v])=><p key={k}>{k} · {duration(v.minutes)} {v.count?' · '+v.count:''} {v.note}</p>)}{!s.days[now]&&!s.rest.includes(now)&&<p>Your first session will appear here.</p>}
- </section></>}
+ </>}
  </>}
  {tab==='Level Up'&&<section><small>{s.stage} · {goal}</small><h2>What will you build next?</h2>{project}
- {(s.saved.length>0||s.project!==undefined)&&<details><summary>Your projects</summary>
- <div className="qrow">{[...new Set([...(s.project!==undefined?[s.project]:[]),...s.saved])].filter(j=>library.has(j)).map(j=><button key={j} onClick={()=>{roll(j);document.querySelector('.projectBrief')?.scrollIntoView({block:'start'})}}>{s.project===j?'Current · ':''}{library.get(j)?.title}</button>)}</div></details>}
+ {(s.saved.length>0||s.project!==undefined)&&<div><h3>Your projects</h3>
+ <div className="qrow">{[...new Set([...(s.project!==undefined?[s.project]:[]),...s.saved])].filter(j=>library.has(j)).map(j=><button key={j} onClick={()=>{roll(j);document.querySelector('.projectBrief')?.scrollIntoView({block:'start'})}}>{s.project===j?'Current · ':''}{library.get(j)?.title}</button>)}</div></div>}
  <h3>Career resources</h3>
- {(['course','dsa','event'] as const).filter(key=>s.tech||key!=='dsa').map(key=><details key={key}><summary>{{course:'Certifications',dsa:'Coding practice',event:'Competitions'}[key]}</summary><div className="qrow">{sources[key].map(x=>{const [name,url]=x.split('|');return <a key={name} href={url} target="_blank" rel="noreferrer">{name} ↗</a>})}</div></details>)}
+ {(['course','dsa','event'] as const).filter(key=>s.tech||key!=='dsa').map(key=><div className="questLinks" key={key}><h4>{{course:'Certifications',dsa:'Coding practice',event:'Competitions'}[key]}</h4><div className="qrow">{sources[key].map(x=><Resource key={x} value={x}/>)}</div></div>)}
  <h3>Career check-in</h3><button onClick={async()=>{if(await update({step:0,answers:a.slice(0,2)})){go('Today');advance(-2);window.scrollTo({top:0})}}}>Retake assessment</button></section>}
  {tab==='Insights'&&<Insights s={s} open={d=>{begin(d);go('Today')}}/>}
  {tab==='Challenge'&&<Squads guest={guest} call={call} days={s.days}/>} 

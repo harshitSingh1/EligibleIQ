@@ -132,3 +132,23 @@
  .quest .qframe nav[aria-label]{position:static;--disc:40px;height:290px}
  .quest .qframe nav[aria-label] button span small{display:none}
 }
+
+.quest .challengeCard{padding:clamp(14px,2vw,24px)}
+.quest .challengeCard h2{margin:6px 0;font-size:clamp(1.4rem,2vw,2rem)}
+.quest .challengeCard p{margin:6px 0;font-size:.92rem;line-height:1.45}
+.quest .challengeCard .qrow{gap:6px;margin:10px 0}
+.quest .challengeCard button{font-size:.8rem;padding:7px 10px;min-height:36px}
+.challenges .challengeCard .roster{margin:14px 0;gap:10px}
+.quest .member{position:relative;border-radius:16px}
+.quest .member details{margin:0}
+.quest .member summary{padding:12px 7px 6px;gap:2px;overflow-wrap:anywhere}
+.quest .member .portrait{width:38px;height:38px;font-size:16px;margin:2px auto 7px}
+.quest .member summary small{font-size:.72rem;font-weight:500;letter-spacing:0;text-transform:none}
+.quest .member summary b{font-size:1.12rem;margin:4px 0 0}
+.quest .member details[open] summary svg{transform:rotate(180deg)}
+.quest .member .removeMember{position:absolute;right:2px;top:2px;min-height:32px;width:32px;padding:0;border:none;color:#db455e;background:transparent}
+.quest .memberInfo{border-top:1px solid var(--eiq-border);overflow-wrap:anywhere}
+.quest .memberInfo input{width:100%;min-width:0}
+.quest .memberInfo button{white-space:normal}
+@media(min-width:971px) and (max-width:1130px){.quest .challengeCard .roster{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:410px){.quest .challengeCard .roster{grid-template-columns:1fr}}

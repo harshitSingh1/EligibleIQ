@@ -214,3 +214,16 @@
  .quest .projectBody p{font-size:15px}
  .briefDemo{padding:12px}
 }
+
+.quest .todayTiles{grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0}
+.quest .todayTiles button{min-width:0;overflow-wrap:anywhere;gap:6px;justify-content:center;animation:none;white-space:normal;text-align:left}
+.quest .todayTiles button span{font-size:.8rem;font-weight:500}
+.quest .todayTiles .addTile{align-items:center;border:2px dashed #9979e7;background:var(--tint)}
+.quest .questLinks{margin:18px 0}
+.quest .questLinks h4{margin:0 0 8px}
+.quest a.questBadge{display:inline-flex;align-items:center;gap:7px;border-radius:14px;border:1px solid #9061ee42;background:var(--tint);padding:10px 13px;font-size:.88rem;text-decoration:none;transition:transform .18s}
+.quest a.questBadge:nth-child(3n+2){background:#17b79319;border-color:#17b79355}
+.quest a.questBadge:nth-child(3n){background:#edaa2619;border-color:#edaa2655}
+.quest a.questBadge:hover{transform:translateY(-2px);box-shadow:0 5px 12px #7749ce19}
+@media(max-width:1100px){.quest .todayTiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.quest .todayTiles button{padding:10px;font-size:.84rem}.quest .todayTiles strong{font-size:1.15rem}}

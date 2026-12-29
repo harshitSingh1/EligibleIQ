@@ -1,11 +1,11 @@
 'use client'
 import {useState,useEffect,useRef,useCallback} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
-import {today,type Day} from './plan'
-import {CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
+import {today,period,type Day} from './plan'
+import {X,CodeXml,Boxes,Users,Link2,Copy,ChevronDown,Plus,Github,Linkedin,Flag,Trophy,RefreshCw} from 'lucide-react'
 import './challenge.css'
 
-type Member={name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
+type Member={joined?:string,lastSeen?:string,name:string,photo?:string,online:boolean,days:Record<string,number>,github?:string,linkedin?:string}
 type Group={id:string,name:string,description?:string,sharing?:string,activity:string,start:string,end:string,me:string,owner:string,token?:string,expires:number,members:Record<string,Member>}
 const types=['Coding','Projects','Networking']
 const label=(v:string)=>v==='Projects'?'Project':v
@@ -13,12 +13,12 @@ const hours=(n:number)=>Math.floor(n/60)+'h '+n%60+'m'
 const pretty=(day:string)=>new Date(day+'T12:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})
 const inviteKey='eligibleiq.pending.challenge'
 export default function Squads({guest,call,days}:{guest:boolean,call:(body:object)=>Promise<any>,days:Record<string,Day>}){
- const {profile,authenticatedUserSummary:user,firebaseUser}=useFirebase()
+ const {profile,saveProfile,authenticatedUserSummary:user,firebaseUser}=useFirebase()
  const alias=(user?.displayName||profile.displayName||'Member').trim().slice(0,60)||'Member'
  const photo=firebaseUser?.uid===user?.uid?firebaseUser?.photoURL:''
  const [list,set]=useState<Group[]>([]),[note,say]=useState(''),[busy,wait]=useState(false)
  const [mode,choose]=useState(''),[code,invite]=useState(''),[activity,pick]=useState(types[0])
- const [everyone,allow]=useState(false),[day,date]=useState(today()),[now,tick]=useState(()=>Date.now())
+ const [everyone,allow]=useState(false),[now,tick]=useState(()=>Date.now())
  const serial=useRef(0)
  const refresh=useCallback(async()=>{
   if(guest)return
@@ -40,17 +40,22 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
   const interval=setInterval(load,60000)
   document.addEventListener('visibilitychange',load)
   return ()=>{clearTimeout(init);clearInterval(interval);document.removeEventListener('visibilitychange',load)}
- },[refresh,guest])
+ },[refresh,guest,days])
  async function act(action:string,fields:object={}){
   if(busy)return
   wait(true);say('')
   try{
    await call({action,...fields})
+   if(action==='links'){
+    const {github,linkedin}=fields as {github:string,linkedin:string}
+    try{await saveProfile({githubUrl:github,linkedInUrl:linkedin})}
+    catch{await refresh();say('Group updated. Passport sync failed. Save again to retry.');return}
+   }
    if(action==='join'||action==='create'){
     invite('');sessionStorage.removeItem(inviteKey);choose('')
    }
    await refresh()
-   say(({join:'You’re in!',create:'Challenge created. Your invite is ready.',links:'Social links updated.',share:'Shared time updated.',rotate:'New invite ready. The old code is disabled.'} as Record<string,string>)[action]||'Challenge updated.')
+   say(({join:'You’re in!',create:'Challenge created. Your invite is ready.',links:'Social links updated.',rotate:'New invite ready. The old code is disabled.'} as Record<string,string>)[action]||'Challenge updated.')
   }catch{
    say(action==='join'?'Check the code. It may have expired or the group may be full.':action==='links'?'Use a full GitHub or LinkedIn profile URL.':'Couldn’t update this challenge. Refresh and try again.')
   }finally{wait(false)}
@@ -68,7 +73,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  </section>
  {mode&&<section className="chForm"><h2>{mode==='join'?'Join challenge':'Create challenge'}</h2>
  <>
- <p>Members see your name, profile picture, recent activity status and the minutes you choose to share.</p>
+ <p>Members see your name, profile picture, recent activity status and automatic daily totals from the day you join. Coding counts coding time, Projects includes hackathons, and Networking counts all logged time. Notes stay private.</p>
  {mode==='join'?<form onSubmit={e=>{e.preventDefault();if(guest){sessionStorage.setItem(inviteKey,code);location.assign('/sign-in');return}const [id,token]=code.split('.');act('join',{id,token,alias,photo})}}>
  <label>Invite code<input required placeholder="Paste a code or invite link" value={code} onChange={e=>invite(e.target.value.trim().split('#').pop()||'')}/></label>
  <button className="qmain" disabled={busy||!code}>{guest?'Sign in to join':'Join'}</button></form>:
@@ -84,13 +89,15 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  {list.slice().reverse().map(g=>{
  const {me,id,owner}=g
  const entries=Object.entries(g.members).sort(([a,x],[b,y])=>Number(b===me)-Number(a===me)||Number(y.online)-Number(x.online)||x.name.localeCompare(y.name))
- const minutes=days[day]?.[g.activity]?.minutes||0
+ const [monday]=period('Week',0)
+ const day=today()
+ const metric=g.activity==='Networking'?'All logged time':g.activity==='Projects'?'Projects + hackathons':'Coding time'
  const value=id+'.'+g.token
  const length=1+(Date.parse(g.end)-Date.parse(g.start))/86400000
  const expired=now>g.expires
- return <section key={id}>
+ return <section className="challengeCard" key={id}>
  <small><Flag size={15}/> {label(g.activity)} · {length} days · {today()>g.end?'Finished':entries.length+' / 20 members'}</small>
- <h2>{g.name}</h2>{g.description&&<p>{g.description}</p>}
+ <h2>{g.name}</h2><small>{metric} · Auto-synced</small>{g.description&&<p>{g.description}</p>}
  <p>{pretty(g.start)} – {pretty(g.end)} · {g.sharing==='anyone'?'Members can invite':'Host invites only'}</p>
  {g.token&&today()<=g.end&&<div className="qrow">
  {!expired&&<><button onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/>Copy invite link</button><button onClick={()=>copy(value)}><Copy size={16}/>Copy code</button></>}
@@ -98,30 +105,29 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  <small>{expired?'Code expired':'Code expires '+pretty(today(new Date(g.expires)))}</small></div>}
  <div className="roster">{entries.map(([key,u])=>{
  const total=Object.values(u.days).reduce((a,b)=>a+b,0)
- return <details key={key} className="member">
+ const weekly=Object.entries(u.days).reduce((sum,[d,v])=>d>=monday&&d<=day?sum+v:sum,0)
+ const ago=u.lastSeen?Math.round((Date.parse(day)-Date.parse(u.lastSeen))/86400000):null
+ return <div key={key} className="member"><details>
  <summary><span className="portrait" data-online={u.online}>{u.name.slice(0,1).toUpperCase()}
  {u.photo&&(
  // eslint-disable-next-line @next/next/no-img-element
  <img alt="" src={u.photo} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
  )}</span>
  <strong>{u.name}{key===me?' (you)':''}</strong>
- <small>{owner===key?'Host · ':''}{u.online?'Online':'Offline'}</small>
- <b>{hours(total)}</b><span>Time shared</span><ChevronDown size={17}/></summary>
+ <small>{u.joined?'Joined '+pretty(u.joined):owner===key?'Host since '+pretty(g.start):'Member'}</small>
+ <b>{hours(total)}</b><span>Today · {hours(u.days[day]||0)}</span><ChevronDown size={15}/></summary>
  <div className="memberInfo">
+ <small>{u.online?'Online now':ago===null?'Last seen unknown':'Last seen '+(ago<=0?'today':ago===1?'yesterday':ago+' days ago')}</small>
+ <p>This week · {hours(weekly)}</p>
  {(u.github||u.linkedin)&&<div className="qrow">{u.github&&<a aria-label="GitHub profile" href={u.github} rel="noreferrer" target="_blank"><Github/></a>}{u.linkedin&&<a aria-label="LinkedIn profile" href={u.linkedin} rel="noreferrer" target="_blank"><Linkedin/></a>}</div>}
  {key===me&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act('links',{id,github:String(f.get('github')).trim(),linkedin:String(f.get('linkedin')).trim()})}}>
- <label>GitHub<input name="github" type="url" placeholder={profile.githubUrl||'https://github.com/…'} defaultValue={u.github||''}/></label>
- <label>LinkedIn<input name="linkedin" type="url" placeholder={profile.linkedInUrl||'https://linkedin.com/in/…'} defaultValue={u.linkedin||''}/></label>
- <button disabled={busy}>Share links</button><p>Clear and save to remove links.</p></form>}
- {Object.entries(u.days).sort().reverse().map(([d,v])=><p key={d}>{pretty(d)} · {hours(v)}</p>)}
- {!total&&<p>No time shared yet.</p>}
- {owner===me&&key!==me&&<button disabled={busy} onClick={()=>{if(confirm('Remove this member and reset the invite?'))act('remove',{id,member:key})}}>Remove member</button>}
+ <label>GitHub<input name="github" type="url" placeholder={profile.githubUrl||'https://github.com/…'} defaultValue={u.github??profile.githubUrl??''}/></label>
+ <label>LinkedIn<input name="linkedin" type="url" placeholder={profile.linkedInUrl||'https://linkedin.com/in/…'} defaultValue={u.linkedin??profile.linkedInUrl??''}/></label>
+ <button disabled={busy}>Save to Passport & group</button><p>Clearing a link removes it from both.</p></form>}
  </div></details>
+ {owner===me&&key!==me&&<button className="removeMember" aria-label={'Remove '+u.name} disabled={busy} onClick={()=>{if(confirm('Remove '+u.name+' and reset the invite?'))act('remove',{id,member:key})}}><X size={15}/></button>}
+ </div>
  })}</div>
- <div className="qrow"><input aria-label="Activity date" type="date" min={g.start} max={g.end<today()?g.end:today()} value={day} onChange={e=>date(e.target.value)}/>
- <button className="qmain" disabled={busy||!minutes||day<g.start||day>g.end} onClick={()=>act('share',{id,day,minutes})}>Share {hours(minutes)} · {label(g.activity)}</button>
- {!!g.members[me].days[day]&&<button disabled={busy} onClick={()=>act('share',{id,day,minutes:0})}>Unshare day</button>}</div>
- {!minutes&&<p>Log {g.activity} in Today, then share your minutes here.</p>}
  <button className="exitGroup" disabled={busy} onClick={()=>{if(confirm(owner===me?'Delete this challenge for everyone?':'Leave and remove your shared progress?'))act('leave',{id})}}>{owner===me?'Delete challenge':'Leave challenge'}</button>
  </section>
  })}

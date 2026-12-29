@@ -41,3 +41,16 @@ describe('Career Quest',()=>{
   }
  })
 })
+
+import {challengeDays} from './minutes'
+test('only challenge minutes within membership dates, recomputed on edits',()=>{
+ const log=(minutes:number)=>({minutes,count:3,note:'private'})
+ const day={Coding:log(30),Projects:log(40),Hackathons:log(15),Applications:log(5)}
+ const logs={'2026-12-28':day,'2026-12-29':day,'2026-12-30':day}
+ const read=(type:string)=>challengeDays(type,logs,'2026-12-29','2026-12-29')
+ assert.deepEqual(read('Coding'),{'2026-12-29':30})
+ assert.deepEqual(read('Projects'),{'2026-12-29':55})
+ assert.deepEqual(read('Networking'),{'2026-12-29':90})
+ day.Coding.minutes=0
+ assert.deepEqual(read('Coding'),{})
+})
