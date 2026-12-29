@@ -4,7 +4,7 @@ export const areas=['Coding','Projects','Learning','Applications','Interviews','
 export const today=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 export type Entry={minutes:number,count:number,note:string}
 export type Day=Record<string,Entry>
-export type State={answers:string[],step:number,stage:string,tech:boolean,days:Record<string,Day>,seen:number[],saved:number[],project?:number,done:string[],custom:string[],rest:string[],activeDays:number,checked?:string,goalName?:string,reviews?:Record<string,{date:string,value:string}>}
+export type State={stageFlow?:boolean,answers:string[],step:number,stage:string,tech:boolean,days:Record<string,Day>,seen:number[],saved:number[],project?:number,done:string[],custom:string[],rest:string[],activeDays:number,checked?:string,goalName?:string,reviews?:Record<string,{date:string,value:string}>}
 export function plan(goal:string,tech:boolean){
  const skill=tech?'Coding':'Practice'
  const paths:Record<string,string[]>={
@@ -20,36 +20,26 @@ export function plan(goal:string,tech:boolean){
  return [...new Set(paths[goal]||['Learning','Projects','Networking','Practice'])]
 }
 export const prompts={
- project:['Built a project in the last three months?','A working demo gives you a concrete interview story about a decision, a trade-off and what happened next.','One project each quarter gives you room to experiment and something recent to show. Pick a problem you care about.'],
- event:['Entered a competition or hackathon in the last four months?','Your submission is portfolio evidence. A prize adds recognition, judges and sponsors can offer feedback or referrals, and real demand could justify a startup.','A team deadline gives you a chance to build, meet collaborators and get feedback, even without winning.'],
- course:['Completed a relevant certification in the last three months?','A credential helps explain your direction when paired with work that uses it.','Only choose a course if it closes a gap in your target field. Check exam fees before enrolling.'],
- dsa:['Following a DSA series or coding practice plan?','Stay with one series. Independently solving a new problem is a better signal than counting videos.','Pick one structured series and a practice site that fits your current level.'],
- applied:['How many roles did you apply for in the last 30 days?','We’ll use this as your starting point for comparing responses.','Your first application can show which skills employers actually ask for.'],
- replies:['How many of those applications led to a call or assessment?','You’re getting through screening. Use those conversations to spot recurring interview topics.','A quiet inbox can reflect timing or fit. Compare requirements across similar roles before increasing volume.'],
- interview:['Had a practice or real interview in the past month?','That gives you a useful baseline for timed practice.','A mock round can separate knowledge gaps from nerves before the next real interview.'],
- work:['Taken ownership of a measurable outcome at work recently?','That gives you a concrete example of impact for your next role.','Look for a problem where you can own a decision and observe the outcome.'],
- network:['Spoken with someone working in your target field recently?','First-hand accounts can reveal expectations a listing leaves out.','A short conversation with a senior can help you test your assumptions about the role.'],
- research:['Worked on a research question recently?','A focused question helps you identify labs working on similar problems.','Compare two recent papers in a field you enjoy and look for an unanswered question.'],
- exam:['How many timed mocks have you taken this month?','Compare accuracy under time pressure across attempts.','One timed attempt can reveal whether speed or subject knowledge needs attention.'],
- client:['Have you spoken to a potential customer this month?','Repeated pain points are useful evidence of demand.','A customer conversation can save weeks spent building the wrong thing.'],
- practice:['Do you have a regular practice routine?','A consistent schedule helps reveal which techniques are working.','Choose a repeatable session length that fits a busy week.']
+ course:['Have you completed a certification in the last 3 months?','You have a recent example of learning independently. In interviews, connect the course to a decision you made using what you learned.','Choose a skill that keeps coming up in roles you want. Try a lesson before paying for a certificate.'],
+ project:['Have you built a project in the last 3 months?','That gives you an interview story. What surprised you when someone used it? Your answer shows how you solve real problems.','One small build every three months gives you time to learn, test and finish something you can show. Here’s an idea to try.'],
+ event:['Have you joined a hackathon, competition or other opportunity in the last 4 months?','Even without a win, your build can go on your résumé. A prize adds an achievement. Ask judges or sponsors for feedback and, where appropriate, a referral. If people keep using it, you may have a startup idea.','A team and a deadline can help you finish a portfolio project, meet potential mentors and get feedback. Browse these platforms for your next event.'],
+ dsa:['Are you following a DSA series or practice sheet?','Stick with one series and solve a fresh problem each week without hints. Use these practice sites alongside your current plan.','If coding interviews are part of your goal, start with Striver’s A2Z sheet or Chai aur Code. Pick one practice site and set a pace you can keep.'],
+ applied:['How many jobs did you apply for today?','You’ve put yourself in the running. Compare which roles lead to calls before increasing your daily target.','It’s fine to skip a day. When you’re ready, look for roles that fit your experience and location.'],
+ replies:['Did you receive an interview invitation in the last month?','Something in your application caught attention. Look for the experience those roles have in common.','Hiring timelines vary. A quiet inbox is a reason to check role fit before sending a bigger batch.'],
+ interview:['Have you had a mock or real interview this month?','You now know what feels different under time pressure. Spend your next session on the part that slowed you down.','One practice round with a friend can reveal whether you need subject practice or more time explaining your reasoning.'],
+ work:['Have you owned a measurable outcome at work this quarter?','You can explain what changed because of your decisions. Keep confidential details out of any interview examples.','Consider which team problem you could own from diagnosis to measuring the result.'],
+ network:['Have you spoken to someone in your target role this month?','You have a first-hand view of the job. Compare it with the expectations in recent listings.','A short conversation with someone in the role can tell you which skills they actually use.'],
 }
-type Key=keyof typeof prompts
-export function questions(s:State):Key[]{
- const [g]=s.answers
- if(g==='Research')return ['research','project','network']
- if(g==='Competitive exams')return ['exam','practice','course']
- if(g==='Start a company'||g==='Freelancing')return ['client','project','network']
- if(g==='Build skills')return [s.tech?'dsa':'practice','course','project']
- if(s.stage===tracks[2]||g==='Career switch')return ['work','network','interview']
- if(s.stage===tracks[1]||g==='First job')return ['applied',Number(s.answers[2])?'replies':'project','interview']
- return ['project','event',s.tech?'dsa':'course']
+export function questions(s:State){
+ if(s.stage===tracks[1])return ['applied','replies','project','interview'] as const
+ if(s.stage===tracks[2])return ['work','network','applied','interview'] as const
+ return ['course','project','event','dsa'] as const
 }
 export function question(s:State){
- const key=questions(s)[s.step-2]
- const value=s.answers[s.step]||''
+ const key=questions(s)[s.step-1]
+ const value=s.step===0?s.stage:s.answers[s.step+1]||''
  const positive=value==='Yes'||Number(value)>0
- return {key,value,positive,numeric:['applied','replies','exam'].includes(key),title:s.step===0?'What are you working towards?':s.step===1?'How many hours can you invest each week?':prompts[key]?.[0],feedback:s.step===0?'Your priorities will follow this goal. You can change direction whenever you need to.':s.step===1?'That’s about '+Math.round(Number(value)*60/s.activeDays)+' minutes per active day. You choose when to use them.':prompts[key]?.[positive?1:2]}
+ return {key,value,positive,numeric:key==='applied',title:s.step===0?'Where are you right now?':prompts[key]?.[0],feedback:s.step===0?['We’ll look at what you’ve learned, built and tried alongside college.','Let’s look at your applications, projects and interview experience.','We’ll focus on your impact at work and your next move.'][tracks.indexOf(s.stage)]:prompts[key]?.[positive?1:2]}
 }
 export function period(kind:string,offset:number,now=new Date()){
  const d=new Date(now.getFullYear(),now.getMonth(),now.getDate(),12)

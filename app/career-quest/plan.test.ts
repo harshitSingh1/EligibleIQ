@@ -4,22 +4,27 @@ import {goals,tracks,questions,period,plan,question,type State} from './plan'
 import ideas from './ideas.json'
 import {quotes} from './quotes'
 describe('Career Quest',()=>{
- test('every goal and stage returns exactly five prompts, with feedback for either branch',()=>{
+ test('stage first, then four prompts with immediate feedback',()=>{
   for(const stage of tracks)for(const goal of goals)for(const tech of [false,true]){
-   const s={stage,tech,activeDays:5,answers:[goal,'10','0','No','Yes']} as State
-   assert.equal(questions(s).length,3)
-   for(let step=0;step<5;step++){
-    assert.ok(question({...s,step}).title)
-    assert.ok(question({...s,step}).feedback)
+   for(const value of ['Yes','No']){
+    const s={stage,tech,activeDays:5,answers:[goal,'10',value,value,value,value]} as State
+    assert.equal(questions(s).length,4)
+    for(let step=0;step<5;step++){
+     assert.ok(question({...s,step}).title)
+     assert.ok(question({...s,step}).feedback)
+    }
+    if(!tech)assert.ok(!plan(goal,false).includes('Coding'))
    }
-   if(!tech)assert.ok(!plan(goal,false).includes('Coding'))
   }
  })
- test('applications determine whether to ask about responses',()=>{
-  const s={stage:'Fresher',answers:['First job','5','0']} as State
-  assert.deepEqual(questions(s)[1],'project')
-  s.answers[2]='3'
-  assert.deepEqual(questions(s)[1],'replies')
+ test('student keeps every topic and early careers get daily application counts',()=>{
+  assert.deepEqual(questions({stage:'Student'} as State),['course','project','event','dsa'])
+  for(const stage of tracks.slice(1)){
+   const s={stage,answers:['First job','7','0','0','0','0']} as State
+   const step=questions(s).findIndex(x=>x==='applied')+1
+   assert.ok(question({...s,step}).numeric)
+   assert.equal(question({...s,step}).positive,false)
+  }
  })
  test('calendar periods handle year boundaries and leap days',()=>{
   assert.deepEqual(period('Quarter',-1,new Date(2026,0,1)),['2025-10-01','2026-01-01'])

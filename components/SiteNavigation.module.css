@@ -48,3 +48,8 @@
 @keyframes glint{0%,75%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
 }
 @media(max-width:1370px){.desktop{display:none}.bar .hamburger{display:flex}}
+
+.bar a.quest[href]:is(:hover,:active,:focus-visible,[aria-current]),.bar nav .desktop a.quest[href][aria-current=page]{
+ background:linear-gradient(110deg,#42199f,#6825db)!important;color:#fff!important;-webkit-text-fill-color:#fff;box-shadow:0 0 0 3px #ad8bff55,0 5px 14px #5529c633!important
+}
+.bar .quest:after{opacity:.42}
