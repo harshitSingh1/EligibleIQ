@@ -28,9 +28,9 @@
 .quest progress{display:block;width:100%;height:9px;border:0;background:var(--tint);border-radius:20px;overflow:hidden;margin:12px 0 18px;accent-color:#6841de}
 .quest progress::-webkit-progress-bar{background:transparent}
 .quest progress::-webkit-progress-value{background:linear-gradient(90deg,#6035da,#ad79ff);border-radius:20px;transition:width .5s}
-.quest aside,.qidea{background:var(--tint);padding:16px 20px;border-radius:19px;margin:18px 0}
+.quest aside{background:var(--tint);padding:16px 20px;border-radius:19px;margin:18px 0}
 .quest aside p{color:inherit}
-.qidea{background:linear-gradient(115deg,#ffbf4824,#ff7f7f1a),var(--eiq-surface)}
+
 .quest details{margin:12px 0}
 .quest summary{background:var(--tint)}
 .qtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:12px}
@@ -60,7 +60,7 @@
 .qland{animation:qfloat 5s ease-in-out infinite alternate}
 .qsky:before,.qsky:after{animation:qdrift 8s ease-in-out infinite alternate}
 .qland svg{animation:qfloat 2s ease-in-out infinite alternate-reverse}
-.quest section,.quest aside,.qquote span,.qidea{animation:qenter .35s ease-out}
+.quest section,.quest aside,.qquote span{animation:qenter .35s ease-out}
 @keyframes qenter{from{opacity:0;translate:0 9px}}
 @keyframes qfloat{to{translate:0 -12px}}
 @keyframes qdrift{to{translate:20px 6px}}
@@ -181,4 +181,36 @@
  .quest .questBoard h1{font-size:27px}
  .quest .qstages button{min-height:60px}
  .quest .figure{max-width:73px}
+}
+
+.quest .projectBrief{--hue:#8752fa;scroll-margin-top:90px;text-align:left;isolation:isolate;overflow:hidden;position:relative;border:1px solid color-mix(in srgb,var(--hue) 27%,var(--eiq-border));border-radius:24px;margin:20px 0;background:radial-gradient(ellipse at 97% 0%,color-mix(in srgb,var(--hue) 17%,transparent),transparent 47%),var(--eiq-surface);box-shadow:0 10px 30px #3e1b840d}
+.projectBrief[data-accent="1"]{--hue:#129f93}
+.projectBrief[data-accent="2"]{--hue:#e87741}
+.projectBrief:before{content:"";position:absolute;right:-85px;top:-95px;border-radius:50%;width:240px;height:240px;z-index:-1;background:repeating-radial-gradient(circle,transparent 0 10px,color-mix(in srgb,var(--hue) 11%,transparent) 11px 12px)}
+.projectBody{padding:clamp(16px,3vw,30px)}
+.briefHead,.briefDemo,.briefActions{display:flex;align-items:center;gap:16px}
+.quest .briefHead h3{margin:6px 0 0;font-size:clamp(1.34rem,2.3vw,2rem);line-height:1.13;letter-spacing:-.035em}
+.quest .briefHead small{color:color-mix(in srgb,var(--hue) 55%,var(--eiq-ink));font-size:.77rem;text-transform:uppercase}
+.briefIcon{width:58px;height:58px;flex:none;display:grid;place-items:center;background:linear-gradient(145deg,color-mix(in srgb,white 32%,var(--hue)),var(--hue) 52%,color-mix(in srgb,black 26%,var(--hue)));box-shadow:inset 0 2px 3px #ffffff90,0 4px 0 color-mix(in srgb,black 30%,var(--hue)),0 11px 15px #37137522;transform:rotate(-7deg);border-radius:17px;color:#fff}
+.quest .projectBody p{font-size:1rem;line-height:1.58;margin:5px 0 0;color:var(--eiq-ink);max-width:76ch}
+.quest .projectBody .briefHead+p{margin-top:21px;color:var(--eiq-muted)}
+.projectBody h4{margin-top:18px;font-weight:750}
+.briefDemo{margin-top:18px;padding:16px;align-items:start;border-radius:16px;background:color-mix(in srgb,var(--hue) 9%,var(--eiq-surface));gap:10px}
+.briefDemo svg{flex:none;color:color-mix(in srgb,var(--hue) 75%,var(--eiq-ink))}
+.quest .briefDemo p{font-size:.94rem}
+.briefActions{padding:16px clamp(14px,3vw,30px) 20px;border-top:1px solid var(--eiq-border);flex-wrap:wrap;gap:12px}
+.briefActions button:first-child{margin-right:auto}
+.briefActions button:first-child svg{transition:transform .55s}
+.briefActions button:first-child:hover svg{transform:rotate(180deg)}
+.quest .briefActions button.qmain:disabled{opacity:1;background:#126952!important;box-shadow:none;border-color:#126952}
+@media(prefers-reduced-motion:no-preference){.projectBody{animation:qenter .32s ease-out}}
+@media(max-width:700px){
+ .questBoard .reply:has(.projectBrief){padding:12px 0 0;background:transparent}
+ .briefActions{display:grid;grid-template-columns:1.3fr 1fr;gap:9px}
+ .quest .briefActions button{width:100%;padding-inline:6px;font-size:14px}
+ .briefActions .qmain{grid-column:1/-1;grid-row:1;margin-bottom:4px}
+ .briefHead{gap:12px}.briefIcon{width:43px;height:43px;border-radius:13px}
+ .briefIcon svg{width:23px}
+ .quest .projectBody p{font-size:15px}
+ .briefDemo{padding:12px}
 }

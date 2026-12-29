@@ -5,6 +5,12 @@ import {timerKey,startFocus} from '@/components/QuestTimer'
 import {prompts,areas,tracks,goals,plan,today,question,period,type State,type Day} from './plan'
 import {quotes} from './quotes'
 import ideas from './ideas.json'
+import archive from './previous-ideas.json'
+import {Bookmark,BookmarkCheck,Lightbulb,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin,HeartPulse} from 'lucide-react'
+
+type Brief={id:number,title:string,problem:string,brief:string,demo?:string}
+const library=new Map<number,Brief>([...ideas,...archive].map(item=>[item.id,item]))
+const symbols=[HeartPulse,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin]
 import Figure from './Figure'
 import {Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Pause,Play,Timer,ArrowRight,Check,ChevronLeft,ChevronRight,Compass} from 'lucide-react'
 import Squads from './Squads'
@@ -57,7 +63,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  const version=useRef('0'),lock=useRef(false)
  const [tab,go]=useState('Today'),[focus,show]=useState(false),[activity,pick]=useState('Coding'),[limit,time]=useState(25)
  const [date,choose]=useState(today()),[draft,edit]=useState<Day>({}),[index,advance]=useState(-2),[extra,type]=useState(''),[msg,say]=useState('')
- const [topic,filter]=useState('All'),[idea,roll]=useState(()=>Math.floor(Math.random()*200))
+ const [idea,roll]=useState(()=>ideas[Math.floor(Math.random()*ideas.length)].id)
  const [review,respond]=useState('')
  const [seen,remember]=useState<number[]>([])
  const [now,refresh]=useState(today())
@@ -138,17 +144,33 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  const valid=q.numeric?q.value!==''&&Number.isInteger(+q.value)&&+q.value>=0&&+q.value<=9999:!!q.value
  const resource=sources[q.key as keyof typeof sources]||[]
  const domains=['Health','Agriculture','Finance','Education','Cities','Sustainability','Transport','Digital safety','Disaster response','Tourism']
- function shuffle(domain=topic){
-  const pool=ideas.map((_,j)=>j).filter(j=>domain==='All'||domains[Math.floor(j/20)]===domain)
-  let list=pool.filter(j=>!seen.includes(j)&&j!==idea)
-  let last=seen
-  if(!list.length){list=pool.filter(j=>j!==idea);last=[]}
-  const next=list[Math.floor(Math.random()*list.length)]
-  roll(next);remember([...last,idea])
+ function shuffle(){
+  const remaining=ideas.filter(item=>item.id!==idea&&!seen.includes(item.id))
+  const pool=remaining.length?remaining:ideas.filter(item=>item.id!==idea)
+  const next=pool[Math.floor(Math.random()*pool.length)]
+  roll(next.id)
+  remember(remaining.length?[...seen,idea]:[idea])
  }
- const project=<div className="qidea" key={idea}><div className="qrow"><select aria-label="Project field" value={topic} onChange={e=>{filter(e.target.value);shuffle(e.target.value)}}>{['All',...domains].map(d=><option key={d}>{d}</option>)}</select><button onClick={()=>shuffle()}><RefreshCw size={16}/> New idea</button></div>
- <h3>{ideas[idea]}</h3><p>{domains[Math.floor(idea/20)]} · {idea%3===0?'Prototype a dashboard using sample data and compare two scenarios.':idea%3===1?'Design a mobile prototype focused on one person’s experience.':'Build a simulation with fictional inputs and measure how well it works.'}</p>
- <div className="qrow"><button onClick={()=>update({project:idea,saved:[...new Set([...s.saved,idea])]})}>{s.project===idea?'Current project':'Start project'}</button><button onClick={()=>update({saved:s.saved.includes(idea)?s.saved.filter(x=>x!==idea):[...s.saved,idea]})}>{s.saved.includes(idea)?'Unsave':'Save idea'}</button></div></div>
+ const item=library.get(idea)!
+ const field=Math.floor(idea/20)
+ const SymbolIcon=symbols[field]
+ const active=s.project===idea,bookmarked=s.saved.includes(idea)
+ const project=<article className="projectBrief" data-accent={field%3}>
+  <div key={idea} className="projectBody" aria-live="polite" aria-atomic="true">
+   <div className="briefHead">
+    <span className="briefIcon"><SymbolIcon size={30} aria-hidden/></span>
+    <div><small>{domains[field]} · Project idea</small><h3>{item.title}</h3></div>
+   </div>
+   <p>{item.problem}</p>
+   <h4>What to build</h4><p>{item.brief}</p>
+   {item.demo&&<div className="briefDemo"><Lightbulb size={21} aria-hidden/><div><strong>Try this demo</strong><p>{item.demo}</p></div></div>}
+  </div>
+  <div className="briefActions">
+   <button disabled={busy} onClick={shuffle}><RefreshCw size={17}/>Regenerate</button>
+   <button className="qmain" disabled={busy||active} onClick={()=>update({project:idea,saved:[...new Set([...s.saved,idea])]})}>{active?<Check size={17}/>:<Rocket size={17}/>}{active?'Project started':'Start project'}</button>
+   <button disabled={busy} aria-pressed={bookmarked} title={bookmarked?'Remove from saved':'Save for later'} onClick={()=>update({saved:bookmarked?s.saved.filter(x=>x!==idea):[...s.saved,idea]})}>{bookmarked?<BookmarkCheck size={17}/>:<Bookmark size={17}/>}{bookmarked?'Saved':'Save'}</button>
+  </div>
+ </article>
  const due=(['project','course','event','dsa'] as const).find(k=>{
   if(!s.checked||s.stage!=='Student')return false
   const last=s.reviews?.[k]?.date||s.checked
@@ -230,7 +252,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <div className="qrow"><button disabled={!!s.days[date]} onClick={()=>finish(true)}>Rest day</button><button className="qmain" disabled={!names.length} onClick={()=>advance(0)}>Continue</button></div></>:<>
  <small>{index+1} / {names.length}</small><h2>{current} · how did it go?</h2>
  {current==='Applications'&&date===now&&<p>{applied} in Tracker. Include these in your total.</p>}
- {current==='Projects'&&s.project!==undefined&&<p>{ideas[s.project]}</p>}
+ {current==='Projects'&&s.project!==undefined&&<p>{library.get(s.project)?.title}</p>}
  <div className="qrow">{(['minutes','count'] as const).map(k=><label key={k}>{k==='minutes'?'Total minutes incl. timer':current==='Coding'?'Problems solved':current==='Applications'?'Total applications':'Completed items'} <input type="number" min={0} value={entry[k]||''} placeholder="0" onChange={e=>patch({[k]:+e.target.value})}/></label>)}
  <input placeholder={current==='Learning'?'What did you study?':'Topic, platform or milestone'} maxLength={120} value={entry.note} onChange={e=>patch({note:e.target.value})}/></div>
  {total(draft)>1440&&<p>Daily time exceeds 24 hours.</p>}
@@ -246,8 +268,9 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <h3>Today</h3>{s.rest.includes(now)?'Rest day':Object.entries(s.days[now]||{}).map(([k,v])=><p key={k}>{k} · {duration(v.minutes)} {v.count?' · '+v.count:''} {v.note}</p>)}{!s.days[now]&&!s.rest.includes(now)&&<p>Your first session will appear here.</p>}
  </section></>}
  </>}
- {tab==='Level Up'&&<section><small>{s.stage} · {goal}</small><h2>Choose your next project</h2>{project}
- {s.saved.map(j=><button key={j} onClick={()=>{roll(j);filter('All')}}>{s.project===j?'Current · ':''}{ideas[j]}</button>)}
+ {tab==='Level Up'&&<section><small>{s.stage} · {goal}</small><h2>What will you build next?</h2>{project}
+ {(s.saved.length>0||s.project!==undefined)&&<details><summary>Your projects</summary>
+ <div className="qrow">{[...new Set([...(s.project!==undefined?[s.project]:[]),...s.saved])].filter(j=>library.has(j)).map(j=><button key={j} onClick={()=>{roll(j);document.querySelector('.projectBrief')?.scrollIntoView({block:'start'})}}>{s.project===j?'Current · ':''}{library.get(j)?.title}</button>)}</div></details>}
  <h3>Career resources</h3>
  {(['course','dsa','event'] as const).filter(key=>s.tech||key!=='dsa').map(key=><details key={key}><summary>{{course:'Certifications',dsa:'Coding practice',event:'Competitions'}[key]}</summary><div className="qrow">{sources[key].map(x=>{const [name,url]=x.split('|');return <a key={name} href={url} target="_blank" rel="noreferrer">{name} ↗</a>})}</div></details>)}
  <h3>Your plan</h3><button onClick={async()=>{if(await update({step:0,answers:a.slice(0,2)})){go('Today');advance(-2);window.scrollTo({top:0})}}}>Retake assessment</button></section>}

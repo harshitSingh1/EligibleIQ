@@ -33,7 +33,13 @@ describe('Career Quest',()=>{
   assert.deepEqual(period('Week',0,new Date(2027,0,1)),['2026-12-28','2027-01-04'])
  })
  test('content pools are populated',()=>{
-  assert.equal(ideas.length,200)
+  assert.equal(ideas.length,100)
+  assert.equal(new Set(ideas.map(i=>i.id)).size,100)
+  assert.equal(new Set(ideas.map(i=>i.title)).size,100)
+  for(const i of ideas){
+   assert.ok(i.problem.length>30 && i.brief.length>25 && i.demo.length>30)
+   assert.ok(!/Omni_|Problem Statement Book|Hackathon 2026 \|/i.test(JSON.stringify(i)))
+  }
   assert.deepEqual(new Set(quotes).size,100)
  })
 })

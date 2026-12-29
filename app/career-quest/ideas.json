@@ -1,202 +1,702 @@
 [
-  "Early Detection of Diabetic Retinopathy",
-  "Non-Invasive Anemia Screening",
-  "AI-Assisted Triage for Primary Health Centres",
-  "Continuous Monitoring for High-Risk Pregnancies",
-  "Affordable Adaptive Prosthetic Limbs",
-  "Tracking Antimicrobial Resistance Locally",
-  "Improving Medicine Adherence in Chronic Care",
-  "Portable Newborn Jaundice Screening",
-  "Predicting Hospital-Acquired Infections",
-  "Bridging Rural Patients with Specialists",
-  "Household-Level Water Contamination Detection",
-  "Smartphone-Based Skin Cancer Screening",
-  "Home Rehabilitation Tracking for Stroke Patients",
-  "Early Malnutrition Identification in Children",
-  "Real-Time Blood Bank Demand Matching",
-  "Affordable Newborn Hearing Screening",
-  "Early Signals for Mental Health Decline",
-  "Community-Level Tuberculosis Symptom Screening",
-  "Connecting Rare Disease Patients to Care",
-  "Cold-Chain Integrity for Vaccine Delivery",
-  "Low-Cost Soil Health Monitoring",
-  "Offline-Capable Crop Disease Detection",
-  "Reducing Post-Harvest Losses in Perishables",
-  "Smart Irrigation for Water-Scarce Regions",
-  "Direct Farmer-to-Buyer Marketplace",
-  "Mitigating Crop Damage from Weather Shocks",
-  "Detecting Counterfeit Agricultural Inputs",
-  "Reducing Grain Spoilage in Rural Storage",
-  "Farm-to-Consumer Organic Produce Traceability",
-  "Early Disease Detection in Dairy Livestock",
-  "Data-Driven Micro-Credit for Farmers",
-  "Optimal Crop Selection and Rotation Planning",
-  "Precision Guidance to Reduce Pesticide Overuse",
-  "Connecting Surplus Food to Those in Need",
-  "Monitoring to Prevent Bee Colony Collapse",
-  "Identifying Safe, Productive Fishing Zones",
-  "Community Early Warning for Pest Swarms",
-  "Aggregating Small-Farmer Produce for Better Pricing",
-  "Low-Cost Food Adulteration Detection",
-  "Shared Access to Agricultural Machinery",
-  "Financial Literacy for First-Time Account Holders",
-  "Alternative Credit Scoring for Informal Workers",
-  "Real-Time Fraud Detection for Small Merchants",
-  "Simplified Tax Compliance for Micro-Enterprises",
-  "Automated Account Reconciliation for Small Businesses",
-  "Secure, Affordable Remittances for Migrant Workers",
-  "Predicting Loan Default Risk for Microfinance",
-  "Protecting Small Investors from Mis-Sold Products",
-  "Digitizing Community Savings Groups Securely",
-  "Detecting Shell Companies and Suspicious Transactions",
-  "Basic Insurance Access for Unbanked Populations",
-  "Transparent Tracking of Government Benefit Disbursement",
-  "Simplifying GST Reconciliation for Small Traders",
-  "Flexible Equipment Leasing for Small Businesses",
-  "Trustworthy Peer-to-Peer Lending for Underserved Borrowers",
-  "Reducing Cheque and Paper Transaction Fraud",
-  "Detecting Ponzi and Pyramid Scheme Patterns",
-  "Safe Digital Banking Guidance for Elderly Users",
-  "Household Budgeting Support for Low-Income Families",
-  "Cost Transparency in Cross-Border Payments",
-  "Personalized Learning for Low-Bandwidth Schools",
-  "Early Identification of At-Risk Dropout Students",
-  "Objective Evaluation of Practical Vocational Skills",
-  "Regional Language Access to Quality Digital Content",
-  "Mapping Skill Gaps to Industry Needs",
-  "Accessible Learning for Visually and Hearing Impaired Students",
-  "Fast Lesson Planning Support for Teachers",
-  "Detecting Foundational Learning Gaps Early",
-  "Career Counselling Access in Smaller Towns",
-  "Peer-to-Peer Skill Exchange Among Students",
-  "Gamified STEM Learning for Government Schools",
-  "Reducing Exam-Related Anxiety Through Better Preparation",
-  "Verifying Authenticity of Academic Credentials",
-  "Continuing Education for Time-Constrained Working Adults",
-  "Connecting Rural Students with Remote Tutors",
-  "Adaptive Assessment Based on Real-Time Performance",
-  "Supportive, Non-Intrusive Learning Tracking for Parents",
-  "Optimizing Library Resource Access in Schools",
-  "Hands-On Coding Education Without High-End Devices",
-  "Identifying Gifted Students in Under-Resourced Schools",
-  "Real-Time Traffic Signal Optimization",
-  "Citizen Reporting and Tracking of Civic Issues",
-  "Efficient Urban Waste Collection Routing",
-  "Smart Parking Management in Congested Areas",
-  "Faster, Transparent Building Permit Approvals",
-  "Neighbourhood-Level Air Quality Monitoring and Alerts",
-  "Detecting Illegal Construction and Land Encroachment",
-  "Optimizing Streetlight Energy Use by Footfall",
-  "Participatory Budgeting for Local Community Projects",
-  "Faster Detection of Urban Water Pipeline Leakage",
-  "Crowd Density Monitoring at Public Events",
-  "Simplifying Access to Welfare Scheme Information",
-  "Tracking Waste Segregation Compliance",
-  "Risk-Based Prioritization of Infrastructure Repair",
-  "Accessible Grievance Redressal for Non-Smartphone Users",
-  "Coordinating Disaster-Relief Resources Across Departments",
-  "Monitoring Noise Pollution in Dense Urban Zones",
-  "Citizen-Friendly Access to Land Records",
-  "Optimizing Public Transport Frequency by Ridership",
-  "Transparency in Local Government Procurement",
-  "Alternatives to Agricultural Stubble Burning",
-  "Household-Level Plastic Waste Tracking",
-  "Fair Matching of Recyclables with Waste-Pickers",
-  "Monitoring Industrial Effluent Discharge",
-  "Region-Specific Household Water Purification",
-  "Optimizing Rooftop Solar Panel Performance",
-  "Community Rainwater Harvesting Planning",
-  "Marketplaces for Electronic Waste Repair and Reuse",
-  "Low-Cost Detection of Illegal Dumping or Deforestation",
-  "Carbon Footprint Tracking for Small Businesses",
-  "Connecting Household Compost to Urban Farms",
-  "Reducing Single-Use Packaging in Deliveries",
-  "Community Monitoring of Groundwater Depletion",
-  "Energy Optimization for Small Manufacturing Units",
-  "Tracking Urban Tree Plantation Survival",
-  "Safe Recycling of EV and Electronics Batteries",
-  "Early Detection of Forest Fire Risk",
-  "Reducing Food Waste Through Better Demand Forecasting",
-  "Community-Operated Water Quality Monitoring",
-  "Encouraging Clean Cooking Fuel Adoption",
-  "Optimizing Last-Mile Delivery Routes",
-  "Predicting Public Transport Vehicle Breakdowns",
-  "Shared Transport for Poor Last-Mile Connectivity",
-  "Reducing Empty-Return Trips in Freight",
-  "Real-Time Tracking to Prevent Cargo Theft",
-  "Accessible Public Transit for Persons with Disabilities",
-  "Optimizing School Bus Routes for Safety",
-  "Predictive Maintenance for Rail Infrastructure",
-  "Reducing Fatigue-Related Trucking Accidents",
-  "Warehouse Inventory Optimization for Small Logistics Providers",
-  "Matching Idle Cargo Capacity with Shippers",
-  "Improving Safety at Accident-Prone Junctions",
-  "Reducing Congestion at Toll Plazas",
-  "Optimal Placement of EV Charging Stations",
-  "Shared Logistics Connecting Rural Producers to Markets",
-  "Real-Time Crowding Information for Commuters",
-  "Preventing Cold-Chain Breaks in Perishable Transport",
-  "Safer Navigation for Delivery Riders in Bad Weather",
-  "Multi-Modal Journey Planning for Indian Cities",
-  "Reducing Vehicle Idling at Traffic Bottlenecks",
-  "Regional-Language Phishing Detection",
-  "Affordable Cybersecurity Assessment for Small Businesses",
-  "Verifiable Digital Identity for Informal Workers",
-  "Detecting Deepfake and Manipulated Media",
-  "Blockchain Verification for High-Value Supply Chains",
-  "Proactive Protection of Children from Online Harm",
-  "Secure, Consent-Based Medical Record Sharing",
-  "Detecting SIM-Swap and Account-Takeover Fraud",
-  "Tamper-Proof Digital Voting for Local Decisions",
-  "Identifying Fake Job Postings and Recruitment Scams",
-  "Privacy-Preserving Data Sharing Across Government Departments",
-  "Detecting Bot-Driven Misinformation Campaigns",
-  "Securing IoT Devices in Smart Homes",
-  "Blockchain-Verified Academic Certificates",
-  "Anonymous Reporting of Harassment or Corruption",
-  "Early Ransomware Detection for Small Businesses",
-  "Tamper-Resistant Digital Land Records",
-  "Helping Elderly Users Avoid Tech-Support Scams",
-  "Transparent, Verifiable Charitable Donation Tracking",
-  "Accessible Password-Less Authentication",
-  "Early Flood Warning for Vulnerable Areas",
-  "Coordinating Volunteers and Resources in Disaster Response",
-  "Real-Time Missing-Person Search Coordination",
-  "Structural Health Monitoring in Earthquake Zones",
-  "Low-Cost Landslide Early Warning",
-  "Localized Evacuation Planning for Communities",
-  "Crowd-Sourced Hazard Reporting During Emergencies",
-  "Optimizing Emergency Vehicle Routing",
-  "Ensuring Continuity of Essential Medicine Supply",
-  "Drone-Based Post-Disaster Damage Assessment",
-  "Connecting Disaster-Affected Families with Shelter and Aid",
-  "Predicting Wildfire Spread for Early Alerting",
-  "Reliable Distress Alerts for Women's Safety",
-  "Privacy-Conscious Child Safety Tracking in Crowds",
-  "Tracking Community Disaster Preparedness Training",
-  "Real-Time Detection of Gas Leaks Near Homes",
-  "Reducing Ambulance Response Time in Cities",
-  "Verifying Authenticity of Emergency Donation Appeals",
-  "Coordinated Multi-Agency Emergency Communication",
-  "Predicting and Alerting for Heatwave Risk",
-  "AI-Guided Multilingual Heritage Tours",
-  "Smart Scheduling to Reduce Tourist Overcrowding",
-  "Digitizing Endangered Local Art and Traditions",
-  "Connecting Tourists with Verified Local Homestays",
-  "Real-Time Safety Assistance for Solo Travelers",
-  "Promoting Lesser-Known Tourist Destinations",
-  "Accessible Navigation for Travelers with Disabilities",
-  "Discovering Authentic Local Experiences",
-  "AR Reconstruction of Historical Monuments",
-  "Reducing Tourism's Waste Footprint at Sensitive Sites",
-  "Verifying Authenticity and Fair Pricing of Handicrafts",
-  "Wildlife Tourism That Minimizes Animal Disturbance",
-  "Real-Time Translation Assistance for Foreign Tourists",
-  "Community-Based Tourism Benefiting Local Economies",
-  "Immersive Virtual Tourism for Remote Access",
-  "Tracking Cleanliness and Hygiene at Tourist Spots",
-  "Emergency Medical Assistance for Remote-Area Tourists",
-  "Gamified Cultural Heritage Learning for Young Travelers",
-  "Optimizing Tourist Transport Scheduling in Peak Season",
-  "Demand Forecasting for Small Tourism Businesses"
+  {
+    "id": 0,
+    "title": "Early Detection of Diabetic Retinopathy",
+    "problem": "Diabetic retinopathy often goes undiagnosed in rural areas due to lack of ophthalmologists and expensive imaging equipment.",
+    "brief": "Build an app that enables early, low-cost screening and referral for at-risk patients using smartphone-based retinal image analysis.",
+    "demo": "Show how a blurry sample image gets flagged for a retake before clinician review."
+  },
+  {
+    "id": 2,
+    "title": "AI-Assisted Triage for Primary Health Centres",
+    "problem": "Rural primary health centres often have one doctor serving thousands of patients, leading to delayed identification of serious cases.",
+    "brief": "Create a triage support app that helps health workers prioritize patients based on symptom severity.",
+    "demo": "Walk through a simulated waiting room and let a clinician override a suggested priority."
+  },
+  {
+    "id": 4,
+    "title": "Affordable Adaptive Prosthetic Limbs",
+    "problem": "Conventional prosthetics are costly and often lack adaptive grip control, limiting daily functionality for underprivileged amputees.",
+    "brief": "Build a platform that connects underprivileged amputees with affordable, adaptive prosthetic designs, open-source builders, and fitting guidance.",
+    "demo": "Compare two designs by cost, weight and the parts a local workshop can source."
+  },
+  {
+    "id": 6,
+    "title": "Improving Medicine Adherence in Chronic Care",
+    "problem": "Elderly and chronic-disease patients frequently skip or mistime medication, worsening outcomes.",
+    "brief": "Develop an app that improves medication adherence without being intrusive or dependent on high digital literacy.",
+    "demo": "Show a reminder working on a basic phone and a caregiver seeing a missed check-in."
+  },
+  {
+    "id": 8,
+    "title": "Predicting Hospital-Acquired Infections",
+    "problem": "ICUs face significant risk from hospital-acquired infections that are often detected too late.",
+    "brief": "Create a system that uses available clinical data to flag rising infection risk before it becomes critical.",
+    "demo": "Replay synthetic ward data and show which changes prompt an infection-control review."
+  },
+  {
+    "id": 10,
+    "title": "Household-Level Water Contamination Detection",
+    "problem": "Contaminated drinking water is a major health hazard, but testing is usually centralized and slow.",
+    "brief": "Build an app that lets households check water safety quickly using photo-based analysis of simple, low-cost test strips.",
+    "demo": "Show how lighting changes a sample strip reading and when the app asks for a retest."
+  },
+  {
+    "id": 12,
+    "title": "Home Rehabilitation Tracking for Stroke Patients",
+    "problem": "Stroke patients need consistent physiotherapy, but many cannot access regular in-clinic sessions.",
+    "brief": "Develop an app that uses the phone's camera to guide and track rehabilitation exercises safely at home.",
+    "demo": "Use a prerecorded demonstration to show how a session pauses when the camera loses sight of the user."
+  },
+  {
+    "id": 14,
+    "title": "Real-Time Blood Bank Demand Matching",
+    "problem": "Blood banks frequently face both shortages and wastage due to poor coordination between donors, hospitals, and demand.",
+    "brief": "Create a platform that matches supply and demand in real time.",
+    "demo": "Simulate an urgent request and show how two banks avoid reserving the same unit."
+  },
+  {
+    "id": 16,
+    "title": "Early Signals for Mental Health Decline",
+    "problem": "Mental health decline among students and working professionals often goes unnoticed until crisis point.",
+    "brief": "Build a respectful, privacy-conscious app that identifies early behavioural signals and connects people to support.",
+    "demo": "Show a private check-in leading to a user-chosen support contact, with an option to delete the entry."
+  },
+  {
+    "id": 18,
+    "title": "Connecting Rare Disease Patients to Care",
+    "problem": "Patients with rare or genetic diseases often struggle to find relevant specialists, support groups, or ongoing clinical trials.",
+    "brief": "Build a platform that connects them to the right resources.",
+    "demo": "Match a fictional case to specialist directories by region, language and travel time."
+  },
+  {
+    "id": 20,
+    "title": "Low-Cost Soil Health Monitoring",
+    "problem": "Smallholder farmers rarely have access to affordable, frequent soil health testing, leading to inefficient fertilizer use.",
+    "brief": "Build an app that helps farmers estimate and monitor key soil health parameters regularly using accessible test kits and guided data entry.",
+    "demo": "Map readings from three sample fields and highlight where a follow-up test is due."
+  },
+  {
+    "id": 22,
+    "title": "Reducing Post-Harvest Losses in Perishables",
+    "problem": "A significant share of perishable produce is lost between harvest and market due to poor handling and storage decisions.",
+    "brief": "Design an app that helps reduce these losses across the supply chain.",
+    "demo": "Follow a tomato shipment through three stops and identify where spoilage rises."
+  },
+  {
+    "id": 24,
+    "title": "Direct Farmer-to-Buyer Marketplace",
+    "problem": "Farmers often receive a small share of the final price due to multiple middlemen in the supply chain.",
+    "brief": "Create a platform that connects farmers more directly with buyers.",
+    "demo": "Compare a farmer’s take-home earnings across offers after transport costs."
+  },
+  {
+    "id": 26,
+    "title": "Detecting Counterfeit Agricultural Inputs",
+    "problem": "Farmers sometimes unknowingly purchase counterfeit or substandard seeds and fertilizers, damaging yields and trust.",
+    "brief": "Build an app that lets farmers verify the authenticity and quality of agricultural inputs.",
+    "demo": "Scan a sample package and show what happens when a batch number cannot be verified."
+  },
+  {
+    "id": 28,
+    "title": "Farm-to-Consumer Organic Produce Traceability",
+    "problem": "Consumers increasingly want to verify that organic produce is genuinely organic, but current traceability is weak.",
+    "brief": "Design a transparent system that tracks organic produce from farm to consumer.",
+    "demo": "Trace a basket of produce to its origin and flag a missing handoff."
+  },
+  {
+    "id": 30,
+    "title": "Data-Driven Micro-Credit for Farmers",
+    "problem": "Farmers often lack formal credit history, making it hard to access fair loans or insurance despite having productive farms.",
+    "brief": "Create a solution that uses real farm data to support fairer credit and insurance decisions.",
+    "demo": "Show a sample farmer correcting a missing harvest record before sharing a summary."
+  },
+  {
+    "id": 32,
+    "title": "Precision Guidance to Reduce Pesticide Overuse",
+    "problem": "Excess pesticide and water use raises costs and harms the environment, often from lack of precise application guidance.",
+    "brief": "Design an app that helps farmers apply inputs more precisely.",
+    "demo": "Map an example field and highlight areas that need expert review before treatment."
+  },
+  {
+    "id": 34,
+    "title": "Monitoring to Prevent Bee Colony Collapse",
+    "problem": "Beekeepers often discover colony collapse only after it happens, with no early warning system.",
+    "brief": "Create an app that helps beekeepers detect problems in hive health early through guided inspection logging and alerts.",
+    "demo": "Plot a month of hive inspections and flag a sudden decline for a beekeeper."
+  },
+  {
+    "id": 36,
+    "title": "Community Early Warning for Pest Swarms",
+    "problem": "Locust and pest swarm outbreaks can devastate large farming areas if not reported and acted on quickly.",
+    "brief": "Design a community-driven early warning system for such outbreaks.",
+    "demo": "Combine nearby sightings on a map and mark which reports are still unconfirmed."
+  },
+  {
+    "id": 38,
+    "title": "Low-Cost Food Adulteration Detection",
+    "problem": "Small vendors and consumers lack affordable ways to detect common food adulteration.",
+    "brief": "Build an app that helps identify adulterated food products using photo or guided-test analysis.",
+    "demo": "Show a sample submission where poor photo quality prevents a reliable result."
+  },
+  {
+    "id": 40,
+    "title": "Financial Literacy for First-Time Account Holders",
+    "problem": "Many first-time bank account holders in rural areas struggle to understand basic financial products, leaving them vulnerable to poor decisions.",
+    "brief": "Build a solution that improves practical financial literacy in an accessible way.",
+    "demo": "Let a first-time account holder practise spotting fees in a fictional bank statement."
+  },
+  {
+    "id": 42,
+    "title": "Real-Time Fraud Detection for Small Merchants",
+    "problem": "Small merchants using digital payments are increasingly targeted by fraud, often with little protection.",
+    "brief": "Design a real-time solution that helps detect and prevent payment fraud for small businesses.",
+    "demo": "Replay a suspicious payment notification and show how the merchant verifies receipt."
+  },
+  {
+    "id": 44,
+    "title": "Automated Account Reconciliation for Small Businesses",
+    "problem": "Small businesses with limited accounting staff often spend excessive time reconciling accounts manually.",
+    "brief": "Create a solution that automates and simplifies this process.",
+    "demo": "Match a week of invoices with deposits and isolate a split payment."
+  },
+  {
+    "id": 46,
+    "title": "Predicting Loan Default Risk for Microfinance",
+    "problem": "Microfinance institutions need better tools to assess default risk without over-relying on rigid, exclusionary criteria.",
+    "brief": "Build a solution that improves risk prediction while remaining fair to borrowers.",
+    "demo": "Compare errors across synthetic borrower groups and show a human review queue."
+  },
+  {
+    "id": 48,
+    "title": "Digitizing Community Savings Groups Securely",
+    "problem": "Traditional chit funds and community savings groups operate largely on trust and paper records, leaving them vulnerable to disputes and fraud.",
+    "brief": "Build a secure digital solution for managing these groups.",
+    "demo": "Show how a group handles a missed contribution without losing the shared ledger."
+  },
+  {
+    "id": 50,
+    "title": "Basic Insurance Access for Unbanked Populations",
+    "problem": "Unbanked populations often have no access to even basic insurance products that could protect them from financial shocks.",
+    "brief": "Build a solution that extends simple insurance access to this population.",
+    "demo": "Explain two sample policies in plain language and highlight an exclusion."
+  },
+  {
+    "id": 52,
+    "title": "Simplifying GST Reconciliation for Small Traders",
+    "problem": "Small traders often struggle with matching invoices for GST compliance, leading to errors and lost input credit.",
+    "brief": "Build a solution that simplifies this reconciliation process.",
+    "demo": "Import two fictional invoice lists and flag duplicates and missing entries."
+  },
+  {
+    "id": 54,
+    "title": "Trustworthy Peer-to-Peer Lending for Underserved Borrowers",
+    "problem": "Underserved borrowers often lack access to fair lending options, while individual lenders lack tools to assess risk.",
+    "brief": "Build a peer-to-peer lending platform with better trust and risk transparency.",
+    "demo": "Show both sides of a sample loan agreement including fees and late payment scenarios."
+  },
+  {
+    "id": 56,
+    "title": "Detecting Ponzi and Pyramid Scheme Patterns",
+    "problem": "Ponzi and pyramid investment schemes continue to spread online, often targeting inexperienced investors.",
+    "brief": "Build a tool that helps identify and flag such schemes early.",
+    "demo": "Highlight warning signs in a fictional investment pitch and explain each one."
+  },
+  {
+    "id": 58,
+    "title": "Household Budgeting Support for Low-Income Families",
+    "problem": "Low-income families often lack simple tools to plan and track household budgets against irregular income.",
+    "brief": "Build a solution tailored to their specific needs.",
+    "demo": "Plan for an irregular payday and show how a surprise expense changes the week."
+  },
+  {
+    "id": 60,
+    "title": "Personalized Learning for Low-Bandwidth Schools",
+    "problem": "Students in rural schools with limited internet access often cannot benefit from modern personalized learning platforms designed for high-bandwidth environments.",
+    "brief": "Build a solution that works well under these constraints.",
+    "demo": "Finish a lesson offline and sync the result after a connection returns."
+  },
+  {
+    "id": 62,
+    "title": "Objective Evaluation of Practical Vocational Skills",
+    "problem": "Vocational training programs often rely on subjective, inconsistent evaluation of hands-on skills.",
+    "brief": "Build an app that provides a more objective and scalable way to assess practical competence through video submission and structured review.",
+    "demo": "Let two instructors score the same sample task with a shared rubric."
+  },
+  {
+    "id": 64,
+    "title": "Mapping Skill Gaps to Industry Needs",
+    "problem": "Students often graduate with skills misaligned to what employers actually need.",
+    "brief": "Build a tool that helps map and close this gap.",
+    "demo": "Compare three job descriptions with a course outline and surface one missing skill."
+  },
+  {
+    "id": 66,
+    "title": "Fast Lesson Planning Support for Teachers",
+    "problem": "Teachers in under-resourced schools often lack time and materials to prepare quality lessons.",
+    "brief": "Build a tool that helps them create effective lesson plans quickly.",
+    "demo": "Generate a 30-minute lesson for a classroom with no projector."
+  },
+  {
+    "id": 68,
+    "title": "Career Counselling Access in Smaller Towns",
+    "problem": "Students in tier-2 and tier-3 towns often lack access to quality career counselling available in bigger cities.",
+    "brief": "Design a solution that makes this guidance more accessible.",
+    "demo": "Compare two career paths by local study options, costs and entry requirements."
+  },
+  {
+    "id": 70,
+    "title": "Gamified STEM Learning for Government Schools",
+    "problem": "STEM subjects are often taught in ways that fail to engage middle-school students in government schools.",
+    "brief": "Create a gamified approach that makes STEM learning more engaging.",
+    "demo": "Make a student predict where a virtual ball lands and explain the result."
+  },
+  {
+    "id": 72,
+    "title": "Verifying Authenticity of Academic Credentials",
+    "problem": "Fake degrees and certificates undermine trust in academic credentials for employers and institutions alike.",
+    "brief": "Design a solution that makes credential verification fast and reliable.",
+    "demo": "Verify a sample certificate and show what happens after the issuer revokes it."
+  },
+  {
+    "id": 74,
+    "title": "Connecting Rural Students with Remote Tutors",
+    "problem": "Rural students often lack access to subject-matter tutors that urban students take for granted.",
+    "brief": "Create a platform that connects them with volunteer or affordable tutors remotely.",
+    "demo": "Match a learner and tutor with overlapping languages, time slots and budget."
+  },
+  {
+    "id": 76,
+    "title": "Supportive, Non-Intrusive Learning Tracking for Parents",
+    "problem": "Parents often want to support their child's learning but lack visibility without being overly intrusive.",
+    "brief": "Build a solution that strikes this balance well.",
+    "demo": "Let a learner choose which weekly milestones a parent sees."
+  },
+  {
+    "id": 78,
+    "title": "Hands-On Coding Education Without High-End Devices",
+    "problem": "Many students want to learn practical coding and technical skills but lack access to high-end devices.",
+    "brief": "Build a solution that enables meaningful hands-on learning despite this constraint.",
+    "demo": "Run a short coding exercise offline on a low-memory device."
+  },
+  {
+    "id": 80,
+    "title": "Real-Time Traffic Signal Optimization",
+    "problem": "Fixed-timing traffic signals often worsen congestion by ignoring actual real-time traffic conditions.",
+    "brief": "Build a software solution that recommends and adjusts signal timing based on live traffic data.",
+    "demo": "Replay rush hour and compare average waiting time with fixed signals."
+  },
+  {
+    "id": 82,
+    "title": "Efficient Urban Waste Collection Routing",
+    "problem": "Waste collection routes in many cities are planned inefficiently, wasting fuel and missing areas.",
+    "brief": "Create a solution that optimizes collection routes based on real needs.",
+    "demo": "Route one truck around full bins and calculate the distance saved."
+  },
+  {
+    "id": 84,
+    "title": "Faster, Transparent Building Permit Approvals",
+    "problem": "Building and property permit approvals are often slow and opaque, encouraging informal workarounds.",
+    "brief": "Design a solution that improves transparency and speed in this process.",
+    "demo": "Track a permit from submission to approval with a visible reason for each delay."
+  },
+  {
+    "id": 86,
+    "title": "Detecting Illegal Construction and Land Encroachment",
+    "problem": "Illegal construction and land encroachment often go unnoticed until significant damage is done.",
+    "brief": "Create a solution using available imagery or data to detect these issues earlier.",
+    "demo": "Overlay fictional boundary maps and route possible discrepancies for manual review."
+  },
+  {
+    "id": 88,
+    "title": "Participatory Budgeting for Local Community Projects",
+    "problem": "Citizens rarely have a meaningful say in how local infrastructure budgets are allocated.",
+    "brief": "Build a platform that enables genuine participatory budgeting at the community level.",
+    "demo": "Give residents a fixed budget and show which proposals fit together."
+  },
+  {
+    "id": 90,
+    "title": "Crowd Density Monitoring at Public Events",
+    "problem": "Large public events and transit hubs can become dangerous when crowd density is not monitored and managed well.",
+    "brief": "Build an app that helps manage crowd safety in real time using camera-feed or crowd-sourced input.",
+    "demo": "Animate footfall across three entrances and show where a queue begins to form."
+  },
+  {
+    "id": 92,
+    "title": "Tracking Waste Segregation Compliance",
+    "problem": "Municipal solid waste segregation rules are often poorly followed due to lack of tracking and accountability.",
+    "brief": "Build a solution that improves compliance tracking.",
+    "demo": "Compare collection reports before and after a neighbourhood sorting pilot."
+  },
+  {
+    "id": 94,
+    "title": "Accessible Grievance Redressal for Non-Smartphone Users",
+    "problem": "Citizens without smartphones are often excluded from digital civic grievance systems.",
+    "brief": "Design a solution that ensures accessible grievance redressal for everyone.",
+    "demo": "Submit a complaint by text message and track it with a reference number."
+  },
+  {
+    "id": 96,
+    "title": "Monitoring Noise Pollution in Dense Urban Zones",
+    "problem": "Noise pollution monitoring is often sparse in dense urban areas despite its impact on health.",
+    "brief": "Create an app that improves monitoring and reporting of noise pollution using smartphone microphones and crowdsourced data.",
+    "demo": "Map sample sound levels across a day without storing conversations."
+  },
+  {
+    "id": 98,
+    "title": "Optimizing Public Transport Frequency by Ridership",
+    "problem": "Public transport schedules often don't reflect actual ridership patterns, leading to overcrowding or empty buses.",
+    "brief": "Build a solution that optimizes frequency based on real demand.",
+    "demo": "Compare passenger wait times before and after adding one evening bus."
+  },
+  {
+    "id": 100,
+    "title": "Alternatives to Agricultural Stubble Burning",
+    "problem": "Farmers often burn crop residue because they lack affordable alternatives, contributing significantly to air pollution.",
+    "brief": "Build a platform that connects farmers with buyers, processors, or logistics for turning stubble into a usable product instead of burning it.",
+    "demo": "Match crop residue with a nearby buyer and estimate the cost of transport."
+  },
+  {
+    "id": 102,
+    "title": "Fair Matching of Recyclables with Waste-Pickers",
+    "problem": "Informal waste-picker networks are often unfairly compensated despite playing a key role in recycling.",
+    "brief": "Build a platform that matches recyclable waste generators with waste-pickers more fairly.",
+    "demo": "Show how pickup requests can be distributed fairly across three collectors."
+  },
+  {
+    "id": 104,
+    "title": "Region-Specific Household Water Purification",
+    "problem": "Water contamination varies significantly by region, but purification solutions are often generic.",
+    "brief": "Design an app that helps households identify local water contaminants and recommends purification methods suited to them.",
+    "demo": "Compare local water reports with expert-reviewed treatment options."
+  },
+  {
+    "id": 106,
+    "title": "Community Rainwater Harvesting Planning",
+    "problem": "Communities often lack the planning tools needed to implement effective rainwater harvesting at scale.",
+    "brief": "Create a solution that supports better community-level planning and monitoring.",
+    "demo": "Estimate rooftop collection across a rainy season and show when storage fills."
+  },
+  {
+    "id": 108,
+    "title": "Low-Cost Detection of Illegal Dumping or Deforestation",
+    "problem": "Illegal dumping and deforestation often go undetected until significant damage has occurred.",
+    "brief": "Build an app/ platform that uses satellite or crowdsourced imagery to detect these activities earlier.",
+    "demo": "Compare two sample aerial images and mark changes for local review."
+  },
+  {
+    "id": 110,
+    "title": "Connecting Household Compost to Urban Farms",
+    "problem": "Organic household waste is often thrown away instead of being composted and used productively.",
+    "brief": "Design a platform that connects composted waste to urban farming initiatives.",
+    "demo": "Match a household’s compost supply with a nearby community garden."
+  },
+  {
+    "id": 112,
+    "title": "Community Monitoring of Groundwater Depletion",
+    "problem": "Groundwater depletion often goes unnoticed at the community level until wells begin running dry.",
+    "brief": "Create an app that helps communities log, monitor, and respond to this risk.",
+    "demo": "Plot seasonal well readings and compare them with the previous year."
+  },
+  {
+    "id": 114,
+    "title": "Tracking Urban Tree Plantation Survival",
+    "problem": "Urban tree plantation drives often fail to track whether planted trees actually survive long-term.",
+    "brief": "Build a solution that improves survival tracking and accountability.",
+    "demo": "Revisit a planted tree after six months and record its condition on a map."
+  },
+  {
+    "id": 116,
+    "title": "Early Detection of Forest Fire Risk",
+    "problem": "Forest fires often spread significantly before being detected and reported.",
+    "brief": "Design an app/platform that uses satellite and weather data for earlier detection and alerting of fire risk.",
+    "demo": "Replay a historical weather sequence and distinguish a risk estimate from an official alert."
+  },
+  {
+    "id": 118,
+    "title": "Community-Operated Water Quality Monitoring",
+    "problem": "River and lake water quality monitoring is often too centralized and infrequent to catch problems early.",
+    "brief": "Create an app that enables community-operated water quality monitoring and reporting using simple test kits.",
+    "demo": "Map test submissions and visibly separate confirmed readings from new reports."
+  },
+  {
+    "id": 120,
+    "title": "Optimizing Last-Mile Delivery Routes",
+    "problem": "Last-mile delivery in dense urban areas is often inefficient, increasing cost, time, and emissions.",
+    "brief": "Build a solution that optimizes these delivery routes.",
+    "demo": "Reorder a courier’s stops after a customer changes their delivery window."
+  },
+  {
+    "id": 122,
+    "title": "Shared Transport for Poor Last-Mile Connectivity",
+    "problem": "Areas with poor last-mile transit connectivity often leave commuters with few affordable options.",
+    "brief": "Create a solution that enables shared or pooled transport in these areas.",
+    "demo": "Group passengers with similar destinations and compare walking distances."
+  },
+  {
+    "id": 124,
+    "title": "Real-Time Tracking to Prevent Cargo Theft",
+    "problem": "Goods in transit are vulnerable to theft, especially over long routes with limited monitoring.",
+    "brief": "Design an app that improves real-time tracking and theft alerting for goods in transit.",
+    "demo": "Replay a simulated delivery and flag an unexpected stop for review."
+  },
+  {
+    "id": 126,
+    "title": "Optimizing School Bus Routes for Safety",
+    "problem": "School bus routes are often planned without adequate consideration for safety and efficiency.",
+    "brief": "Create a solution that improves route planning for school transport.",
+    "demo": "Test how moving one pickup point affects journey time for the whole route."
+  },
+  {
+    "id": 128,
+    "title": "Reducing Fatigue-Related Trucking Accidents",
+    "problem": "Driver fatigue is a major contributor to accidents in long-haul trucking.",
+    "brief": "Build an app that monitors driving patterns and alerts drivers and fleet operators to reduce fatigue-related accidents.",
+    "demo": "Show how a driver can acknowledge a break reminder without handling a phone in motion."
+  },
+  {
+    "id": 130,
+    "title": "Matching Idle Cargo Capacity with Shippers",
+    "problem": "Trucks and containers often travel with unused capacity while shippers struggle to find affordable transport.",
+    "brief": "Design a platform that matches idle capacity with shipping demand.",
+    "demo": "Fit three shipments into partially loaded trucks and show unused space."
+  },
+  {
+    "id": 132,
+    "title": "Reducing Congestion at Toll Plazas",
+    "problem": "Toll plazas and check-posts often cause significant congestion and delay.",
+    "brief": "Create a software solution that reduces wait times at these points.",
+    "demo": "Compare simulated queue lengths as an extra lane opens."
+  },
+  {
+    "id": 134,
+    "title": "Shared Logistics Connecting Rural Producers to Markets",
+    "problem": "Rural producers often struggle to reach urban markets affordably due to fragmented logistics.",
+    "brief": "Build a solution that enables shared logistics for this connection.",
+    "demo": "Split a shared van’s cost across producers with different shipment sizes."
+  },
+  {
+    "id": 136,
+    "title": "Preventing Cold-Chain Breaks in Perishable Transport",
+    "problem": "Perishable goods transport frequently suffers cold-chain breaks that go unnoticed until spoilage occurs.",
+    "brief": "Design an app/platform that integrates with existing temperature loggers to detect and alert on these breaks.",
+    "demo": "Plot a sample shipment’s temperature history and highlight an excursion."
+  },
+  {
+    "id": 138,
+    "title": "Multi-Modal Journey Planning for Indian Cities",
+    "problem": "Commuters using multiple transport modes (bus, metro, auto) often lack integrated journey planning tools suited to Indian cities.",
+    "brief": "Create a solution that optimizes such multi-modal planning.",
+    "demo": "Compare two routes by fare, transfers and walking time."
+  },
+  {
+    "id": 140,
+    "title": "Regional-Language Phishing Detection",
+    "problem": "Phishing attacks increasingly target non-tech-savvy users in regional languages, who are underserved by existing detection tools.",
+    "brief": "Build a solution that helps detect and warn against such attacks.",
+    "demo": "Label warning signs in a fictional message in two languages."
+  },
+  {
+    "id": 142,
+    "title": "Verifiable Digital Identity for Informal Workers",
+    "problem": "Undocumented or informal workers often lack any verifiable digital identity, excluding them from services.",
+    "brief": "Create a secure solution that addresses this gap.",
+    "demo": "Let a worker share proof of one qualification without exposing their full profile."
+  },
+  {
+    "id": 144,
+    "title": "Blockchain Verification for High-Value Supply Chains",
+    "problem": "High-value goods like medicines and premium produce are vulnerable to counterfeiting in the supply chain.",
+    "brief": "Design a blockchain-based solution that verifies authenticity through the chain.",
+    "demo": "Trace one sample product across suppliers and flag a missing custody record."
+  },
+  {
+    "id": 146,
+    "title": "Secure, Consent-Based Medical Record Sharing",
+    "problem": "Hospitals often cannot securely share patient medical records with each other, hurting continuity of care.",
+    "brief": "Create a solution that enables secure, consent-based sharing.",
+    "demo": "Grant time-limited access to a fictional record and demonstrate revocation."
+  },
+  {
+    "id": 148,
+    "title": "Tamper-Proof Digital Voting for Local Decisions",
+    "problem": "Local community decisions often lack a trustworthy, tamper-proof way to conduct digital polling or voting.",
+    "brief": "Build a secure solution for this purpose.",
+    "demo": "Run a mock neighbourhood vote and show how residents check the published tally."
+  },
+  {
+    "id": 150,
+    "title": "Privacy-Preserving Data Sharing Across Government Departments",
+    "problem": "Government departments often struggle to share data usefully while preserving citizen privacy.",
+    "brief": "Design a solution that enables this sharing responsibly.",
+    "demo": "Share a sample eligibility confirmation while keeping unrelated fields private."
+  },
+  {
+    "id": 152,
+    "title": "Securing IoT Devices in Smart Homes",
+    "problem": "IoT devices in smart homes often ship with common, exploitable vulnerabilities.",
+    "brief": "Create an app that helps everyday users discover, monitor, and secure their IoT devices.",
+    "demo": "Show a household inventory with support dates and update reminders."
+  },
+  {
+    "id": 154,
+    "title": "Anonymous Reporting of Harassment or Corruption",
+    "problem": "Workplace harassment and corruption often go unreported due to fear of retaliation.",
+    "brief": "Build a secure, anonymous reporting solution.",
+    "demo": "Submit a fictional report and check its status without revealing a name."
+  },
+  {
+    "id": 156,
+    "title": "Tamper-Resistant Digital Land Records",
+    "problem": "Land records are vulnerable to tampering and disputes when managed through outdated systems.",
+    "brief": "Design a secure digital land record management solution.",
+    "demo": "Show a disputed ownership change alongside its prior record and review history."
+  },
+  {
+    "id": 158,
+    "title": "Transparent, Verifiable Charitable Donation Tracking",
+    "problem": "Donors often cannot verify that their charitable contributions actually reach intended beneficiaries.",
+    "brief": "Create a transparent tracking solution for donations.",
+    "demo": "Follow a sample donation from receipt to a documented purchase."
+  },
+  {
+    "id": 160,
+    "title": "Early Flood Warning for Vulnerable Areas",
+    "problem": "Low-lying urban and rural areas often receive flood warnings too late to act effectively.",
+    "brief": "Build an app that provides earlier, more actionable flood warnings using weather and hydrological data.",
+    "demo": "Replay historic river readings and compare warning lead times."
+  },
+  {
+    "id": 162,
+    "title": "Real-Time Missing-Person Search Coordination",
+    "problem": "Search for missing persons after disasters is often disorganized across multiple agencies and volunteers.",
+    "brief": "Create a solution that coordinates this search more effectively.",
+    "demo": "Group duplicate fictional sightings for a coordinator without publishing personal details."
+  },
+  {
+    "id": 164,
+    "title": "Low-Cost Landslide Early Warning",
+    "problem": "Hilly terrain prone to landslides often lacks affordable early warning systems.",
+    "brief": "Design an app that uses weather and terrain data to provide landslide early warning.",
+    "demo": "Plot sample slope readings and show what happens if a sensor stops reporting."
+  },
+  {
+    "id": 166,
+    "title": "Crowd-Sourced Hazard Reporting During Emergencies",
+    "problem": "During emergencies, hazards like fallen trees or blocked roads often go unreported to authorities in time.",
+    "brief": "Build a solution that enables crowd-sourced hazard reporting.",
+    "demo": "Merge duplicate road closure reports and mark when each was last confirmed."
+  },
+  {
+    "id": 168,
+    "title": "Ensuring Continuity of Essential Medicine Supply",
+    "problem": "Disasters often disrupt the supply of essential medicines when they are needed most.",
+    "brief": "Create a solution that helps maintain continuity of this supply.",
+    "demo": "Locate a simulated stock shortage and coordinate resupply across three clinics."
+  },
+  {
+    "id": 170,
+    "title": "Connecting Disaster-Affected Families with Shelter and Aid",
+    "problem": "Families affected by disasters often struggle to find and access available temporary shelter and aid.",
+    "brief": "Design a platform that connects them efficiently.",
+    "demo": "Match fictional households to shelters with enough space and accessible facilities."
+  },
+  {
+    "id": 172,
+    "title": "Reliable Distress Alerts for Women's Safety",
+    "problem": "Existing safety apps for women often suffer from false alarms or unreliable alerting, reducing trust.",
+    "brief": "Build an app that improves the reliability of distress alerts.",
+    "demo": "Simulate a missed check-in and a cancelled alert with test contacts only."
+  },
+  {
+    "id": 174,
+    "title": "Tracking Community Disaster Preparedness Training",
+    "problem": "Community disaster preparedness drills are often conducted inconsistently with no tracking of participation or effectiveness.",
+    "brief": "Create a solution that improves this tracking.",
+    "demo": "Show which neighbourhood teams are due for a refresher drill."
+  },
+  {
+    "id": 176,
+    "title": "Reducing Ambulance Response Time in Cities",
+    "problem": "Ambulance services in traffic-heavy cities often face significant delays reaching patients.",
+    "brief": "Design a solution that helps reduce this response time.",
+    "demo": "Compare dispatch times for two simulated routes during rush hour."
+  },
+  {
+    "id": 178,
+    "title": "Coordinated Multi-Agency Emergency Communication",
+    "problem": "Multiple agencies responding to large-scale emergencies often struggle to communicate effectively with each other.",
+    "brief": "Build a solution that improves this coordination.",
+    "demo": "Replay an incident and show how two teams avoid duplicating a task."
+  },
+  {
+    "id": 180,
+    "title": "AI-Guided Multilingual Heritage Tours",
+    "problem": "Heritage sites often lack engaging, personalized guidance available in visitors' own regional languages.",
+    "brief": "Build a solution that provides AI-guided tours in multiple languages.",
+    "demo": "Switch the narration language halfway through a walking tour without losing your place."
+  },
+  {
+    "id": 182,
+    "title": "Digitizing Endangered Local Art and Traditions",
+    "problem": "Local art, crafts, and oral traditions are at risk of being lost as fewer practitioners remain.",
+    "brief": "Create a solution that helps preserve and digitize these cultural assets.",
+    "demo": "Create a digital exhibit where an artist controls attribution and reuse permissions."
+  },
+  {
+    "id": 184,
+    "title": "Real-Time Safety Assistance for Solo Travelers",
+    "problem": "Solo and women travelers often lack reliable, real-time safety assistance while traveling.",
+    "brief": "Design an app that provides this support.",
+    "demo": "Share a timed check-in with a trusted contact and show when access expires."
+  },
+  {
+    "id": 186,
+    "title": "Accessible Navigation for Travelers with Disabilities",
+    "problem": "Travelers with disabilities often lack adequate accessibility information and navigation support at tourist destinations.",
+    "brief": "Build a solution that addresses this gap.",
+    "demo": "Reroute a wheelchair user around a closed lift and compare added travel time."
+  },
+  {
+    "id": 188,
+    "title": "AR Reconstruction of Historical Monuments",
+    "problem": "Damaged or partially ruined historical monuments are hard for visitors to fully appreciate in their original form.",
+    "brief": "Create an AR-based solution that reconstructs and enhances visitor engagement.",
+    "demo": "Slide between a monument’s current state and a clearly labelled historical reconstruction."
+  },
+  {
+    "id": 190,
+    "title": "Verifying Authenticity and Fair Pricing of Handicrafts",
+    "problem": "Tourists often cannot verify whether handicrafts are authentic or fairly priced, hurting genuine artisans.",
+    "brief": "Design a solution that improves this transparency.",
+    "demo": "Scan a sample craft tag to see its maker, materials and price breakdown."
+  },
+  {
+    "id": 192,
+    "title": "Real-Time Translation Assistance for Foreign Tourists",
+    "problem": "Foreign tourists in non-English-speaking regions often face significant language barriers.",
+    "brief": "Build a solution that provides real-time translation assistance.",
+    "demo": "Translate a short station announcement and play it back offline."
+  },
+  {
+    "id": 194,
+    "title": "Immersive Virtual Tourism for Remote Access",
+    "problem": "People unable to travel physically often have no way to meaningfully experience distant destinations.",
+    "brief": "Create an immersive virtual tourism solution for them.",
+    "demo": "Build a keyboard-accessible tour of three connected rooms with audio descriptions."
+  },
+  {
+    "id": 196,
+    "title": "Emergency Medical Assistance for Remote-Area Tourists",
+    "problem": "Tourists in remote areas often face major delays accessing emergency medical assistance.",
+    "brief": "Design a solution that improves coordination of such assistance.",
+    "demo": "Show a simulated offline handoff of a traveller’s location to a support desk."
+  },
+  {
+    "id": 198,
+    "title": "Optimizing Tourist Transport Scheduling in Peak Season",
+    "problem": "Tourist transport like buses and taxis is often poorly scheduled during peak season, causing delays and overcrowding.",
+    "brief": "Build a solution that optimizes this scheduling.",
+    "demo": "Compare peak-hour queues before and after adjusting two departure times."
+  }
 ]
