@@ -39,7 +39,7 @@ function Navigation(){
  },[path,user?.uid]);
  if(path==='/sign-in'||path==='/sign-up'||path.startsWith('/admin'))return null;
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
- const primary=[['Smart Apply','/smart-apply'],['Community','/community'],['Opportunities','/programs']];
+ const primary=[['Smart Apply','/smart-apply'],['Get Job ASAP!','/career-quest'],['Community','/community'],['Opportunities','/programs']];
  const more=explore;
  const account=[['Passport · '+pct+'%','/?tab=passport'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
  const current=path==='/'&&tab?'/?tab='+tab:path;
@@ -50,7 +50,7 @@ function Navigation(){
      // eslint-disable-next-line @next/next/no-img-element
      <img src={photo} alt="" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
    )}</span><span className={styles.name}>{display}</span></>;
- const links=(items:string[][])=>items.map(([name,url])=><Link aria-current={(current===url || (url==='/programs' && path.startsWith('/programs/')))?'page':undefined} prefetch={false} key={url} href={url} onClick={close}>{name}</Link>);
+ const links=(items:string[][])=>items.map(([name,url])=><Link className={url==='/career-quest'?styles.quest:undefined} aria-current={(current===url || (url==='/programs' && path.startsWith('/programs/')))?'page':undefined} prefetch={false} key={url} href={url} onClick={close}>{url==='/career-quest'&&<span aria-hidden>↗</span>}{name}</Link>);
  const actions=user?<>{links(account)}<button className={styles.logout} onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
  return <div className={styles.space}>
    <header ref={bar} className={styles.bar} data-testid="global-navbar">

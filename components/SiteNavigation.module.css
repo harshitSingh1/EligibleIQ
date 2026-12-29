@@ -38,3 +38,13 @@
 .bar .drawer summary{justify-content:space-between}
 .bar .drawer details[open] summary svg{transform:rotate(180deg)}
 @media(min-width:1241px) and (max-width:1350px){.bar nav :is(a,button,summary){padding-inline:8px}.bar nav{padding-inline:2%}}
+
+.bar a.quest[href]{background:linear-gradient(115deg,#4725bc,#7940ed);color:white;gap:6px;border-radius:22px;padding-inline:14px;box-shadow:0 4px 14px #5529c62b;position:relative;overflow:hidden}
+.quest span{font-size:18px;color:#ffdf7f}
+.bar a.quest:hover,.bar a.quest[aria-current]{box-shadow:0 0 0 3px #ac96ff70,0 6px 14px #5529c644}
+@media(prefers-reduced-motion:no-preference){
+.quest:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,#ffffff50,transparent 70%);animation:glint 5s infinite;pointer-events:none}
+.quest:hover span{transform:translate(2px,-2px)}
+@keyframes glint{0%,75%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
+}
+@media(max-width:1370px){.desktop{display:none}.bar .hamburger{display:flex}}
