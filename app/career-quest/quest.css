@@ -221,9 +221,21 @@
 .quest .todayTiles .addTile{align-items:center;border:2px dashed #9979e7;background:var(--tint)}
 .quest .questLinks{margin:18px 0}
 .quest .questLinks h4{margin:0 0 8px}
-.quest a.questBadge{display:inline-flex;align-items:center;gap:7px;border-radius:14px;border:1px solid #9061ee42;background:var(--tint);padding:10px 13px;font-size:.88rem;text-decoration:none;transition:transform .18s}
-.quest a.questBadge:nth-child(3n+2){background:#17b79319;border-color:#17b79355}
-.quest a.questBadge:nth-child(3n){background:#edaa2619;border-color:#edaa2655}
-.quest a.questBadge:hover{transform:translateY(-2px);box-shadow:0 5px 12px #7749ce19}
+.quest a.questBadge{
+ display:inline-flex;align-items:center;gap:9px;min-height:44px;max-width:100%;padding:6px 13px 6px 7px;
+ border-radius:13px;border:1px solid #ffffff38;background:var(--platform);
+ color:white;font-size:.87rem;font-weight:700;text-decoration:none;
+ box-shadow:inset 0 -2px 0 #0002,0 4px 10px color-mix(in srgb,var(--platform) 18%,transparent);
+ transition:transform .18s,box-shadow .18s
+}
+.quest a.questBadge:is([href*="leetcode.com"],[href*="skillbuilder.aws"],[href*="hackerrank.com"],[href*="chaicode.com"]){color:#141728}
+.quest .questBadge>span{display:grid;place-items:center;width:30px;height:30px;flex:none;background:white;color:#232239;border-radius:9px;box-shadow:0 2px 4px #0001}
+.quest .questBadge img{object-fit:contain;width:19px;height:19px}
+.quest .questBadge>svg{opacity:.8;margin-left:auto}
+.quest a.questBadge:focus-visible{outline:3px solid var(--eiq-primary);outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+ .quest a.questBadge:hover{transform:translateY(-2px);box-shadow:0 6px 15px color-mix(in srgb,var(--platform) 30%,transparent)}
+ .quest a.questBadge:active{transform:scale(.97)}
+}
 @media(max-width:1100px){.quest .todayTiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.quest .todayTiles button{padding:10px;font-size:.84rem}.quest .todayTiles strong{font-size:1.15rem}}

@@ -26,10 +26,24 @@ const sources={
  dsa:['Striver’s A2Z sheet|https://takeuforward.org/strivers-a2z-dsa-course/strivers-a2z-dsa-course-sheet-2','Chai aur Code|https://chaicode.com','LeetCode|https://leetcode.com/quest/','CodeChef|https://www.codechef.com/practice','HackerRank|https://www.hackerrank.com/dashboard'],
  applied:['Smart Apply|/smart-apply'],replies:['Smart Apply|/smart-apply'],network:['Community|/community']
 }
+const resourceColors:Record<string,string>={
+ 'nptel.ac.in':'#a52634','swayam.gov.in':'#145394','learn.microsoft.com':'#0067b8','skillbuilder.aws':'#ff9900',
+ 'takeuforward.org':'#cf392d','chaicode.com':'#ff8b29','leetcode.com':'#ffa116','www.codechef.com':'#62402d','www.hackerrank.com':'#00ea64',
+ 'devpost.com':'#003e54','devfolio.co':'#3667df','unstop.com':'#1557a6','hack2skill.com':'#5740cc'
+}
 function Resource({value}:{value:string}){
  const [name,url]=value.split('|')
+ const [failed,setFailed]=useState(false)
+ const host=url.startsWith('/')?'':new URL(url).hostname
+ const color=resourceColors[host]||'#6041dc'
+ const logo=host?'https://'+host+'/favicon.ico':'/eligibleiq-logo.png'
  const Icon=sources.dsa.includes(value)?CodeXml:sources.event.includes(value)?Trophy:Award
- return <a className="questBadge" href={url} target="_blank" rel="noreferrer"><Icon size={17}/>{name}<ExternalLink size={13}/></a>
+ return <a className="questBadge" href={url} target="_blank" rel="noreferrer" style={{'--platform':color} as React.CSSProperties}>
+ <span aria-hidden="true">{failed?<Icon size={17}/>:host==='learn.microsoft.com'?
+ <svg viewBox="0 0 21 21" width="18" height="18"><path fill="#f25022" d="M0 0h10v10H0z"/><path fill="#7fba00" d="M11 0h10v10H11z"/><path fill="#00a4ef" d="M0 11h10v10H0z"/><path fill="#ffb900" d="M11 11h10v10H11z"/></svg>:
+ // eslint-disable-next-line @next/next/no-img-element
+ <img src={logo} alt="" width={19} height={19} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>}</span>
+ {name}<ExternalLink size={13} aria-hidden/></a>
 }
 export default function Page(){
  const {authReady,canonicalIdentity:id,firebaseUser,profile,applications}=useFirebase()
