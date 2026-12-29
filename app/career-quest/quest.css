@@ -9,13 +9,13 @@
 .quest input[type=number]{width:145px}
 .quest input[type=checkbox]{vertical-align:middle;min-height:18px;width:19px;accent-color:var(--violet)}
 .quest a{color:var(--eiq-primary);text-decoration:underline;font-weight:650}
-.quest nav,.qrow,.qquote{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
-.quest nav,.qquote{justify-content:center}
+.quest nav,.qrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
+.quest nav{justify-content:center}
 .quest nav{position:sticky;top:68px;z-index:4;background:var(--eiq-surface);box-shadow:0 6px 24px #31245710;border-radius:20px;padding:5px;width:fit-content;margin:12px auto}
-.quest nav button,.quest .qquote button{border:0}
-.qquote{font-size:.95rem;font-weight:600;flex-wrap:nowrap;color:var(--eiq-muted);min-height:52px;text-align:center;margin:0}
-.qquote svg{flex:none;color:var(--eiq-primary)}
-.quest .qquote button{background:transparent;padding:6px}
+.quest nav button{border:0}
+
+
+
 .qhero,.quest section{border:1px solid var(--eiq-border);border-radius:32px;background:var(--eiq-surface);box-shadow:0 14px 38px #3516690b;padding:clamp(20px,3vw,40px);margin:18px 0}
 .qhero{display:grid;grid-template-columns:1fr 1fr;align-items:center;background:radial-gradient(ellipse at 80% 40%,#b4caff82,transparent 52%),linear-gradient(130deg,var(--eiq-surface),var(--tint));overflow:hidden}
 .quest :is(h1,h2,h3){font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:-.045em;line-height:1.08;text-wrap:balance;margin:14px 0}
@@ -60,13 +60,13 @@
 .qland{animation:qfloat 5s ease-in-out infinite alternate}
 .qsky:before,.qsky:after{animation:qdrift 8s ease-in-out infinite alternate}
 .qland svg{animation:qfloat 2s ease-in-out infinite alternate-reverse}
-.quest section,.quest aside,.qquote span{animation:qenter .35s ease-out}
+.quest section,.quest aside{animation:qenter .35s ease-out}
 @keyframes qenter{from{opacity:0;translate:0 9px}}
 @keyframes qfloat{to{translate:0 -12px}}
 @keyframes qdrift{to{translate:20px 6px}}
 @supports(animation-timeline:view()){.qtiles button{animation:qenter linear both;animation-timeline:view();animation-range:entry 0% entry 30%}}
 }
-@media(max-width:740px){.qhero{grid-template-columns:1fr}.qsky{height:195px;grid-row:1}.qland{scale:.69;top:31px}.qsky b{font-size:11px}.qsky:before{scale:.6}.quest nav{gap:0;width:100%;top:65px}.quest nav button{font-size:clamp(11px,3vw,14px);padding:6px;flex:1;white-space:nowrap}.qtiles{grid-template-columns:1fr 1fr}.quest .qtiles button{padding:12px}.quest .qquote{font-size:13px}.qhero h1{font-size:2.5rem}.qhero .qrow{margin-bottom:0}.quest section{border-radius:22px}.quest label{max-width:100%}}
+@media(max-width:740px){.qhero{grid-template-columns:1fr}.qsky{height:195px;grid-row:1}.qland{scale:.69;top:31px}.qsky b{font-size:11px}.qsky:before{scale:.6}.quest nav{gap:0;width:100%;top:65px}.quest nav button{font-size:clamp(11px,3vw,14px);padding:6px;flex:1;white-space:nowrap}.qtiles{grid-template-columns:1fr 1fr}.quest .qtiles button{padding:12px}.qhero h1{font-size:2.5rem}.qhero .qrow{margin-bottom:0}.quest section{border-radius:22px}.quest label{max-width:100%}}
 .qsky:not([data-active="0"]) .qland i:after{box-shadow:0 16px #fff7af,0 0 16px 5px #ffd044}
 .qsky:is([data-active="4"],[data-active="5"],[data-active="6"],[data-active="7"]) .qland svg{filter:drop-shadow(-6px 8px 7px #ff9520);fill:#ff9860}
 @media(max-width:365px){.qsky{margin-inline:-18px}.qland{width:255px}.qtiles{grid-template-columns:1fr}.quest nav button{padding-inline:3px}}
@@ -86,10 +86,10 @@
 .quest .qframe nav button[aria-pressed=true]{box-shadow:0 5px 0 #351292,0 9px 17px #5030d82e;margin-bottom:4px}
 .quest .qframe nav button:hover svg{transform:rotate(-12deg) scale(1.15)}
 .qcontent{min-width:0}
-.quest .qquote{position:relative;isolation:isolate;border-radius:22px;min-height:96px;padding:16px 48px 16px 25px;background:radial-gradient(ellipse at 90% 40%,#fbcda333,transparent 42%),linear-gradient(120deg,var(--tint),var(--eiq-surface));border:1px solid var(--eiq-border);color:var(--eiq-ink);font-size:clamp(17px,1.5vw,21px);line-height:1.36;letter-spacing:-.025em;gap:14px}
-.qquote b{color:#9570fa;font:italic 700 60px/.5 Georgia;transform:translateY(12px)}
-.qquote b:first-child{transform:translateY(2px)}
-.quest .qquote button{position:absolute;right:12px}
+
+
+
+
 .quest .questBoard{position:relative;text-align:center;isolation:isolate;padding:clamp(22px,3vw,42px);background:radial-gradient(ellipse at 50% -20%,#b693ff2b,transparent 62%),var(--eiq-surface);overflow:hidden}
 .questBoard:before{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(#9370dd33 1px,transparent 1px);background-size:20px 20px;mask-image:linear-gradient(165deg,black,transparent 35%,transparent 65%,black)}
 .qstep{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.88rem;letter-spacing:.04em}
@@ -127,8 +127,8 @@
  .floatArt{animation:qhover 3.5s ease-in-out infinite alternate;transform-origin:center}
  .qstages button:nth-child(2) .floatArt{animation-delay:-2s}
  .qstages button:nth-child(3) .floatArt{animation-delay:-1s}
- .motes,.qquote b{animation:qpulse 2.5s ease-in-out infinite alternate}
- .qquote b:last-of-type{animation-delay:-2s}
+ .motes{animation:qpulse 2.5s ease-in-out infinite alternate}
+ 
  .qtoken{animation:qhover 3s ease-in-out infinite alternate}
  @keyframes qhover{to{translate:0 -6px;rotate:2deg}}
  @keyframes qpulse{to{opacity:.58;scale:.9}}
@@ -146,9 +146,9 @@
  .qframe{display:block}
  .quest{padding-bottom:120px}
  .quest .questBoard{padding:18px 14px;border-radius:23px}
- .quest .qquote{font-size:16px;padding:10px 34px 10px 8px;gap:6px;min-height:82px}
- .quest .qquote button{right:4px}
- .qquote b{font-size:37px}
+ 
+ 
+ 
  .quest .questBoard h1{margin:16px auto 6px}
  .quest .questBoard>p{font-size:14px;margin:8px auto}
  .qstages{grid-template-columns:1fr;gap:13px;margin:14px 0}
@@ -167,7 +167,7 @@
 
 @media(max-width:720px){
  .quest{padding-top:8px}
- .quest .qquote{min-height:70px;padding-block:6px}
+ 
  .quest .questBoard{margin-top:10px;padding-block:14px}
  .quest .questBoard h1{margin:10px auto 5px}
  .quest .figure{width:26%;max-width:94px}
@@ -177,7 +177,7 @@
 }
 @media(max-width:720px) and (max-height:780px){
  .quest .questBoard>p{display:none}
- .quest .qquote{min-height:62px}
+ 
  .quest .questBoard h1{font-size:27px}
  .quest .qstages button{min-height:60px}
  .quest .figure{max-width:73px}

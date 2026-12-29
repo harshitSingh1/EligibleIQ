@@ -3,7 +3,6 @@ import {useState,useEffect,useCallback,useRef} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {timerKey,startFocus} from '@/components/QuestTimer'
 import {prompts,areas,tracks,plan,today,question,period,type State,type Day} from './plan'
-import {quotes} from './quotes'
 import ideas from './ideas.json'
 import archive from './previous-ideas.json'
 import {Bookmark,BookmarkCheck,Lightbulb,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin,HeartPulse} from 'lucide-react'
@@ -12,25 +11,10 @@ type Brief={id:number,title:string,problem:string,brief:string,demo?:string}
 const library=new Map<number,Brief>([...ideas,...archive].map(item=>[item.id,item]))
 const symbols=[HeartPulse,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin]
 import Figure from './Figure'
-import {Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Pause,Play,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
+import {Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
 import Squads from './Squads'
 import './quest.css'
 
-function Inspiration(){
- const [i,set]=useState(0),[paused,pause]=useState(false),[hover,hold]=useState(false)
- useEffect(()=>{const id=requestAnimationFrame(()=>{pause(matchMedia('(prefers-reduced-motion: reduce)').matches);set(Math.floor(Math.random()*quotes.length))});return ()=>cancelAnimationFrame(id)},[])
- const bag=useRef<number[]>([])
- useEffect(()=>{
-  if(paused||hover)return
-  const clock=setInterval(()=>{
-   if(document.hidden)return
-   if(!bag.current.length)bag.current=quotes.map((_,j)=>j).filter(j=>j!==i)
-   set(bag.current.splice(Math.floor(Math.random()*bag.current.length),1)[0])
-  },7000)
-  return ()=>clearInterval(clock)
- },[paused,hover,i])
- return <div className="qquote" onMouseEnter={()=>hold(true)} onMouseLeave={()=>hold(false)}><b aria-hidden>“</b><span key={i}>{quotes[i]}</span><b aria-hidden>”</b><button aria-label={paused?'Resume quotes':'Pause quotes'} onClick={()=>pause(!paused)}>{paused?<Play size={15}/>:<Pause size={15}/>}</button></div>
-}
 const defaults=['First internship','First job','Career switch']
 const blank:State={answers:[],stage:'Student',tech:true,step:0,activeDays:5,days:{},saved:[],seen:[],custom:[],rest:[],done:[]}
 const duration=(m:number)=>Math.floor(m/60)+'h '+m%60+'m'
@@ -194,7 +178,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  <nav aria-label="Career Quest">
  {['Today','Challenge','Level Up','Insights'].map((t,i)=>{const Icon=[CalendarDays,Swords,Layers,ChartNoAxesColumn][i];return <button key={t} aria-pressed={tab===t} onClick={()=>{go(t);window.scrollTo({top:0})}}><i><Icon size={19}/></i><span>{t}</span></button>})}
  </nav>
- <div className="qcontent"><Inspiration/>
+ <div className="qcontent">
 
  {error&&<p role="alert">{error} <button onClick={()=>location.reload()}>Reload</button></p>}
 

@@ -2,7 +2,6 @@ import {describe,test} from 'node:test'
 import assert from 'node:assert/strict'
 import {goals,tracks,questions,period,plan,question,type State} from './plan'
 import ideas from './ideas.json'
-import {quotes} from './quotes'
 describe('Career Quest',()=>{
  test('stage first, then four prompts with immediate feedback',()=>{
   for(const stage of tracks)for(const goal of goals)for(const tech of [false,true]){
@@ -32,7 +31,7 @@ describe('Career Quest',()=>{
   assert.deepEqual(period('Year',0,new Date(2026,11,31)),['2026-01-01','2027-01-01'])
   assert.deepEqual(period('Week',0,new Date(2027,0,1)),['2026-12-28','2027-01-04'])
  })
- test('content pools are populated',()=>{
+ test('project briefs are complete',()=>{
   assert.equal(ideas.length,100)
   assert.equal(new Set(ideas.map(i=>i.id)).size,100)
   assert.equal(new Set(ideas.map(i=>i.title)).size,100)
@@ -40,6 +39,5 @@ describe('Career Quest',()=>{
    assert.ok(i.problem.length>30 && i.brief.length>25 && i.demo.length>30)
    assert.ok(!/Omni_|Problem Statement Book|Hackathon 2026 \|/i.test(JSON.stringify(i)))
   }
-  assert.deepEqual(new Set(quotes).size,100)
  })
 })
