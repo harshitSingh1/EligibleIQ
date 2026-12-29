@@ -1,0 +1,12 @@
+.prompt{position:fixed;top:88px;right:20px;z-index:40;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 106px);overflow:auto;padding:20px;border-radius:20px;background:linear-gradient(135deg,#916cff12,transparent 70%),var(--eiq-surface);color:var(--eiq-ink);border:1px solid var(--eiq-border);box-shadow:0 14px 48px #20105524;font:inherit;text-align:left}
+.prompt strong{display:block;padding-right:28px;font-size:17px;line-height:1.4}
+.prompt p{margin:7px 0 14px;color:var(--eiq-muted);font-size:14px;line-height:1.45}
+.prompt a{text-decoration:underline}
+.prompt button{display:flex;align-items:center;justify-content:center;cursor:pointer}
+.close{position:absolute;right:7px;top:8px;width:40px;height:40px;border-radius:50%;color:inherit}
+.close:hover{background:#8862ed18}
+.google{gap:11px;border:1px solid #c5c9d0;border-radius:24px;background:white;color:#202124;width:100%;min-height:44px;font-size:14px;font-weight:600}
+.google:hover{background:#f5f8ff}
+.google:disabled{opacity:.7}
+@media(max-width:600px){.prompt{right:12px;top:auto;bottom:calc(14px + env(safe-area-inset-bottom));padding:16px}}
+@media(prefers-reduced-motion:no-preference){.prompt{animation:appear .26s ease-out}@keyframes appear{from{opacity:0;transform:translateY(-8px)}}}

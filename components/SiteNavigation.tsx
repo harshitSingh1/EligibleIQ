@@ -3,6 +3,7 @@ import {Suspense,useRef,useEffect} from 'react';
 import Link from 'next/link';
 import {usePathname,useSearchParams} from 'next/navigation';
 import {Menu,X,ChevronDown,Bell} from 'lucide-react';
+import GoogleGuestPrompt,{dismissGooglePrompt} from './GoogleGuestPrompt';
 import BrandLogo from './BrandLogo';
 import {ThemeToggle} from './ThemeToggle';
 import {useFirebase} from './FirebaseProvider';
@@ -51,7 +52,7 @@ function Navigation(){
      <img src={photo} alt="" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
    )}</span><span className={styles.name}>{display}</span></>;
  const links=(items:string[][])=>items.map(([name,url])=><Link className={url==='/career-quest'?styles.quest:undefined} aria-current={(current===url || (url==='/programs' && path.startsWith('/programs/')))?'page':undefined} prefetch={false} key={url} href={url} onClick={close}>{url==='/career-quest'&&<span aria-hidden>↗</span>}{name}</Link>);
- const actions=user?<>{links(account)}<button className={styles.logout} onClick={async()=>{close();await signOutUser()}}>Sign out</button></>:authReady?<><Link prefetch={false} href="/sign-in">Sign in</Link><Link prefetch={false} className={styles.cta} href="/sign-up">Sign up</Link></>:null;
+ const actions=user?<>{links(account)}<button className={styles.logout} onClick={async()=>{close();dismissGooglePrompt();await signOutUser()}}>Sign out</button></>:authReady?<Link prefetch={false} className={styles.cta} href="/sign-in">Sign in</Link>:null;
  return <div className={styles.space}>
    <header ref={bar} className={styles.bar} data-testid="global-navbar">
     <nav aria-label="Main" onClick={event=>{
@@ -71,5 +72,6 @@ function Navigation(){
      <div><button aria-label="Close navigation" onClick={close}><X/></button>{user&&<div className={styles.who}>{identity}</div>}<details><summary>Explore <ChevronDown size={15}/></summary><div>{links(more)}</div></details><hr/>{links(primary)}<hr/>{actions}</div>
     </dialog>
    </header>
+   {authReady&&!user&&!firebaseUser&&!path.startsWith('/auth')&&<GoogleGuestPrompt/>}
  </div>
 }
