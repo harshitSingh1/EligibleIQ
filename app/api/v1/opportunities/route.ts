@@ -27,6 +27,22 @@ import {
 import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
 import { queryPublicOpportunities } from '@/lib/backend/services/domain-services';
 
+// Share the same public scan across pagination, sorting and search.
+// Admin mutations invalidate this namespace. Never cache failed promises.
+let scanning: Promise<Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>> | undefined;
+async function publicSnapshot() {
+  const ns = 'public_opportunities';
+  const key = 'public-snapshot-v1';
+  const hit = getCachedValue<Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>>(ns,key);
+  if (hit) return hit;
+  scanning ??= loadPublishedOpportunityCatalogue({strictVerifiedOnly:true,excludeExpired:false})
+    .then(rows => {
+      setCachedValue(ns,key,rows,300_000);
+      return rows;
+    }).finally(()=>{scanning=undefined});
+  return scanning;
+}
+
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || generateRequestId('opp');
   const clientKey = req.headers.get('x-forwarded-for') || 'anon_public_reader';
@@ -85,10 +101,7 @@ export async function GET(req: NextRequest) {
   let catalogue: Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>> = [];
   if (!cached) {
     try {
-      catalogue = await loadPublishedOpportunityCatalogue({
-        strictVerifiedOnly: true,
-        excludeExpired,
-      });
+      catalogue = await publicSnapshot();
     } catch (error) {
       if (error instanceof CatalogueServiceError) {
         return jsonError(error.code, error.message, {
@@ -175,6 +188,8 @@ export async function GET(req: NextRequest) {
     {
       requestId,
       pagination: result.pagination,
+      headers: !evaluateForProfile && !req.headers.has('x-request-id') && !sp.has('audit')
+        ? {'Cache-Control':'public, max-age=0, s-maxage=300'} : undefined,
       cacheStatus: cached ? 'HIT' : 'MISS',
     }
   );

@@ -767,13 +767,13 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         }
         setCatalogueError(
           offlineNow
-            ? 'You appear to be offline. Reconnect and retry to load verified opportunities.'
-            : 'Live verified catalogue is temporarily unavailable.'
+            ? 'You appear to be offline. Reconnect and retry to load opportunities.'
+            : 'Some listings are temporarily unavailable.'
         );
         setIsCatalogueLoading(false);
         setIsCatalogueRefreshing(false);
         console.warn('Opportunity catalogue unavailable:', err);
-        if (!isBackgroundRefresh) {
+        if (!isBackgroundRefresh && offlineNow) {
           showToast(
             offlineNow
               ? 'You are offline. Reconnect to load opportunities.'
@@ -1282,7 +1282,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         },
         (error) => {
           if (isStaleRun()) return;
-          handleFirestoreError(error, OperationType.LIST, 'reports');
+          setReports([]);
+          console.warn('Reports temporarily unavailable', error.code);
         }
       );
 

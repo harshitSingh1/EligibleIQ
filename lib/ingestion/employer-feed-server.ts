@@ -38,6 +38,29 @@ async function fetchBoard(b:Board | typeof pages[number],counts:{raw:number; rej
 
 
 
+// Keep a bounded set of public employer boards available during read quota outages.
+const emergencyBoards = new Set(['cloudsek','landor','phonepe','meesho','fampay','hevodata',
+  'razorpaysoftwareprivatelimited','hackerrank','paytm','celonis','freshprints','arcesiumllc']);
+let controls: {hidden?:string[], paused?:string[]} = {};
+async function directListings() {
+  const selected=boards.filter(b=>emergencyBoards.has(b.slug)&&!controls.paused?.includes(boardKey(b)));
+  const contents=await Promise.allSettled(selected.map(b=>fetchBoard(b,{raw:0,rejected:0,duplicates:0})));
+  const checked=Date.now();
+  const rows=contents.flatMap(r=>r.status==='fulfilled'?r.value:[])
+    .filter(o=>!controls.hidden?.includes(o.id)&&(getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)>checked)
+    .slice(0,100);
+  return {rows,checked,partial:true,refreshing:false,nextPage:null};
+}
+let backup: ReturnType<typeof directListings> | undefined;
+let retryAt=0;
+export function directEmployerFeed(){
+  if(!backup||Date.now()>=retryAt){
+    retryAt=Date.now()+300_000;
+    backup=directListings().catch(error=>{backup=undefined;throw error});
+  }
+  return backup;
+}
+
 const registry=[...boards,...pages];
 type Source=typeof registry[number];
 const keyOf=(b:Source)=>'url' in b?'direct-'+b.key:boardKey(b);
@@ -52,6 +75,8 @@ export async function employerFeed(page=0,generation='') {
   if(!db) throw Error('No cache');
   return db.runTransaction(async tx=>{
     const data=(await tx.get(db.doc(feedCachePath))).data()??{};
+    controls={hidden:data.hidden,paused:data.paused};
+    backup=undefined;
     const index=data.index as FeedIndex|undefined;
     const now=Date.now();
     if(page && (!index || generation!==index.generation || page>=index.ends.length)) return null;

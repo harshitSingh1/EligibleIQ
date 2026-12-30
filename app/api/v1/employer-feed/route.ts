@@ -1,5 +1,5 @@
 import {after} from 'next/server';
-import { employerFeed,refreshEmployerFeed } from '@/lib/ingestion/employer-feed-server';
+import { directEmployerFeed,employerFeed,refreshEmployerFeed } from '@/lib/ingestion/employer-feed-server';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -16,9 +16,16 @@ export async function GET(request:Request) {
     if(!result) return new Response(null,{status:409,headers:{'Cache-Control':'no-store'}});
     const {warm,...data}=result;
     if(warm) after(async()=>{try{await refreshEmployerFeed()}catch{console.error('Employer refresh interrupted')}});
-    return Response.json(data,{headers:{'Cache-Control':data.refreshing?'no-store':'public, max-age=0, s-maxage=60'}});
+    return Response.json(data,{headers:{'Cache-Control':data.refreshing?'no-store':'public, max-age=0, s-maxage=300'}});
   } catch(error) {
-    console.error('Employer feed unavailable',error instanceof Error?error.name:'unknown');
+    const params=new URL(request.url).searchParams;
+    const code=(error as {code?:unknown})?.code;
+    if((code===8||code==='resource-exhausted')&&!params.has('audit')){
+      if(Number(params.get('page'))) return new Response(null,{status:409});
+      const data=await directEmployerFeed().catch(()=>null);
+      if(data?.rows.length) return Response.json(data,{headers:{'Cache-Control':'public, max-age=0, s-maxage=240'}});
+    }
+    console.warn('Employer feed unavailable',code);
     return Response.json({rows:[],unavailable:true},{status:503,headers:{'Cache-Control':'no-store'}});
   }
 }

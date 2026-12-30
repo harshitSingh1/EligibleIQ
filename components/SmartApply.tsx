@@ -58,7 +58,7 @@ export default function SmartApply({jobs,loading,selection,select,applications,o
 }){
   const {profile,authReady,studentSyncStatus,authenticatedUserSummary:user}=useFirebase();
   const [busy,wait]=useState(false);
-  const ready=authReady&&!studentSyncStatus.syncing&&(!user||studentSyncStatus.syncedUid===user.uid);
+  const ready=authReady&&!studentSyncStatus.syncing&&(!user||(!studentSyncStatus.error&&studentSyncStatus.syncedUid===user.uid));
   useEffect(()=>{
     const v=intent();
     if(!user||!ready||loading||v?.kind!=='apply'||!v.id)return;
