@@ -1,3 +1,4 @@
+import {normalizeInvite,shortCode} from '@/app/career-quest/invite'
 import {statuses,reactions,publicActivity,tally,parseMission,type Social,type Mission} from '@/app/career-quest/social'
 import {challengeDays} from '@/app/career-quest/minutes'
 import type { NextRequest } from 'next/server'
@@ -9,7 +10,7 @@ const key=()=>randomBytes(16).toString('hex')
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
 type Member=Social & {joined?:string,since?:string,name:string,photo?:string,github?:string,linkedin?:string,last?:number,days:Record<string,number>}
-type Group={schedule?:string,name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,token:string,removed?:string[],expires?:number|null,members:Record<string,Member>}
+type Group={schedule?:string,name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,inviteCode?:string,token:string,removed?:string[],expires?:number|null,members:Record<string,Member>}
 const date=(v:string)=>typeof v==="string"&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v)
 const short=(x:string)=>typeof x==='string'&&x.trim().length>0&&x.length<=60
 
@@ -106,6 +107,7 @@ export async function POST(req:NextRequest){
      }
      const schedule=scheduleFor(g,current)
      const patch:Record<string,string|number>={}
+     if(g.inviteCode!==shortCode(g.token))patch.inviteCode=shortCode(g.token)
      if(g.schedule&&JSON.stringify(schedule)!==g.schedule)patch.schedule=JSON.stringify(schedule)
      for(const [k,m] of Object.entries(g.members)){
       if(m.note&&(m.until||0)<=Date.now()){
@@ -138,29 +140,50 @@ export async function POST(req:NextRequest){
   if(action==='create'){
    if(ids.length>=12||!short(alias)||!short(name)||!['Coding','Projects','Networking'].includes(activity)||!['owner','anyone'].includes(sharing)||typeof description!=='string'||!description.trim()||description.length>320||!Number.isInteger(duration)||duration<1||duration>365||!date(start)||Math.abs(Date.now()-Date.parse(start))>2*86400000)return 400
    const end=new Date(Date.parse(start)+(duration-1)*86400000).toISOString().slice(0,10)
-   const gid=key(),owner=identity(gid)
+   const gid=key(),owner=identity(gid),secret=key()
    sync(newMember,{activity,start,end},logs())
-   tx.create(groups.doc(gid),{name,description,sharing,activity,start,end,owner,token:key(),members:{[owner]:newMember}})
+   tx.create(groups.doc(gid),{name,description,sharing,activity,start,end,owner,token:secret,inviteCode:shortCode(secret),members:{[owner]:newMember}})
    tx.set(self,{ids:[...ids,gid]},{merge:true})
    return {}
   }
-  // The short code is a stable prefix of the stored random token. Reject ambiguous matches.
-  let id=requestedId
-  const code=typeof body.code==='string'?body.code.trim().replace(/[\s-]/g,'').toLowerCase():''
-  if(action==='join'&&code){
-   if(!/^[a-f0-9]{12}$/.test(code))return 400
-   const result=await tx.get(groups.where('token','>=',code).where('token','<',code+'g').limit(2))
-   if(result.size!==1)return 403
-   id=result.docs[0].id
+  let id=requestedId,secret=token,code=''
+  const reject=(reason:string,status=400)=>({reason,status})
+  if(action==='join'){
+   const input=typeof body.code==='string'?body.code:requestedId==='join'?token:requestedId+'.'+token
+   const normalized=typeof input==='string'?normalizeInvite(input):''
+   if(!normalized)return reject('invalid')
+   if(normalized.includes('.')){
+    ;[id,secret]=normalized.split('.')
+   }else{
+    code=normalized
+    let matches=await tx.get(groups.where('inviteCode','==',code).limit(2))
+    if(matches.empty){
+     // Pre-migration invites still work before the host opens the updated app.
+     const prefix=code.toLowerCase()
+     matches=await tx.get(groups.where('token','>=',prefix).where('token','<=',prefix+'\uf8ff').limit(2))
+    }
+    if(matches.empty)return reject('unknown',404)
+    if(matches.size!==1)return reject('ambiguous',409)
+    id=matches.docs[0].id
+   }
   }
   if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))return 400
   const ref=groups.doc(id),me=identity(id)
   const g=(await tx.get(ref)).data() as Group|undefined
-  if(!g)return 403
+  if(!g)return action==='join'?reject('unknown',404):403
   if(action==='join'){
-   if(current>g.end||(code?g.token.slice(0,12)!==code:typeof token!=='string'||token!==g.token)||g.removed?.includes(me)||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
-   if(!g.members[me]){
-    if(current>g.end)return 403
+   if(code?shortCode(g.token)!==code:g.token!==secret)return reject('unknown',404)
+   if(g.removed?.includes(me))return reject('removed',403)
+   if(g.members[me]){
+    if(!ids.includes(id))tx.set(self,{ids:[...ids,id]},{merge:true})
+    return {alreadyJoined:true}
+   }
+   if(current>g.end)return reject('ended',410)
+   if(!short(alias))return reject('name')
+   if(Object.keys(g.members).length>=20)return reject('full',409)
+   if(ids.length>=12&&!ids.includes(id))return reject('limit',409)
+   {
+    if(!g.inviteCode)g.inviteCode=shortCode(g.token)
     sync(newMember,g,logs())
     g.members[me]=newMember
     tx.set(self,{ids:[...ids,id]},{merge:true})
@@ -204,6 +227,7 @@ export async function POST(req:NextRequest){
     g.removed=[...(g.removed||[]),member]
    }else{
     g.token=key()
+    g.inviteCode=shortCode(g.token)
     delete g.removed
     delete g.expires
    }
@@ -211,6 +235,7 @@ export async function POST(req:NextRequest){
   tx.set(ref,g)
   return {}
  })
+ if(typeof result==='object'&&'reason' in result)return reply({reason:result.reason},result.status)
  return typeof result==='number'?reply(null,result):reply(result)
  }catch{return reply(null,503)}
 }

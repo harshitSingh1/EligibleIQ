@@ -53,7 +53,10 @@ export default function Page(){
   const headers:Record<string,string>={'Content-Type':'application/json','x-expected-account-uid':owner||''}
   if(firebaseUser)headers.Authorization='Bearer '+await firebaseUser.getIdToken()
   const r=await fetch('/api/v1/users/me/quest',{signal:AbortSignal.timeout(9000),method:'POST',headers,body:JSON.stringify(body)})
-  if(!r.ok)throw Error(String(r.status))
+  if(!r.ok){
+   const reason=(await r.json().catch(()=>null))?.reason
+   throw Error(typeof reason==='string'?reason:String(r.status))
+  }
   return r.json()
  },[owner,firebaseUser])
  const stage=profile.academicStage
@@ -178,7 +181,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
     if(draft&&draft.version===version.current&&loaded.step===draft.step&&loaded.step<5)Object.assign(loaded,draft.values)
     set(loaded)
     if(cached.current?.pending)void retry()
-    if(location.hash.includes('.')||location.hash==='#challenge'||(!guest&&sessionStorage.getItem('eligibleiq.pending.challenge')))go('Challenge')
+    if(/^#[0-9a-f]{12}$/i.test(location.hash)||location.hash.includes('.')||location.hash==='#challenge'||(!guest&&sessionStorage.getItem('eligibleiq.pending.challenge')))go('Challenge')
    }catch{if(alive)fail('Couldn’t open your progress. Sign in with a verified account or reload.')}
   }
   load()

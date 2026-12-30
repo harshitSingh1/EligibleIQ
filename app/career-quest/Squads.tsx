@@ -1,5 +1,6 @@
 'use client'
 import {useState,useEffect,useRef,useCallback} from 'react'
+import {normalizeInvite,shortCode,joinErrors} from './invite'
 import {useFirebase} from '@/components/FirebaseProvider'
 import {today,period,type Day} from './plan'
 import {reactions,statuses,parseMission,type Mission,type Social} from './social'
@@ -40,7 +41,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
   }
   const init=setTimeout(()=>{
    const hash=location.hash.slice(1)
-   const value=hash.includes('.')?hash:sessionStorage.getItem(inviteKey)
+   const value=normalizeInvite(hash)||sessionStorage.getItem(inviteKey)
    if(value){invite(value);choose('join');if(guest)sessionStorage.setItem(inviteKey,value);else sessionStorage.removeItem(inviteKey)}
    if(hash)history.replaceState(null,'',location.pathname+location.search)
    load()
@@ -53,7 +54,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
   if(busy)return
   wait(true);say('')
   try{
-   await call({action,...fields})
+   const result=await call({action,...fields})
    if(action==='links'){
     const {github,linkedin}=fields as {github:string,linkedin:string}
     try{await saveProfile({githubUrl:github,linkedInUrl:linkedin});setEditing('')}
@@ -62,13 +63,15 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
    if(action==='join'||action==='create'){
     invite('');sessionStorage.removeItem(inviteKey);choose('')
    }
-   await refresh()
+   try{await refresh()}catch{say(action==='join'?'Joined successfully. Reload to view your challenge.':'Saved. Reload to see the latest changes.');return true}
+   if(result?.alreadyJoined){say('You’re already in this challenge.');return true}
    if(action==='settings')setInfo('')
    if(action==='react'||action==='status')return true
    say(({join:'You’re in!',create:'Challenge created. Your invite is ready.',links:'Social links updated.',rotate:'New invite ready. The old code is disabled.'} as Record<string,string>)[action]||'Challenge updated.')
    return true
-  }catch{
-   say(action==='join'?'Check the code. It may have expired or the group may be full.':action==='links'?'Use a full GitHub or LinkedIn profile URL.':'Couldn’t update this challenge. Refresh and try again.')
+  }catch(error){
+   const reason=error instanceof Error?error.message:''
+   say(action==='join'?(joinErrors[reason]||'Couldn’t connect to the challenge. Please try again.'):action==='links'?'Use a full GitHub or LinkedIn profile URL.':'Couldn’t update this challenge. Refresh and try again.')
   }finally{wait(false)}
  }
  async function copy(value:string){
@@ -85,8 +88,8 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  {mode&&<section className="chForm"><h2>{mode==='join'?'Join challenge':'Create challenge'}</h2>
  <>
  <p>Members see your name, profile picture, recent activity status and automatic daily totals from the day you join. Coding counts coding time, Projects includes hackathons, and Networking counts all logged time. Notes stay private.</p>
- {mode==='join'?<form onSubmit={e=>{e.preventDefault();if(guest){sessionStorage.setItem(inviteKey,code);location.assign('/sign-in');return}const raw=code.replace(/^join\./i,'');const [id,token]=raw.split('.');act('join',token?{id,token,alias,photo}:{code:raw,alias,photo})}}>
- <label>Invite code<input required placeholder="Enter 12 characters or paste a link" value={code} onChange={e=>invite(e.target.value.trim().split('#').pop()||'')}/></label>
+ {mode==='join'?<form onSubmit={e=>{e.preventDefault();if(guest){sessionStorage.setItem(inviteKey,code);location.assign('/sign-in');return}const raw=normalizeInvite(code);if(!raw){say(joinErrors.invalid);return}act('join',{code:raw,alias,photo})}}>
+ <label>Invite code<input required placeholder="Enter 12 characters or paste a link" value={code} onChange={e=>invite(normalizeInvite(e.target.value)||e.target.value.trim())}/></label>
  <button className="qmain" disabled={busy||!code}>{guest?'Sign in to join':'Join'}</button></form>:
  <form onSubmit={e=>{e.preventDefault();if(guest){location.assign('/sign-in');return}const f=new FormData(e.currentTarget);act('create',{name:f.get('name'),description:f.get('description'),duration:f.get('duration'),start:today(),activity,alias,photo,sharing:everyone?'anyone':'owner'})}}>
  {guest&&<p><a href="/sign-in">Sign in</a> before filling this out to save your challenge.</p>}
@@ -103,7 +106,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const [monday]=period('Week',0)
  const day=g.current
  const metric=g.activity==='Networking'?'All logged time':g.activity==='Projects'?'Projects + hackathons':'Coding time'
- const value=g.token?.slice(0,12).toUpperCase()||''
+ const value=g.token?shortCode(g.token):''
  const length=1+(Date.parse(g.end)-Date.parse(g.start))/86400000
  const mine=g.members[me]
  return <section className="challengeCard" key={id}>
@@ -131,7 +134,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  <button className="exitGroup" disabled={busy} onClick={()=>{if(confirm(owner===me?'Delete this challenge for everyone?':'Leave and remove your shared progress?'))act('leave',{id})}}>{owner===me?'Delete Challenge':'Leave Challenge'}</button>
  </div></div>}
  <div className="chTitle"><h2>{g.name}</h2>
- {g.token&&<><button title="Copy Invite Link" aria-label="Copy Invite Link" onClick={()=>copy(location.origin+'/career-quest#join.'+value)}><Link2 size={17}/><span>Copy Invite Link</span></button>
+ {g.token&&<><button title="Copy Invite Link" aria-label="Copy Invite Link" onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/><span>Copy Invite Link</span></button>
  <button title="Copy Code" aria-label="Copy Code" onClick={()=>copy(value)}><Copy size={16}/><span>Copy Code</span></button></>}</div>
  {g.description&&<p>{g.description}</p>}
  <SocialBoard g={g} busy={busy} act={act} key={id+day}/>
