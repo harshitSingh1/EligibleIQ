@@ -173,7 +173,6 @@ export async function POST(req:NextRequest){
   if(!g)return action==='join'?reject('unknown',404):403
   if(action==='join'){
    if(code?shortCode(g.token)!==code:g.token!==secret)return reject('unknown',404)
-   if(g.removed?.includes(me))return reject('removed',403)
    if(g.members[me]){
     if(!ids.includes(id))tx.set(self,{ids:[...ids,id]},{merge:true})
     return {alreadyJoined:true}
@@ -186,7 +185,8 @@ export async function POST(req:NextRequest){
     if(!g.inviteCode)g.inviteCode=shortCode(g.token)
     sync(newMember,g,logs())
     g.members[me]=newMember
-    tx.set(self,{ids:[...ids,id]},{merge:true})
+    delete g.removed
+    tx.set(self,{ids:[...new Set([...ids,id])]},{merge:true})
    }
   }else if(!g.members[me])return 403
   else if(action==='settings'&&me===g.owner){
@@ -224,7 +224,7 @@ export async function POST(req:NextRequest){
   }else if(g.owner===me&&(action==='rotate'||(action==='remove'&&member!==me&&Object.hasOwn(g.members,member)))){
    if(action==='remove'){
     delete g.members[member]
-    g.removed=[...(g.removed||[]),member]
+    delete g.removed
    }else{
     g.token=key()
     g.inviteCode=shortCode(g.token)

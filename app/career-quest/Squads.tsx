@@ -165,7 +165,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  <label>LinkedIn<input name="linkedin" type="url" placeholder={profile.linkedInUrl||'https://linkedin.com/in/…'} defaultValue={u.linkedin??profile.linkedInUrl??''}/></label>
  <button disabled={busy}>Save to Passport & group</button><p>Clearing a link removes it from both.</p></form>}
  </div></details>
- {owner===me&&key!==me&&<button className="removeMember" aria-label={'Remove '+u.name} disabled={busy} onClick={()=>{if(confirm('Remove '+u.name+' from this challenge?'))act('remove',{id,member:key})}}><X size={15}/></button>}
+ {owner===me&&key!==me&&<button className="removeMember" aria-label={'Remove '+u.name} disabled={busy} onClick={()=>{if(confirm('Remove '+u.name+' from this challenge? They can rejoin with the current invite. Reset the code to disable it.'))act('remove',{id,member:key})}}><X size={15}/></button>}
  </div>
  })}</div>
 

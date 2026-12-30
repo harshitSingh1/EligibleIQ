@@ -10,7 +10,6 @@ export const joinErrors:Record<string,string>={
  unknown:'This code doesn’t match an active invite. Ask the host to copy the current code.',
  ambiguous:'This code matches multiple challenges. Ask the host to reset it.',
  ended:'This challenge has ended.',
- removed:'You were removed from this challenge. Contact the host before rejoining.',
  full:'This challenge already has 20 members.',
  limit:'You’re already in 12 challenges. Leave one before joining another.',
  name:'A display name is required. Update your name in Settings.',
