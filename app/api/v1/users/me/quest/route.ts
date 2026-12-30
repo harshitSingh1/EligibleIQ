@@ -9,7 +9,7 @@ const key=()=>randomBytes(16).toString('hex')
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
 type Member=Social & {joined?:string,since?:string,name:string,photo?:string,github?:string,linkedin?:string,last?:number,days:Record<string,number>}
-type Group={schedule?:string,name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,token:string,expires?:number|null,members:Record<string,Member>}
+type Group={schedule?:string,name:string,activity:string,description?:string,sharing?:string,target?:number,start:string,end:string,owner:string,token:string,removed?:string[],expires?:number|null,members:Record<string,Member>}
 const date=(v:string)=>typeof v==="string"&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v)
 const short=(x:string)=>typeof x==='string'&&x.trim().length>0&&x.length<=60
 
@@ -23,7 +23,7 @@ export async function POST(req:NextRequest){
  if(!auth.authenticated||!uid||!auth.identity?.emailVerified)return reply(null,401)
  const parsed=await parseBoundedJsonBody<Record<string,string>>(req,650000)
  if(!parsed.ok||!parsed.data)return reply(null,400)
- const {action,id,token,name,alias,activity,start,member,data,version}=parsed.data
+ const {action,id:requestedId,token,name,alias,activity,start,member,data,version}=parsed.data
  const {description,sharing,photo,github,linkedin}=parsed.data
  const {day,end:finish,status,note,vote}=parsed.data
  const body=parsed.data
@@ -73,7 +73,7 @@ export async function POST(req:NextRequest){
   if(action==='list'){
    const list=[]
    const updates=new Map<string,Member>()
-   const migrations=new Map<string,string>()
+   const migrations:string[]=[]
    const cleanup=new Map<string,Record<string,string|number>>()
    const days=logs()
    for(const gid of ids){
@@ -87,8 +87,7 @@ export async function POST(req:NextRequest){
       updates.set(gid,mine)
      }
      if(typeof g.expires==='number'){
-      if(Date.now()>g.expires)g.token=key()
-      migrations.set(gid,g.token)
+      migrations.push(gid)
      }
      const schedule=scheduleFor(g,current)
      const patch:Record<string,string|number>={}
@@ -116,7 +115,7 @@ export async function POST(req:NextRequest){
     }
    }
    for(const [gid,patch] of cleanup)tx.update(groups.doc(gid),patch)
-   for(const [gid,t] of migrations)tx.update(groups.doc(gid),{token:t,expires:null})
+   for(const gid of migrations)tx.update(groups.doc(gid),{expires:null})
    for(const [gid,m] of updates)tx.update(groups.doc(gid),{['members.'+identity(gid)]:m})
    if(ids.length!==list.length)tx.set(self,{ids:list.map(g=>g.id)},{merge:true})
    return {list}
@@ -130,12 +129,21 @@ export async function POST(req:NextRequest){
    tx.set(self,{ids:[...ids,gid]},{merge:true})
    return {}
   }
+  // The short code is a stable prefix of the stored random token. Reject ambiguous matches.
+  let id=requestedId
+  const code=typeof body.code==='string'?body.code.trim().replace(/[\s-]/g,'').toLowerCase():''
+  if(action==='join'&&code){
+   if(!/^[a-f0-9]{12}$/.test(code))return 400
+   const result=await tx.get(groups.where('token','>=',code).where('token','<',code+'g').limit(2))
+   if(result.size!==1)return 403
+   id=result.docs[0].id
+  }
   if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))return 400
   const ref=groups.doc(id),me=identity(id)
   const g=(await tx.get(ref)).data() as Group|undefined
   if(!g)return 403
   if(action==='join'){
-   if(current>g.end||token!==g.token||(typeof g.expires==='number'&&Date.now()>g.expires)||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
+   if(current>g.end||(code?g.token.slice(0,12)!==code:typeof token!=='string'||token!==g.token)||g.removed?.includes(me)||!short(alias)||ids.length>=12||Object.keys(g.members).length>=20)return 403
    if(!g.members[me]){
     if(current>g.end)return 403
     sync(newMember,g,logs())
@@ -147,7 +155,6 @@ export async function POST(req:NextRequest){
    if(!date(start)||!date(finish)||finish<start||Date.parse(finish)-Date.parse(start)>=365*86400000||
       !['owner','anyone'].includes(sharing)||!short(name)||typeof description!=='string'||description.length>320)return 400
    if(Object.keys(scheduleFor(g,current)).some(d=>d<start||d>finish))return 409
-   if(g.sharing!==sharing||current>g.end)g.token=key()
    Object.assign(g,{start,end:finish,sharing,name,description})
   }else if(action==='note'){
    if(typeof note!=='string'||Array.from(note).length>100)return 400
@@ -177,9 +184,14 @@ export async function POST(req:NextRequest){
    if(me===g.owner){tx.delete(ref);return {}}
    delete g.members[me]
   }else if(g.owner===me&&(action==='rotate'||(action==='remove'&&member!==me&&Object.hasOwn(g.members,member)))){
-   if(action==='remove')delete g.members[member]
-   g.token=key()
-   delete g.expires
+   if(action==='remove'){
+    delete g.members[member]
+    g.removed=[...(g.removed||[]),member]
+   }else{
+    g.token=key()
+    delete g.removed
+    delete g.expires
+   }
   }else return 403
   tx.set(ref,g)
   return {}

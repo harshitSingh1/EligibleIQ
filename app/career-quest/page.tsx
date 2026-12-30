@@ -12,7 +12,7 @@ type Brief={id:number,title:string,problem:string,brief:string,demo?:string}
 const library=new Map<number,Brief>([...ideas,...archive].map(item=>[item.id,item]))
 const symbols=[HeartPulse,Leaf,Wallet,GraduationCap,Building2,Globe,Truck,ShieldCheck,LifeBuoy,MapPin]
 import Figure from './Figure'
-import {Target,Plus,ExternalLink,Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
+import {Trash2,Pencil,Target,Plus,ExternalLink,Award,Boxes,Trophy,CodeXml,BriefcaseBusiness,Minus,CalendarDays,Layers,Swords,ChartNoAxesColumn,RefreshCw,Rocket,Timer,ArrowRight,Check,ChevronLeft,ChevronRight} from 'lucide-react'
 import Squads from './Squads'
 import './quest.css'
 import './insights.css'
@@ -440,21 +440,48 @@ function Goals({now,expanded,busy,values,save,close}:{now:string,expanded:boolea
  const year=now.slice(0,4)
  const [period,setPeriod]=useState(now)
  const [draft,edit]=useState<Record<string,string>>({})
- const text=draft[period]??values[period]?.text??''
+ const [editing,rename]=useState('')
+ const [removed,undo]=useState<[string,Resolutions[string]]|null>(null)
+ const input=useRef<HTMLInputElement>(null)
+ const text=draft[period]||''
  const periods=[now,year]
- if(!expanded&&!periods.some(k=>values[k]))return null
- return <div className="goalBox">
- {expanded?<form onSubmit={async e=>{
+ // The original one-goal keys are valid tasks too.
+ const tasks=(k:string)=>Object.entries(values).filter(([id])=>id===k||id.startsWith(k+':'))
+ const active=tasks(period)
+ function reset(){
+  edit(prev=>({...prev,[period]:''}))
+  rename('')
+ }
+ async function submit(e:React.FormEvent){
   e.preventDefault()
-  const next={...values}
-  if(text.trim())next[period]={text:text.trim(),done:text.trim()===values[period]?.text&&values[period].done}
-  else delete next[period]
-  if(await save(next)){edit({});close()}
- }}>
- <div className="qrow">{periods.map(k=><button type="button" key={k} aria-pressed={period===k} onClick={()=>setPeriod(k)}>{k===now?'Today':'This year'}</button>)}</div>
- <label>{period===now?'What’s your goal for today?':'What’s your goal for '+year+'?'}
- <input maxLength={180} value={text} onChange={e=>edit({...draft,[period]:e.target.value})} placeholder={period===now?'Solve two array problems':'Land my first internship'}/></label>
- <div className="qrow"><button className="qmain" disabled={busy||(!text.trim()&&!values[period])}>{text.trim()?'Save goal':'Remove goal'}</button><button type="button" onClick={()=>{edit({});close()}}>Cancel</button></div>
- </form>:periods.map(k=>values[k]&&<label key={k}><input type="checkbox" disabled={busy} checked={values[k].done} onChange={()=>save({...values,[k]:{...values[k],done:!values[k].done}})}/><small>{k===now?'Today':year}</small><span>{values[k].text}</span></label>)}
+  if(!text.trim()||busy)return
+  const id=editing||period+':'+crypto.randomUUID()
+  if(await save({...values,[id]:{text:text.trim(),done:values[id]?.done??false}})){
+   reset()
+   input.current?.focus()
+  }
+ }
+ if(!expanded&&!periods.some(k=>tasks(k).length)&&!removed)return null
+ return <div className="goalBox">
+ {expanded&&<>
+ <div className="qrow">{periods.map(k=><button type="button" key={k} aria-pressed={period===k} onClick={()=>{if(editing)reset();setPeriod(k)}}>{k===now?'Today':'This year'}</button>)}
+ <small>{active.filter(([,item])=>item.done).length} of {active.length} done</small>
+ <button type="button" onClick={()=>{reset();close()}}>Close</button></div>
+ <form className="goalComposer" onSubmit={submit}>
+ <input ref={input} aria-label={editing?'Edit task':'New task'} maxLength={180} value={text} onChange={e=>edit({...draft,[period]:e.target.value})} placeholder={period===now?'What do you want to do today?':'What do you want to do this year?'}/>
+ <button className="qmain" disabled={busy||!text.trim()}>{editing?<><Check size={16}/>Save</>:<><Plus size={16}/>Add</>}</button>
+ {editing&&<button type="button" onClick={reset}>Cancel</button>}
+ </form></>}
+ {(expanded?[period]:periods).map(k=>tasks(k).map(([id,item])=>
+ <div className="goalTask" key={id}>
+ <label><input type="checkbox" disabled={busy} checked={item.done} onChange={()=>void save({...values,[id]:{...item,done:!item.done}})}/>
+ {!expanded&&<small>{k===now?'Today':year}</small>}<span>{item.text}</span></label>
+ {expanded&&<button disabled={busy} aria-label={'Edit '+item.text} onClick={()=>{rename(id);edit({...draft,[period]:item.text});input.current?.focus()}}><Pencil size={16}/></button>}
+ <button disabled={busy} aria-label={'Delete '+item.text} onClick={async()=>{
+  const next={...values};delete next[id]
+  if(await save(next)){undo([id,item]);if(editing===id)reset()}
+ }}><Trash2 size={17}/></button>
+ </div>))}
+ {removed&&<div className="qrow" role="status">Task deleted <button disabled={busy} onClick={async()=>{if(await save({...values,[removed[0]]:removed[1]}))undo(null)}}>Undo</button><button onClick={()=>undo(null)}>Dismiss</button></div>}
  </div>
 }

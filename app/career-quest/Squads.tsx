@@ -85,8 +85,8 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  {mode&&<section className="chForm"><h2>{mode==='join'?'Join challenge':'Create challenge'}</h2>
  <>
  <p>Members see your name, profile picture, recent activity status and automatic daily totals from the day you join. Coding counts coding time, Projects includes hackathons, and Networking counts all logged time. Notes stay private.</p>
- {mode==='join'?<form onSubmit={e=>{e.preventDefault();if(guest){sessionStorage.setItem(inviteKey,code);location.assign('/sign-in');return}const [id,token]=code.split('.');act('join',{id,token,alias,photo})}}>
- <label>Invite code<input required placeholder="Paste a code or invite link" value={code} onChange={e=>invite(e.target.value.trim().split('#').pop()||'')}/></label>
+ {mode==='join'?<form onSubmit={e=>{e.preventDefault();if(guest){sessionStorage.setItem(inviteKey,code);location.assign('/sign-in');return}const raw=code.replace(/^join\./i,'');const [id,token]=raw.split('.');act('join',token?{id,token,alias,photo}:{code:raw,alias,photo})}}>
+ <label>Invite code<input required placeholder="Enter 12 characters or paste a link" value={code} onChange={e=>invite(e.target.value.trim().split('#').pop()||'')}/></label>
  <button className="qmain" disabled={busy||!code}>{guest?'Sign in to join':'Join'}</button></form>:
  <form onSubmit={e=>{e.preventDefault();if(guest){location.assign('/sign-in');return}const f=new FormData(e.currentTarget);act('create',{name:f.get('name'),description:f.get('description'),duration:f.get('duration'),start:today(),activity,alias,photo,sharing:everyone?'anyone':'owner'})}}>
  {guest&&<p><a href="/sign-in">Sign in</a> before filling this out to save your challenge.</p>}
@@ -103,7 +103,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  const [monday]=period('Week',0)
  const day=g.current
  const metric=g.activity==='Networking'?'All logged time':g.activity==='Projects'?'Projects + hackathons':'Coding time'
- const value=id+'.'+g.token
+ const value=g.token?.slice(0,12).toUpperCase()||''
  const length=1+(Date.parse(g.end)-Date.parse(g.start))/86400000
  const mine=g.members[me]
  return <section className="challengeCard" key={id}>
@@ -131,7 +131,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  <button className="exitGroup" disabled={busy} onClick={()=>{if(confirm(owner===me?'Delete this challenge for everyone?':'Leave and remove your shared progress?'))act('leave',{id})}}>{owner===me?'Delete Challenge':'Leave Challenge'}</button>
  </div></div>}
  <div className="chTitle"><h2>{g.name}</h2>
- {g.token&&<><button title="Copy Invite Link" aria-label="Copy Invite Link" onClick={()=>copy(location.origin+'/career-quest#'+value)}><Link2 size={17}/><span>Copy Invite Link</span></button>
+ {g.token&&<><button title="Copy Invite Link" aria-label="Copy Invite Link" onClick={()=>copy(location.origin+'/career-quest#join.'+value)}><Link2 size={17}/><span>Copy Invite Link</span></button>
  <button title="Copy Code" aria-label="Copy Code" onClick={()=>copy(value)}><Copy size={16}/><span>Copy Code</span></button></>}</div>
  {g.description&&<p>{g.description}</p>}
  <SocialBoard g={g} busy={busy} act={act} key={id+day}/>
@@ -162,7 +162,7 @@ export default function Squads({guest,call,days}:{guest:boolean,call:(body:objec
  <label>LinkedIn<input name="linkedin" type="url" placeholder={profile.linkedInUrl||'https://linkedin.com/in/…'} defaultValue={u.linkedin??profile.linkedInUrl??''}/></label>
  <button disabled={busy}>Save to Passport & group</button><p>Clearing a link removes it from both.</p></form>}
  </div></details>
- {owner===me&&key!==me&&<button className="removeMember" aria-label={'Remove '+u.name} disabled={busy} onClick={()=>{if(confirm('Remove '+u.name+' and reset the invite?'))act('remove',{id,member:key})}}><X size={15}/></button>}
+ {owner===me&&key!==me&&<button className="removeMember" aria-label={'Remove '+u.name} disabled={busy} onClick={()=>{if(confirm('Remove '+u.name+' from this challenge?'))act('remove',{id,member:key})}}><X size={15}/></button>}
  </div>
  })}</div>
 
