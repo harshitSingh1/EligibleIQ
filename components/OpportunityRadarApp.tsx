@@ -1149,7 +1149,7 @@ export default function OpportunityRadarApp({
   const [searchStarted,startSearch]=useState(false);
   const [feedRetry,retryFeed]=useState(0);
   const {rows:employerRows,loading:feedLoading,now:feedTime,unavailable:feedUnavailable}=useEmployerFeed(
-    quick || (activeTab==='home' && searchStarted) || resume?.kind==='save' || ['discover','dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-'),feedRetry
+    quick || Boolean(catalogueError) || (activeTab==='home' && searchStarted) || resume?.kind==='save' || ['discover','dashboard','matches','tracker','collections'].includes(activeTab) || !!inspectedOppId?.startsWith('feed-'),feedRetry
   );
   const publicListings = useMemo(
     () => filterPublicPublishedOpportunities(opportunities),
@@ -1975,7 +1975,7 @@ export default function OpportunityRadarApp({
     })
   },[signed,canonicalIdentity.emailVerified,hasHydratedClient,isAuthReady,selectWorkspaceTab]);
   useEffect(()=>{
-    if(!resume||!signed||studentSyncStatus.syncing||studentSyncStatus.syncedUid!==canonicalIdentity.canonicalUid||profile.uid!==canonicalIdentity.canonicalUid||feedLoading||isCatalogueLoading)return;
+    if(!resume||!signed||studentSyncStatus.error||studentSyncStatus.syncing||studentSyncStatus.syncedUid!==canonicalIdentity.canonicalUid||profile.uid!==canonicalIdentity.canonicalUid||feedLoading||isCatalogueLoading)return;
     const target=dashboardListings.find(o=>o.id===resume.id);
     const t=setTimeout(()=>{
       setResume(null);
@@ -2077,6 +2077,11 @@ export default function OpportunityRadarApp({
         {/* ===================================================================
             TAB 0: REAL HOMEPAGE AT `/`
            =================================================================== */}
+        {signed && studentSyncStatus.error && ['passport','settings','tracker','collections'].includes(activeTab) &&
+          <p role="status" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+            Account sync is paused. Only information saved on this device is available.{' '}
+            <button className="font-semibold underline" onClick={retryStudentSync}>Retry sync</button>
+          </p>}
         {isAuthReady&&!signed&&<>
           {quick&&<Sheet close={()=>assess(false)}><Quick profile={profile} jobs={dashboardListings} busy={feedLoading||isCatalogueLoading} save={p=>void handleSaveProfile(p)}/></Sheet>}
           {gate&&<Sheet close={()=>invite(null)}><Join intent={gate}/></Sheet>}
@@ -2088,13 +2093,13 @@ export default function OpportunityRadarApp({
               searchListings={dashboardListings}
               onSearchFocus={()=>startSearch(true)}
               searchLoading={feedLoading || isCatalogueLoading}
-              searchFailed={feedUnavailable || Boolean(catalogueError)}
+              searchFailed={feedUnavailable && Boolean(catalogueError)}
             guest={!canonicalIdentity.authenticated}
             opportunities={activePublicOpportunities}
-            isCatalogueLoading={isCatalogueLoading}
+            isCatalogueLoading={isCatalogueLoading || (Boolean(catalogueError) && feedLoading)}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
-            catalogueError={catalogueError}
+            catalogueError={dashboardListings.length ? null : catalogueError}
             isOffline={isOffline}
             onRetryCatalogue={refreshCatalogue}
             profile={profile}
@@ -2103,7 +2108,7 @@ export default function OpportunityRadarApp({
               if (stage === 'Remove') {
                 handleRemoveApplication(oppId);
               } else {
-                const target = activePublicOpportunities.find((o) => o.id === oppId);
+                const target = dashboardListings.find((o) => o.id === oppId);
                 if (target) handleSaveOrUpdateApplication(target, stage);
               }
             }}
@@ -2147,7 +2152,7 @@ export default function OpportunityRadarApp({
             isCatalogueLoading={isCatalogueLoading}
             isCatalogueRefreshing={isCatalogueRefreshing}
             catalogueLastUpdatedAt={catalogueLastUpdatedAt}
-            catalogueError={feedUnavailable?'Employer boards unavailable':catalogueError}
+            catalogueError={dashboardListings.length ? null : feedUnavailable?'Employer boards unavailable':catalogueError}
             isOffline={isOffline}
             onRetryCatalogue={()=>{retryFeed(n=>n+1);refreshCatalogue()}}
             profile={profile}
@@ -2289,7 +2294,7 @@ export default function OpportunityRadarApp({
            =================================================================== */}
         {activeTab === 'passport' && (
           !isAuthReady || !hasHydratedClient || (canonicalIdentity.authenticated &&
-            (studentSyncStatus.syncing || profile.uid !== canonicalIdentity.canonicalUid)) ?
+            profile.uid !== canonicalIdentity.canonicalUid) ?
           <div role="status" className="text-center p-10">
             {studentSyncStatus.error ? <button type="button" onClick={() => void retryStudentSync()}>Retry loading Passport</button> : 'Loading your Passport…'}
           </div> :
@@ -2327,7 +2332,7 @@ export default function OpportunityRadarApp({
         {activeTab==='settings'&&signed&&<StudentMail key={canonicalIdentity.canonicalUid||"guest"} identity={canonicalIdentity}/>}
         {activeTab === 'settings' && (
           !isAuthReady || !hasHydratedClient || (canonicalIdentity.authenticated &&
-            (studentSyncStatus.syncing || profile.uid !== canonicalIdentity.canonicalUid)) ?
+            profile.uid !== canonicalIdentity.canonicalUid) ?
           <div role="status" className="text-center p-10">
             {studentSyncStatus.error ? <button type="button" onClick={() => void retryStudentSync()}>Retry loading settings</button> : 'Loading settings…'}
           </div> :

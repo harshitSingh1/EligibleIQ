@@ -11,8 +11,8 @@ export function SharingControls(){return useContext(Sharing)}
 const blocked=()=>navigator.doNotTrack==='1'||Boolean((navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl);
 
 export function InsightProvider({children}:{children:React.ReactNode}){
- const {canonicalIdentity:id,firebaseUser}=useOpportunityRadar();
- const uid=id.authenticated&&id.emailVerified?id.canonicalUid:null;
+ const {canonicalIdentity:id,firebaseUser,studentSyncStatus}=useOpportunityRadar();
+ const uid=id.authenticated&&id.emailVerified&&!studentSyncStatus.error&&!studentSyncStatus.syncing&&studentSyncStatus.syncedUid===id.canonicalUid?id.canonicalUid:null;
  const send=useCallback(async(body?:object)=>{
   if(!uid)throw Error();
   const headers:Record<string,string>={'x-expected-account-uid':uid,'Content-Type':'application/json'};

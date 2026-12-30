@@ -28,7 +28,6 @@ import {
   resolvedFirebaseClientConfig,
   OperationType,
   handleFirestoreError,
-  testFirestoreConnection,
   sanitizeString,
   sanitizeId,
   sanitizeStringArray,
@@ -378,7 +377,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
   // 1. Test Firestore connection on initial boot + coordinate authoritative Firebase & Supabase SSR session lifecycle
   useEffect(() => {
-    testFirestoreConnection();
+
 
     let isMounted = true;
     let lastSyncedIdentityKey: string | null = null;
@@ -904,6 +903,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       restorePassport(null);
       setStudentSyncStatus({ syncedUid: null, syncing: true, error: null });
       try {
+        const readSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
         const accountRequest =
           studentApiRequest<{
             identity: { uid: string; email: string | null };
@@ -915,7 +915,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             '/api/v1/users/me',
             'GET',
             undefined,
-            controller.signal
+            readSignal
           ).then(result => {
             if (result.identity.uid === targetUid && result.exists) restorePassport(result.profile);
             return result;
@@ -932,7 +932,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             '/api/v1/users/me/applications',
             'GET',
             undefined,
-            controller.signal
+            readSignal
           ),
         ]);
 
@@ -1241,6 +1241,27 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
     void runAuthoritativeSyncAndMigration();
 
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary, studentSyncNonce]);
+
+  useEffect(() => {
+    if (!studentSyncStatus.error && !catalogueError) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      if (catalogueError) refreshCatalogue();
+      if (studentSyncStatus.error) retryStudentSync();
+    }, 300_000);
+    return () => window.clearInterval(timer);
+  }, [studentSyncStatus.error, catalogueError, refreshCatalogue, retryStudentSync]);
+
+  useEffect(() => {
+    if (!authReady || studentSyncStatus.error || studentSyncStatus.syncing ||
+        !studentSyncStatus.syncedUid || studentSyncStatus.syncedUid !== canonicalIdentity.canonicalUid) return;
+    let cancelled = false;
+    const isStaleRun = () => cancelled || liveIdentityRef.current.canonicalUid !== canonicalIdentity.canonicalUid;
     // Reports listener stays attached only for verified Firebase users on Firestore `reports`
     if (
       canPerformDirectFirestoreWrite(
@@ -1292,17 +1313,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
       return () => {
         cancelled = true;
-        controller.abort();
         privateUnsubscribers.delete(unsubscribeReports);
         unsubscribeReports();
       };
     }
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary, studentSyncNonce]);
+  }, [authReady, firebaseUser, canonicalIdentity, studentSyncStatus]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);

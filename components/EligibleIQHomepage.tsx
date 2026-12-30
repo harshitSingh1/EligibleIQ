@@ -644,8 +644,9 @@ export function EligibleIQHomepage({
   }, []);
 
   const previews = React.useMemo(
-    () => selectCuratedHomepageOpportunities(records, 4),
-    [records]
+    () => selectCuratedHomepageOpportunities(records.length ? records :
+      (searchListings ?? []).filter(o => o.createdBy === 'employer-feed'), 4),
+    [records, searchListings]
   );
 
 
