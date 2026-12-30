@@ -76,7 +76,7 @@ export function mergeEmployerFeed(catalogue:OpportunityRecord[], feed:Opportunit
     if((getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)<=now) continue;
     if(update && (getOpportunityDeadlineEndMs(update.deadline,update.deadlineExactAt)??Infinity)<=now) continue;
     const key=[o.organization,o.title,o.location].join('|').toLowerCase().replace(/\s+/g,' ');
-    const url=o.id.startsWith('feed-direct-')?o.id:o.officialUrl.split(/[?#]/)[0].replace(/\/$/,'');
+    const url=/^feed-(?:direct-|greenhouse-cclfg-)/.test(o.id)?o.id:o.officialUrl.split(/[?#]/)[0].replace(/\/$/,'');
     if(o.id.startsWith('feed-') && (used.has(key)||used.has(url)||(source && used.has(source)))) continue;
     used.add(key); used.add(url); if(source) used.add(source);
     output.push(o);

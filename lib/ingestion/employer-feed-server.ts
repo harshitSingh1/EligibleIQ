@@ -7,13 +7,15 @@ import {feedCachePath,decodeFeed,currentFeedRows,dueAt,packFeed,unpackPage,pageP
   type FeedStore,type FeedIndex,type SourceMap} from './employer-cache';
 import { getOpportunityDeadlineEndMs } from '../opportunities-data';
 
-const parserVersion=4;
+import {careerPages,readCareers} from './public-careers';
+const parserVersion=5;
 const hour=3600_000;
 const maxBytes=8*1024*1024;
 
 // All request hosts and paths come from the checked-in registry. No request parameters,
 // cookies, redirect targets or credentials are passed to upstream providers.
-async function fetchBoard(b:Board | typeof pages[number],counts:{raw:number; rejected:number; duplicates:number}) {
+async function fetchBoard(b:Source,counts:{raw:number; rejected:number; duplicates:number}) {
+  if('career' in b) return readCareers(b);
   const page='url' in b;
   const response=await fetch(page?b.url:endpoint(b),{
     cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6500),
@@ -61,7 +63,7 @@ export function directEmployerFeed(){
   return backup;
 }
 
-const registry=[...boards,...pages];
+const registry=[...boards,...careerPages,...pages];
 type Source=typeof registry[number];
 const keyOf=(b:Source)=>'url' in b?'direct-'+b.key:boardKey(b);
 export const employerSources=registry.map(b=>({key:keyOf(b),name:'url' in b?b.organization:b.employer}));

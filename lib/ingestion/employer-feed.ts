@@ -9,6 +9,7 @@ import { analyzeAtsPosting, captureAtsNoticeHtml, captureAtsNoticePlain,
 export type Board = { provider:AtsProviderSlug; slug:string; employer:string };
 const providers:Record<AtsProviderSlug,Record<string,string>> = {
   greenhouse: {
+    cclfg:'CC&L Financial Group',
     gleanwork:'Glean', commvault:'Commvault', commerceiq:'CommerceIQ',
     greenlandinvestmentmanagement:'Greenland Investment Management',
     galaxydigitalservices:'Galaxy', addepar1:'Addepar', frazierdeeter:'Frazier & Deeter',
@@ -84,6 +85,7 @@ const providers:Record<AtsProviderSlug,Record<string,string>> = {
     dunzo:'Dunzo', zepto:'Zepto', games24x7:'Games24x7', quizlet:'Quizlet',
   },
   ashby: {
+    verto:'Verto',
     litmus:'Litmus', novo:'Novo', atlys:'Atlys', newtonx:'NewtonX',
     saturnlabs:'Saturn Labs', lyzr:'Lyzr', 'flagright.com':'Flagright',
     rojointegrations:'Rojo Integrations', evaratus:'Evaratus', emidat:'Emidat',
@@ -149,7 +151,7 @@ type Row = Record<string,unknown>;
 function row(v:unknown):Row { return v && typeof v==='object' && !Array.isArray(v) ? v as Row : {}; }
 function str(v:unknown) { return typeof v==='string' ? v.trim() : ''; }
 
-function closingDate(value:string) {
+export function closingDate(value:string) {
   const exact = value.match(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/i);
   if(exact && Number.isFinite(Date.parse(value))) return new Date(value).toISOString();
   const named = value.match(/^(?:\d{4}-\d\d-\d\d|\d{1,2}\s+[A-Za-z]{3,9},?\s+20\d\d|[A-Za-z]{3,9}\s+\d{1,2},?\s+20\d\d)\b/i);
@@ -164,6 +166,7 @@ function destination(b:Board,id:string,v:unknown) {
   const path = '/'+b.slug+(b.provider==='greenhouse'?'/jobs/':'/')+id;
   // Never forward arbitrary links from a description or a feed's external redirect.
   if(b.provider==='greenhouse' && /^\d+$/.test(id)) {
+    if(b.slug==='cclfg') return 'https://cclfg.cclgroup.com/careers/opportunities/posting/?gh_jid='+id;
     const original=str(v);
     if(original && !/^https:\/\//i.test(original)) return '';
     return 'https://'+host+path;
@@ -183,6 +186,12 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
   const officialUrl=destination(b,id,gh?j.absolute_url:lever?j.hostedUrl:j.jobUrl);
   const c=row(j.categories);
   const location=str(gh?row(j.location).name:lever?c.location:j.location);
+  return formatListing(b,j,now,id,title,officialUrl,location);
+}
+
+// Direct employers use the same plain-text analysis as Ashby. URLs are validated by the caller.
+export function formatListing(b:Board,j:Row,now:number,id:string,title:string,officialUrl:string,location:string,direct=false):OpportunityRecord|null {
+  const gh=b.provider==='greenhouse', lever=b.provider==='lever', c=row(j.categories);
   if(excludedPosting({officialUrl}) || !officialUrl || !title || !location || title.length>200 || location.length>260) return null;
   const input={title,primaryLocation:location,workplaceTypeHint:str(j.workplaceType),isRemoteHint:j.isRemote===true};
   const geo=evaluateLightweightAtsListingPromising(input);
@@ -216,7 +225,7 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
   const stamp=new Date(now).toISOString();
   const summary = description.length>360 ? description.slice(0,360).replace(/\s+\S*$/,'')+'…' : description;
   return {
-    id:'feed-'+boardKey(b)+'-'+id, title, organization:b.employer, location,
+    id:'feed-'+(direct?'direct-'+b.slug:boardKey(b))+'-'+id, title, organization:b.employer, location,
     classification:analysis.employmentType, category:analysis.category, summary,
     workMode:analysis.workMode, workModeUnspecified:!analysis.observedWorkMode,
     compensation:analysis.disclosedCompensation?.slice(0,160)||'Not disclosed', compensationType:analysis.compensationType,
@@ -230,7 +239,7 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
     ...terms,experiencePreferred:analysis.experienceRequirementLevel==='preferred',
     unknownEligibilityFields:terms.internshipAlternative ? analysis.unknownEligibilityFields.filter(f=>f!=='experience') : analysis.unknownEligibilityFields, requiredSkills:analysis.requiredSkills.slice(0,18),
     skillsAreMandatory:false,requiredExam:'None',officialUrl,applicationUrl:officialUrl,
-    sourceName:b.employer+' · '+b.provider,sourceType:'Official source',lastChecked:stamp,
+    sourceName:direct?b.employer:b.employer+' · '+b.provider,sourceType:'Official source',lastChecked:stamp,
     status:'published',createdBy:'employer-feed',verificationStatus:'needs_review'
   };
 }
