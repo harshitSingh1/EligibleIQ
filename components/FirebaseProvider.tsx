@@ -194,6 +194,7 @@ interface FirebaseContextValue {
   closeAuthModal: () => void;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
+  acceptSavedProfile: (saved: StudentProfile) => void;
   saveProfile: (updates: Partial<StudentProfile>) => Promise<void>;
   saveOrUpdateApplication: (
     opp: OpportunityRecord,
@@ -1405,6 +1406,20 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     teardownPrivateListeners,
   ]);
 
+  // Settings and the Passport editor persist through their own PATCH request.
+  // Publish the confirmed result without issuing another write.
+  const acceptSavedProfile = useCallback((saved: StudentProfile) => {
+    const identity = liveIdentityRef.current;
+    if (!identity.authenticated || !identity.canonicalUid || saved.uid !== identity.canonicalUid) return;
+    passportRevision.current += 1;
+    setProfile(saved);
+    try {
+      saveGuestProfileToStorage(saved, {ownerType:'authenticated_cache',ownerUid:saved.uid});
+    } catch {
+      // A storage restriction must not turn a confirmed server save into a failed save.
+    }
+  }, []);
+
   const saveProfile = useCallback(
     async (updates: Partial<StudentProfile>) => {
       const skillsOnly = Object.keys(updates).length === 1 && Array.isArray(updates.skills);
@@ -2166,7 +2181,9 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       firebaseUser,
       canonicalIdentity,
       db,
-      authenticatedUserSummary,
+      authenticatedUserSummary: authenticatedUserSummary && authenticatedUserSummary.uid === profile.uid && profile.displayName?.trim()
+        ? {...authenticatedUserSummary, displayName:profile.displayName.trim()}
+        : authenticatedUserSummary,
       authReady,
       isAuthReady: authReady,
       isAdmin,
@@ -2198,6 +2215,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       closeAuthModal,
       signInWithGoogle,
       signOutUser,
+      acceptSavedProfile,
       saveProfile,
       saveOrUpdateApplication,
       removeApplication,
@@ -2242,6 +2260,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       closeAuthModal,
       signInWithGoogle,
       signOutUser,
+      acceptSavedProfile,
       saveProfile,
       saveOrUpdateApplication,
       removeApplication,

@@ -266,6 +266,7 @@ export default function OpportunityRadarApp({
     retryStudentSync,
     profile: contextProfile,
     saveProfile: savePassport,
+    acceptSavedProfile,
     applications: contextApplications,
     workspace: contextWorkspace,
     deletedAppTombstones,
@@ -1707,7 +1708,9 @@ export default function OpportunityRadarApp({
         const result=await studentApiRequest<{profile:Partial<StudentProfile>}>(identity,'/api/v1/users/me','PATCH',{profile:sanitizedProfilePatch});
         if(authEpochRef.current!==saveEpoch||liveIdentityRef.current.canonicalUid!==identity.canonicalUid)return;
         if(result.profile.uid!==identity.canonicalUid)throw new Error('Profile owner mismatch.');
-        setProfile(prev=>({...prev,...result.profile}));
+        const confirmed = {...nextProfile, ...result.profile};
+        acceptSavedProfile(confirmed);
+        setProfile(confirmed);
         if (settings) return;
         showToast('Opportunity Passport synced to your account.');
       }catch{
