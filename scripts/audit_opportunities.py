@@ -54,7 +54,7 @@ def fetch(url):
 
 def read(url):
     status,final,body=fetch(url)
-    if status!=200 or final!=url: raise ValueError('unexpected response')
+    if status!=200 or final!=url: raise ValueError(f'{urlsplit(url).hostname} HTTP {status} or unexpected redirect')
     return json.loads(body)
 
 def inventory():
@@ -71,18 +71,22 @@ def inventory():
         if not batch: raise ValueError('empty catalogue page')
         cursor=meta.get('nextCursor')
     else: raise ValueError('incomplete catalogue')
-    for attempt in range(3):
+    print('Catalogue rows:',len(rows),flush=True)
+    for attempt in range(5):
         try:
             feed=[]
-            url=ORIGIN+'/api/v1/employer-feed'
+            url=ORIGIN+'/api/v1/employer-feed?audit='+str(time.time_ns())
             for _ in range(500):
                 data=read(url)
                 feed.extend(data['rows'])
-                if not data.get('nextPage'):return rows+feed
+                if not data.get('nextPage'):
+                    print('Employer feed rows:',len(feed),flush=True)
+                    return rows+feed
                 url=ORIGIN+'/api/v1/employer-feed?'+urlencode({'page':data['nextPage'],'generation':data['generation']})
-        except Exception:
-            if attempt==2:raise
-            time.sleep(10)
+        except Exception as error:
+            print('Feed attempt',attempt+1,'page',_,'after',len(feed),'rows:',type(error).__name__,str(error)[:90],flush=True)
+            if attempt==4:raise
+            time.sleep(15*(attempt+1))
     raise ValueError('incomplete employer feed')
 
 def board(pair):
