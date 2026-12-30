@@ -45,7 +45,8 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
     expect(css).toContain('body):has(.drawer[open])');
   });
   it('offers guest access and signed-in profile progress',()=>{
-    for(const label of ['Sign in','Sign up','Smart Apply','Tracker','Passport','overallPercentage','Sign out'])expect(nav).toContain(label);
+    expect(nav).not.toContain('href="/sign-up"');
+    for(const label of ['Sign in','Smart Apply','Tracker','Passport','overallPercentage','Sign out'])expect(nav).toContain(label);
   });
   it('gates admin access on verified admin state',()=>{
     expect(nav).toContain("isAdmin?[['Admin','/admin']]");
@@ -125,6 +126,6 @@ describe('Prompt 35 — EligibleIQ Navbar Redesign, Responsive Navigation & Mode
     expect(globalsCss).toContain('html:not(.dark) .border-\\[\\#1E293B\\]');
     expect(globalsCss).toContain('html:not(.dark) .border-\\[\\#24324A\\]');
     expect(globalsCss).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(designSystemSource).toContain('eiq-bento-card');
+    expect(designSystemSource).toContain('className={ui.card}');
   });
 });

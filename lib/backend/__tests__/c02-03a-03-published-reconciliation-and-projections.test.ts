@@ -246,7 +246,15 @@ function loadCorrectedDataset() {
  * - Historical publication adminAuditLogs
  */
 function buildProductionStateFixture() {
+  // Replay historical employer identities independently of today's closure registry.
   const correctedCandidates = loadCorrectedDataset();
+  for (const {candidate} of correctedCandidates) {
+    if (candidate.category!=='Jobs' && candidate.category!=='Internships') continue;
+    const fixtureUrl=(url:string)=>url.replace(/^(https:\/\/[^/]+)\//,'$1/archive-');
+    candidate.officialUrl=fixtureUrl(candidate.officialUrl);
+    if(candidate.applicationUrl)candidate.applicationUrl=fixtureUrl(candidate.applicationUrl);
+    if(candidate.id==='opp-meesho-trainee-recruitment-coord-blr')candidate.id='opp-archive-meesho-2026';
+  }
   const opportunities: Record<string, Record<string, unknown>> = {};
   const publicOpportunities: Record<string, Record<string, unknown>> = {};
   const adminAuditLogs: Record<string, Record<string, unknown>> = {};
