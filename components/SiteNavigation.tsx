@@ -21,9 +21,10 @@ export default function SiteNavigation(){
 }
 function Navigation(){
  const tab=useSearchParams().get("tab");
- const {firebaseUser,authenticatedUserSummary:user,profile,authReady,isAdmin,signOutUser}=useFirebase();
+ const {firebaseUser,authenticatedUserSummary:user,profile,authReady,isAdmin:verifiedAdmin,signOutUser}=useFirebase();
  const path=usePathname();
  const [adminUid,showAdmin]=useState('');
+ const isAdmin=verifiedAdmin||adminUid===firebaseUser?.uid;
  async function checkMenu(){
    if(!firebaseUser||isAdmin||adminUid===firebaseUser.uid)return;
    try{
@@ -52,7 +53,7 @@ function Navigation(){
  const pct=user && user.uid===profile.uid?calculatePassportCompleteness(normalizeStudentPassport(profile)).overallPercentage:0;
  const primary=[['Smart Apply','/smart-apply'],['Get Job ASAP!','/career-quest'],['Community','/community'],['Opportunities','/programs']];
  const more=explore;
- const account=[[user?.uid===profile.uid?'Passport · '+pct+'%':'Passport','/?tab=passport'],['Settings','/settings'],['Help','/help'],...(isAdmin||adminUid===firebaseUser?.uid?[['Admin','/admin']]:[])];
+ const account=[[user?.uid===profile.uid?'Passport · '+pct+'%':'Passport','/?tab=passport'],['Settings','/settings'],['Help','/help'],...(isAdmin?[['Admin','/admin']]:[])];
  const current=path==='/'&&tab?'/?tab='+tab:path;
  const display=(user?.displayName||(user?.uid===profile.uid&&profile.displayName)||user?.email?.split('@')[0]||'Student').trim();
  const photo=firebaseUser?.uid===user?.uid && firebaseUser?.photoURL?.startsWith('https://')?firebaseUser.photoURL:null;

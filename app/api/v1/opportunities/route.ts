@@ -39,7 +39,13 @@ const sharedCatalogue = unstable_cache(async () => {
 }, ['public-catalogue-v2'], {revalidate:900,tags:['public-catalogue']});
 
 async function publicSnapshot() {
-  const {payload,at}=await sharedCatalogue();
+  // Standalone handlers (including CLI checks) have no Next incremental cache.
+  const snapshot=await sharedCatalogue().catch((error:unknown)=>{
+    if(error instanceof Error && /incrementalCache missing|missing incremental cache/i.test(error.message))return null;
+    throw error;
+  });
+  if(!snapshot)return loadPublishedOpportunityCatalogue({strictVerifiedOnly:true,excludeExpired:false});
+  const {payload,at}=snapshot;
   if(Date.now()-at>86400000) throw Error('Snapshot too old');
   const rows = JSON.parse(gunzipSync(Buffer.from(payload,'base64')).toString()) as Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>;
   return rows.filter(row=>!excludedPosting(row));
