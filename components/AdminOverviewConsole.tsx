@@ -294,7 +294,7 @@ export function AdminOverviewConsole({
 
   return (
     <div className={styles.console} data-testid="admin-overview-d06">
-      {/* Editorial Console Header */}
+      <UsagePanel/>
       <motion.section
         className={styles.heroBand}
         initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
@@ -1253,4 +1253,31 @@ export function AdminOverviewConsole({
       )}
     </div>
   );
+}
+
+function UsagePanel(){
+ const [usage,update]=useState<{totals:number[];at:number}>();
+ const [message,report]=useState('Checking usage…');
+ async function refresh(){
+  try{
+   const token=await auth?.currentUser?.getIdToken();
+   if(!token)throw Error();
+   const res=await fetch('/api/v1/admin/roles?usage=1',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+   if(!res.ok)throw Error();
+   update((await res.json()).data);report('');
+  }catch{report('Usage unavailable. Check administrator access and Cloud Monitoring permissions.')}
+ }
+ useEffect(()=>{const timer=setTimeout(()=>void refresh(),0);return ()=>clearTimeout(timer)},[]);
+ return <section style={{padding:20,borderRadius:20,border:'1px solid #9573ff55'}}>
+  <strong>Firestore activity today</strong> · <button onClick={()=>void refresh()}>Refresh</button> · <a href="https://console.firebase.google.com/project/maukaloop/firestore/usage" target="_blank" rel="noreferrer">Firebase console ↗</a>
+  {message&&<p role="status">{message}</p>}
+  {usage&&<><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:16,marginBlock:12}}>
+    {['Reads','Writes','Deletes'].map((label,i)=>{
+     const n=usage.totals[i],limit=i?20000:50000;
+     return <div key={label}>{label} · {n.toLocaleString()} / {limit.toLocaleString()}
+      <progress aria-label={label} style={{display:'block',width:'100%',accentColor:n>=limit*.8?'#ef7540':'#6845ed'}} value={n} max={limit}/>
+      {n>=limit*.8&&<strong role="alert">{Math.floor(n/limit*100)}% of daily allowance</strong>}</div>
+    })}
+  </div><small>Project operations since midnight Pacific · Checked {new Date(usage.at).toLocaleTimeString()}. Counts can lag and differ from billed usage.</small></>}
+ </section>
 }

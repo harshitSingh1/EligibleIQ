@@ -1,3 +1,6 @@
+import {excludedPosting} from '@/lib/catalogue/closed-postings';
+import { unstable_cache } from 'next/cache';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import {
   CatalogueServiceError,
   loadPublishedOpportunityCatalogue,
@@ -27,24 +30,23 @@ import {
 import { getPlatformSettingsForBackend } from '@/lib/backend/settings/platform-settings-store';
 import { queryPublicOpportunities } from '@/lib/backend/services/domain-services';
 
-// Share the same public scan across pagination, sorting and search.
-// Admin mutations invalidate this namespace. Never cache failed promises.
-let scanning: Promise<Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>> | undefined;
+// One shared, compressed public snapshot behind the CDN. Never cache a failed scan.
+const sharedCatalogue = unstable_cache(async () => {
+  const rows=await loadPublishedOpportunityCatalogue({strictVerifiedOnly:true,excludeExpired:false});
+  const payload=gzipSync(JSON.stringify(rows)).toString('base64');
+  console.info('catalogue_snapshot', {published:rows.length,bytes:payload.length});
+  return {payload,at:Date.now()};
+}, ['public-catalogue-v2'], {revalidate:900,tags:['public-catalogue']});
+
 async function publicSnapshot() {
-  const ns = 'public_opportunities';
-  const key = 'public-snapshot-v1';
-  const hit = getCachedValue<Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>>(ns,key);
-  if (hit) return hit;
-  scanning ??= loadPublishedOpportunityCatalogue({strictVerifiedOnly:true,excludeExpired:false})
-    .then(rows => {
-      setCachedValue(ns,key,rows,300_000);
-      return rows;
-    }).finally(()=>{scanning=undefined});
-  return scanning;
+  const {payload,at}=await sharedCatalogue();
+  if(Date.now()-at>86400000) throw Error('Snapshot too old');
+  const rows = JSON.parse(gunzipSync(Buffer.from(payload,'base64')).toString()) as Awaited<ReturnType<typeof loadPublishedOpportunityCatalogue>>;
+  return rows.filter(row=>!excludedPosting(row));
 }
 
 export async function GET(req: NextRequest) {
-  const requestId = req.headers.get('x-request-id') || generateRequestId('opp');
+  const requestId = generateRequestId('opp');
   const clientKey = req.headers.get('x-forwarded-for') || 'anon_public_reader';
 
   const rate = checkRateLimit(`opp_list:${clientKey}`, 120, 60_000);
@@ -93,7 +95,7 @@ export async function GET(req: NextRequest) {
     ...paginationParams,
   });
 
-  const cached = getCachedValue<ReturnType<typeof queryPublicOpportunities>>(
+  const cached = sp.has("audit") ? undefined : getCachedValue<ReturnType<typeof queryPublicOpportunities>>(
     'public_opportunities',
     cacheKey
   );
@@ -141,7 +143,7 @@ export async function GET(req: NextRequest) {
       catalogue
     );
 
-  if (!cached) {
+  if (!cached && !sp.has("audit")) {
     setCachedValue('public_opportunities', cacheKey, result, 30_000);
   }
 
@@ -188,8 +190,8 @@ export async function GET(req: NextRequest) {
     {
       requestId,
       pagination: result.pagination,
-      headers: !evaluateForProfile && !req.headers.has('x-request-id') && !sp.has('audit')
-        ? {'Cache-Control':'public, max-age=0, s-maxage=300'} : undefined,
+      headers: !evaluateForProfile && !sp.has('audit')
+        ? {'Cache-Control':'public, max-age=30','Vercel-CDN-Cache-Control':'public, s-maxage=300, stale-while-revalidate=600'} : undefined,
       cacheStatus: cached ? 'HIT' : 'MISS',
     }
   );

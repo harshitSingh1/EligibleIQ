@@ -23,7 +23,7 @@ export function useEmployerFeed(enabled:boolean, refresh=0) {
         let pending=false;
         let reset=false;
         for(;;) {
-          const res=await fetch(url,{signal:controller.signal,cache:reset?'reload':'default'});
+          const res=await fetch(url,{credentials:'omit',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),cache:reset?'reload':'default'});
           if(res.status===409 && !reset) {
             reset=true;next.length=0;url='/api/v1/employer-feed';continue;
           }

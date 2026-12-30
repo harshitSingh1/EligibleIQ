@@ -1,5 +1,6 @@
 'use client';
 
+import {usePathname} from 'next/navigation';
 import {ListingAudience} from './ListingAudience';
 import React, {
   createContext,
@@ -256,6 +257,10 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     useState<AuthenticatedUserSummary | null>(null);
   const [verifiedFirebaseAdminRole, setVerifiedFirebaseAdminRole] =
     useState<VerifiedFirebaseAdminRole>('none');
+  const route = usePathname() || '/';
+  const adminPageActive = /^\/admin(\/|$)/.test(route);
+  const catalogueNeeded = adminPageActive || route === '/' || route === '/smart-apply';
+  const accountNeeded = catalogueNeeded || route === '/settings';
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [profile, setProfile] = useState<StudentProfile>(EMPTY_STUDENT_PROFILE);
@@ -388,6 +393,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       refreshSupabaseSession: refreshSupabaseServerSession,
       getCurrentFirebaseUser: () => auth?.currentUser ?? null,
       resolveFirebaseAdminRole: async (fbUser) => {
+        if (!adminPageActive) return 'none';
         try {
           const token = await fbUser.getIdToken(false);
           if (!token) return 'none';
@@ -586,15 +592,15 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
     };
-  }, [authController, teardownPrivateListeners]);
+  }, [authController, teardownPrivateListeners, adminPageActive]);
 
   // 2. Load authoritative opportunities via server catalogue APIs (public sanitized vs verified admin)
   useEffect(() => {
-    if (!authReady) return;
+    if (!catalogueNeeded || !authReady) return;
 
     const runEpoch = authEpochRef.current;
     const expectedUid = canonicalIdentity.canonicalUid;
-    const canReadAdminCatalogue =
+    const canReadAdminCatalogue = adminPageActive &&
       Boolean(firebaseUser) &&
       canPerformAdminFirestoreWrite(
         canonicalIdentity,
@@ -717,9 +723,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             params.set('cursor', nextCursor);
           }
           const publicRes = await fetch(`/api/v1/opportunities?${params.toString()}`, {
-            method: 'GET',
-            cache: 'no-store',
-            signal: controller.signal,
+            method: 'GET', credentials: 'omit',
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
           });
           if (isStale()) return;
           if (!publicRes.ok) {
@@ -788,7 +793,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       controller.abort();
     };
-  }, [authReady, canonicalIdentity, firebaseUser, showToast, catalogueRefreshNonce]);
+  }, [authReady, canonicalIdentity, firebaseUser, showToast, catalogueRefreshNonce, catalogueNeeded, adminPageActive]);
 
   const catalogueErrorRef = useRef<string | null>(null);
   useEffect(() => {
@@ -835,6 +840,15 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
     const targetUid = canonicalIdentity.canonicalUid;
     if (!targetUid) return;
+    if (!accountNeeded) {
+      const local=loadGuestDomainsForMigration(targetUid);
+      queueMicrotask(()=>{
+        if(liveIdentityRef.current.canonicalUid!==targetUid)return;
+        if(local.profile.uid===targetUid)setProfile(prev=>prev.uid===targetUid?prev:withoutDemoPassport(local.profile));
+        setApplications(prev=>prev.some(a=>a.userId===targetUid)?prev:local.applications.filter(a=>a.userId===targetUid));
+      });
+      return;
+    }
     const runEpoch = authEpochRef.current;
     const controller = new AbortController();
     let cancelled = false;
@@ -1245,7 +1259,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       controller.abort();
     };
-  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary, studentSyncNonce]);
+  }, [authReady, firebaseUser, canonicalIdentity, authenticatedUserSummary, studentSyncNonce, accountNeeded]);
 
   useEffect(() => {
     if (!studentSyncStatus.error && !catalogueError) return;
@@ -1258,7 +1272,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   }, [studentSyncStatus.error, catalogueError, refreshCatalogue, retryStudentSync]);
 
   useEffect(() => {
-    if (!authReady || studentSyncStatus.error || studentSyncStatus.syncing ||
+    if (!adminPageActive || !authReady || studentSyncStatus.error || studentSyncStatus.syncing ||
         !studentSyncStatus.syncedUid || studentSyncStatus.syncedUid !== canonicalIdentity.canonicalUid) return;
     let cancelled = false;
     const isStaleRun = () => cancelled || liveIdentityRef.current.canonicalUid !== canonicalIdentity.canonicalUid;
@@ -1317,7 +1331,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         unsubscribeReports();
       };
     }
-  }, [authReady, firebaseUser, canonicalIdentity, studentSyncStatus]);
+  }, [authReady, firebaseUser, canonicalIdentity, studentSyncStatus, adminPageActive]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);

@@ -6,6 +6,14 @@ import { getFirebaseAdminFirestore } from '@/lib/backend/firebase-admin';
 import type { VerifiedServerIdentity } from '@/lib/backend/auth/auth-service';
 import type { ApiErrorCode, PaginationMeta } from '@/lib/backend/core/api-utils';
 import { invalidateCacheNamespace } from '@/lib/backend/core/api-utils';
+import {revalidateTag} from 'next/cache';
+
+function invalidatePublicSnapshot(){
+  invalidateCacheNamespace('public_opportunities');
+  // Maintenance scripts run outside Next's request scope.
+  try { revalidateTag('public-catalogue'); }
+  catch { console.warn('Catalogue will refresh on its next scheduled revalidation'); }
+}
 import { hasAdminPermission, type AdminPermission } from '@/lib/admin/admin-engine';
 import {
   ACADEMIC_STAGES,
@@ -1535,7 +1543,7 @@ export async function upsertAdminOpportunityServer(
     return { opportunity: canonicalDoc, publicProjectionSynced };
   });
 
-  invalidateCacheNamespace('public_opportunities');
+  invalidatePublicSnapshot();
 
   return {
     opportunity: result.opportunity,
@@ -1839,7 +1847,7 @@ export async function moderateOpportunityServer(
     return { opportunity: updatedRecord, publicProjectionSynced };
   });
 
-  invalidateCacheNamespace('public_opportunities');
+  invalidatePublicSnapshot();
 
   return {
     opportunity: result.opportunity,
@@ -2055,7 +2063,7 @@ export async function reconcileLegacyCatalogueServer(
     }
   }
 
-  invalidateCacheNamespace('public_opportunities');
+  invalidatePublicSnapshot();
 
   const afterLoad = await loadAdminOpportunityCatalogue(actor, {
     db,
@@ -3613,7 +3621,7 @@ export async function reconcilePublicProjectionsServer(
     }
   }
 
-  invalidateCacheNamespace('public_opportunities');
+  invalidatePublicSnapshot();
   const auditAfter = await auditPublicProjectionsServer(actor, { db, nowIso });
 
   return {
@@ -3828,7 +3836,7 @@ export async function applyPublishedReconciliationMutationServer(
     return { opportunity: parsedNext, publicProjectionSynced };
   });
 
-  invalidateCacheNamespace('public_opportunities');
+  invalidatePublicSnapshot();
 
   return {
     opportunity: result.opportunity,

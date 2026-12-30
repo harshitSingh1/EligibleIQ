@@ -1,3 +1,5 @@
+import {getFirebaseAdminApp} from '@/lib/backend/firebase-admin';
+import {readUsage} from './usage';
 import { NextRequest } from 'next/server';
 import { AdminRole } from '@/lib/admin/admin-engine';
 import {
@@ -77,6 +79,16 @@ export async function GET(req: NextRequest) {
     return jsonError(permCheck.errorCode, permCheck.message, { requestId });
   }
 
+  if(req.nextUrl.searchParams.get('usage')==='1'){
+    try {
+      const app=getFirebaseAdminApp();
+      if(!app?.options.projectId||!app.options.credential)throw Error();
+      const metrics=await readUsage(app.options.projectId,app.options.credential);
+      return jsonSuccess(metrics,{requestId});
+    }catch{
+      return jsonError('UPSTREAM_UNAVAILABLE','Usage data unavailable.',{requestId,status:503});
+    }
+  }
   const registryResult = await listDurableAdminRoles();
   if (!registryResult.ok) {
     return jsonError('EXTERNAL_PROVIDER_UNCONFIGURED', registryResult.message, {

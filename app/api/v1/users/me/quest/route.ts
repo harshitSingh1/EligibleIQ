@@ -53,7 +53,8 @@ export async function POST(req:NextRequest){
   const identity=(gid:string)=>hash(gid+':'+uid)
   const logs=()=>user?.data?JSON.parse(user.data).days:{}
   if(action==='save'){
-   if(version!==revision)return 409
+   // A response can be lost after commit. Only acknowledge identical retries.
+   if(version!==revision)return typeof data==='string'&&user?.data===data?{version:revision}:409
    if(typeof data!=='string'||!data.startsWith('{')||!JSON.parse(data)?.days)return 400
    const days=JSON.parse(data).days
    const docs=ids.length?await tx.getAll(...ids.map(gid=>groups.doc(gid))):[]

@@ -1,6 +1,7 @@
 'use client'
 import {useState,useEffect,useCallback,useRef} from 'react'
 import {useFirebase} from '@/components/FirebaseProvider'
+import {journal,record,type Snapshot} from './offline'
 import {timerKey} from '@/components/QuestTimer'
 import {prompts,areas,tracks,plan,today,question,period,type State,type Day} from './plan'
 import ideas from './ideas.json'
@@ -51,13 +52,13 @@ export default function Page(){
  const call=useCallback(async(body:object)=>{
   const headers:Record<string,string>={'Content-Type':'application/json','x-expected-account-uid':owner||''}
   if(firebaseUser)headers.Authorization='Bearer '+await firebaseUser.getIdToken()
-  const r=await fetch('/api/v1/users/me/quest',{method:'POST',headers,body:JSON.stringify(body)})
+  const r=await fetch('/api/v1/users/me/quest',{signal:AbortSignal.timeout(9000),method:'POST',headers,body:JSON.stringify(body)})
   if(!r.ok)throw Error(String(r.status))
   return r.json()
  },[owner,firebaseUser])
  const stage=profile.academicStage
  const track=stage?.startsWith('Early')||(!stage&&profile.experienceMonths>0)?tracks[2]:stage==='Recent Graduate'?tracks[1]:tracks[0]
- return <main className="quest">{authReady&&owner?<World key={owner} owner={owner} call={call} track={track} tech={/computer|software|coding|python|java|engineering|data science/i.test([profile.branch,profile.skills].join(' '))} applied={applications.filter(a=>a.appliedAt&&today(new Date(a.appliedAt))===today()).length}/>:<p>Opening your journey…</p>}</main>
+ return <main className="quest">{authReady&&owner?<World key={owner} owner={owner} call={call} track={track} tech={/computer|software|coding|python|java|engineering|data science/i.test([profile.branch,profile.skills].join(' '))} applied={applications.filter(a=>(owner==='guest'||a.userId===owner)&&a.appliedAt&&today(new Date(a.appliedAt))===today()).length}/>:<p>Opening your journey…</p>}</main>
 }
 function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=>Promise<any>,track:string,tech:boolean,applied:number}){
  const guest=owner==='guest',storage='eiq.quest1:'+owner
@@ -65,6 +66,37 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  useEffect(()=>{passport.current={track,tech}},[track,tech])
  const [state,set]=useState<State>(),[error,fail]=useState(''),[busy,wait]=useState(false)
  const version=useRef('0'),lock=useRef(false)
+ const cached=useRef<Snapshot|undefined>(undefined)
+ const [offline,status]=useState(''),[conflict,block]=useState(false)
+ async function put(next?:Snapshot){
+  cached.current=await journal(owner,{expected:cached.current?.stamp,next})
+ }
+ function issue(e:unknown){
+  if(String(e).includes('409')){
+   block(true);status('Progress changed elsewhere. Download your copy before switching versions.')
+  }else status('Saved on this device. Sync will retry automatically.')
+ }
+ async function flush(){
+  const pending=cached.current
+  if(!pending?.pending)return
+  const result=await call({action:'save',version:pending.version,data:pending.data})
+  version.current=result.version
+  await put(record(result.version,pending.data,false))
+  status('')
+ }
+ async function retry(){
+  if(guest||lock.current||conflict)return
+  if(!cached.current?.pending){location.reload();return}
+  lock.current=true;wait(true)
+  try{await flush()}catch(e){issue(e)}finally{lock.current=false;wait(false)}
+ }
+ useEffect(()=>{
+  if(guest||!offline||conflict)return
+  const attempt=()=>{if(cached.current?.pending&&document.visibilityState==='visible'&&navigator.onLine)void retry()}
+  const timer=setInterval(attempt,120000)
+  window.addEventListener('online',attempt)
+  return ()=>{clearInterval(timer);window.removeEventListener('online',attempt)}
+ },[offline,conflict,owner])
  const [tab,go]=useState('Today'),[goalsOpen,showGoals]=useState(false)
  const [adding,setAdding]=useState(false)
  const [single,selectTile]=useState('')
@@ -78,7 +110,27 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
   let alive=true
   async function load(){
    try{
-    const result=guest?{data:localStorage.getItem(storage),version:'0'}:await call({action:'load'})
+    let result:{version:string,data?:string|null}={version:'0'}
+    if(guest)result.data=localStorage.getItem(storage)
+    else {
+     const local=await journal(owner).catch(()=>undefined)
+     if(!alive)return
+     cached.current=local
+     if(local?.pending){
+      result=local
+      status('Saved on this device. Sync pending.')
+     }else{
+      try{
+       result=await call({action:'load'})
+       if(!alive)return
+       if(result.data)await put(record(result.version,result.data,false)).catch(e=>{if(String(e).includes('409'))issue(e)})
+      }catch(e){
+       if(/40[13]/.test(String(e)))throw e
+       result=local??{version:'0'}
+       status(local?'Showing your last saved progress.':'Cloud progress unavailable. New entries stay here until sync.')
+      }
+     }
+    }
     if(!alive)return
     version.current=result.version
     const loaded=result.data?JSON.parse(result.data):{...blank,stage:passport.current.track,tech:passport.current.tech}
@@ -92,6 +144,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
     const draft=JSON.parse(sessionStorage.getItem(storage+'stageDraft')||'null')
     if(draft&&draft.version===version.current&&loaded.step===draft.step&&loaded.step<5)Object.assign(loaded,draft.values)
     set(loaded)
+    if(cached.current?.pending)void retry()
     if(location.hash.includes('.')||location.hash==='#challenge'||(!guest&&sessionStorage.getItem('eligibleiq.pending.challenge')))go('Challenge')
    }catch{if(alive)fail('Couldn’t open your progress. Sign in with a verified account or reload.')}
   }
@@ -110,7 +163,18 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
   try{
    const data=JSON.stringify(next)
    if(guest)localStorage.setItem(storage,data)
-   else version.current=(await call({action:'save',version:version.current,data})).version
+   else {
+    if(conflict){fail('Resolve the conflicting copy before saving.');return false}
+    try{await put(record(version.current,data,true))}
+    catch(e){
+     if(String(e).includes('409')){issue(e);return false}
+     version.current=(await call({action:'save',version:version.current,data})).version
+     status('');set(next);return true
+    }
+    set(next)
+    try{await flush()}catch(e){issue(e)}
+    return true
+   }
    set(next);return true
   }catch(e){fail(String(e).includes('409')?'Your progress changed in another tab. Reload before saving.':'Couldn’t save. Check your connection and try again.');return false}
   finally{lock.current=false;wait(false)}
@@ -208,6 +272,9 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  </nav>
  <div className="qcontent">
 
+ {offline&&<p role="status" style={{padding:'12px 16px',borderRadius:16,background:'#f2edff',color:'#352266'}}>{offline} {!conflict?<button disabled={busy} onClick={()=>void retry()}>Retry</button>:<>
+ <a download="career-quest.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(state))}>Download my copy</a>{' '}
+ <button onClick={async()=>{if(confirm('Discard unsynced progress on this device and load the latest version?')){try{await put();location.reload()}catch{fail('Another tab changed this copy. Reload first.')}}}}>Use latest copy</button></>}</p>}
  {error&&<p role="alert">{error} <button onClick={()=>location.reload()}>Reload</button></p>}
 
  {tab==='Today'&&<>
