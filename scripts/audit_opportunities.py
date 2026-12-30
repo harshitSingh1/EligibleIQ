@@ -54,14 +54,19 @@ def fetch(url):
 
 def read(url):
     status,final,body=fetch(url)
+    if status!=200 and url.startswith(ORIGIN+'/'):
+        try:
+            error=json.loads(body).get('error',{})
+            print('Error code:',re.sub('[^A-Z_0-9]','',error.get('code',''))[:64],flush=True)
+        except Exception:pass
     if status!=200 or final!=url: raise ValueError(f'{urlsplit(url).hostname} HTTP {status} or unexpected redirect')
     return json.loads(body)
 
-def inventory():
+def catalogue():
     rows=[]
     cursor=None
     for page in range(1,501):
-        params={'page':page,'pageSize':200,'includeExpired':'true'}
+        params={'page':page,'pageSize':200,'includeExpired':'true','audit':time.time_ns()}
         if cursor: params['cursor']=cursor
         result=read(ORIGIN+'/api/v1/opportunities?'+urlencode(params))
         batch=result['data']['opportunities']
@@ -72,7 +77,10 @@ def inventory():
         cursor=meta.get('nextCursor')
     else: raise ValueError('incomplete catalogue')
     print('Catalogue rows:',len(rows),flush=True)
-    for attempt in range(5):
+    return rows
+
+def employer_feed():
+    for attempt in range(3):
         try:
             feed=[]
             url=ORIGIN+'/api/v1/employer-feed?audit='+str(time.time_ns())
@@ -81,11 +89,11 @@ def inventory():
                 feed.extend(data['rows'])
                 if not data.get('nextPage'):
                     print('Employer feed rows:',len(feed),flush=True)
-                    return rows+feed
+                    return feed
                 url=ORIGIN+'/api/v1/employer-feed?'+urlencode({'page':data['nextPage'],'generation':data['generation']})
         except Exception as error:
             print('Feed attempt',attempt+1,'page',_,'after',len(feed),'rows:',type(error).__name__,str(error)[:90],flush=True)
-            if attempt==4:raise
+            if attempt==2:raise
             time.sleep(15*(attempt+1))
     raise ValueError('incomplete employer feed')
 
@@ -168,8 +176,24 @@ def audit(rows):
         return list(pool.map(check,zip(rows,keys)))
 
 def main():
-    rows=inventory()
-    if not rows:raise ValueError('empty public inventory')
+    rows=[]
+    unavailable=[]
+    for source in [catalogue,employer_feed]:
+        for attempt in range(2):
+            try:
+                batch=source()
+                if not batch:raise ValueError('empty inventory')
+                rows.extend(batch)
+                break
+            except Exception as exc:
+                print(source.__name__,type(exc).__name__,str(exc)[:100],flush=True)
+                if attempt==1:unavailable.append(source.__name__)
+                else:time.sleep(10)
+    seen={row['id'] for row in rows}
+    fallback=json.loads(Path('data/verified-opportunity-candidates-c02-03a.json').read_text())['candidates']
+    extra=[dict(row,deadline='',deadlineExactAt='') for row in fallback if row['id'] not in seen]
+    print('Public rows:',len(rows),'extra fallback rows:',len(extra),'Unavailable:',unavailable,flush=True)
+    rows.extend(extra)
     results=audit(rows)
     blocked=set(json.loads(BLOCKS.read_text()))
     new=set()
@@ -179,12 +203,13 @@ def main():
         if key:new.add(key)
         elif state!='deadline' and re.fullmatch(r'[\w.-]{1,180}',rid,re.ASCII):new.add('id:'+rid)
     new-=blocked
-    report={'auditTime':dt.datetime.now(dt.timezone.utc).isoformat(),'count':len(results),
+    report={'unavailable':unavailable,'auditTime':dt.datetime.now(dt.timezone.utc).isoformat(),'count':len(results),
             'summary':{s:sum(x[1]==s for x in results) for s in sorted({x[1] for x in results})},
             'results':[{'id':rid,'state':state} for rid,state,k in results]}
     Path('availability-report.json').write_text(json.dumps(report,indent=2))
     print('Audited',len(results),report['summary'],'new exclusions',len(new))
     if len(new)>max(5,len(rows)*.15):raise ValueError('abnormal closure volume, suppressions held')
+    if unavailable:print('::warning::Incomplete inventory: '+', '.join(unavailable))
     if new:BLOCKS.write_text(json.dumps(sorted(blocked|new),indent=2)+'\n')
 
 if __name__=='__main__':main()
