@@ -966,9 +966,9 @@ export function OpportunityDiscoveryWorkspace({
                     )
                   }
                 >
-                  <option value="All">All Verified &amp; Partner Sources</option>
+                  <option value="All">All listing sources</option>
                   <option value="official_only">Official Portals Only</option>
-                  <option value="verified_all">All Verified Sources</option>
+                  <option value="verified_all">Catalogue sources</option>
                 </SelectInput>
               </div>
 
@@ -1213,7 +1213,7 @@ export function OpportunityDiscoveryWorkspace({
                   value="recently_verified"
                   className="bg-[var(--eiq-surface)]"
                 >
-                  Sort: Recently Verified
+                  Sort: Recently checked
                 </option>
                 <option
                   value="stipend_high_to_low"

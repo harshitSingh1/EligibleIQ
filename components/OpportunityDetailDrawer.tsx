@@ -407,7 +407,7 @@ const reason = outcome==='potential_mismatch'
           trustSummary.unavailableExplanation && (
             <InlineAlert
               variant="warning"
-              title="Source Temporarily Unreachable · Showing Last Verified Details"
+              title="Source Temporarily Unreachable · Showing saved details"
               message={trustSummary.unavailableExplanation}
             />
           )}

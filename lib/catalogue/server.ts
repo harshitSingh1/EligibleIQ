@@ -1,3 +1,4 @@
+import {excludedPosting} from './closed-postings';
 import {suppressImport} from './job-maintenance';
 import { randomUUID } from 'node:crypto';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
@@ -1473,6 +1474,9 @@ export async function upsertAdminOpportunityServer(
       updatedAt: nowIso,
     };
 
+    if (targetStatus === 'published' && excludedPosting(canonicalDoc)) {
+      throw new CatalogueServiceError('VALIDATION_ERROR', 'This posting has closed. Use a new posting for a new hiring cycle.', 400);
+    }
     tx.set(oppRef, stripUndefined(canonicalDoc));
 
     let publicProjectionSynced = false;

@@ -965,7 +965,7 @@ export function EligibleIQHomepage({
               errorMessage={catalogueError}
               lastUpdatedAt={catalogueLastUpdatedAt}
               onRefresh={onRetryCatalogue}
-              label="Verified catalogue"
+              label="Opportunity catalogue"
             />
           </div>
         ) : null}
@@ -1047,7 +1047,7 @@ export function EligibleIQHomepage({
             skeleton="cards"
             skeletonCount={3}
             testId="homepage-catalogue-loading"
-            title="Checking verified opportunities"
+            title="Loading opportunities"
             description="Loading published opportunities from the live catalogue. Synthetic records are never shown."
           />
         ) : isOffline || catalogueError ? (
@@ -1074,7 +1074,7 @@ export function EligibleIQHomepage({
             variant="section"
             headingLevel="h3"
             testId="homepage-catalogue-empty"
-            title="No verified listings to preview right now"
+            title="No openings to preview right now"
             description="Open Discover to check the full catalogue, or explore recurring annual programs meanwhile."
             onSecondaryAction={() => onExploreOpportunities()}
             secondaryActionLabel="Open Discover"

@@ -1,3 +1,4 @@
+import {closedNotice,excludedPosting} from '../catalogue/closed-postings';
 import {hiringContact} from './hiring-contact';
 import {descriptionTerms} from '../passport/listing-terms';
 import type { OpportunityRecord } from '../opportunities-data';
@@ -182,7 +183,7 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
   const officialUrl=destination(b,id,gh?j.absolute_url:lever?j.hostedUrl:j.jobUrl);
   const c=row(j.categories);
   const location=str(gh?row(j.location).name:lever?c.location:j.location);
-  if(!officialUrl || !title || !location || title.length>200 || location.length>260) return null;
+  if(excludedPosting({officialUrl}) || !officialUrl || !title || !location || title.length>200 || location.length>260) return null;
   const input={title,primaryLocation:location,workplaceTypeHint:str(j.workplaceType),isRemoteHint:j.isRemote===true};
   const geo=evaluateLightweightAtsListingPromising(input);
   if(geo.isExplicitlySeniorTitle || !['india_explicit','india_remote_eligible'].includes(geo.geographicStatus)) return null;
@@ -191,7 +192,7 @@ export function toOpening(b:Board,raw:unknown,now:number):OpportunityRecord|null
     ? captureAtsNoticeHtml([str(j.description)||str(j.descriptionPlain),...parts,str(j.additional)||str(j.additionalPlain)].join(' '))
     : captureAtsNoticePlain(str(j.descriptionPlain));
   const description=capture.text;
-  if(!capture.complete || description.length<60 || /\b(?:no longer accepting applications|position has been filled|applications are closed)\b/i.test(description)) return null;
+  if(!capture.complete || description.length<60 || closedNotice(description)) return null;
   const range=row(j.salaryRange);
   const salary=range.currency==='INR' && typeof range.min==='number' && typeof range.max==='number'
     ? '₹'+range.min.toLocaleString('en-IN')+' – ₹'+range.max.toLocaleString('en-IN')+' '+str(range.interval) : '';

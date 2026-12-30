@@ -1,3 +1,4 @@
+import {excludedPosting} from './closed-postings';
 import {
   ACADEMIC_STAGES,
   INITIAL_OPPORTUNITIES,
@@ -889,6 +890,7 @@ export function hasRecordedVerificationEvidence(opp: OpportunityRecord): boolean
  * - Rejects records with unsafe URLs.
  */
 export function isLivePublicRecord(opp: OpportunityRecord): boolean {
+  if (excludedPosting(opp)) return false;
   if (opp.status !== 'published') return false;
   if (opp.isDemoData === true) return false;
   if (opp.quarantinedForReview === true) return false;

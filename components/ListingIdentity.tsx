@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BadgeCheck, Building2, GraduationCap, Landmark } from 'lucide-react';
+import { Building2, GraduationCap, Landmark } from 'lucide-react';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
 import s from './ListingIdentity.module.css';
 
@@ -46,7 +46,6 @@ export function Identity({record:o,logo}:{record:OpportunityRecord;logo?:string}
     <EmployerLogo record={o} logo={logo}/>
     <div><strong>{o.organization}</strong>
       <div className={s.labels}><span>{o.category}</span>
-      {o.verificationStatus==='officially_verified' && <b><BadgeCheck size={15}/>Verified</b>}
       {o.id.startsWith('feed-') && <span>Employer feed</span>}
       {o.isDemoData && <b>Demo</b>}</div>
     </div>

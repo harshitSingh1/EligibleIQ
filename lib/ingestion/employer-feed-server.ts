@@ -107,6 +107,8 @@ export async function refreshEmployerFeed() {
       const counts={raw:0,rejected:0,duplicates:0};
       try {
         const rows=await fetchBoard(b,counts);
+        if(!('url' in b) && store[key]?.rows.length && !counts.raw && !sources[key]?.failures)
+          throw Error('Empty board needs a second observation');
         const checked=Date.now();
         store[key]={checked,rows};
         sources[key]={attempted,checked,failures:0,kept:rows.length,...('url' in b?{}:counts)};

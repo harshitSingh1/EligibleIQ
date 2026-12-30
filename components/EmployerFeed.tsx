@@ -2,7 +2,8 @@
 import {vacancyKey,withListingTerms} from '@/lib/passport/listing-terms';
 import { useEffect,useState } from 'react';
 import type { OpportunityRecord } from '@/lib/opportunities-data';
-import { getOpportunityDeadlineEndMs } from '@/lib/opportunities-data';
+import {excludedPosting} from '@/lib/catalogue/closed-postings';
+import {isOpportunityDeadlineExpired, getOpportunityDeadlineEndMs } from '@/lib/opportunities-data';
 
 export function useEmployerFeed(enabled:boolean, refresh=0) {
   const [unavailable,setUnavailable]=useState(false);
@@ -67,6 +68,7 @@ export function mergeEmployerFeed(catalogue:OpportunityRecord[], feed:Opportunit
   const current=feed.filter(o=>Date.parse(o.lastChecked)>now-48*3600000);
   const byKey=new Map(current.map(o=>[vacancyKey(o),o]));
   for(const original of [...catalogue,...current]) {
+    if(excludedPosting(original)||isOpportunityDeadlineExpired(original,new Date(now||Date.now())))continue;
     const source=vacancyKey(original);
     const update=source && !original.id.startsWith('feed-') ? byKey.get(source) : undefined;
     const originalTerms=withListingTerms(original,update);

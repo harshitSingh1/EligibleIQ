@@ -1,0 +1,64 @@
+name: Public opportunity audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/audit_opportunities.py
+      - .github/workflows/public-opportunity-audit.yml
+  schedule:
+    - cron: '39 2,14 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-opportunity-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p 'test_audit_opportunities.py'
+      - run: python3 scripts/audit_opportunities.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: availability-report
+          path: availability-report.json
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exclusions
+          path: data/closed-postings.json
+          retention-days: 1
+  persist:
+    needs: audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exclusions
+          path: data
+      - name: Save only the reviewed-format exclusion list
+        run: |
+          python3 - <<'PY'
+          import json,re,subprocess
+          path='data/closed-postings.json'
+          old=json.loads(subprocess.check_output(['git','show','HEAD:'+path]))
+          new=json.load(open(path))
+          assert isinstance(new,list) and set(old)<=set(new)
+          assert all(re.fullmatch(r'(?:id:[\w.-]{1,180}|(?:lever|greenhouse|ashby|smartrecruiters):[\w-]+:[\w-]+)',k,re.ASCII) for k in new)
+          PY
+          git diff --quiet -- data/closed-postings.json && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/closed-postings.json
+          git commit -m 'Exclude closed opportunity IDs' -- data/closed-postings.json
+          git push origin HEAD:main

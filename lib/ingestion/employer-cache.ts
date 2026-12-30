@@ -1,3 +1,4 @@
+import {excludedPosting} from '../catalogue/closed-postings';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {getOpportunityDeadlineEndMs, type OpportunityRecord} from '../opportunities-data';
 
@@ -11,7 +12,7 @@ export function decodeFeed(value:unknown):FeedStore {
 
 export function currentFeedRows(store:FeedStore,now:number) {
   return Object.values(store).filter(s=>now-s.checked<48*3600_000).flatMap(s=>s.rows)
-    .filter(o=>(getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)>now);
+    .filter(o=>!excludedPosting(o)&&(getOpportunityDeadlineEndMs(o.deadline,o.deadlineExactAt)??Infinity)>now);
 }
 
 export interface SourceState {
