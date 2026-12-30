@@ -1,0 +1,48 @@
+name: Check employer career pages
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/career-pages.py', '.github/workflows/career-pages.yml']
+  schedule:
+    - cron: '17 1,13 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: career-pages
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install playwright==1.56.0 && playwright install chromium
+      - run: python scripts/career-pages.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: career-results
+          path: careers.json
+          retention-days: 1
+  publish:
+    needs: collect
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: career-results
+          path: results
+      - run: |
+          test -f results/careers.json && test ! -L results/careers.json
+          python -c "import json; assert isinstance(json.load(open('results/careers.json')),dict)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w results/careers.json)
+          tree=$(printf "100644 blob %s\tcareers.json\n" "$blob" | git mktree)
+          parent=()
+          if git fetch --depth=1 origin career-snapshot; then parent=(-p FETCH_HEAD); fi
+          commit=$(git commit-tree "$tree" "${parent[@]}" -m "Refresh public employer listings")
+          git push origin "$commit:refs/heads/career-snapshot"
