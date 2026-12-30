@@ -28,3 +28,11 @@ test('single-field missions preserve formatting and validate links',()=>{
  assert.equal(parseMission({body:'https://example.org\n'.repeat(6)}),null)
  assert.equal(parseMission({body:'   '}),null)
 })
+
+test('daily reminders are optional and fit a goal',()=>{
+ const body='Practice'
+ assert.equal(parseMission({body,ask:'  Ready? '})?.ask,'Ready?')
+ assert.equal(parseMission({body,ask:'  '})?.ask,undefined)
+ assert.equal(parseMission({body,ask:'x'.repeat(181)}),null)
+ assert.equal(parseMission({body,ask:'one\ntwo'}),null)
+})

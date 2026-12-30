@@ -49,8 +49,23 @@ export async function POST(req:NextRequest){
   const user=(await tx.get(self)).data()
   const ids:string[]=user?.ids||[]
   const revision=user?.version||'0'
-  if(action==='load')return {version:revision,data:user?.data}
+  if(action==='load')return {version:revision,data:user?.data,hasGroups:ids.length>0}
   const identity=(gid:string)=>hash(gid+':'+uid)
+  // Claim today's prompts atomically across tabs and devices. Never return future missions.
+  if(action==='prompts'){
+   const seen:string[]=user?.askDay===current&&Array.isArray(user?.asked)?user.asked:[]
+   const unseen=ids.filter(gid=>!seen.includes(gid))
+   const docs=unseen.length?await tx.getAll(...unseen.map(gid=>groups.doc(gid))):[]
+   const prompts=[]
+   for(const doc of docs){
+    const g=doc.data() as Group|undefined
+    if(!g?.members[identity(doc.id)]||current<g.start||current>g.end)continue
+    const ask=scheduleFor(g,current)[current]?.ask
+    if(ask)prompts.push({id:doc.id,name:g.name,ask,day:current})
+   }
+   if(prompts.length)tx.set(self,{askDay:current,asked:[...seen,...prompts.map(p=>p.id)]},{merge:true})
+   return {prompts}
+  }
   const logs=()=>user?.data?JSON.parse(user.data).days:{}
   if(action==='save'){
    // A response can be lost after commit. Only acknowledge identical retries.

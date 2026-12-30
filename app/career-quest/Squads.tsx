@@ -205,6 +205,7 @@ function SocialBoard({g,busy,act}:{g:Group,busy:boolean,act:(action:string,field
  </form>}</div>}
  {mission&&!panel&&<>
  <MissionText body={missionBody(mission)}/>
+ {mission.ask&&<p className="askSummary"><MessageCircleMore size={17}/>{mission.ask}</p>}
  <div className="qrow voteRow">{reactions.map((vote,i)=><button key={vote} aria-label={vote+' · '+g.counts[i]} disabled={busy} aria-pressed={g.vote===vote} onClick={()=>act('react',{id,vote,day:current})}><span key={String(g.vote===vote)}>{vote}</span>{g.counts[i]||null}</button>)}</div>
  </>}
  </article>
@@ -236,6 +237,15 @@ function MissionText({body}:{body:string}){
  })}</div>
 }
 function MissionEditor({mission}:{mission?:Mission}){
+ const [asking,toggleAsk]=useState(Boolean(mission?.ask))
+ const [ask,setAsk]=useState(mission?.ask||'')
+ const [example,rotateExample]=useState(0)
+ const suggestions=['Did you complete this challenge today?', 'Don’t break today’s streak', 'Finish the project by today']
+ useEffect(()=>{
+  if(!asking||ask)return
+  const tick=setInterval(()=>rotateExample(n=>(n+1)%3),3500)
+  return ()=>clearInterval(tick)
+ },[asking,ask])
  const [body,write]=useState(()=>missionBody(mission))
  const [preview,show]=useState(false)
  const box=useRef<HTMLTextAreaElement>(null)
@@ -271,8 +281,12 @@ function MissionEditor({mission}:{mission?:Mission}){
   const Icon=[Heading2,Bold,List,Link2][i]
   return <button key={name} title={name} aria-label={name} type="button" disabled={preview} onMouseDown={e=>e.preventDefault()} onClick={()=>format(name)}><Icon size={17}/></button>
  })}
+ <button type="button" aria-pressed={asking} onClick={()=>toggleAsk(!asking)}><MessageCircleMore size={16}/>Ask?</button>
  <button type="button" aria-pressed={preview} onClick={()=>show(!preview)}><Eye size={15}/>{preview?'Edit':'Preview'}</button>
  </div>
+ {asking&&<label className="askEditor">Remind everyone to complete the task
+ <input name="ask" autoFocus required maxLength={180} pattern={'.*\\S.*'} placeholder={suggestions[example]} value={ask} onChange={e=>setAsk(e.target.value)}/>
+ <small>Shown once to each member on the mission date · {ask.length}/180</small></label>}
  <textarea hidden={preview} name="body" ref={box} aria-label="Mission text" rows={6} placeholder="What’s the plan for today?" value={body} onChange={e=>write(e.target.value)}/>
  {preview&&<MissionText body={body}/>}
  </div>

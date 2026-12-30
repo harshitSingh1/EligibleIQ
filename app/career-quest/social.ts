@@ -1,16 +1,19 @@
 export const statuses=['Online','Available to collaborate','Need help','Completed for today']
 export const reactions=['🔥','❤️','👏','💪','🚀']
-export type Mission={body?:string,heading:string,paragraph:string,bullets:string[],links:string[]}
+export type Mission={ask?:string,body?:string,heading:string,paragraph:string,bullets:string[],links:string[]}
 export type Social={note?:string,until?:number,status?:string,statusDay?:string,vote?:string,voteDay?:string}
 export function parseMission(input:Record<string,string>):Mission|null{
  if(typeof input.body==='string'){
+  if(input.ask!==undefined&&typeof input.ask!=='string')return null
+  const ask=input.ask?.trim()
+  if(ask&&(ask.length>180||/[\r\n]/.test(ask)))return null
   const body=input.body.trim()
   const links=body.match(/https?:\/\/[^\s)]+/gi)||[]
   if(!body||new TextEncoder().encode(JSON.stringify({body})).length>1500||links.length>5)return null
   for(const link of links){
    try{const url=new URL(link);if(url.protocol!=='https:'||url.username||url.password)return null}catch{return null}
   }
-  return {body,heading:'',paragraph:'',bullets:[],links:[]}
+  return {body,...(ask?{ask}:{}),heading:'',paragraph:'',bullets:[],links:[]}
  }
  const {heading,paragraph,bullets,links}=input
  if(![heading,paragraph,bullets,links].every(x=>typeof x==='string')||!heading.trim()||heading.length>100||paragraph.length>500)return null

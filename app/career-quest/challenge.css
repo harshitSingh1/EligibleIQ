@@ -254,3 +254,37 @@
 .quest .goalTask input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:#623de7;cursor:pointer}
 .quest .goalTask button{display:grid;place-items:center;min-width:40px;min-height:40px;padding:6px}
 .quest .goalTask button:last-child:hover{background:#ffe3ea;color:#ab1942}
+
+.weekStrip,.dayDots,.goalTop,.goalTop strong{display:flex;align-items:center;gap:10px}
+.weekStrip{flex-wrap:wrap;font-size:clamp(.86rem,1.2vw,1.05rem);letter-spacing:-.02em}
+.weekStrip>span{opacity:.35}
+.dayDots{position:relative;gap:4px;min-height:34px;cursor:help;border-radius:8px}
+.dayDots i{width:clamp(12px,1.2vw,17px);aspect-ratio:1;border-radius:4px;background:#b5bac9;box-shadow:inset 0 -2px 2px #1a1b4c20}
+.dayDots [data-kind=active]{background:#1bb579}
+.dayDots [data-kind=missed]{background:#ef5965}
+.dayDots [data-kind=today]{background:transparent;border:2px solid #9771ed}
+.dayDots span{position:absolute;top:100%;right:0;z-index:5;background:#221943;color:white;font-size:13px;white-space:nowrap;border-radius:10px;padding:7px 10px;pointer-events:none;opacity:0;transform:translateY(-5px);transition:.18s}
+.dayDots:is(:hover,:focus) span{opacity:1;transform:none}
+.quest .goalBox{padding:clamp(14px,2vw,24px);background:linear-gradient(140deg,var(--tint),transparent 55%),var(--eiq-surface);box-shadow:0 10px 32px #4f29900d;border-radius:24px}
+.goalTop strong{margin-right:auto;font-size:1.1rem}
+.goalTop svg{color:#9063ef}
+.goalTop span{font-size:13px;font-weight:650}
+.quest .goalTop button{min-height:36px;padding:8px;border-radius:12px}
+.goalProgress{width:100%;height:6px;display:block;appearance:none;accent-color:#754fe8;margin:12px 0 16px;border:none;border-radius:9px;overflow:hidden}
+.goalProgress::-webkit-progress-bar{background:#a790da40}
+.goalProgress::-webkit-progress-value{background:linear-gradient(90deg,#885bff,#18c195);transition:width .3s}
+.quest .goalTask{border:1px solid var(--eiq-border);border-radius:16px;background:var(--eiq-surface);padding:5px 8px 5px 13px;margin-top:7px}
+.quest .goalTask button{border:none;background:transparent}
+.quest .goalTask:has(input:checked){background:#18b9870c;border-color:#18b98755}
+.quest .goalTask label span{min-width:0}
+.quest .goalTask label small{letter-spacing:normal}
+.quest .dailyAsk{margin:auto;width:min(430px,92vw);border:1px solid var(--eiq-border);background:radial-gradient(ellipse at top right,#9666ff30,transparent 60%),var(--eiq-surface);color:inherit;padding:clamp(20px,4vw,32px);border-radius:26px;box-shadow:0 24px 90px #13095144}
+.dailyAsk::backdrop{background:#160c3c77;backdrop-filter:blur(5px)}
+.dailyAsk h2{line-height:1.2;font-size:clamp(1.45rem,4vw,2rem);margin:12px 0 24px;overflow-wrap:anywhere}
+.dailyAsk .qrow button{flex:auto}
+.askMark{display:grid;place-items:center;width:54px;height:54px;border-radius:18px;color:white;background:linear-gradient(145deg,#b088ff,#5026d9);box-shadow:0 7px 15px #6b48e532;margin-bottom:18px}
+.quest .askEditor,.askSummary{display:block;padding:12px;background:var(--tint);border-radius:14px;margin:10px}
+.quest .askEditor small{display:block;letter-spacing:normal;text-transform:none}
+.askSummary svg{display:inline;vertical-align:middle;margin-right:7px}
+@media(prefers-reduced-motion:no-preference){.dailyAsk[open],.goalTask,.askEditor{animation:questReveal .25s ease-out backwards}}
+@keyframes questReveal{from{opacity:0;transform:translateY(6px)}}

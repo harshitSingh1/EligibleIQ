@@ -60,6 +60,25 @@ export default function Page(){
  const track=stage?.startsWith('Early')||(!stage&&profile.experienceMonths>0)?tracks[2]:stage==='Recent Graduate'?tracks[1]:tracks[0]
  return <main className="quest">{authReady&&owner?<World key={owner} owner={owner} call={call} track={track} tech={/computer|software|coding|python|java|engineering|data science/i.test([profile.branch,profile.skills].join(' '))} applied={applications.filter(a=>(owner==='guest'||a.userId===owner)&&a.appliedAt&&today(new Date(a.appliedAt))===today()).length}/>:<p>Opening your journey…</p>}</main>
 }
+type Reminder={id:string;name:string;ask:string;day:string}
+const missionDay=()=>new Date(Date.now()+19800000).toISOString().slice(0,10)
+function DailyAsk({item,busy,onAnswer}:{item:Reminder;busy:boolean;onAnswer:(add:boolean)=>Promise<boolean>}){
+ const ref=useRef<HTMLDialogElement>(null)
+ const [failed,warn]=useState(false)
+ useEffect(()=>{
+  const el=ref.current!
+  el.showModal()
+  return ()=>el.close()
+ },[])
+ return <dialog ref={ref} className="dailyAsk" aria-labelledby="askText" onCancel={e=>{e.preventDefault();if(!busy)void onAnswer(false)}}>
+  <div className="askMark"><Target size={30}/></div>
+  <small>{item.name} · Today’s mission</small>
+  <h2 id="askText">{item.ask}</h2>
+  {failed&&<p role="alert">Couldn’t save your goal. Please try again.</p>}
+  <div className="qrow"><button disabled={busy} onClick={()=>void onAnswer(false)}>Okay !!</button>
+  <button className="qmain" disabled={busy} onClick={async()=>warn(!await onAnswer(true))}><Plus size={17}/>Add to Goals</button></div>
+ </dialog>
+}
 function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=>Promise<any>,track:string,tech:boolean,applied:number}){
  const guest=owner==='guest',storage='eiq.quest1:'+owner
  const passport=useRef({track,tech})
@@ -104,13 +123,26 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  const [idea,roll]=useState(()=>ideas[Math.floor(Math.random()*ideas.length)].id)
  const [review,respond]=useState('')
  const [seen,remember]=useState<number[]>([])
+ const [reminders,queue]=useState<Reminder[]>([])
+ const [groupDay,changeDay]=useState(missionDay)
+ const [hasGroups,enablePrompts]=useState(false)
+ const askCall=useRef(call)
+ useEffect(()=>{askCall.current=call},[call])
+ useEffect(()=>{
+  if(guest||!hasGroups)return
+  let live=true
+  const timer=setTimeout(()=>{
+   askCall.current({action:'prompts'}).then(({prompts})=>{if(live)queue(prompts||[])}).catch(()=>{})
+  },0)
+  return ()=>{live=false;clearTimeout(timer)}
+ },[guest,hasGroups,groupDay])
  const [now,refresh]=useState(today())
- useEffect(()=>{const t=setInterval(()=>refresh(today()),30000);return ()=>clearInterval(t)},[])
+ useEffect(()=>{const t=setInterval(()=>{refresh(today());changeDay(missionDay())},30000);return ()=>clearInterval(t)},[])
  useEffect(()=>{
   let alive=true
   async function load(){
    try{
-    let result:{version:string,data?:string|null}={version:'0'}
+    let result:{version:string,data?:string|null;hasGroups?:boolean}={version:'0'}
     if(guest)result.data=localStorage.getItem(storage)
     else {
      const local=await journal(owner).catch(()=>undefined)
@@ -132,6 +164,7 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
      }
     }
     if(!alive)return
+    enablePrompts(!guest&&result.hasGroups!==false)
     version.current=result.version
     const loaded=result.data?JSON.parse(result.data):{...blank,stage:passport.current.track,tech:passport.current.tech}
     if(!loaded.stageFlow){
@@ -207,7 +240,10 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  const s=state,q=question(s),a=s.answers,goal=a[0],ready=s.step===5
  const path=plan(goal,s.tech),options=[...new Set([...path,...s.custom,...areas])]
  const [monday]=period('Week',0)
- const week=Object.entries(s.days).filter(([d])=>d>=monday&&d<=now)
+ const week=Object.entries(s.days).filter(([d,entries])=>d>=monday&&d<=now&&Object.values(entries).some(e=>e.minutes>0||e.count>0||e.note?.trim()))
+ const weekDays=Array.from({length:7},(_,i)=>{const day=new Date(monday+'T12:00:00');day.setDate(day.getDate()+i);return today(day)})
+ const activeLabel=week.length+' active '+(week.length===1?'day':'days')+' this week'
+ const prompt=reminders.find(p=>p.day===groupDay)
  const mins=week.reduce((n,[,d])=>n+total(d),0)
  const update=(patch:Partial<State>)=>save({...s,...patch})
  const answer=(v:string)=>set({...s,answers:[a[0],a[1],...a.slice(2,s.step+1),v,...a.slice(s.step+2)]})
@@ -271,6 +307,15 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
  {['Today','Challenge','Level Up','Insights'].map((t,i)=>{const Icon=[CalendarDays,Swords,Layers,ChartNoAxesColumn][i];return <button key={t} aria-pressed={tab===t} onClick={()=>{go(t);window.scrollTo({top:0})}}><i><Icon size={19}/></i><span>{t}<small aria-hidden="true">{['Log your time','Team up with friends','Find a project','Review your progress'][i]}</small></span></button>})}
  </nav>
  <div className="qcontent">
+ {prompt&&<DailyAsk key={prompt.id+prompt.day} item={prompt} busy={busy} onAnswer={async add=>{
+  if(add){
+   const id=now+':mission:'+prompt.id+':'+prompt.day
+   if(!s.resolutions?.[id]&&!await update({resolutions:{...s.resolutions,[id]:{text:prompt.ask,done:false}}}))return false
+   if(ready&&tab==='Today'&&index===-2)showGoals(true)
+  }
+  queue(prev=>prev.filter(item=>item!==prompt))
+  return true
+ }}/>} 
 
  {offline&&<p role="status" style={{padding:'12px 16px',borderRadius:16,background:'#f2edff',color:'#352266'}}>{offline} {!conflict?<button disabled={busy} onClick={()=>void retry()}>Retry</button>:<>
  <a download="career-quest.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(state))}>Download my copy</a>{' '}
@@ -279,14 +324,21 @@ function World({owner,call,track,tech,applied}:{owner:string,call:(body:object)=
 
  {tab==='Today'&&<>
  {ready&& <div className="qhero">
- <div><small>CAREER QUEST　 /　{ready?s.stage:'WELCOME'}</small>
- <h1>{ready?'Your week,':'Where are you'} <em>{ready?'in motion.':'headed?'}</em></h1>
- {ready?<><p>{week.length} active {week.length===1?'day':'days'} this week</p><h3>{duration(mins)} logged</h3>
- <div className="qrow"><button aria-expanded={goalsOpen} onClick={()=>showGoals(!goalsOpen)}><Target size={17}/> My goals</button><button onClick={()=>begin()}>Edit day</button></div></>:<p>Five questions. A weekly plan built around your time, your goals and the work you enjoy.</p>}
+ <div>
+ <div className="weekStrip"><strong>{duration(mins)} logged</strong><span aria-hidden>/</span>
+ <div className="dayDots" tabIndex={0} role="group" aria-label={activeLabel}>
+ {weekDays.map(day=>{
+  const kind=week.some(([d])=>d===day)?'active':day<now?'missed':day===now?'today':'upcoming'
+  return <i key={day} data-kind={kind} role="img" aria-label={stamp(day,{weekday:'long'})+' · '+kind}/>
+ })}
+ <span role="tooltip">{activeLabel}</span></div></div>
+ <h1>Your week, <em>in motion.</em></h1>
+ <div className="qrow"><button className="qmain" onClick={()=>begin()}>What did you do today? <ArrowRight size={16}/></button>
+ <button aria-expanded={goalsOpen} onClick={()=>showGoals(!goalsOpen)}><Target size={17}/> My goals</button></div>
  </div>
  <div className="qsky" data-active={week.length} aria-hidden><div className="qland"><i/><i/><i/><i/><i/><i/><Rocket size={55}/></div></div>
  </div>}
- {ready&&index===-2&&<Goals key={now} now={now} expanded={goalsOpen} busy={busy} values={s.resolutions||{}} save={resolutions=>update({resolutions})} close={()=>showGoals(false)}/>}
+ {ready&&(index===-2||goalsOpen)&&<Goals key={now} now={now} expanded={goalsOpen} busy={busy} values={s.resolutions||{}} save={resolutions=>update({resolutions})} close={()=>showGoals(!goalsOpen)}/>}
  {ready&&index===-2&&<div className="qtiles todayTiles">
  {[...new Set(['Coding','Projects','Applications',...Object.keys(s.days[now]||{})])].map(k=>{
   const v=s.days[now]?.[k]
@@ -462,11 +514,16 @@ function Goals({now,expanded,busy,values,save,close}:{now:string,expanded:boolea
   }
  }
  if(!expanded&&!periods.some(k=>tasks(k).length)&&!removed)return null
+ const shown=expanded?active:periods.flatMap(tasks)
+ const done=shown.filter(([,item])=>item.done).length
  return <div className="goalBox">
+ <div className="goalTop"><strong><Target size={19}/> My goals</strong>
+ <span>{done} of {shown.length} done</span>
+ <button aria-label={expanded?'Close goals':'Add a task'} onClick={close}>{expanded?<Minus size={17}/>:<Plus size={17}/>}</button></div>
+ <progress className="goalProgress" aria-label="Goals completed" max={shown.length||1} value={done}/>
  {expanded&&<>
  <div className="qrow">{periods.map(k=><button type="button" key={k} aria-pressed={period===k} onClick={()=>{if(editing)reset();setPeriod(k)}}>{k===now?'Today':'This year'}</button>)}
- <small>{active.filter(([,item])=>item.done).length} of {active.length} done</small>
- <button type="button" onClick={()=>{reset();close()}}>Close</button></div>
+</div>
  <form className="goalComposer" onSubmit={submit}>
  <input ref={input} aria-label={editing?'Edit task':'New task'} maxLength={180} value={text} onChange={e=>edit({...draft,[period]:e.target.value})} placeholder={period===now?'What do you want to do today?':'What do you want to do this year?'}/>
  <button className="qmain" disabled={busy||!text.trim()}>{editing?<><Check size={16}/>Save</>:<><Plus size={16}/>Add</>}</button>
