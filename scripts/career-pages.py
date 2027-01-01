@@ -4,6 +4,7 @@ from urllib.parse import urlsplit, urljoin
 from playwright.async_api import async_playwright
 
 sites = {
+ 'cisin': ('https://career.cisin.com/', r'/job/([a-z0-9-]+)/?'),
  'codework': ('https://interview.codeworktechnology.com/jobs', r'/jobs/(\d+)'),
  'dpworld': ('https://ehpv.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs', r'/hcmUI/CandidateExperience/en/sites/CX_1/job/(\d+)/?'),
  'agentanalytics': ('https://www.agentanalytics.ai/careers', r'/careers/([\w-]+)/?'),
@@ -61,6 +62,44 @@ async def scan(browser, key):
                 if not loc or not re.search('apply',body,re.I):
                     continue
                 rows.append(dict(id=mid[1],url=href,title=title.strip(),location=loc[1],description=body[:2500],deadline=''))
+            return rows
+        if key=='cisin':
+            cards=await page.locator('a[href*="/job/"]').evaluate_all("""els=>els.map(a=>{
+                let b=a.parentElement;
+                while(b && !b.innerText.includes('Exp:')) b=b.parentElement;
+                return [a.href,b?.innerText||''];
+            })""")
+            for href,label in cards:
+                u=urlsplit(href)
+                m=re.fullmatch(pattern,u.path)
+                if not m or u.netloc!=urlsplit(root).netloc or not re.search(india,label,re.I):
+                    continue
+                exp=re.search(r'Exp:\s*(\d+)',label,re.I)
+                if exp and int(exp[1])<=2:
+                    links[m[1]]=urljoin(root,u.path)
+            for ident,url in links.items():
+                try:
+                    await visit(url)
+                    if page.url.rstrip('/')!=url.rstrip('/'):
+                        continue
+                    title=(await page.locator('h1').first.inner_text(timeout=2000)).strip()
+                    body=(await page.locator('body').inner_text()).split(title,1)[-1]
+                    exp=re.search(r'\bExperience\s+(\d+)\s*[-–—]\s*(\d+)\s*years?',body,re.I)
+                    loc=re.search(r'\bLocation\s+(.{1,220}?)\s+Experience\b',body,re.I|re.S)
+                    date=re.search(r'Open through\s+(\d{4}-\d\d-\d\d)',body,re.I)
+                    if not exp or int(exp[1])>2 or not loc or not re.search(india,loc[1],re.I):
+                        continue
+                    if not date or not re.search('Apply now',body[:1200],re.I) or re.search(closed,body,re.I):
+                        continue
+                    city=re.search(india,loc[1],re.I)[1]
+                    summary=re.split('Apply now',body,flags=re.I)[0].strip()
+                    overview=re.split('Role overview',body,flags=re.I)[-1].strip()
+                    desc=f'Experience: {exp[1]}-{exp[2]} years\n{summary}\n{overview}'
+                    rows.append(dict(id=ident,url=url,title=title,location=city+', India' if city.lower()!='india' else city,
+                                     description=desc[:5000],deadline=date[1]))
+                except Exception as error:
+                    print(key,ident,type(error).__name__)
+            print('CIS candidates',len(links),'open',len(rows),flush=True)
             return rows
         if key=='codework':
             for href in dict.fromkeys(await page.locator('a[href*="/jobs/"]').evaluate_all("els=>els.map(a=>a.href)")):
