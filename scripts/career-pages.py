@@ -4,6 +4,7 @@ from urllib.parse import urlsplit, urljoin
 from playwright.async_api import async_playwright
 
 sites = {
+ 'codework': ('https://interview.codeworktechnology.com/jobs', r'/jobs/(\d+)'),
  'dpworld': ('https://ehpv.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs', r'/hcmUI/CandidateExperience/en/sites/CX_1/job/(\d+)/?'),
  'agentanalytics': ('https://www.agentanalytics.ai/careers', r'/careers/([\w-]+)/?'),
  'web3task': ('https://web3task.com/career/jobs', r'/career/jobs/read\?id=(\d+)&type=[\w%-]+'),
@@ -60,6 +61,39 @@ async def scan(browser, key):
                 if not loc or not re.search('apply',body,re.I):
                     continue
                 rows.append(dict(id=mid[1],url=href,title=title.strip(),location=loc[1],description=body[:2500],deadline=''))
+            return rows
+        if key=='codework':
+            for href in dict.fromkeys(await page.locator('a[href*="/jobs/"]').evaluate_all("els=>els.map(a=>a.href)")):
+                parts=urlsplit(href)
+                match=re.fullmatch(pattern,parts.path)
+                if not match or parts.netloc!=urlsplit(root).netloc:
+                    continue
+                job_id=match[1]
+                url=root+'/'+job_id
+                try:
+                    await visit(url)
+                    if page.url.rstrip('/')!=url:
+                        continue
+                    title=(await page.locator('h1').first.inner_text(timeout=2500)).strip()
+                    body=await page.locator('body').inner_text()
+                    if not re.search(r'\bOpen now\b',body,re.I) or re.search(closed,body,re.I):
+                        continue
+                    if not await page.locator('a[href$="/register?job='+job_id+'"]').first.is_visible():
+                        continue
+                    def field(name):
+                        found=re.search(r'(?im)^\s*'+name+r'\s*:?\s*([^\n]+)',body)
+                        return found[1].strip() if found else ''
+                    loc,exp,pay,edu=map(field,['Location','Experience','Salary','Education'])
+                    info=body.split(title,1)[-1].split('Apply for this role')[0].strip()
+                    if not loc or not exp or len(info)<60:
+                        continue
+                    desc=f'Experience: {exp}\nEducation: {edu}\n{info}'
+                    date=field('(?:Application deadline|Closing date|Apply before|Apply by)')
+                    rows.append(dict(id=job_id,url=url,title=title,location=loc,description=desc[:12000],
+                                     deadline=date,salary=pay))
+                except Exception as error:
+                    print(key,job_id,type(error).__name__)
+            print('Codework open postings',len(rows),flush=True)
             return rows
         if not pattern:
             await page.locator('h3').first.wait_for(state='attached',timeout=10000)
