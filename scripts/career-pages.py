@@ -80,15 +80,16 @@ async def scan(browser, key):
                         continue
                     if not await page.locator('a[href$="/register?job='+job_id+'"]').first.is_visible():
                         continue
-                    def field(name):
-                        found=re.search(r'(?im)^\s*'+name+r'\s*:?\s*([^\n]+)',body)
+                    def field(name,section):
+                        found=re.search(r'(?im)^\s*'+name+r'\s*:?\s*([^\n]+)',section)
                         return found[1].strip() if found else ''
-                    loc,exp,pay,edu=map(field,['Location','Experience','Salary','Education'])
-                    info=body.split(title,1)[-1].split('Apply for this role')[0].strip()
+                    details=re.split('Apply for this role',body,flags=re.I)[-1]
+                    loc,exp,pay,edu=[field(name,details) for name in ['Location','Experience','Salary','Education']]
+                    info=re.split('Apply for this role',body.split(title,1)[-1],flags=re.I)[0].strip()
                     if not loc or not exp or len(info)<60:
                         continue
                     desc=f'Experience: {exp}\nEducation: {edu}\n{info}'
-                    date=field('(?:Application deadline|Closing date|Apply before|Apply by)')
+                    date=field('(?:Application deadline|Closing date|Apply before|Apply by)',body)
                     rows.append(dict(id=job_id,url=url,title=title,location=loc,description=desc[:12000],
                                      deadline=date,salary=pay))
                 except Exception as error:

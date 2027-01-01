@@ -50,3 +50,15 @@ test('DP World closes at its exact Apply Before time',()=>{
   expect(rows('03:59 AM')).toEqual([]);
   expect(rows('04:01 AM')[0].deadlineExactAt).toBe('2026-12-30T04:01:00.000Z');
 });
+
+test('Codework binds each role to its own live posting and excludes senior and expired listings',()=>{
+  const item={title:'Android Developer',id:'14',url:'https://interview.codeworktechnology.com/jobs/14',location:'Remote',
+    description:'Experience: 0-3 years\nEducation: Bachelors or Masters\nBuild native Android applications using Kotlin and Java, test and maintain existing apps.',salary:'10k-25k',deadline:''};
+  const rows=(patch:Partial<typeof item>)=>renderRows('codework',{checked:now,sources:{codework:[{...item,...patch}]}},now);
+  expect(rows({})[0]?.compensation).toContain('10k-25k');
+  expect(rows({id:'9'})).toEqual([]);
+  expect(rows({deadline:'2026-12-29'})).toEqual([]);
+  expect(rows({description:item.description+' Experience: 5–8+ years'})).toEqual([]);
+  expect(rows({description:item.description+' Applications are closed.'})).toEqual([]);
+  expect(renderRows('codework',{checked:now,sources:{codework:[]}},now)).toEqual([]);
+});

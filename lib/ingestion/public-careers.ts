@@ -4,6 +4,7 @@ import {captureAtsNoticeHtml} from './ats-eligibility-and-relevance';
 import {closingDate,formatListing} from './employer-feed';
 
 const rules = {
+  codework:['Codework Technology',/^https:\/\/interview\.codeworktechnology\.com\/jobs\/(\d+)$/],
   dpworld:['DP World',/^https:\/\/ehpv\.fa\.em2\.oraclecloud\.com\/hcmUI\/CandidateExperience\/en\/sites\/CX_1\/job\/(\d+)\/?$/],
   agentanalytics:['AgentAnalytics.AI',/^https:\/\/www\.agentanalytics\.ai\/careers\/([\w-]+)\/?$/],
   web3task:['Web3Task',/^https:\/\/web3task\.com\/career\/jobs\/read\?(?=(?:type=[\w%-]+&)?id=(\d+)(?:&|$))(?:id=\d+&type=[\w%-]+|type=[\w%-]+&id=\d+)$/],
@@ -53,7 +54,7 @@ export function internships(html:string,now:number){
   return [...result.values()];
 }
 
-interface Listing {id:string;title:string;url:string;description:string;location:string;deadline:string}
+interface Listing {salary?:string;id:string;title:string;url:string;description:string;location:string;deadline:string}
 interface Snapshot {checked:number;sources:Partial<Record<Key,Listing[]>>}
 export function renderRows(key:Key,data:Snapshot,now:number) {
   if(!Number.isFinite(data.checked)||data.checked>now||now-data.checked>=24*3600000)return [];
@@ -79,8 +80,17 @@ export function renderRows(key:Key,data:Snapshot,now:number) {
       if(excludedPosting({id})||(getOpportunityDeadlineEndMs(date)??Infinity)<=now)return [];
       return [unspecifiedInternship(id,item.title,item.description.replace(/\s*APPLY NOW\s*$/i,''),date,data.checked,employer,item.url)];
     }
+    const remote=key==='codework'&&/^remote$/i.test(item.location);
+    if(key==='codework'&&(/\bexperience\s*:\s*(?:[3-9]|\d{2,})(?:\s*(?:[-–—+]|to)|\s*(?:years?|yrs?)\b|\s*$)/im.test(item.description)
+        ||/\b(?:[3-9]|\d{2,})\s*(?:[-–—]|to)\s*\d+\+?\s*years?\b/i.test(item.description)))return [];
+    const location=remote?'Remote · India-based employer (work region unspecified)':item.location;
     const o=formatListing({provider:'ashby',slug:key,employer},{descriptionPlain:item.description,applicationDeadline:date,employmentType:internship?'Internship':''},
-      now,item.id,item.title,item.url,item.location,true);
+      now,item.id,item.title,item.url,location,true);
+    if(o&&key==='codework'){
+      if(remote)o.workMode='Remote';
+      if(item.salary&&/^[\d.,kK₹\s–-]+$/.test(item.salary)&&item.salary.length<=35)
+        o.compensation=item.salary+' (as listed, pay period unspecified)';
+    }
     return o&&!excludedPosting(o)?[{...o,lastChecked:new Date(data.checked).toISOString()}]:[];
   });
 }
