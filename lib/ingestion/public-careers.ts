@@ -4,6 +4,7 @@ import {captureAtsNoticeHtml} from './ats-eligibility-and-relevance';
 import {closingDate,formatListing} from './employer-feed';
 
 const rules = {
+  kraya:['Kraya',/^https:\/\/www\.kraya\.io\/careers\/jobs\?job=([\w-]+)$/],
   cisin:['Cyber Infrastructure (CIS)',/^https:\/\/career\.cisin\.com\/job\/([a-z0-9-]+)\/?$/],
   codework:['Codework Technology',/^https:\/\/interview\.codeworktechnology\.com\/jobs\/(\d+)$/],
   dpworld:['DP World',/^https:\/\/ehpv\.fa\.em2\.oraclecloud\.com\/hcmUI\/CandidateExperience\/en\/sites\/CX_1\/job\/(\d+)\/?$/],

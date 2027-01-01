@@ -209,7 +209,13 @@ export function formatListing(b:Board,j:Row,now:number,id:string,title:string,of
   const analysis=analyzeAtsPosting({...input,provider:b.provider,descriptionText:description,
     employmentTypeHint:str(lever?c.commitment:j.employmentType),
     explicitCompensationText: salary || (/(?:₹|INR)/i.test(advertised)?advertised:'')});
-  if(!analysis.eligibleForStudentStaging || 
+  // These three reviewed Kraya roles list no minimum. Preserve unknown experience.
+  const reviewed=direct && b.slug==='kraya' && analysis.audienceCategory==='experience_unknown' &&
+    !/\b(?:\d+\+?\s*years?|(?:prior )?experience (?:is )?(?:required|mandatory))\b/i.test(description) &&
+    ((id==='client-support-001' && title==='Client Support Executive') ||
+     (id==='job-001' && title==='Customer Success & Demo Specialist') ||
+     (id==='job-002' && title==='Vendor Onboarding Associate'));
+  if((!analysis.eligibleForStudentStaging && !reviewed) ||
     (analysis.minExperienceMonths??0)>24 || !['india_explicit','india_remote_eligible'].includes(analysis.geographicStatus)) return null;
   // Titles can carry stricter requirements than the body returned by a board.
   const titleMinimum=title.match(/\b(\d{1,2})(?:\+|\s*(?:-|–|to)\s*\d{1,2})?\s*(?:yrs?|years?)\b/i);

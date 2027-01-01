@@ -79,3 +79,25 @@ test('CIS keeps a posting through its last day and rejects removed, closed or ex
   expect(rows({url:'https://career.cisin.com/'})).toEqual([]);
   expect(renderRows('cisin',{checked:now,sources:{cisin:[]}},now)).toEqual([]);
 });
+
+test('Kraya keeps distinct query IDs and removes closed, expired and experienced jobs',()=>{
+  const item={title:'Frontend Developer Intern',id:'frontend-intern-001',url:'https://www.kraya.io/careers/jobs?job=frontend-intern-001',
+    location:'Nagpur, India',description:'6 Months\nExperience: 0 years\nBuild and test frontend applications with React, Tailwind and TypeScript during this internship.',deadline:''};
+  const rows=(patch:Partial<typeof item>)=>renderRows('kraya',{checked:now,sources:{kraya:[{...item,...patch}]}},now);
+  expect(rows({})[0]?.officialUrl).toBe(item.url);
+  expect(rows({})[0]?.deadline).toBe('Unspecified');
+  expect(rows({id:'other'})).toEqual([]);
+  expect(rows({url:'https://www.kraya.io/careers/jobs'})).toEqual([]);
+  expect(rows({deadline:'2026-12-29'})).toEqual([]);
+  expect(rows({description:item.description+' Applications are closed.'})).toEqual([]);
+  expect(rows({title:'Backend Developer',description:'Experience: 3+ years of experience developing backend services and building APIs for web platforms.'})).toEqual([]);
+  expect(renderRows('kraya',{checked:now,sources:{kraya:[]}},now)).toEqual([]);
+});
+
+test('Kraya reviewed roles retain unknown experience and stop matching when requirements change',()=>{
+  const item={id:'job-002',title:'Vendor Onboarding Associate',url:'https://www.kraya.io/careers/jobs?job=job-002',
+    location:'Nagpur, India',description:'Support vendors with product uploads, verification and account onboarding. Bachelor’s degree or equivalent experience.',deadline:''};
+  const rows=(extra:string)=>renderRows('kraya',{checked:now,sources:{kraya:[{...item,description:item.description+extra}]}},now);
+  expect(rows('')[0]?.experienceRequirementStatus).toBe('unknown');
+  expect(rows(' Experience: 4+ years required.')).toEqual([]);
+});
