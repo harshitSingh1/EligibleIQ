@@ -38,7 +38,7 @@ async def scan(browser, key):
                     await page.locator('a[href*="/job/"]').first.wait_for(state='attached',timeout=10000)
                 except Exception:
                     print('DP World search:',(await page.locator('body').inner_text())[:160])
-                for href,label in await page.locator('a[href*="/job/"]').evaluate_all("els=>els.map(a=>[a.href,a.closest('li')?.innerText||a.innerText])"):
+                for href,label in await page.locator('a[href*="/job/"]').evaluate_all("els=>els.map(a=>[a.href,a.closest('li')?.innerText||a.parentElement.innerText])"):
                     u=urlsplit(href)
                     m=re.fullmatch(pattern,u.path)
                     if m and u.netloc==urlsplit(root).netloc and re.search(india,label,re.I):
@@ -99,10 +99,77 @@ async def scan(browser, key):
             await page.wait_for_timeout(2000)
         print(key, 'discovered', len(links), flush=True)
         candidates = sorted(links.items(),key=lambda x: not re.search(junior,x[1][1],re.I))
-        for ident,(path,label) in candidates[:24]:
+        for idx,(ident,(path,label)) in enumerate(candidates[:40 if key=='dpworld' else 24]):
             try:
                 url = urljoin(root,path)
                 await visit(url)
+                if key=='dpworld':
+                    try:
+                        await page.get_by_text(re.compile(r'^apply now or not re.match(pattern,page.url.split(urlsplit(root).netloc)[-1]):
+                    continue
+                content = await page.locator('body').inner_text()
+                text = re.split(r'\n(?:similar jobs|related jobs|other jobs you might like)\b',content,flags=re.I)[0]
+                if key=='dpworld':
+                    if not re.search(r'\bapply now\b',text,re.I) or not re.search(india,text[:900],re.I):
+                        continue
+                    text=re.sub(r'(?i)skip to main content\.?', '',text).strip()
+                if re.search(closed,text,re.I) or not re.search(r'\bapply(?: now)?\b',text,re.I):
+                    continue
+                job = {}
+                for raw in await page.locator('script[type="application/ld+json"]').all_text_contents():
+                    try:
+                        obj = json.loads(raw)
+                        if isinstance(obj,dict) and obj.get('@type')=='JobPosting':
+                            job = obj
+                            break
+                    except ValueError:
+                        pass
+                title = job.get('title') or await page.locator('h1,h2').first.inner_text(timeout=1500)
+                if key=='dpworld':
+                    title=job.get('title') or (await page.title()).split(' - DP World')[0]
+                    if idx<3:
+                        print('Oracle title',title[:160])
+                if key=='agentanalytics':
+                    title = label.split('View role')[-1].strip(' :\n') if 'View role' in label else title
+                title = re.sub(r'^Job Title:\s*','',title.strip(),flags=re.I)
+                loc = re.search(india,text[:1200],re.I) or re.search(india,label,re.I) or re.search(r'Location:\s*([^\n]*'+india+r'[^\n]*)',text,re.I)
+                if not loc or not re.search(junior,title+' '+text,re.I) or len(title)>170:
+                    continue
+                if re.search(r'\b(senior|principal|lead|manager|director|staff)\b',title,re.I):
+                    continue
+                if key=='agentanalytics':
+                    text=text.split('Careers at AgentAnalytics.AI')[-1].split('Apply for this role')[0].strip()
+                if key=='accenture':
+                    text=text.split('Access Application')[-1].strip()
+                body = re.sub(r'\S+@\S+', '',text)
+                if key=='dpworld' and 'Apply Before' in body:
+                    body='Apply Before '+body.split('Apply Before')[-1].strip()[:32]+'\n'+body
+                rows.append(dict(id=ident,url=url,title=title,location=loc[1].strip(),description=body[:12000],
+                                 deadline=job.get('validThrough') or ''))
+            except Exception as error:
+                print(key,ident,type(error).__name__)
+    except Exception as error:
+        print(key,type(error).__name__)
+    finally:
+        await ctx.close()
+    print(key,'candidates',len(rows),flush=True)
+    return rows
+
+async def main():
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        data = dict(zip(sites,await asyncio.gather(*(scan(browser,k) for k in sites))))
+        await browser.close()
+        print('Results:', {k:len(v) for k,v in data.items()},flush=True)
+    with open('careers.json','w') as output:
+        json.dump(dict(checked=int(time.time()*1000),sources=data),output,ensure_ascii=False)
+
+asyncio.run(main())
+,re.I)).first.wait_for(timeout=4000)
+                    except Exception:
+                        pass
+                    if idx<3:
+                        print('Oracle listing',ident,label[:130],urlsplit(page.url).path,(await page.locator('body').inner_text())[:230],flush=True)
                 if ident not in page.url or not re.match(pattern,page.url.split(urlsplit(root).netloc)[-1]):
                     continue
                 content = await page.locator('body').inner_text()

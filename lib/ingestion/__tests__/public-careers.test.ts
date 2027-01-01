@@ -31,3 +31,22 @@ test('separate CC&L requisitions keep their individual application links',()=>{
   expect(postings[0].officialUrl).toContain('?gh_jid=10');
   expect(mergeEmployerFeed([],postings,now)).toHaveLength(2);
 });
+
+test('shared career pages only accept active matching roles, including remove and expiry',()=>{
+  const item={title:'Software Developer Intern',id:'software-developer-intern',url:'https://eulogik.com/careers',location:'Bhopal, India',
+    description:'Internship. Develop new web applications with JavaScript, React and Python and contribute to active projects.',deadline:''};
+  const rows=(items:typeof item[])=>renderRows('eulogik',{checked:now,sources:{eulogik:items}},now);
+  expect(rows([item])).toHaveLength(1);
+  expect(rows([])).toEqual([]);
+  expect(rows([{...item,description:item.description+' Apply before 2026-11-30'}])).toEqual([]);
+  expect(rows([{...item,url:'https://eulogik.com/'}])).toEqual([]);
+  expect(rows([{...item,description:item.description+' Applications are closed.'}])).toEqual([]);
+});
+
+test('DP World closes at its exact Apply Before time',()=>{
+  const rows=(time:string)=>renderRows('dpworld',{checked:now,sources:{dpworld:[{title:'Software Engineering Intern',id:'42',
+    url:'https://ehpv.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/42',location:'Mumbai, India',
+    description:'Build and maintain software engineering projects with Python during this internship. Apply Before 12/30/2026, '+time,deadline:''}]}},now);
+  expect(rows('03:59 AM')).toEqual([]);
+  expect(rows('04:01 AM')[0].deadlineExactAt).toBe('2026-12-30T04:01:00.000Z');
+});
