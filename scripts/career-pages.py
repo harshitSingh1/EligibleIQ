@@ -4,6 +4,7 @@ from urllib.parse import urlsplit, urljoin
 from playwright.async_api import async_playwright
 
 sites = {
+ 'kraya': ('https://www.kraya.io/careers/jobs', r'/careers/jobs\?job=([\w-]+)'),
  'cisin': ('https://career.cisin.com/', r'/job/([a-z0-9-]+)/?'),
  'codework': ('https://interview.codeworktechnology.com/jobs', r'/jobs/(\d+)'),
  'dpworld': ('https://ehpv.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs', r'/hcmUI/CandidateExperience/en/sites/CX_1/job/(\d+)/?'),
@@ -62,6 +63,37 @@ async def scan(browser, key):
                 if not loc or not re.search('apply',body,re.I):
                     continue
                 rows.append(dict(id=mid[1],url=href,title=title.strip(),location=loc[1],description=body[:2500],deadline=''))
+            return rows
+        if key=='kraya':
+            for href in await page.locator('a[href*="job="]').evaluate_all('els=>els.map(a=>a.href)'):
+                u=urlsplit(href)
+                m=re.fullmatch(pattern,u.path+'?'+u.query)
+                if m and u.netloc==urlsplit(root).netloc:
+                    links[m[1]]=root+'?job='+m[1]
+            for ident,url in links.items():
+                try:
+                    await visit(url)
+                    if page.url!=url or not await page.get_by_role('button',name='Send application').is_visible():
+                        continue
+                    text=await page.locator('body').inner_text()
+                    if re.search(closed,text,re.I) or not re.search('About this role',text,re.I):
+                        continue
+                    title=(await page.locator('h2').first.inner_text(timeout=2000)).strip()
+                    details=text.split(title,1)[-1]
+                    header,desc=re.split('About this role',details,maxsplit=1,flags=re.I)
+                    loc=re.search(india,header,re.I)
+                    if not loc or not title or len(header)>500:
+                        continue
+                    desc=re.split(r'(?im)^\s*(?:apply for|your application|full name|first name|application form|apply now)',desc)[0].strip()
+                    exp=re.search(r'Experience:\s*(\d+)',header,re.I)
+                    if len(desc)<60 or (exp and int(exp[1])>2):
+                        continue
+                    date=re.search(r'(?:deadline|apply by|open through|closing date)\s*:?\s*([^\n]+)',details,re.I)
+                    rows.append(dict(id=ident,url=url,title=title,location=loc[1]+', India',
+                                     description=(header.strip()+'\n'+desc)[:6000],deadline=date[1].strip() if date else ''))
+                except Exception as error:
+                    print(key,ident,type(error).__name__)
+            print('Kraya positions',len(links),'candidates',len(rows),flush=True)
             return rows
         if key=='cisin':
             cards=await page.locator('a[href*="/job/"]').evaluate_all("""els=>els.map(a=>{
