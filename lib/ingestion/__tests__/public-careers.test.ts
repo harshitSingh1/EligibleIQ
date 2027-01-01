@@ -62,3 +62,20 @@ test('Codework binds each role to its own live posting and excludes senior and e
   expect(rows({description:item.description+' Applications are closed.'})).toEqual([]);
   expect(renderRows('codework',{checked:now,sources:{codework:[]}},now)).toEqual([]);
 });
+
+test('CIS keeps a posting through its last day and rejects removed, closed or experienced roles',()=>{
+  const item={id:'qa-internship-jobs',url:'https://career.cisin.com/job/qa-internship-jobs',
+    title:'AI-Augmented QA & Test Automation Intern (Campus Drive)',location:'Indore, India',
+    description:'Experience: 0-1 years\nWork on test automation and build software quality checks for web apps during this internship.',deadline:'2027-12-18'};
+  const rows=(patch:Partial<typeof item>,time='2027-12-18T06:00:00Z')=>{
+    const checked=Date.parse(time);
+    return renderRows('cisin',{checked,sources:{cisin:[{...item,...patch}]}},checked);
+  };
+  expect(rows({})[0]?.deadline).toBe(item.deadline);
+  expect(rows({},'2027-12-19T01:00:00Z')).toEqual([]);
+  expect(rows({deadline:''})).toEqual([]);
+  expect(rows({description:item.description.replace('0-1','3-5')})).toEqual([]);
+  expect(rows({description:item.description+' Applications are closed.'})).toEqual([]);
+  expect(rows({url:'https://career.cisin.com/'})).toEqual([]);
+  expect(renderRows('cisin',{checked:now,sources:{cisin:[]}},now)).toEqual([]);
+});

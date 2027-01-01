@@ -4,6 +4,7 @@ import {captureAtsNoticeHtml} from './ats-eligibility-and-relevance';
 import {closingDate,formatListing} from './employer-feed';
 
 const rules = {
+  cisin:['Cyber Infrastructure (CIS)',/^https:\/\/career\.cisin\.com\/job\/([a-z0-9-]+)\/?$/],
   codework:['Codework Technology',/^https:\/\/interview\.codeworktechnology\.com\/jobs\/(\d+)$/],
   dpworld:['DP World',/^https:\/\/ehpv\.fa\.em2\.oraclecloud\.com\/hcmUI\/CandidateExperience\/en\/sites\/CX_1\/job\/(\d+)\/?$/],
   agentanalytics:['AgentAnalytics.AI',/^https:\/\/www\.agentanalytics\.ai\/careers\/([\w-]+)\/?$/],
@@ -80,6 +81,7 @@ export function renderRows(key:Key,data:Snapshot,now:number) {
       if(excludedPosting({id})||(getOpportunityDeadlineEndMs(date)??Infinity)<=now)return [];
       return [unspecifiedInternship(id,item.title,item.description.replace(/\s*APPLY NOW\s*$/i,''),date,data.checked,employer,item.url)];
     }
+    if(key==='cisin'&&(!date||!/^Experience: [0-2]-\d+ years\b/.test(item.description)))return [];
     const remote=key==='codework'&&/^remote$/i.test(item.location);
     if(key==='codework'&&(/\bexperience\s*:\s*(?:[3-9]|\d{2,})(?:\s*(?:[-–—+]|to)|\s*(?:years?|yrs?)\b|\s*$)/im.test(item.description)
         ||/\b(?:[3-9]|\d{2,})\s*(?:[-–—]|to)\s*\d+\+?\s*years?\b/i.test(item.description)))return [];
