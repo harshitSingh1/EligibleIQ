@@ -4,7 +4,7 @@ from urllib.parse import urlsplit, urljoin
 from playwright.async_api import async_playwright
 
 sites = {
- 'dpworld': ('https://ehpv.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs?keyword=Apprentice&location=India', r'/hcmUI/CandidateExperience/en/sites/CX_1/job/(\d+)/?'),
+ 'dpworld': ('https://ehpv.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs', r'/hcmUI/CandidateExperience/en/sites/CX_1/job/(\d+)/?'),
  'agentanalytics': ('https://www.agentanalytics.ai/careers', r'/careers/([\w-]+)/?'),
  'web3task': ('https://web3task.com/career/jobs', r'/career/jobs/read\?id=(\d+)&type=[\w%-]+'),
  'vegavid': ('https://vegavid.com/career', ''),
@@ -20,7 +20,7 @@ closed = r'no longer (?:available|accepting)|(?:job|position|role|posting|applic
 
 async def scan(browser, key):
     root, pattern = sites[key]
-    ctx = await browser.new_context()
+    ctx = await browser.new_context(locale='en-US',timezone_id='UTC')
     page = await ctx.new_page()
     page.set_default_timeout(15000)
     async def visit(url):
@@ -31,7 +31,37 @@ async def scan(browser, key):
     links, rows = {}, []
     try:
         await visit(root)
-        if not pattern or key=='web3task':
+        if key=='dpworld':
+            for term in ['apprentice','intern','trainee','graduate']:
+                await visit(root+'?keyword='+term)
+                try:
+                    await page.locator('a[href*="/job/"]').first.wait_for(state='attached',timeout=10000)
+                except Exception:
+                    print('DP World search:',(await page.locator('body').inner_text())[:160])
+                for href,label in await page.locator('a[href*="/job/"]').evaluate_all("els=>els.map(a=>[a.href,a.closest('li')?.innerText||a.innerText])"):
+                    u=urlsplit(href)
+                    m=re.fullmatch(pattern,u.path)
+                    if m and u.netloc==urlsplit(root).netloc and re.search(india,label,re.I):
+                        links[m[1]]=(m[0],label)
+        if key=='web3task':
+            await page.wait_for_timeout(3000)
+            cards=await page.locator('a[href*="/career/jobs/read"]').evaluate_all("""els=>els.map(a=>{
+              let b=a.parentElement;
+              while(b && !b.querySelector('h3')) b=b.parentElement;
+              return [b?.querySelector('h3')?.innerText||'',b?.innerText||'',a.href];
+            })""")
+            print('Web3Task links',len(cards),[(c[0],c[2][:100]) for c in cards[:3]])
+            for title,body,href in cards:
+                u=urlsplit(href)
+                mid=re.search(r'(?:^|&)id=(\d+)(?:&|$)',u.query)
+                if not mid or u.netloc!=urlsplit(root).netloc or not title or not re.search(junior,body,re.I) or re.search(closed,body,re.I):
+                    continue
+                loc=re.search(india,body,re.I)
+                if not loc or not re.search('apply',body,re.I):
+                    continue
+                rows.append(dict(id=mid[1],url=href,title=title.strip(),location=loc[1],description=body[:2500],deadline=''))
+            return rows
+        if not pattern:
             await page.locator('h3').first.wait_for(state='attached',timeout=10000)
             cards=await page.locator('h3').evaluate_all("""els=>els.map(h=>{
               let box=h.parentElement;
@@ -49,16 +79,11 @@ async def scan(browser, key):
                     continue
                 ident=re.sub('[^a-z0-9]+','-',title.lower()).strip('-')
                 url=root
-                if key=='web3task':
-                    match=re.fullmatch(re.escape(root+'/read')+r'\?id=(\d+)&type=[\w%-]+',href)
-                    if not match:
-                        continue
-                    ident,url=match[1],href
                 loc=re.search(india,body,re.I)
                 location=loc[1] if loc else ('Bhopal, India' if 'bhopal' in body.lower() else 'Not specified')
                 rows.append(dict(id=ident,url=url,title=title,location=location,description=re.sub(r'\S+@\S+','',body)[:3000],deadline=''))
             return rows
-        for _ in range(4):
+        for _ in range(0 if key=='dpworld' else 4):
             for href, label in await page.locator('a[href]').evaluate_all(
                     "els=>els.map(a=>[a.href,a.parentElement.innerText?.slice(0,350)||''])"):
                 u = urlsplit(href)
@@ -102,6 +127,10 @@ async def scan(browser, key):
                     continue
                 if re.search(r'\b(senior|principal|lead|manager|director|staff)\b',title,re.I):
                     continue
+                if key=='agentanalytics':
+                    text=text.split('Careers at AgentAnalytics.AI')[-1].split('Apply for this role')[0].strip()
+                if key=='accenture':
+                    text=text.split('Access Application')[-1].strip()
                 body = re.sub(r'\S+@\S+', '',text)
                 rows.append(dict(id=ident,url=url,title=title,location=loc[1].strip(),description=body[:12000],
                                  deadline=job.get('validThrough') or ''))
